@@ -60,7 +60,11 @@ public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
             // 弾性散乱因子は getU と同じ ElasticIonModel 規約 (Neutral は中性エントリを強制)。
             // IonFull の g≠0 単極子は連続 q の TDS 源には持ち込まない (有限部分のみ)
             int sub = BetheMethod.ElasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
-            _factor[i] = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor;
+            // _factor[i] = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor; // 261128Cl 変更前
+            // 261128Cl 変更 (作者の決定 11-28): getU と同じく、中性原子 (sub = 0) は BetheMethod.ElasticFactorTable の表 (既定 Kirkland)、イオンは Peng のまま
+            _factor[i] = BetheMethod.ElasticFactorTable == ElasticFactorTable.Kirkland && sub == 0
+                ? AtomStatic.ElectronScatteringKirkland[atoms.AtomicNumber].Factor
+                : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor;
             var dsf = atoms.Dsf;
             //var b = double.IsNaN(dsf.Biso) ? dsf.Biso000 : dsf.Biso; // v1 は等方 ADP のみ (設計 §3) // 261105Cl 変更前
             var b = dsf.BisoEffective; // v1 は等方 ADP のみ (設計 §3)。261105Cl 変更: 非等方で Iso が 0 以下のときも B_eq (選択規則は Dsf.BisoEffective に集約)

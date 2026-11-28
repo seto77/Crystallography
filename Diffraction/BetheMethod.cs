@@ -41,6 +41,22 @@ public enum ElasticIonModel
 }
 
 /// <summary>
+/// 261128Cl 追加: 弾性散乱の実部 (U_g の弾性の成分) に使う中性原子の電子散乱因子の表。
+/// 作者の決定 (2026-11-28、AskUserQuestion「既定を Kirkland に」)。根拠 = .project-guidance/ReciPro/ReciPro_py3DED外部比較_検討_261128.md §14.4:
+/// 相対論 Dirac–Hartree–Fock の孤立原子 (OFFV1) に対し、Peng 1996 (s ≤ 2 Å⁻¹ 用の当てはめ) は範囲内で 2〜4 %、s &gt; 2.5 Å⁻¹ で大きく過小
+/// (s = 3 で約半分)。Kirkland は s ≤ 6 Å⁻¹ で 0.1 % 以内。EBSD (20 keV) の結合は s &gt; 2 にも多く、MnAl の収量が 0.3〜0.4 % 動く。
+/// イオン (割当イオン、<see cref="ElasticIonModel"/> が Neutral 以外で SubNumberElectron ≠ 0) は Kirkland に表が無いので Peng のまま。
+/// 吸収 (TDS) の f″ (<see cref="AbsorptionElasticModel"/>) には影響しない。
+/// </summary>
+public enum ElasticFactorTable
+{
+    /// <summary>Peng 1996 の 5 ガウス (s ≤ 2 Å⁻¹ 用、ITC Vol. C Table 4.3.2.2)。261128Cl より前の既定</summary>
+    Peng,
+    /// <summary>Kirkland (2010) Appendix C の 3 ローレンツ + 3 ガウス (相対論 Hartree–Fock への当てはめ)。中性原子だけ。261128Cl 以降の既定</summary>
+    Kirkland,
+}
+
+/// <summary>
 /// 吸収 (TDS) の f″ の被積分関数に入る弾性散乱因子の模型 (260922Cl 追加)。弾性散乱の実部 (es.Factor = Peng) には影響しない。
 /// 根拠 = Temari の TDS 監査 (分岐 2)。手順と検証の記録は .project-guidance/ReciPro/ReciPro_TDS吸収hybrid改修.md。
 /// </summary>
@@ -246,6 +262,11 @@ public partial class BetheMethod
     /// </summary>
     public static ElasticIonModel ElasticIonModel { get => _elasticIonModel; set => _elasticIonModel = value; }
 
+    /// <summary>261128Cl 追加: 弾性散乱の実部に使う中性原子の電子散乱因子の表 (グローバル設定・既定 = Kirkland、作者の決定 2026-11-28)。
+    /// 意味は <see cref="Crystallography.ElasticFactorTable"/> enum 参照。<see cref="ElasticIonModel"/> と同じく static で全結晶共有。
+    /// U のキャッシュの鍵 (<see cref="UContext"/>)・固有解の条件・run の固定 (<see cref="RunSettings"/>) に入る。旧挙動は Peng で再現できる</summary>
+    public static ElasticFactorTable ElasticFactorTable { get; set; } = ElasticFactorTable.Kirkland;
+
     /// <summary>
     /// 吸収 (TDS) の f″ の被積分関数に入る弾性散乱因子の模型 (260922Cl 追加, グローバル設定)。意味は <see cref="Crystallography.AbsorptionElasticModel"/> enum 参照。
     /// 実体は <see cref="AtomStatic.ES"/> の ElasticFactorWithTail が読む。<see cref="ElasticIonModel"/> と同じく static で全結晶共有。
@@ -372,11 +393,13 @@ public partial class BetheMethod
     /// これがあれば全体の設定の代わりに読む。null (通常の BetheMethod) なら従来どおり全体の設定を読む</summary>
     // internal sealed record RunSettings(ElasticIonModel Ion, AbsorptionElasticModel Absorption, int CandidateMultiplier, BeamBoundaryTieMode TieMode) // 261118Cl 変更前
     internal sealed record RunSettings(ElasticIonModel Ion, AbsorptionElasticModel Absorption, int CandidateMultiplier, BeamBoundaryTieMode TieMode,
-        BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy) // 261118Cl 変更: 候補の打ち切り方も固定する
+        BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy, // 261118Cl 変更: 候補の打ち切り方も固定する
+        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland) // 261128Cl 追加: 弾性の散乱因子の表も固定する
     {
         /// <summary>今の全体の設定を取り込む</summary>
         // public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261118Cl 変更前
-        public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut);
+        // public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut); // 261128Cl 変更前
+        public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut, ElasticFactorTable);
     }
     /// <summary>261118Cl 追加: この BetheMethod が run の開始時に固定した設定 (<see cref="RunSettings"/>)。null = 全体の設定を読む</summary>
     private RunSettings pinnedRunSettings;
@@ -494,7 +517,8 @@ public partial class BetheMethod
         (double, double, double, double, double, double, double, double, double) Rotation,
         (double, double, double) Surface, ElasticIonModel IonModel, AbsorptionElasticModel AbsorptionModel,
         int CandidateMultiplier, BeamBoundaryTieMode BoundaryTieMode, BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy,
-        string EigenPath = ""); // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
+        string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
+        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland); // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)</summary>
     private static string DiffractionEigenPath(int maxNumOfBloch) =>
@@ -3368,11 +3392,13 @@ public partial class BetheMethod
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
         var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
-            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch)); // 261118Cl 変更: 打ち切り方・固有解の経路も
+            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
+            pinnedRunSettings?.FactorTable ?? ElasticFactorTable); // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
         // if (AccVoltage != voltage) // 261106Ch 変更前: 模型の切替後も以前の U と固有解が残った
         // 261106Ch: U は hkl・電圧・模型の関数。方位・表面・N だけの変更では再計算せず従来の cache 利得を保つ。
         if (AccVoltage != voltage || eigenSettings == null || settings.IonModel != eigenSettings.IonModel
-            || settings.AbsorptionModel != eigenSettings.AbsorptionModel)
+            || settings.AbsorptionModel != eigenSettings.AbsorptionModel
+            || settings.FactorTable != eigenSettings.FactorTable) // 261128Cl 追加
             uDictionary.Clear();
 
         //波数を計算
@@ -3485,7 +3511,8 @@ public partial class BetheMethod
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
         var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
-            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch)); // 261118Cl 変更: 打ち切り方・固有解の経路も
+            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
+            pinnedRunSettings?.FactorTable ?? ElasticFactorTable); // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
         //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage);
         //U0を計算
@@ -5459,7 +5486,11 @@ public partial class BetheMethod
                 var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub];//5 gaussian
                 //var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][atoms.SubNumberElectron];//260613Cl 旧: 常に割当イオン (= IonScreened 固定)
                 //var es = AtomStatic.ElectronScatteringEightGaussian[atoms.AtomicNumber];//8 gaussian
-                var real = es.Factor(s2);//弾性散乱因子 (Peng 有限部分)
+                // var real = es.Factor(s2);//弾性散乱因子 (Peng 有限部分) // 261128Cl 変更前
+                // 261128Cl 変更 (作者の決定 11-28): 中性原子 (sub = 0) の弾性の実部は Kirkland (相対論 HF、s ≤ 6 Å⁻¹ で DHF と 0.1 % 以内)。
+                //  イオン (sub ≠ 0) は Kirkland に表が無いので Peng のまま。吸収 (下の imag) は従来どおり es (Peng の ES) から
+                var real = uCtx.FactorTable == ElasticFactorTable.Kirkland && sub == 0
+                    ? AtomStatic.ElectronScatteringKirkland[atoms.AtomicNumber].Factor(s2) : es.Factor(s2);//弾性散乱因子
                 //260613Cl IonFull: Mott-Bethe 単極子 (AtomStatic.MottBetheMonopoleCoefficient·ΔZ/s² [nm]) を g≠0 のみ加算。s2==0 ⇔ g==0 が自動ハード分岐 → u0(平均内部ポテンシャル)は従来の有限部分和のまま不変。
                 //260614Cl 非中性結晶では addMonopole=false で単極子を落とす (IonScreened フォールバック)。
                 if (addMonopole && es.Valence != 0 && s2 > 0)
@@ -5619,10 +5650,12 @@ public partial class BetheMethod
     /// 呼び出し側の Clear の時機に正しさを頼っていた。その結果、検出器範囲の U′ が全立体角の値として残った不具合 (A1) と、前の電圧の U0 を使った不具合
     /// (2f804a1・RunAlchemi) が実際に起きた。全立体角 (inner/outer が NaN) のときは角度と求積点数を正規化して 1 つの鍵にそろえる。
     /// 結晶の中身 (原子・B) の変更は鍵に入らないので、既存の Clear (計算の開始時) を寿命の管理として残す</summary>
-    internal readonly record struct UContext(double KV, double Inner, double Outer, int NTheta, int NPhi, ElasticIonModel Ion, AbsorptionElasticModel Absorption)
+    // internal readonly record struct UContext(double KV, double Inner, double Outer, int NTheta, int NPhi, ElasticIonModel Ion, AbsorptionElasticModel Absorption) // 261128Cl 変更前
+    internal readonly record struct UContext(double KV, double Inner, double Outer, int NTheta, int NPhi, ElasticIonModel Ion, AbsorptionElasticModel Absorption,
+        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland) // 261128Cl 追加: 弾性の散乱因子の表も鍵に
     {
         /// <summary>ハッシュを計算せずに比べる (NaN どうしは同じとみなす)</summary>
-        public bool Same(in UContext o) => KV == o.KV && NTheta == o.NTheta && NPhi == o.NPhi && Ion == o.Ion && Absorption == o.Absorption
+        public bool Same(in UContext o) => KV == o.KV && NTheta == o.NTheta && NPhi == o.NPhi && Ion == o.Ion && Absorption == o.Absorption && FactorTable == o.FactorTable // 261128Cl 変更: 表も
             && (Inner == o.Inner || double.IsNaN(Inner) && double.IsNaN(o.Inner)) && (Outer == o.Outer || double.IsNaN(Outer) && double.IsNaN(o.Outer));
     }
 
@@ -5633,7 +5666,7 @@ public partial class BetheMethod
         bool annular = !double.IsNaN(inner * outer);
         var pinned = pinnedRunSettings;
         return new UContext(kV, annular ? inner : double.NaN, annular ? outer : double.NaN, annular ? nTheta : 0, annular ? nPhi : 0,
-            pinned?.Ion ?? _elasticIonModel, pinned?.Absorption ?? AbsorptionElasticModel);
+            pinned?.Ion ?? _elasticIonModel, pinned?.Absorption ?? AbsorptionElasticModel, pinned?.FactorTable ?? ElasticFactorTable); // 261128Cl 変更: 表も
     }
 
     /// <summary>261118Cl 追加: getU のキャッシュ。条件 (<see cref="UContext"/>) ごとの入れ物の中を、従来どおり index の組 (int 2 つ) で引く。

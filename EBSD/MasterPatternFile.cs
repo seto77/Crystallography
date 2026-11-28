@@ -152,7 +152,8 @@ public static class MasterPatternFile
     /// ("Quadratic/…" = C、裸の "Legacy"・"Shell" = B、"Diagnostic x…" = 倍率の診断 (常に B)、"" = 着衣の裾か記録なし)</remarks>
     // public const string PhysicsVersion = "261118"; // 261125Cl 変更前
     // public const string PhysicsVersion = "261124"; // 261125Cl 変更 (codex2 の 11-25 の議論 第 1 回 §1-1): v.4.954 で保存したマスターは旧い物理と知らせる // 261127Cl 変更前
-    public const string PhysicsVersion = "261127"; // 261127Cl 変更 (作者の決定 11-27): ビーム候補の列挙を C に。261124 は未公開の中間版
+    // public const string PhysicsVersion = "261127"; // 261127Cl 変更 (作者の決定 11-27): ビーム候補の列挙を C に。261124 は未公開の中間版 // 261128Cl 変更前
+    public const string PhysicsVersion = "261128"; // 261128Cl 変更 (作者の決定 11-28): 弾性の散乱因子の表の既定を Kirkland に (BetheMethod.ElasticFactorTable)
 
     // 261124Cl 追加: 形式 v2 の区画の種類・方式・大きさ
     const int KindPlanePositive = 1, KindPlaneNegative = 2, KindElectrons = 3;
