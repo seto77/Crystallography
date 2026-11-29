@@ -330,6 +330,7 @@ public class MonteCarlo
     ///   (干渉性の弾性散乱は Bloch 波計算そのものなので、ぼかしとして数えると二重計上になる)</param>
     /// <param name="CoherentPathLengthNm">260920Cl 追加 (調査用): 最後のコヒーレンス破壊イベント以降の実経路長 [nm]</param>
     /// <param name="LastThermalDiffuseDepthNm">261129Cl 追加 (研究用): 最後の「熱散漫と判定した弾性散乱」の深さ (nm)。非弾性散乱では置き直さない。無ければ NaN</param>
+    /// <param name="LastCertainDecoherenceDepthNm">261129Cl 追加 (研究用): 熱散漫の弾性散乱と、確率 1 で局在する非弾性 (損失 ≥ InelasticLocalizedLossEv など) だけで置き直した最後の深さ (nm)。案 d の源 (熱散漫 + 内殻) に当たる。無ければ NaN</param>
     //旧: …, bool HasLastDecoherenceEvent, double LastDecoherenceDepth); // 260920Cl 変更前
     public readonly record struct BackscatteredElectronDetail( // (260331Ch) EBSD 寄与電子の最後の非弾性散乱情報を後段で解析できるようにする
         double Depth, V3 Direction, double Energy, double TotalEnergyLoss, bool HasLastInelasticEvent,
@@ -337,7 +338,8 @@ public class MonteCarlo
         bool HasLastDecoherenceEvent, double LastDecoherenceDepth, // 260919Cl 追加
         //int CoherentInelasticCount, double CoherentAngularVarianceRad2, double CoherentPathLengthNm); // 260920Cl 追加 (調査用) / 261129Cl 変更前
         int CoherentInelasticCount, double CoherentAngularVarianceRad2, double CoherentPathLengthNm, // 260920Cl 追加 (調査用)
-        double LastThermalDiffuseDepthNm = double.NaN); // 261129Cl 追加 (研究用): 熱散漫と判定した弾性散乱だけで数えた最後の事象の深さ (nm)。無ければ NaN。乱数・軌道は変えない
+        double LastThermalDiffuseDepthNm = double.NaN, // 261129Cl 追加 (研究用): 熱散漫と判定した弾性散乱だけで数えた最後の事象の深さ (nm)。無ければ NaN。乱数・軌道は変えない
+        double LastCertainDecoherenceDepthNm = double.NaN); // 261129Cl 追加 (研究用): 熱散漫と、確率 1 で局在する非弾性 (InelasticDecoherenceProbability ≥ 1) だけで置き直した最後の深さ (nm)。価電子の確率的な局在は数えない
 
     /// <summary>あるエネルギーにおける電子輸送パラメータの一式。弾性・非弾性散乱のステップ長と方向・エネルギー損失の計算に使う。</summary>
     /// <param name="ScreeningParameter">260401Cl Screened Rutherford の遮蔽パラメータ α = coeff0/E。原子核電荷の遮蔽効果を表し、散乱角分布の前方集中度を制御</param>
@@ -1804,7 +1806,7 @@ public class MonteCarlo
         double vX = 0, vY = 0, vZ = -1;
         double d = 0;// 260321Ch: 表面からの深さだけを直接追跡する
         bool hasLastDecoherenceEvent = false; double lastDecoherenceDepth = double.NaN; // 260919Cl 追加
-        double lastThermalDiffuseDepth = double.NaN; // 261129Cl 追加 (研究用)
+        double lastThermalDiffuseDepth = double.NaN, lastCertainDecoherenceDepth = double.NaN; // 261129Cl 追加 (研究用)
         //260920Cl 追加 (調査用): 最後のコヒーレンス破壊以降の「干渉性区間」で溜まる経路長。破壊イベントのたびに 0 へ戻す
         //260921Cl: CSDA には離散非弾性イベントが無いので、イベント数と角度分散は常に 0。ローカルを置かない
         double coherentPathLength = 0;
@@ -1821,7 +1823,7 @@ public class MonteCarlo
             if (n++ != 0)
             {
                 double cosθ = SampleElasticScatteringCosTheta(e, α, GetNearestNistElasticEnergyIndex(e * 1000.0)), sinθ = Math.Sqrt(1 - cosθ * cosθ); // 260401Cl nistEnergyIndex 追加 (CSDA パスは性能非優先)
-                if (IsThermalDiffuseElasticEvent(e, cosθ)) { hasLastDecoherenceEvent = true; lastDecoherenceDepth = d; coherentPathLength = 0; lastThermalDiffuseDepth = d; } // 260919Cl 追加: 熱散漫成分なら源の深さをリセット / 260920Cl 干渉性区間の累積もリセット / 261129Cl lastThermalDiffuseDepth 追加
+                if (IsThermalDiffuseElasticEvent(e, cosθ)) { hasLastDecoherenceEvent = true; lastDecoherenceDepth = d; coherentPathLength = 0; lastThermalDiffuseDepth = lastCertainDecoherenceDepth = d; } // 260919Cl 追加: 熱散漫成分なら源の深さをリセット / 260920Cl 干渉性区間の累積もリセット / 261129Cl lastThermalDiffuseDepth・lastCertainDecoherenceDepth 追加
                 double φ = 2 * Math.PI * rnd3;
                 var (sinφ, cosφ) = Math.SinCos(φ);
                 double sinθcosφ = sinθ * cosφ, sinθsinφ = sinθ * sinφ;
@@ -1862,7 +1864,7 @@ public class MonteCarlo
             new V3(double.NaN, double.NaN, double.NaN), // (260331Ch) CSDA では最後の離散非弾性散乱は定義できない
             hasLastDecoherenceEvent, lastDecoherenceDepth, // 260919Cl 追加
             //0, 0, coherentPathLength); // 260920Cl 追加 (調査用) / 260921Cl: CSDA は離散非弾性が無いので前 2 つは常に 0 / 261129Cl 変更前
-            0, 0, coherentPathLength, lastThermalDiffuseDepth); // 261129Cl lastThermalDiffuseDepth 追加
+            0, 0, coherentPathLength, lastThermalDiffuseDepth, lastCertainDecoherenceDepth); // 261129Cl lastThermalDiffuseDepth・lastCertainDecoherenceDepth 追加 (CSDA は熱散漫だけなので同じ値)
     }
 
     /// <summary>
@@ -1879,7 +1881,7 @@ public class MonteCarlo
         double lastInelasticDepth = double.NaN, lastInelasticEnergyBeforeLoss = double.NaN, lastInelasticEnergyAfterLoss = double.NaN;
         var lastInelasticDirection = new V3(double.NaN, double.NaN, double.NaN);
         bool hasLastDecoherenceEvent = false; double lastDecoherenceDepth = double.NaN; // 260919Cl 追加
-        double lastThermalDiffuseDepth = double.NaN; // 261129Cl 追加 (研究用)
+        double lastThermalDiffuseDepth = double.NaN, lastCertainDecoherenceDepth = double.NaN; // 261129Cl 追加 (研究用)
         //260920Cl 追加 (調査用): 最後のコヒーレンス破壊以降の「干渉性区間」で溜まる量。破壊イベントのたびに 0 へ戻す
         int coherentInelasticCount = 0; double coherentAngularVariance = 0, coherentPathLength = 0;
 
@@ -1908,7 +1910,7 @@ public class MonteCarlo
             {
                 double rnd3 = Rnd.NextDouble();
                 double cosθ = SampleElasticScatteringCosTheta(e, parameters.ScreeningParameter, parameters.NearestNistElasticEnergyIndex), sinθ = Math.Sqrt(1 - cosθ * cosθ); // 260401Cl nistEnergyIndex 追加
-                if (IsThermalDiffuseElasticEvent(e, cosθ)) { hasLastDecoherenceEvent = true; lastDecoherenceDepth = d; coherentInelasticCount = 0; coherentAngularVariance = 0; coherentPathLength = 0; lastThermalDiffuseDepth = d; } // 260919Cl 追加: 熱散漫成分なら源の深さをリセット / 260920Cl 干渉性区間の累積もリセット / 261129Cl lastThermalDiffuseDepth 追加
+                if (IsThermalDiffuseElasticEvent(e, cosθ)) { hasLastDecoherenceEvent = true; lastDecoherenceDepth = d; coherentInelasticCount = 0; coherentAngularVariance = 0; coherentPathLength = 0; lastThermalDiffuseDepth = lastCertainDecoherenceDepth = d; } // 260919Cl 追加: 熱散漫成分なら源の深さをリセット / 260920Cl 干渉性区間の累積もリセット / 261129Cl lastThermalDiffuseDepth・lastCertainDecoherenceDepth 追加
                 double φ = 2 * Math.PI * rnd3;
                 var (sinφ, cosφ) = Math.SinCos(φ);
                 double sinθcosφ = sinθ * cosφ, sinθsinφ = sinθ * sinφ;
@@ -1943,6 +1945,7 @@ public class MonteCarlo
                 DeflectDirection(ref vX, ref vY, ref vZ, inelasticCosθ);
                 // 260919Cl 追加: 非弾性散乱は運動量移行 (局在) で判定。内殻/高損失は常に、価電子励起は q > q_c の割合だけ源をリセットする
                 var pDecoherence = InelasticDecoherenceProbability(e, lossKev);
+                if (pDecoherence >= 1) lastCertainDecoherenceDepth = d; // 261129Cl 追加 (研究用): 乱数を引かない
                 if (pDecoherence >= 1 || (pDecoherence > 0 && Rnd.NextDouble() < pDecoherence)) { hasLastDecoherenceEvent = true; lastDecoherenceDepth = d; coherentInelasticCount = 0; coherentAngularVariance = 0; coherentPathLength = 0; } // p=0/1 では乱数を引かない / 260920Cl 干渉性区間の累積もリセット
                 //260921Cl 変更: 既定では計算しない (CollectCoherenceDiagnostics の doc 参照)。旧は無条件で Math.Log を呼んでいた
                 else if (CollectCoherenceDiagnostics) { coherentInelasticCount++; coherentAngularVariance += CoherencePreservingAngularVariance(e, lossKev); } // 260920Cl 追加 (調査用)
@@ -1962,7 +1965,7 @@ public class MonteCarlo
             lastInelasticDirection,
             hasLastDecoherenceEvent, lastDecoherenceDepth, // 260919Cl 追加
             //coherentInelasticCount, coherentAngularVariance, coherentPathLength); // 260920Cl 追加 (調査用) / 261129Cl 変更前
-            coherentInelasticCount, coherentAngularVariance, coherentPathLength, lastThermalDiffuseDepth); // 261129Cl lastThermalDiffuseDepth 追加
+            coherentInelasticCount, coherentAngularVariance, coherentPathLength, lastThermalDiffuseDepth, lastCertainDecoherenceDepth); // 261129Cl lastThermalDiffuseDepth・lastCertainDecoherenceDepth 追加
     }
 
 }
