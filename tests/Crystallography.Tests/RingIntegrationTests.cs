@@ -170,6 +170,49 @@ public class RingIntegrationTests(ITestOutputHelper output)
         Assert.Equal(360, cw90 + ccw90, 6);
     }
 
+    /// <summary>261130Cl 追加 (IPAnalyzer issue #11): 切り開き画像の行と扇形プロファイルの番号が、χ の基準方向と回転の向きに従う (90° が行の整数倍にならない分割数でも)</summary>
+    [Theory]
+    [InlineData(360)]
+    [InlineData(90)]
+    public void UnrolledImageFollowsTheChiSettings(int division)
+    {
+        var (oldRotation, oldDirection) = (Ring.ChiRotation, Ring.ChiDirection);
+        try
+        {
+            foreach (var azimuth in new[] { 20.0, 130.0, 250.0 }) // 斑点の方位 (右から時計回り、°)
+            {
+                var (sin, cos) = Math.SinCos(azimuth / 180 * Math.PI);
+                var ip = Setup(100.3, 99.8, (dx, dy) => 1000 * Math.Exp(-(Math.Pow(dx - 60 * cos, 2) + Math.Pow(dy - 60 * sin, 2)) / (2 * 1.5 * 1.5)));
+                ip.Mode = HorizontalAxis.Angle;
+                double start = 10 / 180.0 * Math.PI, end = 40 / 180.0 * Math.PI, step = 0.5 / 180.0 * Math.PI;
+                (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (start, end, step);
+                Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+                foreach (var rotation in new[] { Ring.Rotation.Clockwise, Ring.Rotation.Counterclockwise })
+                    foreach (var (direction, origin) in new[] { (Ring.Direction.Right, 0), (Ring.Direction.Bottom, 90), (Ring.Direction.Left, 180), (Ring.Direction.Top, 270) })
+                    {
+                        (Ring.ChiRotation, Ring.ChiDirection) = (rotation, direction);
+                        var expected = ((rotation == Ring.Rotation.Clockwise ? azimuth - origin : origin - azimuth) + 720) % 360;
+
+                        var image = Ring.GetUnrolledImageArray(ip, division, start, end, step);
+                        var rows = image.Chunk(image.Length / division).Select(r => r.Sum()).ToArray();
+                        var sectors = Ring.GetConcenrticProfilesBySector(ip, division).Select(q => q.Pt.Sum(r => r.Y)).ToArray();
+                        foreach (var v in new[] { rows, sectors })
+                        {
+                            double s = 0, m = 0; // 期待値のまわり ±20° の重心 (行 k の中心は k * 360 / division)
+                            for (int k = 0; k < division; k++)
+                            {
+                                var diff = (k * 360.0 / division - expected + 540) % 360 - 180;
+                                if (Math.Abs(diff) < 20) { s += v[k]; m += v[k] * diff; }
+                            }
+                            Assert.True(s > 0.9 * v.Sum(), $"{rotation} {direction}: 斑点が χ = {expected} の近くに無い");
+                            Assert.True(Math.Abs(m / s) < 0.5, $"{rotation} {direction}: ずれ {m / s}°");
+                        }
+                    }
+            }
+        }
+        finally { (Ring.ChiRotation, Ring.ChiDirection) = (oldRotation, oldDirection); }
+    }
+
     /// <summary>所見 5: Gandolfi の最終ビンにも強度が入る (旧は常に 0)</summary>
     [Fact]
     public void GandolfiLastBinIsFilled()

@@ -235,6 +235,15 @@ public static class Ring
     public static Rotation ChiRotation = Rotation.Clockwise;
     public static Direction ChiDirection = Direction.Right;
 
+    /// <summary>261130Cl 追加: χ の基準方向を、右 (+x) から時計回り (画面の y は下向き) に測った角度 (rad) で返す</summary>
+    public static double ChiOrigin(Direction direction) => direction switch
+    {
+        Direction.Bottom => Math.PI / 2,
+        Direction.Left => Math.PI,
+        Direction.Top => Math.PI * 3 / 2,
+        _ => 0,
+    };
+
     public static int xMax, xMin;
     public static int[] yThreadMin;
     public static int[] yThreadMax;
@@ -3043,7 +3052,8 @@ public static class Ring
     #endregion
 
     #region GetProfile新バージョン
-    /// <summary>2theta-intensity histgram (新バージョン)</summary>
+    /// <summary>2theta-intensity histgram (新バージョン)。
+    /// 扇形 k は、ChiDirection を 0、ChiRotation を正の向きとする χ = k * 360° / chiDivision を中心とする (261130Cl)</summary>
     /// <param name="xMin"></param>
     /// <param name="xMax"></param>
     /// <param name="yMin"></param>
@@ -3061,6 +3071,7 @@ public static class Ring
             pixels[i] = new double[R2.Length];
             chi[i] = (2 * i + 1) * Math.PI / chiDivision;
         }
+        var chiOrigin = ChiOrigin(ChiDirection); // 261130Cl 追加 (IPAnalyzer issue #11)
 
         int width = IP.SrcWidth;
         double centerX = IP.CenterX, centerY = IP.CenterY, pixSizeX = IP.PixSizeX, pixSizeY = IP.PixSizeY, startAngle = IP.StartAngle, stepAngle = IP.StepAngle, fd = IP.FilmDistance;
@@ -3186,7 +3197,9 @@ public static class Ring
                     }
                     var intensityPerArea = Intensity[i + jWidth] / getArea(4, pt0);
 
-                    var chiAngle = Math.Atan2(y, x); //ピクセル中心のChi角
+                    //var chiAngle = Math.Atan2(y, x); //ピクセル中心のChi角 // 261130Cl 変更前
+                    var chiAngle = Math.Atan2(y, x) - chiOrigin; //ピクセル中心のChi角 // 261130Cl 変更: 基準方向から測る。回転の向きは最後に扇形の入れ替えで反映する
+                    if (chiAngle < -2 * Math.PI) chiAngle += 2 * Math.PI; // 261130Cl 追加
                     if (chiAngle < 0) chiAngle += 2 * Math.PI;
                     var devChiAngle = Math.Atan(Math.Max(Math.Abs(pt0[0].Y), Math.Abs(pt0[1].Y)) / fd / q * l); //ピクセル内でのChiの変動幅
                     var startChiIndex = Math.Max(0, (int)((chiAngle - devChiAngle) / 2 / Math.PI * chiDivision - 0.5)); //ピクセル中心のChi角
@@ -3312,7 +3325,13 @@ public static class Ring
             for (int j = 0; j < pixels[i].Length; j++)
                 pixels[i][j] *= mag;
 
-        //未実装 最後にChiRotationとChiDirectionを考慮して、行を入れ替え
+        //未実装 最後にChiRotationとChiDirectionを考慮して、行を入れ替え // 261130Cl 変更前
+        // 261130Cl 実装 (IPAnalyzer issue #11): 反時計回りは χ' = (360° − χ) mod 360°。扇形 k の中心は k * 360° / chiDivision なので、0 を残して 1.. を逆順にする
+        if (chiDivision > 1 && ChiRotation == Rotation.Counterclockwise)
+        {
+            Array.Reverse(profile, 1, chiDivision - 1);
+            Array.Reverse(pixels, 1, chiDivision - 1);
+        }
 
         return (profile, pixels);
     }
