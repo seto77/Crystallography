@@ -687,6 +687,7 @@ public partial class BetheMethod
     public BetheMethod(Crystal crystal)
     {
         Crystal = crystal;
+        crystal?.RegisterSolver(this); // 261129Cl 追加 (コード 8): 構造の編集の完了 (Crystal.NotifyStructureChanged) で U と固有解の再利用の条件を捨てるため
 
         bwCBED = new BackgroundWorker
         {

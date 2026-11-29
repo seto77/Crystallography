@@ -786,7 +786,15 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         CellVolumeSquare = a2 * b2 * c2 * (1 - CosAlpha * CosAlpha - CosBeta * CosBeta - CosGamma * CosGamma + 2 * CosAlpha * CosBeta * CosGamma);
         Volume = Math.Sqrt(CellVolumeSquare);
         SyncDsfCell(); // 261105Cl 追加: 格子が変わったら温度因子の係数も合わせる (XML 読込後の Reset、Deep.Copy 後の SetAxis もここを通る)
+        // 261129Cl 追加 (コード 8): 格子 (逆格子・体積・Dsf の格子) を整え終えた。ただし格子の 6 つの値が前回の SetAxis から変わったときだけ知らせる
+        //  (FormMain の SetNearestUVW などが格子を変えずに「計算済みにしておく」目的で呼ぶので、そのたびに U のキャッシュを捨てないため)
+        var axis = (A, B, C, Alpha, Beta, Gamma);
+        if (lastNotifiedAxis is { } prev && prev != axis) NotifyStructureChanged();
+        lastNotifiedAxis = axis;
     }
+    /// <summary>261129Cl 追加: 前回の SetAxis の格子の値 (変わったときだけ NotifyStructureChanged を呼ぶため)</summary>
+    [XmlIgnore]
+    private (double, double, double, double, double, double)? lastNotifiedAxis;
 
     /// <summary>261105Cl 追加: 全原子の温度因子 (Dsf) に、この結晶の格子 (nm, rad) を持たせる。
     /// U 型の異方性を無次元の β に直す係数 (2π² a*_i a*_j) と B_eq (Hamilton) の計量は Dsf.Cell から作るが、Cell は XML に保存されない ([XmlIgnore]) ため、
@@ -1730,6 +1738,47 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
     #endregion
 
+    #region 261129Cl 追加 (コード 8、codex2 第 13 回の B): 構造の編集の完了を、この結晶を使う全部の BetheMethod へ知らせる
+    /// <summary>この結晶の参照を持つ BetheMethod (遅延生成の <see cref="Bethe"/> も、公開の new BetheMethod(crystal) も) を弱参照で覚える表。
+    /// 結晶の参照の同一性で引く (Clone・同じ値の別の結晶は別)。BetheMethod も結晶も、これのせいで生き残らない</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Crystal, List<WeakReference<BetheMethod>>> s_solvers = new();
+
+    /// <summary>構造の版の番号。<see cref="NotifyStructureChanged"/> のたびに 1 つ進む。同じ結晶の参照のまま原子・B・格子を書き換えたことを、
+    /// 画面の計算結果の鍵 (例 CBED の CompletedMatchesCurrent) が見分けるために使う</summary>
+    [XmlIgnore]
+    public long StructureVersion => Interlocked.Read(ref structureVersion);
+    private long structureVersion;
+
+    /// <summary>BetheMethod のコンストラクタが呼ぶ (結晶の参照を持つ解を覚える)</summary>
+    internal void RegisterSolver(BetheMethod solver)
+    {
+        var list = s_solvers.GetValue(this, _ => []);
+        lock (list)
+        {
+            list.RemoveAll(w => !w.TryGetTarget(out _));
+            list.Add(new WeakReference<BetheMethod>(solver));
+        }
+    }
+
+    /// <summary>構造 (原子・占有率・B・格子・空間群・イオン) の編集を完了したことを知らせ、この結晶を使う全部の BetheMethod の
+    /// U のキャッシュと SAED/PED の固有解の再利用の条件を捨てる (<see cref="BetheMethod.ClearUCache"/>)。保証するのは、この後に始めた計算。
+    /// 既知の編集の入口 (AddAtoms・DeleteAtoms・RandomizeAllAtomicPositionKeepingWykoff・ReCoordinateAtom・SetAxis・RevertInitialCellConstants) は自分で呼ぶ。
+    /// 外のコードが原子 (Atoms の X/Y/Z・Occ・Dsf・SubNumberElectron など) を直接書き換えたときは、等価位置などを整えた後に呼ぶこと。
+    /// 登録の無い結晶ではすぐに戻る (使っていない結晶の編集は安い)</summary>
+    public void NotifyStructureChanged()
+    {
+        Interlocked.Increment(ref structureVersion); // 解の登録が無くても進める (画面の結果の鍵が使う)
+        if (!s_solvers.TryGetValue(this, out var list)) return;
+        BetheMethod[] alive;
+        lock (list)
+        {
+            list.RemoveAll(w => !w.TryGetTarget(out _));
+            alive = [.. list.Select(w => w.TryGetTarget(out var b) ? b : null).Where(b => b != null)];
+        }
+        foreach (var b in alive) b.ClearUCache();
+    }
+    #endregion
+
     #region 原子の追加/削除
 
     //引数の原子を加える
@@ -1745,6 +1794,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             Atoms = temp;
             if (RenewFormulaAndDensity)
                 GetFormulaAndDensity();
+            NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
             return true;
         }
         else
@@ -1753,6 +1803,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             Atoms[0] = atoms;
             if (RenewFormulaAndDensity)
                 GetFormulaAndDensity();
+            NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
             return true;
         }
     }
@@ -1782,6 +1833,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 Atoms = temp;//260605Cl Atoms = temp が欠落しており削除が無反映だったバグを修正
                 AtomsP = Atoms.AsParallel();//260605Cl 公開フィールドの一貫性維持のため更新
                 GetFormulaAndDensity();
+                NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
                 return true;
             }
         }
@@ -1794,6 +1846,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     {
         for (int i = 0; i < Atoms.Length; i++)
             Atoms[i].RandomizeKeepingWykoff(r);
+        NotifyStructureChanged(); // 261129Cl 追加 (コード 8): 全サイトを動かし終えた
     }
 
     /// <summary>原子の位置を再調整して、もっとも原点位置に近い原子をAtoms[i]=0に入れる</summary>
@@ -1817,6 +1870,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 Atoms[i].Z = Atoms[i].Atom[k].Z;
             }
         }
+        NotifyStructureChanged(); // 261129Cl 追加 (コード 8): 代表の座標を替え終えた
     }
 
 
@@ -2161,6 +2215,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             Atoms[i].ResetSymmetry(SymmetrySeriesNumber);
         }
         GetFormulaAndDensity();
+        NotifyStructureChanged(); // 261129Cl 追加 (コード 8): 空間群・等価位置を展開し終えた
     }
 
 
@@ -2353,7 +2408,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             GetFormulaAndDensity(); // 261105Cl 追加 (監査 A13): 体積が変わるので密度も計算し直す (以前は Revert 後も編集後の格子の密度が残った)
             // 261124Cl 追加: 同じインスタンスの格子を戻すので、作り済みの BetheMethod の U と SAED/PED の固有解を捨てる。
             //  固有解のキーは格子を区別しないため、戻す前の格子の固有解が再利用されていた (codex2 第 1・2 回 C1-04 案 A。根本の案 B は提案書へ)
-            Volatile.Read(ref bethe)?.ClearUCache();
+            // Volatile.Read(ref bethe)?.ClearUCache(); // 261129Cl 変更前: 遅延生成の Bethe だけを消し、公開の new BetheMethod(crystal) は古い格子の解のままだった
+            NotifyStructureChanged(); // 261129Cl 変更 (コード 8): この結晶を使う全部の BetheMethod (SetAxis の中でも呼ぶが、GetFormulaAndDensity の後に改めて)
         }
     }
     #endregion
