@@ -30,7 +30,8 @@ namespace Crystallography;
 /// </summary>
 public enum ElasticIonModel
 {
-    /// <summary>中性原子 IAM (既定)。割当イオンでも中性原子の Peng 因子を使う (sub→0)。abTEM/Kirkland のデファクト標準で最も堅牢。</summary>
+    // /// <summary>中性原子 IAM (既定)。割当イオンでも中性原子の Peng 因子を使う (sub→0)。abTEM/Kirkland のデファクト標準で最も堅牢。</summary> // 261129Cl 変更前
+    /// <summary>中性原子 IAM (既定)。割当イオンでも中性原子の因子を使う (sub→0。表は <see cref="BetheMethod.ElasticFactorTable"/>、既定 Kirkland)。abTEM/Kirkland のデファクト標準で最も堅牢。261129Cl 変更 (Kirkland の既定化に合わせた)</summary>
     Neutral,
     /// <summary>割当イオンの Peng 有限部分のみ (旧既定挙動)。イオンの電子密度収縮形は持つが裸単極子テールを欠く中間近似。
     /// UI には出さないが (FormMain は Neutral/IonFull の 2 状態トグル)、IonFull で単位胞が非中性 (Σq≠0) のときの自動フォールバック先がこの挙動。macro からは明示選択可。</summary>
@@ -57,7 +58,8 @@ public enum ElasticFactorTable
 }
 
 /// <summary>
-/// 吸収 (TDS) の f″ の被積分関数に入る弾性散乱因子の模型 (260922Cl 追加)。弾性散乱の実部 (es.Factor = Peng) には影響しない。
+// /// 吸収 (TDS) の f″ の被積分関数に入る弾性散乱因子の模型 (260922Cl 追加)。弾性散乱の実部 (es.Factor = Peng) には影響しない。 // 261129Cl 変更前
+/// 吸収 (TDS) の f″ の被積分関数に入る弾性散乱因子の模型 (260922Cl 追加)。弾性散乱の実部 (<see cref="ElasticFactorTable"/>、既定 Kirkland。イオンは Peng) には影響しない。261129Cl 変更
 /// 根拠 = Temari の TDS 監査 (分岐 2)。手順と検証の記録は .project-guidance/ReciPro/ReciPro_TDS吸収hybrid改修.md。
 /// </summary>
 public enum AbsorptionElasticModel
