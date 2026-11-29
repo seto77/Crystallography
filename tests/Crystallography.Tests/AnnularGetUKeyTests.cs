@@ -109,6 +109,45 @@ public class AnnularGetUKeyTests
         AssertClose(b.getU(KV, new BetheMethod.Beam(Idx, g2), new BetheMethod.Beam(hIdx, h2), Inner, Outer), d2, s, "非局所 2");
     }
 
+    /// <summary>261129Cl 追加 (codex2 第 14 回の査読): 公開の三ベクトル版は旧の 9 引数の署名のまま (引数を足すと、旧版にコンパイルした呼び出し元が
+    /// DLL の差し替えで MissingMethodException になりうる)。STEM の HKL の高速経路は公開しない</summary>
+    [Fact]
+    public void ThreeVectorOverload_KeepsTheOldPublicSignature()
+    {
+        var m = typeof(BetheMethod).GetMethod("getU", [typeof(double).MakeByRefType(), typeof((int, int, int)).MakeByRefType(),
+            typeof(Vector3DBase).MakeByRefType(), typeof(Vector3DBase).MakeByRefType(), typeof(Vector3DBase).MakeByRefType(), typeof(double), typeof(double), typeof(int), typeof(int)]);
+        Assert.NotNull(m);
+        Assert.True(m.IsPublic);
+        Assert.DoesNotContain(typeof(BetheMethod).GetMethods(), x => x.IsPublic && x.Name == "getU" && x.GetParameters().Length == 10);
+    }
+
+    /// <summary>261129Cl 追加 (codex2 第 14 回の査読): 3 本とも非零のベクトルで、(vq + vi) − vj の直接値と合う</summary>
+    [Fact]
+    public void ThreeVector_AllNonZero_MatchesTheCombinedVector()
+    {
+        var b = new BetheMethod(MakeSi());
+        double s = S(b);
+        var vq = new Vector3DBase(0.3, -0.2, 0.5); var vi = new Vector3DBase(GLen, 0.1, 0.4); var vj = new Vector3DBase(-0.2, 0.3, -GLen);
+        var combined = new Vector3DBase(vq.X + vi.X - vj.X, vq.Y + vi.Y - vj.Y, vq.Z + vi.Z - vj.Z);
+        AssertClose(b.getU(KV, Idx, vq, vi, vj, Inner, Outer), Direct(new BetheMethod(MakeSi()), combined), s, "3 本とも非零");
+    }
+
+    /// <summary>261129Cl 追加 (codex2 第 14 回の査読): Clear の前に取った入れ物の VecMap へ後から格納しても、今の世代からは見えない</summary>
+    [Fact]
+    public void VecMap_LateStoreIntoOldGeneration_IsNotVisibleAfterClear()
+    {
+        var cache = new BetheMethod.UCache();
+        var ctx = new BetheMethod.UContext(KV, Inner, Outer, 60, 20, ElasticIonModel.Neutral, AbsorptionElasticModel.TemariHybrid);
+        var oldBucket = cache.Get(ctx);
+        cache.Clear();
+        var newBucket = cache.Get(ctx);
+        var key = new BetheMethod.UVecKey(1, -1, 0, 0, GLen, 0, 0, 0);
+        oldBucket.VecMap.TryAdd(key, (1, 1));
+        Assert.NotSame(oldBucket, newBucket);
+        Assert.False(newBucket.VecMap.ContainsKey(key));
+        Assert.False(cache.Get(ctx).VecMap.ContainsKey(key));
+    }
+
     /// <summary>h が null の局所と、ゼロのベクトルの h の非局所は別の値 (鍵で区別する)</summary>
     [Fact]
     public void NullH_And_ZeroH_AreDistinct()
