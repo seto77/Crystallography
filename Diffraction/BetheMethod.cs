@@ -520,7 +520,8 @@ public partial class BetheMethod
         (double, double, double) Surface, ElasticIonModel IonModel, AbsorptionElasticModel AbsorptionModel,
         int CandidateMultiplier, BeamBoundaryTieMode BoundaryTieMode, BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy,
         string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
-        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland); // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
+        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland, // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
+        long StructureVersion = 0); // 261129Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)</summary>
     private static string DiffractionEigenPath(int maxNumOfBloch) =>
@@ -774,6 +775,9 @@ public partial class BetheMethod
     internal Action<System.Numerics.Complex[], int, int> StemRegeneratedSliceHookForTest { get; set; }
     /// <summary>261118Cl 追加 (試験専用、codex2 第 9 回): 平行ビーム・PED の検査つきの EVD に渡す旗 (方位の番号 → 旗。平行ビームは −1)</summary>
     internal Func<int, NativeWrapper.NumericCheckFlags> DiffractionCheckFlagsForTest { get; set; }
+    /// <summary>261129Cl 追加 (試験専用、コード 8・codex2 第 15 回): SAED・PED でポテンシャル行列を作った直後に呼ぶ (引数は "SAED" / "PED")。
+    /// 計算の途中で構造を編集・通知したときに、その計算の完了が次の計算に古い解を残さないことを試す</summary>
+    internal Action<string> AfterPotentialMatrixHookForTest { get; set; }
 
     /// <summary>261118Cl 追加 (単位 5): 最後に成功した CBED の結果 (取消・失敗では前回のまま)。<see cref="RunCBED"/> の releasePreviousResult で手放せる</summary>
     public CbedSimulationResult ResultCbed => Volatile.Read(ref resultCbed);
@@ -3396,12 +3400,14 @@ public partial class BetheMethod
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
         var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
             ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
-            pinnedRunSettings?.FactorTable ?? ElasticFactorTable); // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
+            pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
+            Crystal?.StructureVersion ?? 0); // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
         // if (AccVoltage != voltage) // 261106Ch 変更前: 模型の切替後も以前の U と固有解が残った
         // 261106Ch: U は hkl・電圧・模型の関数。方位・表面・N だけの変更では再計算せず従来の cache 利得を保つ。
         if (AccVoltage != voltage || eigenSettings == null || settings.IonModel != eigenSettings.IonModel
             || settings.AbsorptionModel != eigenSettings.AbsorptionModel
-            || settings.FactorTable != eigenSettings.FactorTable) // 261128Cl 追加
+            || settings.FactorTable != eigenSettings.FactorTable // 261128Cl 追加
+            || settings.StructureVersion != eigenSettings.StructureVersion) // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版が違えば U も作り直す
             uDictionary.Clear();
 
         //波数を計算
@@ -3447,7 +3453,10 @@ public partial class BetheMethod
                 return Beams;
             }
             dim = newBeams.Length;
-            var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(newBeams), "SAED", voltage, thickness, -1);
+            // var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(newBeams), "SAED", voltage, thickness, -1); // 261129Cl 変更前
+            var potentialMatrix = getEigenMatrix(newBeams); // 261129Cl 変更: 試験の口を挟むために分けた
+            AfterPotentialMatrixHookForTest?.Invoke("SAED"); // 261129Cl 追加 (試験専用、codex2 第 15 回)
+            var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, potentialMatrix, "SAED", voltage, thickness, -1);
             var psiNew = DiffractionAmplitudes(newBeams, values, vectors, inverse, thickness);
             // RequireFiniteDiffraction(psiNew, "SAED", voltage, thickness, -1, "amplitude of beam"); // 261118Cl 変更前 (第 11 回)
             RequireFiniteDiffraction(psiNew, "SAED", voltage, thickness, -1, "amplitude of beam", checkIntensity: true); // 261118Cl 変更 (codex2 第 11 回): 強度の有限性も
@@ -3515,7 +3524,8 @@ public partial class BetheMethod
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
         var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
             ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
-            pinnedRunSettings?.FactorTable ?? ElasticFactorTable); // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
+            pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
+            Crystal?.StructureVersion ?? 0); // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
         //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage);
         //U0を計算
@@ -3569,7 +3579,10 @@ public partial class BetheMethod
                 beamsPED[k] = beamsK;
                 if (beamsK.Length == 0) return; // 261118Cl 追加: 反射の無い方位 (固有解は null のまま。振幅も強度も足さない)
                 var dim = beamsK.Length;
-                var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(beamsK), "PED", voltage, thickness, k);
+                // var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(beamsK), "PED", voltage, thickness, k); // 261129Cl 変更前
+                var potentialK = getEigenMatrix(beamsK); // 261129Cl 変更: 試験の口を挟むために分けた
+                if (k == 0) AfterPotentialMatrixHookForTest?.Invoke("PED"); // 261129Cl 追加 (試験専用、codex2 第 15 回)
+                var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k);
                 (valuesPED[k], vectorsPED[k], inversePED[k]) = (new DVec(val), new DMat(dim, dim, vec), new DMat(dim, dim, inv));
             });
             }
@@ -5654,9 +5667,10 @@ public partial class BetheMethod
     /// 260602Cl 追加: STEM 非弾性 U 行列向け。combined index と元の3つの逆格子ベクトル
     /// (vq=qList[q], vi=Beams[i], vj=Beams[j]) を受け取り、局所 annular ポテンシャル U'(q+g_i-g_j) を返す。
     /// 旧実装は getU(kV, qList[q] + Beams[i] - Beams[j], null, inner, outer) で要素ごとに Beam を
-    /// 2個ヒープ割り当てしていた (O(qList×bLen²) の GC 圧)。本 overload は cache hit 時に vec 計算もせず
-    /// 即返却し、miss 時のみ vec = vq + vi - vj と Beam を1度だけ生成する。
-    /// キー計算 (compose) は旧実装と同一なので結果は厳密に不変。
+    /// 2個ヒープ割り当てしていた (O(qList×bLen²) の GC 圧)。本 overload は cache hit 時に Beam を割り当てずに
+    /// 即返却し、miss 時のみ Beam を1度だけ生成する。
+    /// 261129Cl 変更 (codex2 第 15 回の低): 環状では合成ベクトル vq + vi − vj の成分を当たりの前にも計算する (鍵に使う)。値は直接評価と
+    /// 判定の線の内側で一致する (ビット一致は保証しない。旧: 「cache hit 時に vec 計算もせず」「キー計算は旧実装と同一なので結果は厳密に不変」)。
     /// </summary>
     // 261129Cl 変更 (codex2 第 13・14 回の A): 公開の署名は旧のまま (引数を足すと、旧版にコンパイルした呼び出し元が DLL の差し替えで MissingMethodException になりうる)。
     //  実際のベクトルを鍵にする (VecMap)。以前は合成 HKL だけで引き、同じインスタンスで向きの違う同じ HKL に古い値を返した。STEM の HKL の高速経路は private の GetUStemIndexKey
@@ -5741,7 +5755,7 @@ public partial class BetheMethod
             //public readonly ConcurrentDictionary<(int Key1, int Key2), (Complex Real, Complex Imag)> Map = new(); // 261126Cl 変更前
             public readonly ConcurrentDictionary<UKey, (Complex Real, Complex Imag)> Map = new(); // 261126Cl 変更: 64 bit の鍵 2 つ (軽い hash の専用の型)
             /// <summary>261129Cl 追加 (codex2 第 13 回の A): 公開の入口の環状 (検出器の角度範囲) の値。環状の積分は同じ合成 HKL でも実際のベクトル
-            /// (検出器の軸に対する向き) で変わるので、鍵に合成 HKL とベクトルの成分 (非局所は 2 本) のビット値を入れる。HKL だけの <see cref="Map"/> とは混ぜない
+            /// (検出器の軸に対する向き) で変わるので、鍵に合成 HKL とベクトルの成分 (非局所は 2 本) の値 (double.Equals で比べる。261129Cl 変更: 旧「ビット値」) を入れる。HKL だけの <see cref="Map"/> とは混ぜない
             /// (STEM の fillUq の高速経路は、RunSTEM の専用の個体の中で M が固定なので、従来どおり Map を HKL で引く)</summary>
             // public readonly ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> VecMap = new(); // 261129Cl 変更前 (同じ日): 入れ物ごとに作ると STEM の 1 回で割り当てが約 0.2 MB 増えた (BDN)
             // 261129Cl 変更: 最初に使うときに作る (環状の公開の入口を使わない計算では作らない)
@@ -6053,12 +6067,13 @@ public partial class BetheMethod
     static long compose((int h, int k, int l) index) => compose(index.h, index.k, index.l);
     static (int h, int k, int l) decompose(long key) => ((int)(key >> 42) - KeyBias, (int)((key >> 21) & KeyMask) - KeyBias, (int)(key & KeyMask) - KeyBias);
 
-    /// <summary>261126Cl 追加: getU のキャッシュの鍵 (g の鍵, h の鍵 または <see cref="NoHKey"/>)。ValueTuple&lt;long, long&gt; は既定の比較器と
-    /// HashCode.Combine を通るので、旧の (int, int) より読み出しが約 15 % 遅かった (BDN の UCacheKeyBenchmark)。等値と hash を直接書く</summary>
     /// <summary>261129Cl 追加 (codex2 第 13 回の A): 環状の値の鍵。合成 HKL (K1・K2、h が無ければ <see cref="NoHKey"/>) と、実際に積分するベクトル g・h の成分 (h が無ければ 0)。
     /// 成分は double.Equals による値で比べる (+0 と −0、NaN どうしは等しい。有限の物理の入力について丸めない鍵)</summary>
     internal readonly record struct UVecKey(long K1, long K2, double Gx, double Gy, double Gz, double Hx, double Hy, double Hz);
 
+    // 261129Cl 変更 (codex2 第 15 回の低): 下の summary は UVecKey の前にあったので UKey の直前へ移した
+    /// <summary>261126Cl 追加: getU のキャッシュの鍵 (g の鍵, h の鍵 または <see cref="NoHKey"/>)。ValueTuple&lt;long, long&gt; は既定の比較器と
+    /// HashCode.Combine を通るので、旧の (int, int) より読み出しが約 15 % 遅かった (BDN の UCacheKeyBenchmark)。等値と hash を直接書く</summary>
     internal readonly struct UKey(long key1, long key2) : IEquatable<UKey>
     {
         public readonly long Key1 = key1, Key2 = key2;

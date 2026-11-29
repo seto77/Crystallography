@@ -68,6 +68,36 @@ public class StructureEditInvalidationTests
         BetheEigenReuseTests.AssertSameAmplitudes(fresh, Amp(shared, rot), $"{edit} の後の new BetheMethod(crystal)");
     }
 
+    /// <summary>261129Cl 追加 (codex2 第 15 回の高): 同じ解で「編集前の構造でポテンシャル行列を作る → B を直接書き換えて通知 → その計算が完了 → 同じ条件で次の計算」。
+    /// 完了した旧い計算が固有解の再利用の条件を書き戻しても、次の計算は編集後の構造から新しく作った解と一致する (判定は上と同じ)。SAED と PED</summary>
+    [Theory]
+    [InlineData("SAED")]
+    [InlineData("PED")]
+    public void EditDuringRun_CompletedOldRun_DoesNotLeaveAReusableSolution(string kind)
+    {
+        var (crystal, rot) = BetheEigenReuseTests.TiltedSi();
+        Func<BetheMethod, Dictionary<(int H, int K, int L), Complex>> run = kind == "SAED"
+            ? x => Amp(x, rot)
+            : x => BetheEigenReuseTests.Amplitudes(x.GetPrecessionElectronDiffraction(32, KV, rot, 35, 0.015, 4));
+        var before = run(new BetheMethod(crystal));
+
+        var b = new BetheMethod(crystal);
+        int edits = 0;
+        b.AfterPotentialMatrixHookForTest = stage =>
+        {
+            if (stage != kind || Interlocked.Exchange(ref edits, 1) != 0) return;
+            crystal.Atoms[0].Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.02, 0, new double[6], new double[6], crystal.CellValue); // B = 2 Å²
+            crystal.NotifyStructureChanged();
+        };
+        run(b); // 旧い計算 (行列は編集前、完了は通知の後)
+        Assert.Equal(1, edits);
+        b.AfterPotentialMatrixHookForTest = null;
+
+        var fresh = run(new BetheMethod(crystal));
+        Assert.True(MaxDiff(before, fresh) > 100 * 1e-10, $"{kind}: B の編集の前後で新しい解がほとんど動かない (陽性例にならない)");
+        BetheEigenReuseTests.AssertSameAmplitudes(fresh, run(b), $"{kind}: 計算の途中で編集・通知した後の次の計算");
+    }
+
     /// <summary>陰性例: 複製の編集は元の結晶の解 (固有解の再利用の条件) を消さない</summary>
     [Fact]
     public void EditingAClone_KeepsTheOriginalsSolution()
