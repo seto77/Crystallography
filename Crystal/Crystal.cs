@@ -789,8 +789,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         // 261129Cl 追加 (コード 8): 格子 (逆格子・体積・Dsf の格子) を整え終えた。ただし格子の 6 つの値が前回の SetAxis から変わったときだけ知らせる
         //  (FormMain の SetNearestUVW などが格子を変えずに「計算済みにしておく」目的で呼ぶので、そのたびに U のキャッシュを捨てないため)
         var axis = (A, B, C, Alpha, Beta, Gamma);
-        // if (lastNotifiedAxis is { } prev && prev != axis) NotifyStructureChanged(); // 261129Cl 変更前 (codex2 第 15 回の低: 前回値の無い初回 (引数なしの構築の後など) は解を登録済みでも知らせなかった)
-        if (lastNotifiedAxis != axis) NotifyStructureChanged(); // 261129Cl 変更: 初回も知らせる (解の登録が無ければすぐ戻る)
+        // if (lastNotifiedAxis is { } prev && prev != axis) NotifyStructureChanged(); // 261130Cl 変更前 (codex2 第 15 回の低: 前回値の無い初回 (引数なしの構築の後など) は解を登録済みでも知らせなかった)
+        if (lastNotifiedAxis != axis) NotifyStructureChanged(); // 261130Cl 変更: 初回も知らせる (解の登録が無ければすぐ戻る)
         lastNotifiedAxis = axis;
     }
     /// <summary>261129Cl 追加: 前回の SetAxis の格子の値 (変わったときだけ NotifyStructureChanged を呼ぶため)</summary>

@@ -68,7 +68,7 @@ public class StructureEditInvalidationTests
         BetheEigenReuseTests.AssertSameAmplitudes(fresh, Amp(shared, rot), $"{edit} の後の new BetheMethod(crystal)");
     }
 
-    /// <summary>261129Cl 追加 (codex2 第 15 回の高): 同じ解で「編集前の構造でポテンシャル行列を作る → B を直接書き換えて通知 → その計算が完了 → 同じ条件で次の計算」。
+    /// <summary>261130Cl 追加 (codex2 第 15 回の高): 同じ解で「編集前の構造でポテンシャル行列を作る → B を直接書き換えて通知 → その計算が完了 → 同じ条件で次の計算」。
     /// 完了した旧い計算が固有解の再利用の条件を書き戻しても、次の計算は編集後の構造から新しく作った解と一致する (判定は上と同じ)。SAED と PED</summary>
     [Theory]
     [InlineData("SAED")]
