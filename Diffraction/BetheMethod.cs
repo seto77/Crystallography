@@ -3404,10 +3404,12 @@ public partial class BetheMethod
             Crystal?.StructureVersion ?? 0); // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
         // if (AccVoltage != voltage) // 261106Ch 変更前: 模型の切替後も以前の U と固有解が残った
         // 261106Ch: U は hkl・電圧・模型の関数。方位・表面・N だけの変更では再計算せず従来の cache 利得を保つ。
-        if (AccVoltage != voltage || eigenSettings == null || settings.IonModel != eigenSettings.IonModel
-            || settings.AbsorptionModel != eigenSettings.AbsorptionModel
-            || settings.FactorTable != eigenSettings.FactorTable // 261128Cl 追加
-            || settings.StructureVersion != eigenSettings.StructureVersion) // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版が違えば U も作り直す
+        // 261129Cl 変更 (codex2 第 16 回の低): 条件は 1 度だけ読む (null の確かめの後に読み直すと、同時の通知で null に戻って例外になりうる)
+        var prevSettings = eigenSettings;
+        if (AccVoltage != voltage || prevSettings == null || settings.IonModel != prevSettings.IonModel
+            || settings.AbsorptionModel != prevSettings.AbsorptionModel
+            || settings.FactorTable != prevSettings.FactorTable // 261128Cl 追加
+            || settings.StructureVersion != prevSettings.StructureVersion) // 261129Cl 追加 (コード 8、codex2 第 15 回): 構造の版が違えば U も作り直す
             uDictionary.Clear();
 
         //波数を計算
