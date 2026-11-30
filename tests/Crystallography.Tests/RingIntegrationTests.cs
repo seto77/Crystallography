@@ -527,5 +527,125 @@ public class RingIntegrationTests(ITestOutputHelper output)
         Assert.Equal(17, Ring.Intensity[100 * N + 100], 9);
     }
 
+    /// <summary>円筒: 光軸を含む画素・光軸に近い画素・背面の極・折り返し (画素の中で 2θ が極大になる) の画素も、細分した参照と同じビンに入る。1D の総和も減らない (codex2 の 3 往復目)</summary>
+    [Theory]
+    [InlineData(0, 0, 100, 100, 1, 1, 0, 4, 2)]
+    [InlineData(0.05, 0, 100, 100, 1, 1, 0, 0.6, 0.1)]
+    [InlineData(0.05, 0.03, 100, 100, 1, 1, 0, 0.6, 0.1)]
+    [InlineData(2.2, 0.4, 100, 100, 1, 1, 0.5, 2, 0.1)]
+    [InlineData(314.2092653589793, 0, 100, 100, 1, 1, 179.4, 180, 0.1)] // 背面の極 (円周角 180°)
+    [InlineData(209.43951023931953, 0, 100, 300, 4, 0.1, 29.98, 30.01, 0.001)] // 折り返し (円周角 120°)
+    public void GandolfiPolePixelsAreKept(double arc, double y, double radius, double fd, double px, double py, double start, double end, double step)
+    {
+        double rad = Math.PI / 180;
+        var ip = OnePixel(arc / px, y / py, px, py, 0, 0, 0, true);
+        (ip.GandolfiRadius, ip.FilmDistance) = (radius, fd);
+        Ring.Intensity = [1.0];
+        int bins = (int)Math.Round((end - start) / step) + 1;
+        foreach (int division in new[] { 1, 4 })
+        {
+            var (P, _) = Kernel(ip, start * rad, step * rad, bins, division);
+            var reference = new double[division, bins];
+            const int sub = 512;
+            for (int b = 0; b < sub; b++)
+                for (int a = 0; a < sub; a++)
+                {
+                    double t = (arc + ((a + 0.5) / sub - 0.5) * px) / radius, v = y + ((b + 0.5) / sub - 0.5) * py;
+                    double X = radius * Math.Sin(t), Z = fd + radius * (Math.Cos(t) - 1);
+                    int k = (int)Math.Floor((Math.Atan2(Math.Sqrt(X * X + v * v), Z) / rad - start) / step + 0.5);
+                    int h = (int)Math.Floor(Ring.AzimuthToChi(Math.Atan2(v, X)) / (2 * Math.PI) * division + 0.5) % division;
+                    if (k >= 0 && k < bins) reference[h, k] += 1.0 / sub / sub;
+                }
+            double sumP = P.Sum(p => p.Sum()), sumR = reference.Cast<double>().Sum();
+            output.WriteLine($"N={division}: sum {sumP:f5} reference {sumR:f5}");
+            for (int h = 0; h < division; h++)
+                for (int k = 0; k < bins; k++)
+                    Assert.True(Math.Abs(reference[h, k] - P[h][k]) < 0.035, $"N={division} row {h} bin {k}: {P[h][k]} / {reference[h, k]}");
+            Assert.InRange(sumP - sumR, -0.01, 0.01);
+        }
+    }
+
+    /// <summary>円筒の 1D は、d・長さの横軸が設定されていても 2θ の結果と同じ (低角側のビンが落ちない)</summary>
+    [Fact]
+    public void GandolfiProfileDoesNotDependOnTheAxisMode()
+    {
+        var ip = OnePixel(40.13 * Math.PI / 180 * FD / 2, 0, 2, 0.5, 0, 0, 0, true);
+        (ip.GandolfiRadius, ip.StartAngle, ip.EndAngle, ip.StepAngle) = (FD, 39 * Math.PI / 180, 42 * Math.PI / 180, 0.1 * Math.PI / 180);
+        (ip.StartDspacing, ip.EndDspacing, ip.StepDspacing, ip.StartLength, ip.EndLength, ip.StepLength) = (0.1, 0.2, 0.01, 10, 20, 1);
+        Ring.Intensity = [1.0];
+        Ring.IsValid = [true];
+        PointD[] expected = null;
+        foreach (var mode in new[] { HorizontalAxis.Angle, HorizontalAxis.d, HorizontalAxis.Length })
+        {
+            ip.Mode = mode;
+            Ring.IP = ip;
+            var p = Ring.GetProfile(ip).Pt.ToArray();
+            Assert.Equal(12, p.Count(q => q.Y > 0));
+            Assert.Equal(expected ??= p, p);
+        }
+    }
+
+    /// <summary>偏光補正は、円筒でも散乱方向から求める (平面でも同じ式と一致する)</summary>
+    [Fact]
+    public void PolarizationUsesTheScatteringDirection()
+    {
+        foreach (var gandolfi in new[] { false, true })
+        {
+            var ip = OnePixel(100, 30, 1, 1, 0.1, 0.2, 0, gandolfi);
+            Ring.IP = ip;
+            Ring.SrcImgSize = new Size(1, 1);
+            Ring.Intensity = [1.0];
+            Ring.SetTiltParameter();
+            var (x, y, z) = Ring.ConvertCoordinateFromDetectorToRealSpace(0, 0);
+            double cos2 = z * z / (x * x + y * y + z * z), cosChi2 = x * x / (x * x + y * y);
+            foreach (var (index, cosP2) in new[] { (0, cosChi2), (1, 1 - cosChi2) })
+                Assert.Equal((1 + cos2) / 2 / (1 - cosP2 * (1 - cos2)), Ring.CorrectPolarization(index)[0], 10);
+        }
+    }
+
+    /// <summary>座標変換に条件を渡すと、静的な状態を読み書きせずに同じ結果になる</summary>
+    [Fact]
+    public void CoordinateConversionWithExplicitProperty()
+    {
+        foreach (var (gandolfi, sph) in new[] { (false, 0.0), (false, 0.002), (true, 0.0) })
+        {
+            var ip = OnePixel(50, 20, 0.9, 1.1, 0.1, 0.4, 0.02, gandolfi);
+            ip.SpericalRadiusInverse = sph;
+            Ring.IP = ip;
+            Ring.SetTiltParameter();
+            var expected = Ring.ConvertCoordinateFromDetectorToRealSpace(3, 4);
+            var other = OnePixel(0, 0, 1, 1, -0.3, 0.1);
+            Ring.IP = other;
+            Ring.SetTiltParameter();
+            var before = Ring.ConvertCoordinateFromDetectorToRealSpace(3, 4);
+            Assert.Equal(expected, Ring.ConvertCoordinateFromDetectorToRealSpace(3, 4, ip));
+            Assert.Same(other, Ring.IP);
+            Assert.Equal(before, Ring.ConvertCoordinateFromDetectorToRealSpace(3, 4));
+        }
+    }
+
+    /// <summary>放射積分: 粗い刻み (扇形 1〜4 個) でも例外にならず、各画素の強度が 1 回ずつ数えられる</summary>
+    [Theory]
+    [InlineData(360)]
+    [InlineData(180)]
+    [InlineData(120)]
+    [InlineData(90)]
+    public void RadialIntegrationWithCoarseSectors(double step)
+    {
+        foreach (var az in new[] { 1.5, 100, 200, 350 })
+        {
+            var (sin, cos) = Math.SinCos(az * Math.PI / 180);
+            var ip = OnePixel(60 * cos, 60 * sin, 1, 1);
+            (ip.ConcentricMode, ip.RadialSectorAngle, ip.RadialRadiusAngle, ip.RadialRadiusAngleRange) = (false, step, Math.Atan(0.6), 0.1);
+            Ring.IP = ip;
+            Ring.Intensity = [1.0];
+            Ring.IsValid = [true];
+            Ring.SetTiltParameter();
+            var p = Ring.GetProfile(ip);
+            Assert.Equal((int)Math.Round(360 / step), p.Pt.Count);
+            Assert.Equal(1, p.Pt.Sum(q => q.Y), 6);
+        }
+    }
+
     #endregion
 }
