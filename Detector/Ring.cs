@@ -101,6 +101,9 @@ public class IntegralProperty
     public IntegralProperty()
     {
     }
+
+    /// <summary>261130Cl 追加: 値の複製 (切り開きなど、条件の一部だけを変えて計算するときに元を書き換えないため)</summary>
+    public IntegralProperty Clone() => (IntegralProperty)MemberwiseClone();
 }
 
 /// <summary>DebyeScherrer の概要の説明です。</summary>
@@ -234,6 +237,28 @@ public static class Ring
 
     public static Rotation ChiRotation = Rotation.Clockwise;
     public static Direction ChiDirection = Direction.Right;
+
+    /// <summary>261130Cl 追加: χ の基準方向を、右 (+x) から時計回り (画面の y は下向き) に測った角度 (rad) で返す</summary>
+    public static double ChiOrigin(Direction direction) => direction switch
+    {
+        Direction.Bottom => Math.PI / 2,
+        Direction.Left => Math.PI,
+        Direction.Top => Math.PI * 3 / 2,
+        _ => 0,
+    };
+
+    /// <summary>261130Cl 追加: 生の方位角 (右 (+x) から時計回り、rad) を、ChiDirection と ChiRotation に従う χ (rad, 0 ≤ χ < 2π) に変換する</summary>
+    public static double AzimuthToChi(double azimuth)
+    {
+        var chi = azimuth - ChiOrigin(ChiDirection);
+        if (ChiRotation == Rotation.Counterclockwise) chi = -chi;
+        chi -= Math.Floor(chi / (2 * Math.PI)) * 2 * Math.PI;
+        return chi < 2 * Math.PI ? chi : 0; // ごく小さい負の値は、丸めで 2π ちょうどになる
+    }
+
+    /// <summary>261130Cl 追加: χ (rad) を、生の方位角 (右 (+x) から時計回り、rad) に変換する。AzimuthToChi の逆 (2π の整数倍の差を除く)</summary>
+    public static double ChiToAzimuth(double chi)
+        => ChiOrigin(ChiDirection) + (ChiRotation == Rotation.Clockwise ? chi : -chi);
 
     public static int xMax, xMin;
     public static int[] yThreadMin;
@@ -670,6 +695,17 @@ public static class Ring
             double temp6 = tempY * Numer3;
             double temp7 = tempY * TanKsi;
 
+            if (IP.Camera == IntegralProperty.CameraEnum.Gandolfi) // 261130Cl 追加: 円筒では散乱方向 (X, Y, Z) から直接求める (平面の式と同じ係数を Z²/fd² 倍した形)
+            {
+                for (int pixX = 0; pixX < SrcImgSize.Width; pixX++, i++)
+                {
+                    var (X, Y, Z) = convertGandolfi(pixX, pixY);
+                    double X2 = X * X, Y2 = Y * Y, Z2 = Z * Z;
+                    result[i] = intensity[i] / (2 * ((horizontal ? Y2 : X2) + Z2) / (X2 + Y2 + 2 * Z2));
+                }
+                continue;
+            }
+
             for (int pixX = 0; pixX < SrcImgSize.Width; pixX++)
             {
                 double tempX = (pixX - centX) * sizeX + temp7;
@@ -767,6 +803,18 @@ public static class Ring
                       || (OmitTheresholdMin && IsThresholdUnder[i])
                       || (OmitTheresholdMax && IsThresholdOver[i]));
         IsValid = valid;
+    }
+
+    /// <summary>
+    /// 261130Cl 追加: 積分領域 (矩形・扇形・端)、スポット、しきい値だけで決めた有効画素の配列を新しく作って返す。
+    /// SetMask と違い、1D の積分角度範囲 (IsOutsideOfIntegralProperty) は使わず、IsValid も書き換えない (切り開き画像は自分の 2θ 範囲に従う)
+    /// </summary>
+    public static bool[] GetValidPixelsInRegion(bool omitSpots, bool omitThresholdMin, bool omitThresholdMax)
+    {
+        var valid = new bool[IsOutsideOfIntegralRegion.Length];
+        for (int i = 0; i < valid.Length; i++)
+            valid[i] = !(IsOutsideOfIntegralRegion[i] || (omitSpots && IsSpots[i]) || (omitThresholdMin && IsThresholdUnder[i]) || (omitThresholdMax && IsThresholdOver[i]));
+        return valid;
     }
 
     #endregion
@@ -934,6 +982,8 @@ public static class Ring
                 }
 
                 #endregion Rectangleモードのとき
+                else if (IP.SectorEndAngle - IP.SectorStartAngle >= 2 * Math.PI - 1e-9) // 261130Cl 追加: 開始から終了まで 360° 以上の扇形は全周 (下の処理では開始と終了の境界が重なり、領域が空になっていた)
+                    Array.Clear(IsOutsideOfIntegralRegion);
                 else
                 #region Sectorモードのとき
 
@@ -1149,39 +1199,97 @@ public static class Ring
     /// <param name="detX"></param>
     /// <param name="detY"></param>
     /// <returns></returns>
-    public static (double X, double Y, double Z) ConvertCoordinateFromDetectorToRealSpace(double detX, double detY)
+    /// <param name="ip">261130Cl 追加: 使う条件。null なら IP と、SetTiltParameter で設定済みの係数。指定したときは静的な状態を読み書きせず、その条件だけで計算する</param>
+    //public static (double X, double Y, double Z) ConvertCoordinateFromDetectorToRealSpace(double detX, double detY) // 261130Cl 変更前
+    public static (double X, double Y, double Z) ConvertCoordinateFromDetectorToRealSpace(double detX, double detY, IntegralProperty ip = null)
     {
-        var tempY = (detY - IP.CenterY) * IP.PixSizeY;//IP平面上の座標系におけるY位置
+        double tanKsi = TanKsi, sinTau = SinTau, cosTau = CosTau, sinPhi = SinPhi, cosPhi = CosPhi;
+        if (ip != null)
+        {
+            tanKsi = Math.Tan(ip.ksi);
+            (sinTau, cosTau) = Math.SinCos(ip.tau);
+            (sinPhi, cosPhi) = Math.SinCos(ip.phi);
+        }
+        else
+            ip = IP;
+        if (ip.Camera == IntegralProperty.CameraEnum.Gandolfi) // 円筒の検出器
+            return convertGandolfi(detX, detY, ip, sinTau, cosTau, sinPhi, cosPhi);
+        double numer1 = cosPhi * sinPhi - cosPhi * cosTau * sinPhi, numer2 = cosPhi * cosPhi + cosTau * sinPhi * sinPhi, numer3 = cosPhi * cosPhi * cosTau + sinPhi * sinPhi,
+            denom1 = cosPhi * sinTau, denom2 = -sinPhi * sinTau; // 261130Cl 追加 (SetTiltParameter と同じ式)
+
+        // 261130Cl 変更: 以下の IP と静的な係数を、引数の条件 (ip と小文字の係数) に変えた
+        var tempY = (detY - ip.CenterY) * ip.PixSizeY;//IP平面上の座標系におけるY位置
         // var tempX = (detX - IP.CenterX) * IP.PixSizeX + tempY * TanKsi;
-        var tempX = Math.FusedMultiplyAdd(detX - IP.CenterX, IP.PixSizeX, tempY * TanKsi);//IP平面上の座標系におけるX位置
+        var tempX = Math.FusedMultiplyAdd(detX - ip.CenterX, ip.PixSizeX, tempY * tanKsi);//IP平面上の座標系におけるX位置
 
         //以下のx,y,zが空間位置
         // var realX = Numer2 * tempX + Numer1 * tempY;
         // var realY = Numer1 * tempX + Numer3 * tempY;
         // var realZ = Denom2 * tempX + Denom1 * tempY + IP.FilmDistance;
-        var realX = Math.FusedMultiplyAdd(Numer2, tempX, Numer1 * tempY);
-        var realY = Math.FusedMultiplyAdd(Numer1, tempX, Numer3 * tempY);
-        var realZ = Math.FusedMultiplyAdd(Denom2, tempX, Math.FusedMultiplyAdd(Denom1, tempY, IP.FilmDistance));
+        var realX = Math.FusedMultiplyAdd(numer2, tempX, numer1 * tempY);
+        var realY = Math.FusedMultiplyAdd(numer1, tempX, numer3 * tempY);
+        var realZ = Math.FusedMultiplyAdd(denom2, tempX, Math.FusedMultiplyAdd(denom1, tempY, ip.FilmDistance));
 
-        if (IP.SpericalRadiusInverse != 0) //球面補正が必要な場合
+        //if (IP.SpericalRadiusInverse != 0) //球面補正が必要な場合 // 261130Cl 変更前
+        if (ip.SpericalRadiusInverse != 0 && (realX != 0 || realY != 0 || realZ != ip.FilmDistance)) //球面補正が必要な場合 // 261130Cl 変更: 中心 (距離 0) は動かない。下の 0/0 を避ける
         {
-            var fd = IP.FilmDistance;
+            var fd = ip.FilmDistance;
             //IPの法線ベクトル
-            (double X, double Y, double Z) detector_normal = (Denom2, Denom1, -CosTau);
+            (double X, double Y, double Z) detector_normal = (denom2, denom1, -cosTau);
             //検出器中心(0,0,FD)からピクセルまでの距離
             double distance2 = realX * realX + realY * realY + (realZ - fd) * (realZ - fd), distance = Math.Sqrt(distance2);
-            double angle = distance * IP.SpericalRadiusInverse;
+            double angle = distance * ip.SpericalRadiusInverse;
             var (sinAngle, cosAngle) = Math.SinCos(angle);
             //検出器のダイレクトスポット方向に縮める割合
-            double coeff_detector_palallel = sinAngle / distance / IP.SpericalRadiusInverse;
+            double coeff_detector_palallel = sinAngle / distance / ip.SpericalRadiusInverse;
             //検出器の法線方向に進む距離
-            double slide_detector_normal = (1 - cosAngle) / IP.SpericalRadiusInverse;
+            double slide_detector_normal = (1 - cosAngle) / ip.SpericalRadiusInverse;
             //(0,0,FD)から(X,Y,Z)のベクトルにcoeff_detector_palalleをかけた後、detector_normalの方向にslide_detector_normalだけ進める。
             realX = Math.FusedMultiplyAdd(realX, coeff_detector_palallel, detector_normal.X * slide_detector_normal);
             realY = Math.FusedMultiplyAdd(realY, coeff_detector_palallel, detector_normal.Y * slide_detector_normal);
             realZ = Math.FusedMultiplyAdd(realZ - fd, coeff_detector_palallel, fd + detector_normal.Z * slide_detector_normal);
         }
         return (realX, realY, realZ);
+    }
+
+    /// <summary>261130Cl 追加: Gandolfi カメラ (半径 GandolfiRadius の円筒) のピクセル座標を、実空間座標 (X 右, Y 下, Z 光軸) に変換する。
+    /// GetProfileGandlfi の convPixelToReal (Y が上向き、Z の原点が検出器中心) と同じ点。事前に SetTiltParameter が必要</summary>
+    private static (double X, double Y, double Z) convertGandolfi(double detX, double detY) => convertGandolfi(detX, detY, IP, SinTau, CosTau, SinPhi, CosPhi);
+
+    private static (double X, double Y, double Z) convertGandolfi(double detX, double detY, IntegralProperty ip, double sinTau, double cosTau, double sinPhi, double cosPhi)
+    {
+        var r = ip.GandolfiRadius;
+        var (sin, cos) = Math.SinCos((detX - ip.CenterX) * ip.PixSizeX / r);
+        double h = sin * r, v = (ip.CenterY - detY) * ip.PixSizeY, w = (cos - 1) * r;
+        var a = sinTau * h + cosTau * w;
+        return (cosTau * h - sinTau * w, -(sinPhi * a + cosPhi * v), ip.FilmDistance + cosPhi * a - sinPhi * v);
+    }
+
+    /// <summary>
+    /// 261130Cl 追加: 円筒の 1 画素を 64×64 に分け、1 点ずつ 2θ と χ のビンに配る。接平面で切る方法が使えない画素のため
+    /// (光軸を含む・光軸に近い画素と、画素の中で 2θ が極大・極小になる折り返しの画素)。分母は検出器の面積
+    /// </summary>
+    private static void distributeGandolfiPixel(int i, int j, double intensity, double[][] profile, double[][] pixels, double chiOrigin, bool clipLower)
+    {
+        const int n = 64;
+        int division = profile.Length;
+        double p = intensity / (n * n), w = IP.PixSizeX * IP.PixSizeY / (n * n);
+        for (int b = 0; b < n; b++)
+            for (int a = 0; a < n; a++)
+            {
+                var (x, y, z) = convertGandolfi(i - 0.5 + (a + 0.5) / n, j - 0.5 + (b + 0.5) / n);
+                var bin = Math.Floor((Math.Atan2(Math.Sqrt(x * x + y * y), z) - IP.StartAngle) / IP.StepAngle + 0.5);
+                if (bin < 0 && !clipLower) bin = 0;
+                if (!(bin >= 0 && bin < R2.Length)) continue;
+                int k = 0;
+                if (division > 1)
+                {
+                    k = (int)Math.Floor((Math.Atan2(y, x) - chiOrigin) / (2 * Math.PI) * division + 0.5) % division;
+                    if (k < 0) k += division;
+                }
+                profile[k][(int)bin] += p;
+                pixels[k][(int)bin] += w;
+            }
     }
 
     #endregion
@@ -1237,6 +1345,12 @@ public static class Ring
                             }
                         }
                     }
+                if (blurIndex.Count == 0) // 261130Cl 追加: 直射の中心に重なる画素 (r = 0) は近傍が無く 0 になっていた。元の値を残す
+                {
+                    pixels[baseIndex] = Intensity[baseIndex];
+                    baseIndex++;
+                    continue;
+                }
                 double[] blur = Statistics.Normarize([.. blurRatio]);
                 for (int k = 0; k < blur.Length; k++)
                     pixels[baseIndex] += Intensity[blurIndex[k]] * blur[k];
@@ -1354,8 +1468,26 @@ public static class Ring
     /// <param name="width"></param>
     /// <param name="height"></param>
     /// <returns></returns>
-    public static double[] GetUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta)
+    //public static double[] GetUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta) // 261130Cl 変更前
+    /// <param name="valid">261130Cl 追加: 使う画素 (GetValidPixelsInRegion など)。null なら IsValid</param>
+    public static double[] GetUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta, bool[] valid = null)
     {
+        // 261130Cl 変更: 渡された iP と静的な状態 (IP, R2) を書き換えず、複製に切り開きの条件を設定して計算し、終わったら戻す。
+        //   以前は共有の iP の StartAngle/EndAngle/StepAngle を上書きし、Mode は元のまま使っていた (同じ条件でも、元が d 値モードだと列の配分が変わった)
+        var (oldIP, oldR2) = (IP, R2);
+        try { return getUnrolledImageArray(iP, chiDivision, startTheta, endTheta, stepTheta, valid); }
+        finally
+        {
+            (IP, R2) = (oldIP, oldR2);
+            if (IP != null) SetTiltParameter();
+        }
+    }
+
+    private static double[] getUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta, bool[] valid)
+    {
+        iP = iP.Clone(); // 261130Cl 追加
+        iP.ConcentricMode = true; // 261130Cl 追加
+        iP.Mode = HorizontalAxis.Angle; // 261130Cl 追加
         iP.StartAngle = startTheta;
         iP.EndAngle = endTheta;
         iP.StepAngle = stepTheta;
@@ -1390,7 +1522,8 @@ public static class Ring
         #endregion
         // 261111Cl 行を区間に分けて動的に配り、区間の番号順に合算する (内側の計算・合算の条件は旧来どおり)
         ForEachRowChunkOrdered(0, iP.SrcHeight, 2L * height * width,
-            (y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision),
+            //(y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision), // 261130Cl 変更前
+            (y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision, valid, true),
             r =>
             {
                 for (int h = 0; h < height; h++)
@@ -1400,7 +1533,8 @@ public static class Ring
                             pixels[h * width + w] += r.Pixels[h][w];
                             profiles[h * width + w] += r.Profile[h][w];
                         }
-            });
+            //}); // 261130Cl 変更前
+            }, valid: valid);
         double[] destPixels = new double[height * width];
         for (int i = 0; i < destPixels.Length; i++)
             if (pixels[i] > 0)
@@ -1722,16 +1856,19 @@ public static class Ring
     /// </summary>
     /// <param name="doublesPerChunk">1 区間の部分和が持つ double の個数 (強度と画素数の配列の合計。区間ごとに確保する作業配列があればその分も足す)。区間数の上限を決めるのに使う</param>
     /// <param name="maxDegreeOfParallelism">並列度の上限 (-1 は既定)。結果には影響しない</param>
-    private static void ForEachRowChunkOrdered<T>(int yStart, int yEnd, long doublesPerChunk, Func<int, int, T> compute, Action<T> merge, int maxDegreeOfParallelism = -1)
+    /// <param name="valid">261130Cl 追加: 有効画素の配列。null なら IsValid</param>
+    //private static void ForEachRowChunkOrdered<T>(int yStart, int yEnd, long doublesPerChunk, Func<int, int, T> compute, Action<T> merge, int maxDegreeOfParallelism = -1) // 261130Cl 変更前
+    private static void ForEachRowChunkOrdered<T>(int yStart, int yEnd, long doublesPerChunk, Func<int, int, T> compute, Action<T> merge, int maxDegreeOfParallelism = -1, bool[] valid = null)
     {
+        valid ??= IsValid; // 261130Cl 追加 (以下の IsValid を valid に変更)
         if (yStart >= yEnd) return;
         int width = IP.SrcWidth;
-        bool canCheckValid = IsValid != null && width > 0 && yStart >= 0 && (long)yEnd * width <= IsValid.Length;
+        bool canCheckValid = valid != null && width > 0 && yStart >= 0 && (long)yEnd * width <= valid.Length;
         // 有効画素の無い行を先頭と末尾から除く (結果は同一。扇形や片側の矩形のマスクで、区間を有効な範囲に集める)
         if (canCheckValid)
         {
-            while (yStart < yEnd && !IsValid.AsSpan(yStart * width, width).Contains(true)) yStart++;
-            while (yEnd > yStart && !IsValid.AsSpan((yEnd - 1) * width, width).Contains(true)) yEnd--;
+            while (yStart < yEnd && !valid.AsSpan(yStart * width, width).Contains(true)) yStart++;
+            while (yEnd > yStart && !valid.AsSpan((yEnd - 1) * width, width).Contains(true)) yEnd--;
         }
         int rows = yEnd - yStart;
         if (rows <= 0) return;
@@ -1743,7 +1880,7 @@ public static class Ring
         {
             cum = new long[rows + 1];
             for (int k = 0; k < rows; k++)
-                cum[k + 1] = cum[k] + MemoryExtensions.Count(IsValid.AsSpan((yStart + k) * width, width), true);
+                cum[k + 1] = cum[k] + MemoryExtensions.Count(valid.AsSpan((yStart + k) * width, width), true);
             validCount = cum[rows];
         }
 
@@ -1916,6 +2053,8 @@ public static class Ring
                         continue;
                     int startIndex = (int)startPos;
                     int endIndex = (int)endPos;
+                    if (length < 8) // 261130Cl 追加: 粗い刻みでは、同じ扇形を二度数えないように一周分で止める
+                        endIndex = Math.Min(endIndex, startIndex + length - 1);
                     for (int index = startIndex; index <= endIndex; index++)
                     {
                         PointD[] tempPixelVertex;
@@ -1926,11 +2065,17 @@ public static class Ring
                         var (sinUpper, cosUpper) = Math.SinCos(upperAngle);
                         double a1 = -sinLower, b1 = cosLower;
                         double a2 = sinUpper, b2 = -cosUpper;
+                        tempPixelVertex = pixelVertex; // 261130Cl 変更: 刻みが全周 (扇形 1 個) のときは方位で切らない (上下の境界が同じ直線になり、何も残らない)
+                        if (length > 1)
+                        {
                         tempPixelVertex = Geometry.GetPolygonDividedByLine(pixelVertex, a1, b1, 0);
                         tempPixelVertex = Geometry.GetPolygonDividedByLine(tempPixelVertex, a2, b2, 0);
+                        }
 
                         //さらに角度範囲の上限、下限を表す同心円状の2直線
-                        var (sinCenter, cosCenter) = Math.SinCos(index * step);
+                        //var (sinCenter, cosCenter) = Math.SinCos(index * step); // 261130Cl 変更前
+                        // 261130Cl 変更: 粗い刻みでは、扇形の中央でなく画素の中心の方位で半径を測る
+                        var (sinCenter, cosCenter) = length < 8 ? Math.SinCos(Math.Atan2(pixelVertex[0].Y + pixelVertex[2].Y, pixelVertex[0].X + pixelVertex[2].X)) : Math.SinCos(index * step);
                         a1 = cosCenter;
                         b1 = sinCenter;
                         tempPixelVertex = Geometry.GetPolygonDividedByLine(tempPixelVertex, a1, b1, minR);
@@ -1939,7 +2084,8 @@ public static class Ring
                         //面積比を求めて強度を割り振り
                         double currentArea = Geometry.GetPolygonalArea(tempPixelVertex);
                         double ratio = currentArea / totalArea;
-                        tempProfileIntensity[index] += ratio * intensity;
+                        //tempProfileIntensity[index] += ratio * intensity; // 261130Cl 変更前 (刻みが 90° 以上のとき、配列の外に書いて例外になった)
+                        tempProfileIntensity[index < tempProfileIntensity.Length ? index : index % length] += ratio * intensity;
                     }
                 }
         }
@@ -2096,7 +2242,8 @@ public static class Ring
             //R2 = new double[(int)((IP.EndAngle - IP.StartAngle) / IP.StepAngle) + 1]; // 261124Cl 変更前: rad の割り算の丸めで 1 点少なくなった (10°〜30°/1° が 21 点でなく 20 点)
             R2 = new double[binCount(IP.StartAngle, IP.EndAngle, IP.StepAngle)]; // 261124Cl
             for (int i = 0; i < R2.Length; i++)
-                R2[i] = (i - 0.5) * IP.StepAngle + IP.StartAngle;
+                //R2[i] = (i - 0.5) * IP.StepAngle + IP.StartAngle; // 261130Cl 変更前 (GetProfileGandlfi は R2 を長さにしか使わず、境界は自分で作っていた)
+                R2[i] = (i + 0.5) * IP.StepAngle + IP.StartAngle; // 261130Cl 変更: 新しい核では、平面と同じくビン i の上側の境界
         }
         int length = R2.Length;
 
@@ -2258,20 +2405,32 @@ public static class Ring
             //          (GetProfileGandlfi の画素ごとの寄与は画素の位置だけで決まり、渡す範囲には依らない)
             //          区間ごとに区切りの表 3 本 (長さ length) を確保し、区間の境で重なる頂点 1 行分を計算し直す (頂点 1 個 ≈ 三角関数 3 回と確保で double 約 40 個分) ので、
             //          その分も区間の手間に数える
-            ForEachRowChunkOrdered(yMin, yMax + 1, 5L * length + 40L * ((long)xMax - xMin + 2),
-                (y0, y1) =>
-                {
-                    var p = new double[length];
-                    var x = new double[length];
-                    GetProfileGandlfi(xMin, xMax + 1, y0, y1, ref p, ref x);
-                    return (Profile: p, Pixels: x);
-                },
+            //ForEachRowChunkOrdered(yMin, yMax + 1, 5L * length + 40L * ((long)xMax - xMin + 2), // 261130Cl 変更前 (17 行)
+            //    (y0, y1) =>
+            //    {
+            //        var p = new double[length];
+            //        var x = new double[length];
+            //        GetProfileGandlfi(xMin, xMax + 1, y0, y1, ref p, ref x);
+            //        return (Profile: p, Pixels: x);
+            //    },
+            //    r =>
+            //    {
+            //        for (int j = 0; j < length; j++)
+            //        {
+            //            ProfileIntensity[j] += r.Profile[j];
+            //            ContributedPixels[j] += r.Pixels[j];
+            //        }
+            //    }, maxDegreeOfParallelism);
+            // 261130Cl 変更 (作者の決定): 円筒に対応させた共通の核で積分する。旧 GetProfileGandlfi は、1 画素が複数のビンにまたがるとき
+            //   赤道上の画素の強度を両端のビンだけに入れていた (中央のビンが 0 になり、平均の 2θ もずれた)。分母の単位 (検出器の面積 mm²) は旧と同じ
+            ForEachRowChunkOrdered(yMin, yMax + 1, 2L * length,
+                (y0, y1) => GetProfileThreadWithTiltCorrectionNew(xMin, xMax + 1, y0, y1, clipLower: true),
                 r =>
                 {
                     for (int j = 0; j < length; j++)
                     {
-                        ProfileIntensity[j] += r.Profile[j];
-                        ContributedPixels[j] += r.Pixels[j];
+                        ProfileIntensity[j] += r.Profile[0][j];
+                        ContributedPixels[j] += r.Pixels[0][j];
                     }
                 }, maxDegreeOfParallelism);
         }
@@ -2373,7 +2532,8 @@ public static class Ring
         #endregion
         // 261111Cl 行を区間に分けて動的に配り、区間の番号順に合算する (内側の計算・合算の条件は旧来どおり)
         ForEachRowChunkOrdered(0, iP.SrcHeight, 2L * chiDivision * length,
-            (y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision),
+            //(y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision), // 261130Cl 変更前
+            (y0, y1) => GetProfileThreadWithTiltCorrectionNew(0, iP.SrcWidth, y0, y1, chiDivision, clipLower: IP.Camera == IntegralProperty.CameraEnum.Gandolfi), // 261130Cl 変更: 1D (GetConcenrticProfile) と同じ条件
             r =>
             {
                 for (int h = 0; h < chiDivision; h++)
@@ -2403,7 +2563,7 @@ public static class Ring
     }
 
     #region GetProfile　Gandlfi用
-    /// <summary>ガンドルフィーカメラ用の計算</summary>
+    /// <summary>ガンドルフィーカメラ用の計算 (261130Cl: 使われていない。GetProfileThreadWithTiltCorrectionNew に置き換えた)</summary>
     /// <param name="xMin"></param>
     /// <param name="xMax"></param>
     /// <param name="yMin"></param>
@@ -3043,24 +3203,31 @@ public static class Ring
     #endregion
 
     #region GetProfile新バージョン
-    /// <summary>2theta-intensity histgram (新バージョン)</summary>
+    /// <summary>2theta-intensity histgram (新バージョン)。
+    /// 扇形 k は、ChiDirection を 0、ChiRotation を正の向きとする χ = k * 360° / chiDivision を中心とする (261130Cl)</summary>
     /// <param name="xMin"></param>
     /// <param name="xMax"></param>
     /// <param name="yMin"></param>
     /// <param name="yMax"></param>
     /// <param name="profile">profile[sector][2theta] </param>
     /// <param name="pixels">pixels[sector][2theta]</param>
-    public static (double[][] Profile, double[][] Pixels) GetProfileThreadWithTiltCorrectionNew(int xMin, int xMax, int yMin, int yMax, int chiDivision = 1)
+    /// <param name="valid">261130Cl 追加: 使う画素。null なら IsValid</param>
+    /// <param name="clipLower">261130Cl 追加: true のとき、ビン 0 の下端 (StartAngle − StepAngle/2) より低角の部分を捨てる (角度モード用)。false なら従来どおりビン 0 に含める</param>
+    //public static (double[][] Profile, double[][] Pixels) GetProfileThreadWithTiltCorrectionNew(int xMin, int xMax, int yMin, int yMax, int chiDivision = 1) // 261130Cl 変更前
+    public static (double[][] Profile, double[][] Pixels) GetProfileThreadWithTiltCorrectionNew(int xMin, int xMax, int yMin, int yMax, int chiDivision = 1, bool[] valid = null, bool clipLower = false)
     {
+        valid ??= IsValid; // 261130Cl 追加
+        bool gandolfi = IP.Camera == IntegralProperty.CameraEnum.Gandolfi; // 261130Cl 追加
         var profile = new double[chiDivision][];
         var pixels = new double[chiDivision][];
-        var chi = new double[chiDivision];
+        //var chi = new double[chiDivision]; // 261130Cl 変更前 (χ の境界は下のループで、周回も含めた番号から直接求める)
         for (int i = 0; i < chiDivision; i++)
         {
             profile[i] = new double[R2.Length];
             pixels[i] = new double[R2.Length];
-            chi[i] = (2 * i + 1) * Math.PI / chiDivision;
+            //chi[i] = (2 * i + 1) * Math.PI / chiDivision; // 261130Cl 変更前
         }
+        var chiOrigin = ChiOrigin(ChiDirection); // 261130Cl 追加 (IPAnalyzer issue #11)
 
         int width = IP.SrcWidth;
         double centerX = IP.CenterX, centerY = IP.CenterY, pixSizeX = IP.PixSizeX, pixSizeY = IP.PixSizeY, startAngle = IP.StartAngle, stepAngle = IP.StepAngle, fd = IP.FilmDistance;
@@ -3082,11 +3249,12 @@ public static class Ring
         //IPの法線ベクトル
         (double X, double Y, double Z) detector_normal = (Denom2, Denom1, -CosTau);
 
-        Span<(double X, double Y)> pt0 = stackalloc (double X, double Y)[8];
-        Span<(double X, double Y)> pt1 = stackalloc (double X, double Y)[8];
-        Span<(double X, double Y)> pt2 = stackalloc (double X, double Y)[8];
-        Span<(double X, double Y)> pt3 = stackalloc (double X, double Y)[8];
-        Span<(double X, double Y)> pt4 = stackalloc (double X, double Y)[8];
+        // 261130Cl 変更: 長さを 8 → 16 にする (下端での切断が 1 回増え、頂点が境界にちょうど重なると点が重複して増えうるため。値には影響しない)
+        Span<(double X, double Y)> pt0 = stackalloc (double X, double Y)[16];
+        Span<(double X, double Y)> pt1 = stackalloc (double X, double Y)[16];
+        Span<(double X, double Y)> pt2 = stackalloc (double X, double Y)[16];
+        Span<(double X, double Y)> pt3 = stackalloc (double X, double Y)[16];
+        Span<(double X, double Y)> pt4 = stackalloc (double X, double Y)[16];
 
         // 261111Cl d 値モードの startIndex を二分探索で求めるための準備。R2[1..] の先頭から、狭義単調増加で NaN を含まない区間の長さ r2Increasing を求める
         //          (d 値モードでは λ/2d > 1 の上端が NaN になりうる)。この区間を越える分は旧来どおり線形探索で続ける。
@@ -3106,7 +3274,8 @@ public static class Ring
             var jWidth = j * width;
             for (int i = xMin; i < xMax; i++)
             {
-                if (IsValid[i + jWidth])//マスクされていないとき
+                //if (IsValid[i + jWidth])//マスクされていないとき // 261130Cl 変更前
+                if (valid[i + jWidth])//マスクされていないとき
                 {
                     var tempX = (i - centerX) * pixSizeX + tempY2TanKsi;//IP平面上の座標系におけるX位置
                                                                         //以下のx,y,zがピクセル中心の空間位置
@@ -3117,8 +3286,12 @@ public static class Ring
                     // var y = Numer1 * tempX + numer3TempY;
                     // var z = Denom2 * tempX + denom1tempYFD;
 
+                    if (gandolfi) // 261130Cl 追加: 円筒の検出器
+                        (x, y, z) = convertGandolfi(i, j);
+
                     #region 球面補正が必要な場合
-                    if (IP.SpericalRadiusInverse != 0) //球面補正が必要な場合
+                    //if (IP.SpericalRadiusInverse != 0) //球面補正が必要な場合 // 261130Cl 変更前
+                    else if (IP.SpericalRadiusInverse != 0) //球面補正が必要な場合
                     {
                         //検出器中心(0,0,FD)からピクセルまでの距離
                         var distance = Math.Sqrt(x * x + y * y + (z - fd) * (z - fd));
@@ -3139,9 +3312,25 @@ public static class Ring
                     // 261124Cl 修正 (所見 2、作者決定 11-24「中心画素は積分から外す」): 直射の中心が画素の中心に重なる (q = 0) と、下の bNew = …/q が NaN になり、
                     //          扇形に分けるときは n4 が 0 にならず終わらなかった (分けないときもビン 0 が NaN → 0 になっていた)。この画素は積分しない。
                     if (!(q > 0))
+                    {
+                        if (gandolfi) // 261130Cl 追加: 円筒では、以前の Gandolfi の 1D と同じく中心の画素も積分する
+                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower);
                         continue;
+                    }
 
                     //四隅の頂点座標を計算
+                    if (gandolfi)
+                    {
+                        // 261130Cl 追加: 円筒上の四隅を 1 つずつ実空間に写し、画素中心の散乱方向に垂直な距離 fd の面へ投影する。X は 2θ の増える向き、Y は χ (右から時計回り) の増える向き
+                        double exX = z / l * x / q, exY = z / l * y / q, exZ = -q / l, eyX = -y / q, eyY = x / q;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            var (a, b, c) = convertGandolfi(i + (k is 1 or 2 ? 0.5 : -0.5), j + (k >= 2 ? 0.5 : -0.5));
+                            var s = fd * l / (a * x + b * y + c * z);
+                            pt0[k] = ((a * exX + b * exY + c * exZ) * s, (a * eyX + b * eyY) * s);
+                        }
+                    }
+                    else // 261130Cl 追加
                     for (int k = 0; k < 2; k++)
                     {
                         double a = x + slide[k].X, b = y + slide[k].Y, c = z + slide[k].Z;
@@ -3150,18 +3339,39 @@ public static class Ring
                         var p = a * x + b * y + c * z;
                         var vxTemp = (a * a + b * b + c * c - bNew * bNew) * l2 / p / p - 1;
                         pt0[k].X = vxTemp > 0 ? fd * Math.Sqrt(vxTemp) : 0;
-                        pt0[k].Y = bNew * l * fd / p;
+                        //pt0[k].Y = bNew * l * fd / p; // 261130Cl 変更前
+                        // 261130Cl 修正 (作者の決定): 下の X は「2θ が小さい側が正」なので、Y も χ の小さい側を正にして向きを揃える (平行四辺形は点対称なので、両方を反転すれば正しい形になる)。
+                        //   以前は X だけが反転していて、2θ と χ の両方の境界をまたぐ画素の配分が鏡像になっていた。χ で分けないとき (chiDivision = 1) は Y の符号によらず、値はビット一致
+                        pt0[k].Y = -(bNew * l * fd / p);
                         if (c * l2 < z * p)
                             pt0[k].X = -pt0[k].X;
                         pt0[k + 2] = (-pt0[k].X, -pt0[k].Y);
                     }
                     var n0 = 4;
+                    // 261130Cl 追加: 画素の X, Y の広がり。平面では点対称なので 2 点で足りる (旧と同じ式)
+                    double maxX = Math.Max(Math.Abs(pt0[0].X), Math.Abs(pt0[1].X)), maxY = Math.Max(Math.Abs(pt0[0].Y), Math.Abs(pt0[1].Y));
+                    if (gandolfi)
+                    {
+                        maxX = Math.Max(maxX, Math.Max(Math.Abs(pt0[2].X), Math.Abs(pt0[3].X)));
+                        maxY = Math.Max(maxY, Math.Max(Math.Abs(pt0[2].Y), Math.Abs(pt0[3].Y)));
+
+                        // 261130Cl 追加: 光軸に近い画素 (画素の中の χ の幅が約 ±20° 以上) と、折り返しの画素 (四隅の 2θ がすべて中心より大きいか、すべて小さい) は細かく分けて配る
+                        if (maxY / fd / q * l > 0.36
+                            || (pt0[0].X >= 0 && pt0[1].X >= 0 && pt0[2].X >= 0 && pt0[3].X >= 0)
+                            || (pt0[0].X <= 0 && pt0[1].X <= 0 && pt0[2].X <= 0 && pt0[3].X <= 0))
+                        {
+                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower);
+                            continue;
+                        }
+                    }
 
                     var twoTheta = z >= 0 ? Math.Asin(q / l) : Math.PI - Math.Asin(q / l);//2θ算出
                     int startIndex;
-                    if (IP.Mode == HorizontalAxis.Angle)
+                    //if (IP.Mode == HorizontalAxis.Angle) // 261130Cl 変更前
+                    if (IP.Mode == HorizontalAxis.Angle || gandolfi) // 261130Cl 変更: 円筒のビンは常に 2θ で作る
                     {
-                        var devTwoTheta = Math.Atan(Math.Max(Math.Abs(pt0[0].X), Math.Abs(pt0[1].X)) / fd);//ピクセル内での2θの変動幅
+                        //var devTwoTheta = Math.Atan(Math.Max(Math.Abs(pt0[0].X), Math.Abs(pt0[1].X)) / fd);//ピクセル内での2θの変動幅 // 261130Cl 変更前
+                        var devTwoTheta = Math.Atan(maxX / fd);//ピクセル内での2θの変動幅
                         startIndex = Math.Max(0, (int)((twoTheta - devTwoTheta - startAngle) / stepAngle + 0.5));
                     }
                     else
@@ -3184,12 +3394,47 @@ public static class Ring
                                 if (R2[startIndex + 1] > twoTheta)
                                     break;
                     }
-                    var intensityPerArea = Intensity[i + jWidth] / getArea(4, pt0);
+                    //var intensityPerArea = Intensity[i + jWidth] / getArea(4, pt0); // 261130Cl 変更前
+                    var totalArea = getArea(4, pt0); // 261130Cl
+                    var intensityPerArea = Intensity[i + jWidth] / totalArea;
+                    // 261130Cl 追加: 分母 (pixels) に足す重み。平面は投影した面積 (立体角)、円筒は従来の Gandolfi と同じく検出器の面積
+                    var weightPerArea = gandolfi ? pixSizeX * pixSizeY / totalArea : 1;
 
-                    var chiAngle = Math.Atan2(y, x); //ピクセル中心のChi角
+                    #region 261130Cl 追加: ビン 0 の下端より低角の部分を捨てる
+                    if (clipLower)
+                    {
+                        var dLower = startAngle - stepAngle / 2 - twoTheta;
+                        if (dLower >= Math.PI / 2) continue;//画素全体が下端より低角
+                        if (dLower > -Math.PI / 2)
+                        {
+                            var c = Math.Tan(dLower) * fd;
+                            int n2 = 0;
+                            for (int m = 0; m < n0; m++)
+                            {
+                                (double X, double Y) p1 = pt0[m], p2 = m == n0 - 1 ? pt0[0] : pt0[m + 1];
+                                if (p1.X >= c)
+                                    pt2[n2++] = p1;
+                                if ((p1.X < c && c <= p2.X) || (p1.X >= c && c > p2.X))
+                                    pt2[n2++] = (c, (c * p2.Y - c * p1.Y - p1.X * p2.Y + p2.X * p1.Y) / (p2.X - p1.X));
+                            }
+                            if (n2 < 3) continue;
+                            for (int n = 0; n < n2; n++)
+                                pt0[n] = pt2[n];
+                            n0 = n2;
+                        }
+                    }
+                    #endregion
+
+                    //var chiAngle = Math.Atan2(y, x); //ピクセル中心のChi角 // 261130Cl 変更前
+                    var chiAngle = Math.Atan2(y, x) - chiOrigin; //ピクセル中心のChi角 // 261130Cl 変更: 基準方向から測る。回転の向きは最後に扇形の入れ替えで反映する
+                    if (chiAngle < -2 * Math.PI) chiAngle += 2 * Math.PI; // 261130Cl 追加
                     if (chiAngle < 0) chiAngle += 2 * Math.PI;
-                    var devChiAngle = Math.Atan(Math.Max(Math.Abs(pt0[0].Y), Math.Abs(pt0[1].Y)) / fd / q * l); //ピクセル内でのChiの変動幅
-                    var startChiIndex = Math.Max(0, (int)((chiAngle - devChiAngle) / 2 / Math.PI * chiDivision - 0.5)); //ピクセル中心のChi角
+                    //var devChiAngle = Math.Atan(Math.Max(Math.Abs(pt0[0].Y), Math.Abs(pt0[1].Y)) / fd / q * l); //ピクセル内でのChiの変動幅 // 261130Cl 変更前
+                    var devChiAngle = Math.Atan(maxY / fd / q * l); //ピクセル内でのChiの変動幅
+                    //var startChiIndex = Math.Max(0, (int)((chiAngle - devChiAngle) / 2 / Math.PI * chiDivision - 0.5)); //ピクセル中心のChi角 // 261130Cl 変更前
+                    // 261130Cl 修正 (IPAnalyzer issue #11): 開始の扇形は負の番号も許し、配列に足すときだけ剰余をとる。
+                    //   以前は 0 で止めていたので、χ = 0 をまたぐ画素の負側の部分が最後の扇形でなく扇形 0 に入っていた
+                    var startChiIndex = (int)Math.Floor((chiAngle - devChiAngle) / 2 / Math.PI * chiDivision - 0.5);
 
                     //矩形を x = c の直線(2シータの分割線) と y = d の直線(セクターの分割線)で切り取り、面積比を計算するループ
                     for (int k1 = startIndex; k1 < R2.Length; k1++)
@@ -3216,17 +3461,25 @@ public static class Ring
                         if (chiDivision == 1)//セクター分割をしない場合
                         {
                             var area = getArea(n1, pt1);
-                            pixels[0][k1] += area;
+                            //pixels[0][k1] += area; // 261130Cl 変更前
+                            pixels[0][k1] += area * weightPerArea;
                             profile[0][k1] += area * intensityPerArea;
                         }
                         else//セクター分割をする場合
                         {
                             int chiVisits = 0; // 261124Cl 追加 (所見 2): 一周を超えて回らないための上限
-                            for (int k2 = startChiIndex; k2 < chi.Length; k2++)
+                            //for (int k2 = startChiIndex; k2 < chi.Length; k2++) // 261130Cl 変更前
+                            for (int kk = startChiIndex; ; kk++)
                             {
                                 if (++chiVisits > chiDivision + 1) // 261124Cl 開始の扇形から一周して元に戻るまで (chiDivision + 1 回) で打ち切る
                                     break;
-                                var d = q / l * Math.Tan(chi[k2] - chiAngle) * fd;
+                                int k2 = kk % chiDivision; // 261130Cl 追加
+                                if (k2 < 0) k2 += chiDivision;
+                                //var d = q / l * Math.Tan(chi[k2] - chiAngle) * fd; // 261130Cl 変更前
+                                // 261130Cl 変更: 境界が画素中心から ±90° 以上離れているときは tan の周期で折り返るので、切らない (手前なら何も入らず、先なら残りを全部この扇形へ)。
+                                //   以前は 2〜3 分割のとき、強度が消えたり別の扇形に入ったりした
+                                var dChi = (2 * kk + 1) * Math.PI / chiDivision - chiAngle;
+                                var d = dChi >= Math.PI / 2 ? double.PositiveInfinity : dChi <= -Math.PI / 2 ? double.NegativeInfinity : q / l * Math.Tan(dChi) * fd;
                                 //矩形pt1を更に分割していく
                                 int n3 = 0, n4 = 0;
                                 for (int m = 0; m < n1; m++)//pt3は、現在の2Θ範囲のポリゴン、pt4は次の範囲のポリゴン
@@ -3240,7 +3493,8 @@ public static class Ring
                                         pt3[n3++] = pt4[n4++] = ((d * p2.X - d * p1.X - p1.Y * p2.X + p2.Y * p1.X) / (p2.Y - p1.Y), d);
                                 }
                                 var area = getArea(n3, pt3);
-                                pixels[k2][k1] += area;
+                                //pixels[k2][k1] += area; // 261130Cl 変更前
+                                pixels[k2][k1] += area * weightPerArea;
                                 profile[k2][k1] += area * intensityPerArea;
 
                                 if (n4 == 0)//次のポリゴンが無かったら終了
@@ -3252,8 +3506,8 @@ public static class Ring
 
                                 n1 = n4;
 
-                                if (k2 == chiDivision - 1)
-                                    k2 = -1;
+                                //if (k2 == chiDivision - 1) // 261130Cl 変更前
+                                //    k2 = -1;
                             }
                         }
 
@@ -3307,12 +3561,19 @@ public static class Ring
             }
         }
 
-        var mag = 1 / (pixSizeX * pixSizeY);//係数
+        //var mag = 1 / (pixSizeX * pixSizeY);//係数 // 261130Cl 変更前
+        var mag = gandolfi ? 1 : 1 / (pixSizeX * pixSizeY);//係数 // 261130Cl 変更: 円筒の分母は従来の Gandolfi と同じく検出器の面積 (mm²) のまま
         for (int i = 0; i < pixels.Length; i++)
             for (int j = 0; j < pixels[i].Length; j++)
                 pixels[i][j] *= mag;
 
-        //未実装 最後にChiRotationとChiDirectionを考慮して、行を入れ替え
+        //未実装 最後にChiRotationとChiDirectionを考慮して、行を入れ替え // 261130Cl 変更前
+        // 261130Cl 実装 (IPAnalyzer issue #11): 反時計回りは χ' = (360° − χ) mod 360°。扇形 k の中心は k * 360° / chiDivision なので、0 を残して 1.. を逆順にする
+        if (chiDivision > 1 && ChiRotation == Rotation.Counterclockwise)
+        {
+            Array.Reverse(profile, 1, chiDivision - 1);
+            Array.Reverse(pixels, 1, chiDivision - 1);
+        }
 
         return (profile, pixels);
     }
