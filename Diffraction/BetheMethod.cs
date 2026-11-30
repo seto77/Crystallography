@@ -778,8 +778,7 @@ public partial class BetheMethod
     /// <summary>261130Cl 追加 (試験専用、コード 8・codex2 第 15 回): SAED・PED でポテンシャル行列を作った直後に呼ぶ (引数は "SAED" / "PED")。
     /// 計算の途中で構造を編集・通知したときに、その計算の完了が次の計算に古い解を残さないことを試す</summary>
     internal Action<string> AfterPotentialMatrixHookForTest { get; set; }
-    /// <summary>261130Cl 追加 (試験専用、codex2 第 24 回): getU がキャッシュに外れて評価を始めるとき (EvaluateU の先頭) に呼ぶ。
-    /// 評価の途中の Clear (世代の差し替え) や、評価の回数を試す</summary>
+    /// <summary>261201Cl 追加 (試験専用): getU がキャッシュに外れて評価を始めるときに呼ぶ。評価の回数と、評価の途中の Clear (世代の差し替え) を試す</summary>
     internal Action EvaluateUHookForTest { get; set; }
 
     /// <summary>261118Cl 追加 (単位 5): 最後に成功した CBED の結果 (取消・失敗では前回のまま)。<see cref="RunCBED"/> の releasePreviousResult で手放せる</summary>
@@ -1558,7 +1557,8 @@ public partial class BetheMethod
                 if (!localCache.TryGetValue(key, out var val))
                 {
                     if (axis == null)
-                        val = getU(voltage, beams[row] - beams[col], null, Math.PI / 2, Math.PI, 30, 12).Imag.Conjugate();
+                        // val = getU(voltage, beams[row] - beams[col], null, Math.PI / 2, Math.PI, 30, 12).Imag.Conjugate(); // 261201Cl 変更前
+                        val = GetUCore(voltage, beams[row] - beams[col], null, Math.PI / 2, Math.PI, 30, 12, cache: true, fixedOrientation: true).Imag.Conjugate(); // 261201Cl 変更 (⑧ A): 従来の軸は結晶固定で走行内の向きが変わらないので、HKL の鍵で引く
                     else
                     {
                         // 261118Cl 追加: 軸を合わせた値 = 3 点の cos²α の 2 次式 (V(c²) = V90 + b c² + d c⁴、c² = 1・0.5・0 が V0・V45・V90)
@@ -4403,10 +4403,8 @@ public partial class BetheMethod
                             detAngleInner, detAngleOuter, cache: false).Imag.Conjugate();
                         continue;
                     }
-                    // dest[destOffset + j * bLen + i] = getU(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate();//共役とると、なぜかいい感じ。 // 261129Cl 変更前
-                    // 261129Cl 変更 (codex2 第 13・14 回の A): RunSTEM の専用の個体の中 (M 固定) なので、合成 HKL で引く private の高速経路。公開の入口は実際のベクトルの鍵になった
-                    // dest[…] = getU(…, stemIndexKey: true) // 261129Cl 変更前 (同じ日): 公開の引数にしていた (codex2 第 14 回の査読で private に)
-                    dest[destOffset + j * bLen + i] = GetUStemIndexKey(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate();//共役とると、なぜかいい感じ。
+                    // dest[destOffset + j * bLen + i] = getU(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更前
+                    dest[destOffset + j * bLen + i] = GetUStemIndexKey(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更 (⑧ A): 向きが固定の走行 (RunSTEM の専用の個体) の高速経路。//共役とると、なぜかいい感じ。
                     //非局所形式
                     //U[qIndex * bLen2 + j * bLen + i] = getU(AccVoltage, qList[qIndex], -Beams[i] + Beams[j], detAngleInner, detAngleOuter).Imag.Conjugate();
                     //U[m][k++] = getU(AccVoltage, qList[m], -Beams[i] + Beams[j], detAngleInner, detAngleOuter).Imag;//非局所形式の場合
@@ -5468,82 +5466,38 @@ public partial class BetheMethod
     // 261108Cl cache 引数を追加 (ビーム選択の研究用の差の表 = 数百万件を uDictionary に入れないため。既定 true = 従来と同じ)。
     // 261109Cl cache:false は uDictionary を読みもしない (鍵に電圧・積分角度が無いため。研究用の表を本体のキャッシュの状態から独立させる)。旧シグネチャ:
     // public (Complex Real, Complex Imag) getU(in double kV, in Beam g, in Beam h = null, double inner = double.NaN, double outer = double.NaN, int nTheta = 60, int nPhi = 20)
+    // 261201Cl 変更 (作者の決定「根っこの形にする」、⑧ A): 環状 (検出器の角度範囲) の値は、同じ HKL でも実際のベクトル (検出器の軸に対する向き) で変わる。公開の入口は、キャッシュの間に
+    //  結晶の向きが変わったかどうかを知らないので、環状はキャッシュを読み書きせず、毎回その場のベクトルで評価する (以前は HKL だけで引き、同じ個体で向きを変えて呼ぶと古い値を返した。誤差 0.0162·S)。
+    //  走行の中で向きが固定だと分かっている内部の呼び出しだけが、HKL の鍵の GetUCore (fixedOrientation: true) を使う。全立体角は向きに依らないので従来どおり。
+    //  ⑧ A の途中の版 (実際のベクトルを鍵に入れる形、14f0988) は採らなかった: 鍵と表が増え、EBSD の従来の軸の後方源が丸めの差で当たらず約 3 倍遅くなった
     public (Complex Real, Complex Imag) getU(in double kV, in Beam g, in Beam h = null, double inner = double.NaN, double outer = double.NaN, int nTheta = 60, int nPhi = 20, bool cache = true)
-    {
-        // 261129Cl 変更 (codex2 第 14 回の査読): 条件 (UContext)・研究用の倍率・入れ物を入口で 1 度だけ取り、評価の本体 (261130Cl: EvaluateU。旧 GetUIn) に渡す。
-        //  三ベクトル版・STEM の高速経路も同じ本体を使い、ミスのときに条件を読み直さない (読み直すと、その間に替わった設定の値を元の鍵に入れうる)
-        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi);
-        var researchScale = BackscatterSourceScaleForResearch;
-        bool annular = !double.IsNaN(inner * outer);
-        // var bucket = cache && !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null; // 261130Cl 変更前 (2 行)
-        // return GetUIn(kV, g, h, inner, outer, nTheta, nPhi, uCtx, researchScale, bucket, indexKeyOnly: false);
-        // 261130Cl 変更 (作者の決定「速さを直してから」、codex2 第 24 回の設計): 入口で 1 度だけ引き、当たれば本体を呼ばずに返す。外れたら同じ入れ物・同じ鍵で格納する
-        // 261130Cl (codex2 第 25 回): 公開の in 引数は、呼び元が途中で書き換えうるので、鍵・評価・格納の判定で読み直さない (g・h は参照を 1 度だけ取り、電圧は uCtx.KV を使う)
-        Beam bg = g, bh = h;
-        if (!cache || researchScale != null && annular) // キャッシュを読み書きしない。鍵も作らない (鍵の範囲 ±2²⁰ の検査で止めない)
-            return EvaluateU(uCtx.KV, bg, bh, inner, outer, nTheta, nPhi, uCtx, researchScale);
-        var bucket = uDictionary.Get(uCtx);
-        (Complex Real, Complex Imag) U;
-        if (!annular)
-        {
-            var key = new UKey(compose(bg.Index), bh is null ? NoHKey : compose(bh.Index));
-            if (bucket.Map.TryGetValue(key, out U)) return U;
-            U = EvaluateU(uCtx.KV, bg, bh, inner, outer, nTheta, nPhi, uCtx, researchScale);
-            if (uCtx.KV > 0) bucket.Map.TryAdd(key, U);
-        }
-        else if (bh is null) // 環状は、実際のベクトル (検出器の軸に対する向き) も鍵に入れる
-        {
-            var key = new ULocalVecKey(compose(bg.Index), bg.Vec.X, bg.Vec.Y, bg.Vec.Z);
-            var map = bucket.LocalVecMap;
-            if (map.TryGetValue(key, out U)) return U;
-            U = EvaluateU(uCtx.KV, bg, null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-            if (uCtx.KV > 0) map.TryAdd(key, U);
-        }
-        else
-        {
-            var key = new UVecKey(compose(bg.Index), compose(bh.Index), bg.Vec.X, bg.Vec.Y, bg.Vec.Z, bh.Vec.X, bh.Vec.Y, bh.Vec.Z);
-            var map = bucket.PairVecMap;
-            if (map.TryGetValue(key, out U)) return U;
-            U = EvaluateU(uCtx.KV, bg, bh, inner, outer, nTheta, nPhi, uCtx, researchScale);
-            if (uCtx.KV > 0) map.TryAdd(key, U);
-        }
-        return U;
-    }
+        => GetUCore(kV, g, h, inner, outer, nTheta, nPhi, cache, fixedOrientation: false);
 
-    /// <summary>getU の評価の本体 (キャッシュを読み書きしない)。条件 uCtx・倍率は呼び出し側が入口で 1 度だけ読んだものを使う。
-    /// 261130Cl 変更 (codex2 第 24 回): 旧 GetUIn (入れ物で引く・格納するところまで持つ) から、引く・格納するところを入口へ移した。当たりの経路をこの関数の外に置くため、インライン化しない</summary>
-    // private (Complex Real, Complex Imag) GetUIn(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi,
-    //     UContext uCtx, Func<int, double, double> researchScale, UCache.Bucket bucket, bool indexKeyOnly) // 261130Cl 変更前
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private (Complex Real, Complex Imag) EvaluateU(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi,
-        in UContext uCtx, Func<int, double, double> researchScale)
+    /// <summary>getU (Beam 版) の本体 (261201Cl: 公開の入口から分けた)。<paramref name="fixedOrientation"/> = true は、このキャッシュの寿命の間 (Clear まで)、同じ HKL が同じ行列
+    /// (BaseRotation × MatrixInverseTransposed) から得た同じ格子ベクトルを表すと分かっている呼び出しだけが渡す (EBSD の従来の軸の後方源・非局所吸収、STEM の局所 TDS)。
+    /// そのときだけ、環状でも HKL の鍵で引く。引数は値で受ける (公開の入口の in のままだと、評価の途中で呼び元の変数が替わったとき、鍵と値の条件が食い違いうる。codex2 第 29 回)</summary>
+    private (Complex Real, Complex Imag) GetUCore(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi, bool cache, bool fixedOrientation)
     {
-        EvaluateUHookForTest?.Invoke(); // 261130Cl 追加 (試験専用)
         //var key1 = compose(g.Index); // 261126Cl 変更前 (2 行。下の bucket の後へ)
         //var key2 = h is null ? int.MaxValue : compose(h.Index);
         // 261118Cl 追加 (codex2 第 2 回の単位 3): 鍵に電圧・積分角度・求積点数・模型を入れる (条件 UContext ごとの入れ物 + index の組)。研究用の元素ごとの倍率が掛かる annular は値の同一性を保証できないので迂回する
         // 261118Cl (codex2 第 3 回): 模型 (弾性のイオン・吸収) は uCtx を作るときに 1 度だけ読み、下の評価はすべて uCtx の値を使う (評価の途中で設定が変わっても、鍵と値の模型が食い違わない)。
         //   研究用の倍率も 1 度だけ読み、判定と呼び出しで同じ参照を使う。入れ物は入口で 1 度だけ取り、探すところから格納までそれを使う
         //   (途中で Clear されたら、値は捨てられる古い世代へ入り、新しい世代には入らない)
-        // var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // 261129Cl 変更前 (4 行。入口の getU が取って渡す)
-        // var researchScale = BackscatterSourceScaleForResearch;
-        // bool annular = !double.IsNaN(inner * outer);
-        // var bucket = cache && !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null;
-        bool annular = !double.IsNaN(inner * outer); // 261129Cl
+        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi);
+        var researchScale = BackscatterSourceScaleForResearch;
+        bool annular = !double.IsNaN(inner * outer);
+        // var bucket = cache && !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null; // 261201Cl 変更前
+        var bucket = cache && (!annular || fixedOrientation && researchScale == null) ? uDictionary.Get(uCtx) : null; // 261201Cl 変更: 環状は、向きが固定の走行の内部の呼び出しだけがキャッシュを使う
         // 261126Cl 変更 (codex2 の査読 k1): 鍵はキャッシュを使う時だけ作る (cache:false などの直接の評価を、鍵の範囲 (±2²⁰) の検査で止めない)
-        // 261130Cl 変更 (codex2 第 24 回): 鍵・引く・格納は入口 (公開の getU・GetUStemIndexKey) へ移した
-        // var ukey = bucket == null ? default : new UKey(compose(g.Index), h is null ? NoHKey : compose(h.Index));
-        // 261129Cl 追加 (codex2 第 13 回の A): 環状は実際のベクトルも鍵に入れ、別の表 (VecMap) で引く。以前は HKL だけで、同じインスタンスで向きの違う同じ HKL に古い値を返した
-        // bool vecKey = bucket != null && annular; // 261129Cl 変更前 (同じ日)
-        // bool vecKey = bucket != null && annular && !indexKeyOnly; // 261129Cl 変更: STEM の高速経路は HKL の Map // 261130Cl 変更前
-        // var vkey = vecKey ? new UVecKey(ukey.Key1, ukey.Key2, g.Vec.X, g.Vec.Y, g.Vec.Z, h?.Vec.X ?? 0, h?.Vec.Y ?? 0, h?.Vec.Z ?? 0) : default;
+        var ukey = bucket == null ? default : new UKey(compose(g.Index), h is null ? NoHKey : compose(h.Index));
         // if (!uDictionary.TryGetValue((key1, key2), out (Complex real, Complex imag) U)) // 261109Cl 変更前: cache:false でも読み出しはしていた (鍵に電圧・積分角度が無いので、前の電圧や後方散乱の値を拾いうる)
         (Complex real, Complex imag) U = default;
         // if (!cache || !uDictionary.TryGetValue((key1, key2), out U)) // 261109Cl 変更 (codex2 第18回): cache:false は読み書きとも迂回 // 261118Cl 変更前
         //if (bucket == null || !bucket.Map.TryGetValue((key1, key2), out U)) // 261118Cl 変更: 完全な鍵 (入口で得た入れ物) // 261126Cl 変更前
-        // if (bucket == null || !bucket.Map.TryGetValue(ukey, out U)) // 261126Cl // 261129Cl 変更前
-        // if (bucket == null || !(vecKey ? bucket.VecMap.TryGetValue(vkey, out U) : bucket.Map.TryGetValue(ukey, out U))) // 261129Cl 変更: 環状は VecMap // 261130Cl 変更前
+        if (bucket == null || !bucket.Map.TryGetValue(ukey, out U)) // 261126Cl
         {
+            EvaluateUHookForTest?.Invoke(); // 261201Cl 追加 (試験専用)
             var index = h is null ? g.Index : g.Index.Minus(h.Index);// (g.H - h.H, g.K - h.K, g.L - h.L) ;
 
             var s2 = h is null ? g.Vec.Length2 / 4 : (g.Vec - h.Vec).Length2 / 4;
@@ -5623,11 +5577,8 @@ public partial class BetheMethod
             // if (kV > 0) // 261108Cl 変更前
             // if (kV > 0 && cache) // 261118Cl 変更前
             //     uDictionary.TryAdd((key1, key2), U);
-            // if (kV > 0 && bucket != null) // 261118Cl 変更: 完全な鍵で格納 (入口で得た入れ物へ) // 261130Cl 変更前 (5 行。格納は入口へ)
-            // {
-            //     // bucket.Map.TryAdd(ukey, U); // 261126Cl (key1, key2) → ukey // 261129Cl 変更前
-            //     if (vecKey) bucket.VecMap.TryAdd(vkey, U); else bucket.Map.TryAdd(ukey, U); // 261129Cl 変更: 環状は VecMap
-            // }
+            if (kV > 0 && bucket != null) // 261118Cl 変更: 完全な鍵で格納 (入口で得た入れ物へ)
+                bucket.Map.TryAdd(ukey, U); // 261126Cl (key1, key2) → ukey
         }
         return U;
     }
@@ -5708,81 +5659,35 @@ public partial class BetheMethod
     /// 260602Cl 追加: STEM 非弾性 U 行列向け。combined index と元の3つの逆格子ベクトル
     /// (vq=qList[q], vi=Beams[i], vj=Beams[j]) を受け取り、局所 annular ポテンシャル U'(q+g_i-g_j) を返す。
     /// 旧実装は getU(kV, qList[q] + Beams[i] - Beams[j], null, inner, outer) で要素ごとに Beam を
-    /// 2個ヒープ割り当てしていた (O(qList×bLen²) の GC 圧)。本 overload は cache hit 時に Beam を割り当てずに
-    /// 即返却し、miss 時のみ Beam を1度だけ生成する。
-    /// 261130Cl 変更 (codex2 第 15 回の低): 環状では合成ベクトル vq + vi − vj の成分を当たりの前にも計算する (鍵に使う)。値は直接評価と
-    /// 判定の線の内側で一致する (ビット一致は保証しない。旧: 「cache hit 時に vec 計算もせず」「キー計算は旧実装と同一なので結果は厳密に不変」)。
+    /// 2個ヒープ割り当てしていた (O(qList×bLen²) の GC 圧)。本 overload は cache hit 時に vec 計算もせず
+    /// 即返却し、miss 時のみ vec = vq + vi - vj と Beam を1度だけ生成する。
+    /// キー計算 (compose) は旧実装と同一なので結果は厳密に不変。
+    /// 261201Cl 変更 (⑧ A): 上の「cache hit 時に即返却」「結果は厳密に不変」は、全立体角 (inner・outer が NaN) と STEM の fillUq (private の GetUStemIndexKey) だけの話。
+    /// 環状の公開の呼び出しは、キャッシュせず、合成したベクトル vq + vi − vj をその場で毎回評価する (Beam 版の公開の入口と同じ。cache: true でも環状は毎回評価する)
     /// </summary>
-    // 261129Cl 変更 (codex2 第 13・14 回の A): 公開の署名は旧のまま (引数を足すと、旧版にコンパイルした呼び出し元が DLL の差し替えで MissingMethodException になりうる)。
-    //  実際のベクトルを鍵にする (261130Cl: LocalVecMap・PairVecMap。旧 VecMap)。以前は合成 HKL だけで引き、同じインスタンスで向きの違う同じ HKL に古い値を返した。STEM の HKL の高速経路は private の GetUStemIndexKey
     public (Complex Real, Complex Imag) getU(in double kV, in (int h, int k, int l) index,
         in Vector3DBase vq, in Vector3DBase vi, in Vector3DBase vj,
         double inner, double outer, int nTheta = 60, int nPhi = 20)
     {
-        // 成分は従来と同じ順 (vq + vi) − vj で 1 度だけ計算し、検索と積分の両方に使う。条件・倍率・入れ物は入口で 1 度だけ取る
-        double gx = vq.X + vi.X - vj.X, gy = vq.Y + vi.Y - vj.Y, gz = vq.Z + vi.Z - vj.Z;
-        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi);
-        var researchScale = BackscatterSourceScaleForResearch;
-        bool annular = !double.IsNaN(inner * outer);
-        // var bucket = !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null; // 261130Cl 変更前 (5 行)
-        // // 当たるときはスカラーと値型の鍵だけで返す (Beam・Vector3DBase を作らない)
-        // if (bucket != null && annular && bucket.VecMap.TryGetValue(new UVecKey(compose(index), NoHKey, gx, gy, gz, 0, 0, 0), out var hit))
-        //     return hit;
-        // return GetUIn(kV, new Beam(index, new Vector3DBase(gx, gy, gz)), null, inner, outer, nTheta, nPhi, uCtx, researchScale, bucket, indexKeyOnly: false);
-        // 261130Cl 変更 (codex2 第 24 回): 当たるときはスカラーと値型の鍵 (32 バイト) だけで返す (Beam・Vector3DBase を作らない)。外れたら同じ入れ物・同じ鍵で格納する
-        // 261130Cl (codex2 第 25 回): index も 1 度だけ読む (鍵とミス時の Beam に同じ値)
-        var idx = index;
-        if (researchScale != null && annular)
-            return EvaluateU(uCtx.KV, new Beam(idx, new Vector3DBase(gx, gy, gz)), null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-        var bucket = uDictionary.Get(uCtx);
-        (Complex Real, Complex Imag) U;
-        if (annular)
-        {
-            var key = new ULocalVecKey(compose(idx), gx, gy, gz);
-            var map = bucket.LocalVecMap;
-            if (map.TryGetValue(key, out U)) return U;
-            U = EvaluateU(uCtx.KV, new Beam(idx, new Vector3DBase(gx, gy, gz)), null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-            if (uCtx.KV > 0) map.TryAdd(key, U);
-        }
-        else
-        {
-            var key = new UKey(compose(idx), NoHKey);
-            if (bucket.Map.TryGetValue(key, out U)) return U;
-            U = EvaluateU(uCtx.KV, new Beam(idx, new Vector3DBase(gx, gy, gz)), null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-            if (uCtx.KV > 0) bucket.Map.TryAdd(key, U);
-        }
-        return U;
-        // 261129Cl 変更前 (旧の本体):
         //var key1 = compose(index); // 261126Cl 変更前 (3 行。鍵は下の条件の右辺で作る = 研究用の倍率で迂回する時は作らない)
         //const int key2 = int.MaxValue; // h = null に相当するキー
         // if (uDictionary.TryGetValue((key1, key2), out (Complex real, Complex imag) U)) // 261118Cl 変更前: 角度範囲を区別せず、同じ index の全立体角の値を返しえた (A1 と同じ型)
         //if (BackscatterSourceScaleForResearch == null && uDictionary.Get(UContextOf(kV, inner, outer, nTheta, nPhi)).Map.TryGetValue((key1, key2), out (Complex real, Complex imag) U)) // 261118Cl 変更: 角度範囲・求積点数まで含む鍵 // 261126Cl 変更前
-        // if (BackscatterSourceScaleForResearch == null && uDictionary.Get(UContextOf(kV, inner, outer, nTheta, nPhi)).Map.TryGetValue(new UKey(compose(index), NoHKey), out (Complex real, Complex imag) U)) // 261126Cl
-        // return U; // cache hit → vec 計算・割り当てゼロ
+        // if (BackscatterSourceScaleForResearch == null && uDictionary.Get(UContextOf(kV, inner, outer, nTheta, nPhi)).Map.TryGetValue(new UKey(compose(index), NoHKey), out (Complex real, Complex imag) U)) // 261126Cl // 261201Cl 変更前 (3 行。STEM の高速経路へ移した)
+        //     return U; // cache hit → vec 計算・割り当てゼロ
         // return getU(kV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi); // miss 時のみ vec/Beam を生成
+        if (!double.IsNaN(inner * outer)) // 261201Cl 変更 (⑧ A): 環状はキャッシュせず、その場のベクトルで評価する
+            return getU(kV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi);
+        return GetUStemIndexKey(kV, index, vq, vi, vj, inner, outer, nTheta, nPhi); // 全立体角: 値は向きに依らないので、HKL だけで引く
     }
 
-    /// <summary>261129Cl 追加 (codex2 第 13・14 回の A): STEM の fillUq だけが使う高速経路 (private)。RunSTEM の専用の個体の中で、その回の
-    /// M = BaseRotation × MatrixInverseTransposed が固定なので、合成 HKL だけで <see cref="UCache.Bucket.Map"/> を引いてよい (当たれば割り当てなし)。
-    /// 条件・倍率・入れ物は入口で 1 度だけ取り、ミスのときは同じ入れ物で評価・格納する。値は従来と同じ vq + vi − vj で計算する</summary>
+    /// <summary>261201Cl 追加 (⑧ A): STEM の fillUq の高速経路 (旧の公開の三ベクトル版の本体)。RunSTEM の専用の個体の中で結晶の向きが固定なので、合成 HKL だけで引く。
+    /// 当たれば割り当てゼロ、外れたときだけ vec = vq + vi − vj と Beam を作る</summary>
     private (Complex Real, Complex Imag) GetUStemIndexKey(double kV, (int h, int k, int l) index, Vector3DBase vq, Vector3DBase vi, Vector3DBase vj, double inner, double outer, int nTheta = 60, int nPhi = 20)
     {
-        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi);
-        var researchScale = BackscatterSourceScaleForResearch;
-        bool annular = !double.IsNaN(inner * outer);
-        // var bucket = !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null; // 261130Cl 変更前 (4 行)
-        // if (bucket != null && bucket.Map.TryGetValue(new UKey(compose(index), NoHKey), out var hit))
-        //     return hit;
-        // return GetUIn(kV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi, uCtx, researchScale, bucket, indexKeyOnly: true);
-        // 261130Cl 変更 (codex2 第 24 回): 外れたときに引き直さない。同じ入れ物・同じ鍵で格納する
-        if (researchScale != null && annular)
-            return EvaluateU(uCtx.KV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-        var map = uDictionary.Get(uCtx).Map;
-        var key = new UKey(compose(index), NoHKey);
-        if (map.TryGetValue(key, out var U)) return U;
-        U = EvaluateU(uCtx.KV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi, uCtx, researchScale);
-        if (uCtx.KV > 0) map.TryAdd(key, U);
-        return U;
+        if (BackscatterSourceScaleForResearch == null && uDictionary.Get(UContextOf(kV, inner, outer, nTheta, nPhi)).Map.TryGetValue(new UKey(compose(index), NoHKey), out (Complex real, Complex imag) U))
+            return U;
+        return GetUCore(kV, new Beam(index, vq + vi - vj), null, inner, outer, nTheta, nPhi, cache: true, fixedOrientation: true);
     }
 
     //private readonly ConcurrentDictionary<(int Key1, int Key2), (Complex Real, Complex Imag)> uDictionary = []; // 261105Cl 変更前
@@ -5827,23 +5732,6 @@ public partial class BetheMethod
             //public readonly ConcurrentDictionary<(int Key1, int Key2), (Complex Real, Complex Imag)> Map = new(); // 261126Cl 変更前
             //public readonly ConcurrentDictionary<(int Key1, int Key2), (Complex Real, Complex Imag)> Map = new(); // 261126Cl 変更前
             public readonly ConcurrentDictionary<UKey, (Complex Real, Complex Imag)> Map = new(); // 261126Cl 変更: 64 bit の鍵 2 つ (軽い hash の専用の型)
-            /// <summary>261129Cl 追加 (codex2 第 13 回の A): 公開の入口の環状 (検出器の角度範囲) の値。環状の積分は同じ合成 HKL でも実際のベクトル
-            /// (検出器の軸に対する向き) で変わるので、鍵に合成 HKL とベクトルの成分 (非局所は 2 本) の値 (double.Equals で比べる。261130Cl 変更: 旧「ビット値」) を入れる。HKL だけの <see cref="Map"/> とは混ぜない
-            /// (STEM の fillUq の高速経路は、RunSTEM の専用の個体の中で M が固定なので、従来どおり Map を HKL で引く)</summary>
-            // public readonly ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> VecMap = new(); // 261129Cl 変更前 (同じ日): 入れ物ごとに作ると STEM の 1 回で割り当てが約 0.2 MB 増えた (BDN)
-            // 261129Cl 変更: 最初に使うときに作る (環状の公開の入口を使わない計算では作らない)
-            // private ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> vecMap; // 261130Cl 変更前 (3 行。局所と非局所を 1 つの 64 バイトの鍵で引いていた)
-            // public ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> VecMap
-            //     => Volatile.Read(ref vecMap) ?? Interlocked.CompareExchange(ref vecMap, new(), null) ?? vecMap;
-            // 261130Cl 変更 (codex2 第 24 回): 局所 (h = null、三ベクトル版と Beam 版で共有) は 32 バイトの鍵、非局所 (h あり) は 64 バイトの鍵の別の表。使う方だけ、最初に使うときに作る
-            private ConcurrentDictionary<ULocalVecKey, (Complex Real, Complex Imag)> localVecMap;
-            private ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> pairVecMap;
-            /// <summary>261130Cl 追加: 局所の環状の値 (合成 HKL + 実際のベクトル)</summary>
-            public ConcurrentDictionary<ULocalVecKey, (Complex Real, Complex Imag)> LocalVecMap
-                => Volatile.Read(ref localVecMap) ?? Interlocked.CompareExchange(ref localVecMap, new(), null) ?? localVecMap;
-            /// <summary>261130Cl 追加: 非局所の環状の値 (HKL の対 + 実際のベクトルの対)</summary>
-            public ConcurrentDictionary<UVecKey, (Complex Real, Complex Imag)> PairVecMap
-                => Volatile.Read(ref pairVecMap) ?? Interlocked.CompareExchange(ref pairVecMap, new(), null) ?? pairVecMap;
         }
         private sealed class Generation
         {
@@ -5998,7 +5886,8 @@ public partial class BetheMethod
                 // getU(kV, g, h, inner, outer) は h != null のとき非局所形式で虚部を計算:
                 //   実部: f_e(|g-h|²/4) × 位相因子  → 局所形式と同一
                 //   虚部: ∫∫ f(k-g)f(k-h)(1-exp(-2M...)) sinθ dθdφ → g,h の両方に依存
-                var (Real, Imag) = getU(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter);
+                // var (Real, Imag) = getU(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter); // 261201Cl 変更前
+                var (Real, Imag) = GetUCore(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter, 60, 20, cache: true, fixedOrientation: true); // 261201Cl 変更 (⑧ A): 呼び出し側 (EBSD の非局所吸収) は BaseRotation を固定して解くので、HKL の対の鍵で引く
                 potentialMatrix[row + col * dim] = row == col ? ImaginaryOne * Imag : Real + ImaginaryOne * Imag;
             }
     }
@@ -6149,33 +6038,6 @@ public partial class BetheMethod
     static long compose((int h, int k, int l) index) => compose(index.h, index.k, index.l);
     static (int h, int k, int l) decompose(long key) => ((int)(key >> 42) - KeyBias, (int)((key >> 21) & KeyMask) - KeyBias, (int)(key & KeyMask) - KeyBias);
 
-    /// <summary>261129Cl 追加 (codex2 第 13 回の A): 環状の値の鍵。合成 HKL (K1・K2、h が無ければ <see cref="NoHKey"/>) と、実際に積分するベクトル g・h の成分 (h が無ければ 0)。
-    /// 成分は double.Equals による値で比べる (+0 と −0、NaN どうしは等しい。有限の物理の入力について丸めない鍵)</summary>
-    // internal readonly record struct UVecKey(long K1, long K2, double Gx, double Gy, double Gz, double Hx, double Hy, double Hz); // 261130Cl 変更前 (record struct の既定の等値・hash。局所の鍵にも使っていた)
-    // 261130Cl 変更 (codex2 第 24 回): 非局所の対の鍵。等値の意味は同じ (double.Equals。double.GetHashCode は ±0 と NaN をそろえる) で、等値と hash を直接書く
-    internal readonly struct UVecKey(long k1, long k2, double gx, double gy, double gz, double hx, double hy, double hz) : IEquatable<UVecKey>
-    {
-        public readonly long K1 = k1, K2 = k2;
-        public readonly double Gx = gx, Gy = gy, Gz = gz, Hx = hx, Hy = hy, Hz = hz;
-        public bool Equals(UVecKey o) => K1 == o.K1 && K2 == o.K2 && Gx.Equals(o.Gx) && Gy.Equals(o.Gy) && Gz.Equals(o.Gz) && Hx.Equals(o.Hx) && Hy.Equals(o.Hy) && Hz.Equals(o.Hz);
-        public override bool Equals(object obj) => obj is UVecKey o && Equals(o);
-        public override int GetHashCode() => unchecked((int)UKey.Mix(UKey.Mix(UKey.Mix(UKey.Mix(UKey.Mix((ulong)K1) ^ (ulong)K2)
-            ^ ULocalVecKey.Pack(Gx, Gy)) ^ ULocalVecKey.Pack(Gz, Hx)) ^ ULocalVecKey.Pack(Hy, Hz)));
-    }
-
-    /// <summary>261130Cl 追加 (codex2 第 24 回): 局所の環状の値の鍵 (合成 HKL + 実際に積分するベクトル、32 バイト)。等値は double.Equals (+0 と −0、NaN どうしは等しい。丸めない)</summary>
-    internal readonly struct ULocalVecKey(long k1, double gx, double gy, double gz) : IEquatable<ULocalVecKey>
-    {
-        public readonly long K1 = k1;
-        public readonly double Gx = gx, Gy = gy, Gz = gz;
-        public bool Equals(ULocalVecKey o) => K1 == o.K1 && Gx.Equals(o.Gx) && Gy.Equals(o.Gy) && Gz.Equals(o.Gz);
-        public override bool Equals(object obj) => obj is ULocalVecKey o && Equals(o);
-        public override int GetHashCode() => unchecked((int)UKey.Mix(UKey.Mix(UKey.Mix((ulong)K1) ^ Pack(Gx, Gy)) ^ (uint)Gz.GetHashCode()));
-        /// <summary>2 つの成分の hash (double.GetHashCode は ±0 と NaN をそろえる) を 64 bit に詰める</summary>
-        internal static ulong Pack(double x, double y) => unchecked((uint)x.GetHashCode() | (ulong)(uint)y.GetHashCode() << 32);
-    }
-
-    // 261130Cl 変更 (codex2 第 15 回の低): 下の summary は UVecKey の前にあったので UKey の直前へ移した
     /// <summary>261126Cl 追加: getU のキャッシュの鍵 (g の鍵, h の鍵 または <see cref="NoHKey"/>)。ValueTuple&lt;long, long&gt; は既定の比較器と
     /// HashCode.Combine を通るので、旧の (int, int) より読み出しが約 15 % 遅かった (BDN の UCacheKeyBenchmark)。等値と hash を直接書く</summary>
     internal readonly struct UKey(long key1, long key2) : IEquatable<UKey>
@@ -6187,8 +6049,7 @@ public partial class BetheMethod
         // 261126Cl: 2 つの鍵を splitmix64 で混ぜる。Key1 を先に混ぜてから Key2 と合わせ、もう一度混ぜる (Key1 の掛け算と xor だけを先にすると、
         //  長い a 軸の偶数反射 (H だけが変わる) で下位のビットが固定され、約 105 万組が 80 万種に偏った。codex2 の査読 k3)
         public override int GetHashCode() => unchecked((int)Mix(Mix((ulong)Key1) ^ (ulong)Key2)); // 261126Cl: キャストも unchecked の中 (/checked+ でビルドしても NoHKey = −1 で例外にしない。codex2 の査読 k4)
-        // static ulong Mix(ulong x) // 261130Cl 変更前
-        internal static ulong Mix(ulong x) // 261130Cl 変更: ULocalVecKey・UVecKey の hash にも使う
+        static ulong Mix(ulong x)
         {
             unchecked
             {

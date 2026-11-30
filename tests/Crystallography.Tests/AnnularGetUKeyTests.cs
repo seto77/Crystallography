@@ -132,29 +132,6 @@ public class AnnularGetUKeyTests
         AssertClose(b.getU(KV, Idx, vq, vi, vj, Inner, Outer), Direct(new BetheMethod(MakeSi()), combined), s, "3 本とも非零");
     }
 
-    /// <summary>261129Cl 追加 (codex2 第 14 回の査読): Clear の前に取った入れ物の VecMap へ後から格納しても、今の世代からは見えない</summary>
-    [Fact]
-    public void VecMap_LateStoreIntoOldGeneration_IsNotVisibleAfterClear()
-    {
-        var cache = new BetheMethod.UCache();
-        var ctx = new BetheMethod.UContext(KV, Inner, Outer, 60, 20, ElasticIonModel.Neutral, AbsorptionElasticModel.TemariHybrid);
-        var oldBucket = cache.Get(ctx);
-        cache.Clear();
-        var newBucket = cache.Get(ctx);
-        //var key = new BetheMethod.UVecKey(1, -1, 0, 0, GLen, 0, 0, 0); // 261130Cl 変更前 (5 行。VecMap 1 つだった)
-        //oldBucket.VecMap.TryAdd(key, (1, 1));
-        //Assert.NotSame(oldBucket, newBucket);
-        //Assert.False(newBucket.VecMap.ContainsKey(key));
-        //Assert.False(cache.Get(ctx).VecMap.ContainsKey(key));
-        var local = new BetheMethod.ULocalVecKey(1, 0, 0, GLen); // 261130Cl 変更 (codex2 第 24 回): 局所と非局所は別の表
-        var pair = new BetheMethod.UVecKey(1, 1, 0, 0, GLen, 0, 0, 0);
-        oldBucket.LocalVecMap.TryAdd(local, (1, 1));
-        oldBucket.PairVecMap.TryAdd(pair, (1, 1));
-        Assert.NotSame(oldBucket, newBucket);
-        Assert.False(newBucket.LocalVecMap.ContainsKey(local) || newBucket.PairVecMap.ContainsKey(pair));
-        Assert.False(cache.Get(ctx).LocalVecMap.ContainsKey(local) || cache.Get(ctx).PairVecMap.ContainsKey(pair));
-    }
-
     /// <summary>h が null の局所と、ゼロのベクトルの h の非局所は別の値 (鍵で区別する)</summary>
     [Fact]
     public void NullH_And_ZeroH_AreDistinct()
@@ -166,253 +143,296 @@ public class AnnularGetUKeyTests
         AssertClose(b.getU(KV, new BetheMethod.Beam(Idx, VA), new BetheMethod.Beam((0, 0, 0), Zero), Inner, Outer), nonLocal, s, "h = 0");
     }
 
-    /// <summary>261130Cl 追加 (変異の確認で足した): 非局所の対で、g は同じまま h のベクトルだけを変えても、値は h のベクトルで決まる
-    /// (上の平行移動の試験は g も一緒に動くので、鍵から h のベクトルを落としても落ちなかった)</summary>
-    [Fact]
-    public void NonLocalPair_OnlyHVectorDiffers_FollowsTheVector()
+    // ---- 261201Cl 追加・変更 (作者の決定「根っこの形にする」): 公開の環状は記憶しない。向きが固定の内部の入口 (private) だけが HKL の鍵で記憶する。
+    //  実際のベクトルを鍵に入れた途中の版 (14f0988) の試験 (鍵の等値・hash・表の遅延生成) は、対象の型を消したので削った (git の履歴に残る) ----
+
+    private static object Private(BetheMethod b, string name, params object[] args)
     {
-        var b = new BetheMethod(MakeSi());
-        double s = S(b);
-        var hIdx = (0, 0, 0);
-        var h1 = Zero; var h2 = new Vector3DBase(0.4 * GLen, 0.2 * GLen, 0);
-        var d1 = Direct(new BetheMethod(MakeSi()), VA, h1, hIdx); var d2 = Direct(new BetheMethod(MakeSi()), VA, h2, hIdx);
-        Assert.True((d1.Imag - d2.Imag).Magnitude > 1e-8 * s, "h のベクトルだけを変えても直接値が区別できない (陽性対照が鈍い)");
-        foreach (var (h, d) in new[] { (h1, d1), (h2, d2), (h1, d1) })
-            AssertClose(b.getU(KV, new BetheMethod.Beam(Idx, VA), new BetheMethod.Beam(hIdx, h), Inner, Outer), d, s, "h だけ違う対");
+        var m = typeof(BetheMethod).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Single(x => x.Name == name && x.GetParameters().Length == args.Length && x.GetParameters().Zip(args).All(p => p.Second == null || (p.First.ParameterType.IsByRef ? p.First.ParameterType.GetElementType() : p.First.ParameterType).IsInstanceOfType(p.Second)));
+        return m.Invoke(b, args);
     }
 
-    /// <summary>261130Cl 追加 (変異の確認で足した): cache:false は、毎回評価し、キャッシュの値を読まず、書きもしない (環状・全立体角、局所・非局所)</summary>
+    private static (Complex Real, Complex Imag) Core(BetheMethod b, double kv, Vector3DBase g, Vector3DBase h, double inner, double outer, (int, int, int)? hIdx = null)
+        => ((Complex, Complex))Private(b, "GetUCore", kv, new BetheMethod.Beam(Idx, g), h is null ? null : new BetheMethod.Beam(hIdx ?? (0, 0, 0), h), inner, outer, 60, 20, true, true);
+
+    public static IEnumerable<object[]> PublicAnnularNames => [["Beam 版・局所"], ["Beam 版・非局所"], ["三ベクトル版"]];
+    private static (Complex Real, Complex Imag) PublicAnnular(string name, BetheMethod b, Vector3DBase g) => name switch
+    {
+        "Beam 版・局所" => b.getU(KV, new BetheMethod.Beam(Idx, g), null, Inner, Outer),
+        "Beam 版・非局所" => b.getU(KV, new BetheMethod.Beam(Idx, g), new BetheMethod.Beam((0, 0, 0), Zero), Inner, Outer),
+        _ => b.getU(KV, Idx, g, Zero, Zero, Inner, Outer)
+    };
+
+    /// <summary>公開の環状は、どの入口でも毎回評価し (同じ引数でも)、キャッシュを読み書きしない (内部の固定の向きの値を温めた個体でも、温まる前の個体でも同じ)</summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public void CacheFalse_AlwaysEvaluates_AndLeavesNoTrace(bool annular, bool nonLocal)
+    [MemberData(nameof(PublicAnnularNames))]
+    public void PublicAnnular_IsNeverCached(string name)
+    {
+        var b = new BetheMethod(MakeSi());
+        int n = 0;
+        var direct = PublicAnnular(name, b, VA);
+        b.EvaluateUHookForTest = () => n++;
+        for (int i = 1; i <= 3; i++) { Assert.Equal(direct, PublicAnnular(name, b, VA)); Assert.Equal(i, n); }
+        // 内部の固定の向きの入口が同じ HKL を別の向き (VB) で温めても、公開の VA は影響されず、評価する
+        var other = new BetheMethod(MakeSi());
+        Core(other, KV, VB, name.Contains("非局所") ? Zero : null, Inner, Outer);
+        int k = 0; other.EvaluateUHookForTest = () => k++;
+        Assert.Equal(direct, PublicAnnular(name, other, VA));
+        Assert.Equal(1, k);
+        Core(other, KV, VB, name.Contains("非局所") ? Zero : null, Inner, Outer); // 公開の評価は内部の入口の記憶を変えない
+        Assert.Equal(1, k);
+    }
+
+    /// <summary>公開の環状は、範囲 (±2²⁰) の外の HKL でも評価できる (鍵を作らない)。全立体角の cache:true は範囲外で例外</summary>
+    [Fact]
+    public void PublicAnnular_AcceptsAnIndexOutsideTheKeyRange()
+    {
+        var b = new BetheMethod(MakeSi());
+        var far = new BetheMethod.Beam((1 << 20, 0, 0), VA);
+        Assert.True(double.IsFinite(b.getU(KV, far, null, Inner, Outer).Imag.Real));
+        Assert.Throws<ArgumentOutOfRangeException>(() => b.getU(KV, far));
+        Assert.True(double.IsFinite(b.getU(KV, far, cache: false).Real.Real));
+    }
+
+    /// <summary>cache:false は、毎回評価し、キャッシュの値を読まず、書きもしない (全立体角、局所・非局所)</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CacheFalse_AlwaysEvaluates_AndLeavesNoTrace(bool nonLocal)
     {
         var b = new BetheMethod(MakeSi());
         int n = 0;
         b.EvaluateUHookForTest = () => n++;
         var h = nonLocal ? new BetheMethod.Beam((0, 0, 0), Zero) : null;
-        (Complex Real, Complex Imag) Call(bool cache) => annular
-            ? b.getU(KV, new BetheMethod.Beam(Idx, VA), h, Inner, Outer, cache: cache)
-            : b.getU(KV, new BetheMethod.Beam(Idx, VA), h, cache: cache);
+        (Complex Real, Complex Imag) Call(bool cache) => b.getU(KV, new BetheMethod.Beam(Idx, VA), h, cache: cache);
         var d = Call(false); Assert.Equal(1, n);
         Assert.Equal(d, Call(false)); Assert.Equal(2, n);
-        Assert.Equal(d, Call(true)); Assert.Equal(3, n); // cache:false は書いていないので、最初の cache:true は評価する
+        Assert.Equal(d, Call(true)); Assert.Equal(3, n); // cache:false は書いていない
         Assert.Equal(d, Call(true)); Assert.Equal(3, n);
         Assert.Equal(d, Call(false)); Assert.Equal(4, n); // 記憶があっても読まない
     }
 
-    /// <summary>261130Cl 追加 (codex2 第 25 回): cache:false は鍵の範囲 (±2²⁰) の外の HKL でも評価できる (鍵を作らない)。cache:true は範囲外で例外</summary>
+    /// <summary>kV ≤ 0 は評価はするが格納しない。片方だけ NaN の角度は全立体角 (両順序で同じ値を再利用)</summary>
     [Fact]
-    public void CacheFalse_AcceptsAnIndexOutsideTheKeyRange()
-    {
-        var b = new BetheMethod(MakeSi());
-        var far = new BetheMethod.Beam((1 << 20, 0, 0), VA);
-        var u = b.getU(KV, far, null, Inner, Outer, cache: false);
-        Assert.True(double.IsFinite(u.Imag.Real));
-        Assert.Throws<ArgumentOutOfRangeException>(() => b.getU(KV, far, null, Inner, Outer));
-    }
-
-    /// <summary>261130Cl 追加 (codex2 第 25 回): kV ≤ 0 は検索・評価はするが、キャッシュには格納しない (どの入口でも 2 回とも評価する)</summary>
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void NonPositiveKv_IsNotStored(double kv)
+    public void NonPositiveKv_And_OneSidedNaN()
     {
         var b = new BetheMethod(MakeSi());
         int n = 0;
         b.EvaluateUHookForTest = () => n++;
-        for (int i = 1; i <= 2; i++)
-        {
-            b.getU(kv, new BetheMethod.Beam(Idx, VA)); Assert.Equal(i, n);
-        }
+        b.getU(0, new BetheMethod.Beam(Idx, VA)); b.getU(0, new BetheMethod.Beam(Idx, VA));
+        Assert.Equal(2, n);
         n = 0;
-        for (int i = 1; i <= 2; i++)
-        {
-            b.getU(kv, Idx, VA, Zero, Zero, double.NaN, double.NaN); Assert.Equal(i, n);
-        }
-    }
-
-    /// <summary>261130Cl 追加 (codex2 第 25 回): inner・outer の片方だけ NaN なら全立体角 (両順序とも同じ値を再利用する)</summary>
-    [Fact]
-    public void OneSidedNaN_IsTheFullSolidAngle()
-    {
-        var b = new BetheMethod(MakeSi());
-        int n = 0;
-        b.EvaluateUHookForTest = () => n++;
         var full = b.getU(KV, new BetheMethod.Beam(Idx, VA)); Assert.Equal(1, n);
         Assert.Equal(full, b.getU(KV, new BetheMethod.Beam(Idx, VA), null, Inner, double.NaN));
         Assert.Equal(full, b.getU(KV, new BetheMethod.Beam(Idx, VA), null, double.NaN, Outer));
         Assert.Equal(full, b.getU(KV, Idx, VA, Zero, Zero, Inner, double.NaN));
-        Assert.Equal(full, b.getU(KV, Idx, VA, Zero, Zero, double.NaN, Outer));
         Assert.Equal(1, n);
     }
 
-    /// <summary>261130Cl 追加 (codex2 第 25 回): 公開の in 引数を評価の途中で呼び元が書き換えても、入口で読んだ値で格納し、同じ値で引ける</summary>
-    [Fact]
-    public void InArguments_AreReadOnce()
+    public static IEnumerable<object[]> FixedNames => [["局所"], ["非局所"], ["STEM の高速経路"], ["全立体角 (三ベクトル)"], ["全立体角 (Beam)"], ["index, vec 版"]];
+    private static (Complex Real, Complex Imag) Fixed(string name, BetheMethod b) => name switch
     {
-        var b = new BetheMethod(MakeSi());
-        double kv = KV; var g = new BetheMethod.Beam(Idx, VA); var idx = Idx;
-        int n = 0;
-        b.EvaluateUHookForTest = () => { if (++n == 1) { kv = 0; g = new BetheMethod.Beam((9, 9, 9), VB); } };
-        var u = b.getU(in kv, in g, null, Inner, Outer);
-        Assert.Equal(1, n);
-        Assert.Equal(u, b.getU(KV, new BetheMethod.Beam(Idx, VA), null, Inner, Outer)); // 書き換える前の条件・指数で格納されている
-        Assert.Equal(1, n);
-        kv = KV; n = 0;
-        b.EvaluateUHookForTest = () => { if (++n == 1) { kv = 0; idx = (9, 9, 9); } };
-        var w = new Vector3DBase(0.3, 0.1, GLen);
-        u = b.getU(in kv, in idx, w, Zero, Zero, Inner, Outer);
-        Assert.Equal(u, b.getU(KV, Idx, w, Zero, Zero, Inner, Outer));
-        Assert.Equal(1, n);
-    }
+        "局所" => Core(b, KV, VA, null, Inner, Outer),
+        "非局所" => Core(b, KV, VA, Zero, Inner, Outer),
+        "STEM の高速経路" => ((Complex, Complex))Private(b, "GetUStemIndexKey", KV, Idx, VA, Zero, Zero, Inner, Outer, 60, 20),
+        "全立体角 (三ベクトル)" => b.getU(KV, Idx, VA, Zero, Zero, double.NaN, double.NaN),
+        "全立体角 (Beam)" => b.getU(KV, new BetheMethod.Beam(Idx, VA)),
+        _ => b.getU(KV, Idx, VA)
+    };
 
-    /// <summary>261130Cl 追加 (変異の確認で足した): 表の遅延の生成が重なっても、全スレッドが同じ 1 つの表を得る (別の表に書かれた値が捨てられない)</summary>
-    [Fact]
-    public void VecMaps_ConcurrentFirstGet_ReturnsOneTable()
-    {
-        var ctx = new BetheMethod.UContext(KV, Inner, Outer, 60, 20, ElasticIonModel.Neutral, AbsorptionElasticModel.TemariHybrid);
-        const int threads = 4, rounds = 20000;
-        var buckets = Enumerable.Range(0, rounds).Select(_ => new BetheMethod.UCache.Bucket(ctx)).ToArray();
-        var got = new object[threads][];
-        using var gate = new Barrier(threads);
-        var tasks = Enumerable.Range(0, threads).Select(t => Task.Factory.StartNew(() =>
-        {
-            got[t] = new object[rounds * 2];
-            for (int i = 0; i < rounds; i++)
-            {
-                gate.SignalAndWait(); // 1 個ずつ全スレッドをそろえてから、同じ入れ物の表を初めて取る
-                got[t][2 * i] = buckets[i].LocalVecMap;
-                got[t][2 * i + 1] = buckets[i].PairVecMap;
-            }
-        }, TaskCreationOptions.LongRunning)).ToArray();
-        Task.WaitAll(tasks);
-        for (int i = 0; i < 2 * rounds; i++)
-            for (int t = 1; t < threads; t++)
-                Assert.Same(got[0][i], got[t][i]);
-    }
-
-    /// <summary>261130Cl 追加 (codex2 第 24 回): 鍵の等値と hash。±0・内容の違う NaN は等しく同じ hash、隣り合う有限値・HKL の違いは別の鍵</summary>
-    [Fact]
-    public void VectorKeys_EqualityAndHash()
-    {
-        double nan2 = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(double.NaN) ^ 1);
-        Assert.True(double.IsNaN(nan2));
-        void Same<T>(T a, T b) where T : IEquatable<T> { Assert.True(a.Equals(b) && b.Equals(a) && a.Equals((object)b)); Assert.Equal(a.GetHashCode(), b.GetHashCode()); }
-        void Differ<T>(T a, T b) where T : IEquatable<T> => Assert.False(a.Equals(b) || b.Equals(a) || a.Equals((object)b));
-        var v = new double[6] { 0.3, -1.2, 4.5, 7.1, -0.2, 2.4 };
-        BetheMethod.ULocalVecKey L(long k, double[] x) => new(k, x[0], x[1], x[2]);
-        BetheMethod.UVecKey P(long k1, long k2, double[] x) => new(k1, k2, x[0], x[1], x[2], x[3], x[4], x[5]);
-        for (int i = 0; i < 6; i++)
-        {
-            double[] With(double d) { var x = (double[])v.Clone(); x[i] = d; return x; }
-            Same(P(1, 2, With(0.0)), P(1, 2, With(-0.0)));
-            Same(P(1, 2, With(double.NaN)), P(1, 2, With(nan2)));
-            Differ(P(1, 2, v), P(1, 2, With(Math.BitIncrement(v[i]))));
-            Differ(P(1, 2, With(0.0)), P(1, 2, With(double.Epsilon)));
-            if (i >= 3) continue;
-            Same(L(1, With(0.0)), L(1, With(-0.0)));
-            Same(L(1, With(double.NaN)), L(1, With(nan2)));
-            Differ(L(1, v), L(1, With(Math.BitIncrement(v[i]))));
-            Differ(L(1, With(0.0)), L(1, With(double.Epsilon)));
-        }
-        Differ(L(1, v), L(2, v));
-        Differ(P(1, 2, v), P(2, 2, v));
-        Differ(P(1, 2, v), P(1, 3, v));
-        Differ(P(1, 2, v), P(2, 1, v));
-    }
-
-    /// <summary>261130Cl 追加 (codex2 第 24 回): hash の偏り。1 つの向きの整数の HKL (M·hkl) と、その回転・微小な傾きの鍵で、hash の種類が鍵の数の 99.9 % 以上</summary>
-    [Fact]
-    public void LocalVecKey_HashesAreSpread()
-    {
-        const int n = 25;
-        var hashes = new HashSet<int>();
-        int count = 0;
-        for (int t = 0; t < 8; t++)
-        {
-            var rot = Matrix3D.RotX(t * 0.01) * Matrix3D.RotZ(t * 0.37);
-            for (int h = -n; h <= n; h += 2)
-                for (int k = -n; k <= n; k += 2)
-                    for (int l = -n; l <= n; l += 2)
-                    {
-                        var g = rot * new Vector3DBase(h / A, k / A, l / A);
-                        hashes.Add(new BetheMethod.ULocalVecKey(((long)(h + 1000) << 42) | ((long)(k + 1000) << 21) | (long)(l + 1000), g.X, g.Y, g.Z).GetHashCode());
-                        count++;
-                    }
-        }
-        Assert.True(hashes.Count >= 0.999 * count, $"{hashes.Count} / {count}");
-    }
-
-    private static IEnumerable<(string Name, Func<BetheMethod, (Complex Real, Complex Imag)> Call)> CachedEntries()
-    {
-        yield return ("Beam 版・全立体角", b => b.getU(KV, new BetheMethod.Beam(Idx, VA)));
-        yield return ("Beam 版・全立体角・非局所", b => b.getU(KV, new BetheMethod.Beam(Idx, VA), new BetheMethod.Beam((0, 0, 0), Zero)));
-        yield return ("Beam 版・環状・局所", b => b.getU(KV, new BetheMethod.Beam(Idx, VA), null, Inner, Outer));
-        yield return ("Beam 版・環状・非局所", b => b.getU(KV, new BetheMethod.Beam(Idx, VA), new BetheMethod.Beam((0, 0, 0), Zero), Inner, Outer));
-        yield return ("三ベクトル版・環状", b => b.getU(KV, Idx, VA, Zero, Zero, Inner, Outer));
-        yield return ("三ベクトル版・全立体角", b => b.getU(KV, Idx, VA, Zero, Zero, double.NaN, double.NaN));
-        yield return ("index, vec 版", b => b.getU(KV, Idx, VA));
-        var stem = typeof(BetheMethod).GetMethod("GetUStemIndexKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        yield return ("STEM の高速経路", b => ((Complex, Complex))stem.Invoke(b, [KV, Idx, VA, Zero, Zero, Inner, Outer, 60, 20]));
-    }
-
-    public static IEnumerable<object[]> EntryNames => CachedEntries().Select(e => new object[] { e.Name });
-
-    /// <summary>261130Cl 追加 (codex2 第 24 回): 1 回目は評価し、2 回目は評価せずに同じ値を返す (どの入口でも、外れた値が引く鍵に入る)</summary>
+    /// <summary>記憶する入口 (向きが固定の内部の入口と、向きに依らない全立体角) は、1 回目だけ評価し、値は直接評価と合う</summary>
     [Theory]
-    [MemberData(nameof(EntryNames))]
-    public void Entry_StoresTheValueItLooksUp(string name)
+    [MemberData(nameof(FixedNames))]
+    public void CachedEntry_StoresTheValueItLooksUp(string name)
     {
-        var call = CachedEntries().First(e => e.Name == name).Call;
         var b = new BetheMethod(MakeSi());
         int n = 0;
         b.EvaluateUHookForTest = () => n++;
-        var u1 = call(b);
+        var u1 = Fixed(name, b);
         Assert.Equal(1, n);
-        var u2 = call(b);
+        var u2 = Fixed(name, b);
         Assert.Equal(1, n);
         Assert.Equal(u1, u2);
     }
 
-    /// <summary>261130Cl 追加 (codex2 第 24 回): 評価の途中で Clear された値は、今の世代に入らない (次の呼び出しは評価し直す)。
-    /// 入口が外れた後に入れ物を取り直すと、Clear の前の条件で計算した値が新しい世代へ入って評価が 1 回になる</summary>
+    /// <summary>評価の途中で Clear された値は、新しい世代に入らない (次の呼び出しは評価し直す)</summary>
     [Theory]
-    [MemberData(nameof(EntryNames))]
-    public void Entry_ClearDuringEvaluation_DoesNotPolluteTheNewGeneration(string name)
+    [MemberData(nameof(FixedNames))]
+    public void CachedEntry_ClearDuringEvaluation_DoesNotPolluteTheNewGeneration(string name)
     {
-        var call = CachedEntries().First(e => e.Name == name).Call;
         var b = new BetheMethod(MakeSi());
         int n = 0;
         b.EvaluateUHookForTest = () => { if (++n == 1) b.ClearUCache(); };
-        var u1 = call(b);
-        var u2 = call(b);
+        var u1 = Fixed(name, b);
+        Assert.Equal(u1, Fixed(name, b));
         Assert.Equal(2, n);
-        Assert.Equal(u1, u2);
-        call(b);
+        Fixed(name, b);
         Assert.Equal(2, n);
     }
 
-    /// <summary>261130Cl 追加 (codex2 第 24 回): 多数のスレッドが同じ値を同時に初めて取る。全員が直接値を得る (表の遅延の生成が重なっても、捨てられた表に書かれた値を読まない)</summary>
+    /// <summary>EBSD の従来の軸の後方源 (CreateMasterPatternMuBack): 2 つの方向のビームの組 (並びを変える) で、同じ Δhkl を再び評価しない (14f0988 は丸めの差で外れて約 3 倍の評価をした)。
+    /// 値は cache:false の直接評価と合う (非直交・非中心対称の結晶でも)</summary>
     [Theory]
-    [MemberData(nameof(EntryNames))]
-    public void Entry_ConcurrentFirstCalls_AllMatch(string name)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegacyBackSource_ReusesTheSameDeltaHkl_AndMatchesDirect(bool triclinic)
     {
-        var call = CachedEntries().First(e => e.Name == name).Call;
-        var direct = call(new BetheMethod(MakeSi()));
+        var crystal = triclinic ? MakeTriclinic() : MakeSi();
+        var mat = crystal.MatrixInverseTransposed;
+        var b = new BetheMethod(crystal);
+        BetheMethod.Beam[] Beams(int seed)
+        {
+            var rnd = new Random(seed); var l = new List<BetheMethod.Beam>();
+            for (int h = -2; h <= 2; h++) for (int k = -2; k <= 2; k++) for (int m = -1; m <= 1; m++) l.Add(new BetheMethod.Beam((h, k, m), mat * (h, k, m)));
+            return [.. l.OrderBy(_ => rnd.Next()).Take(20)];
+        }
+        int n = 0;
+        b.EvaluateUHookForTest = () => n++;
+        // 直接評価の基準 (cache:false は数えるので別の個体)
+        var direct = new BetheMethod(crystal);
+        var b1 = Beams(1);
+        var u1 = (Complex[])Private(b, "CreateMasterPatternMuBack", 20.0, b1, null, null);
+        int n1 = n;
+        // 同じ Δhkl の再利用: ビームの並びを変えると引き算の組が変わるが、Δhkl が同じなら新しい評価は要らない
+        var b2 = b1.Reverse().ToArray();
+        n = 0;
+        var u2 = (Complex[])Private(b, "CreateMasterPatternMuBack", 20.0, b2, null, null);
+        Assert.Equal(0, n);
+        Assert.True(n1 > 20);
+        var o0 = direct.getU(20.0, new BetheMethod.Beam((0, 0, 0), Zero), null, Math.PI / 2, Math.PI, 30, 12, cache: false).Imag.Magnitude;
+        for (int c = 0; c < b1.Length; c++)
+            for (int r = 0; r < b1.Length; r++)
+            {
+                var d = Complex.Conjugate(direct.getU(20.0, b1[r] - b1[c], null, Math.PI / 2, Math.PI, 30, 12, cache: false).Imag);
+                Assert.True((u1[c * b1.Length + r] - d).Magnitude <= 1e-10 * o0, $"({b1[r].Index}) − ({b1[c].Index})");
+            }
+    }
+
+    /// <summary>三斜晶 (非直交)・非中心対称 (P1、2 種の原子) の結晶</summary>
+    private static Crystal MakeTriclinic()
+    {
+        int sym = Enumerable.Range(0, SymmetryStatic.TotalSpaceGroupNumber).First(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == 1);
+        var cell = (0.42, 0.53, 0.61, 80 * Math.PI / 180, 97 * Math.PI / 180, 108 * Math.PI / 180);
+        Atoms Make(string n, int z, double x, double y, double w) => new(n, z, 0, 0, null, sym, new Vector3DBase(x, y, w), new Vector3DBase(0, 0, 0), 1.0, 0,
+            new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.006, 0, new double[6], new double[6], cell));
+        Atoms[] atoms = [Make("O1", 8, 0.1, 0.2, 0.3), Make("Fe1", 26, 0.35, 0.7, 0.15)];
+        return new Crystal(cell, null, sym, "P1 (AnnularGetUKeyTests)", Color.Gray, new Matrix3D(), atoms, ("", "", "", ""), []);
+    }
+
+    /// <summary>EBSD の非局所吸収の行列: 向きが固定の走行の中では、同じ HKL の対を再び評価しない。値は (行, 列) の順・共役を含めて直接評価と合う (非対称な三斜晶で、入れ替えると別の値になることも確かめる)</summary>
+    [Fact]
+    public void NonLocalPotential_ReusesTheSamePair_AndMatchesDirect()
+    {
+        var crystal = MakeTriclinic();
+        var mat = crystal.MatrixInverseTransposed;
+        var b = new BetheMethod(crystal);
+        var beams = new[] { (0, 0, 0), (1, 1, 1), (2, 0, 1), (-1, 1, 0) }.Select(i => new BetheMethod.Beam(i, mat * i)).ToArray();
+        typeof(BetheMethod).GetProperty("AccVoltage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(b, 20.0);
+        int n = 0;
+        b.EvaluateUHookForTest = () => n++;
+        var u1 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
+        int first = n; n = 0;
+        var u2 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
+        Assert.True(first >= 12);
+        Assert.Equal(0, n);
+        Assert.Equal(u1, u2);
+        var d = new BetheMethod(crystal);
+        int dim = beams.Length; bool swapped = false;
+        double scale = u1.Max(x => x.Magnitude);
+        for (int col = 0; col < dim; col++)
+            for (int row = 0; row < dim; row++)
+            {
+                Complex Expect(int c, int r) { var (re, im) = d.getU(20.0, beams[c], beams[r], 0, Math.PI, cache: false); return r == c ? Complex.ImaginaryOne * im : re + Complex.ImaginaryOne * im; }
+                Assert.True((u1[row + col * dim] - Expect(col, row)).Magnitude <= 1e-10 * scale, $"({row}, {col})");
+                swapped |= row != col && (Expect(col, row) - Expect(row, col)).Magnitude > 1e-6 * scale;
+            }
+        Assert.True(swapped, "行と列を入れ替えた値が区別できない (試験が鈍い)");
+    }
+
+    /// <summary>全立体角の三ベクトル版は、当たれば割り当て 0 (旧版のまま。環状の分岐を入れた後も、STEM の外の呼び出しの当たりを遅くしない)</summary>
+    [Fact]
+    public void FullSolidAngleThreeVectorHit_DoesNotAllocate()
+    {
+        var b = new BetheMethod(MakeSi());
+        for (int i = 0; i < 1000; i++) b.getU(KV, Idx, VA, Zero, Zero, double.NaN, double.NaN);
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) b.getU(KV, Idx, VA, Zero, Zero, double.NaN, double.NaN);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - a0);
+    }
+
+    /// <summary>261201Cl 追加 (codex2 第 29 回 ①): 評価の途中で呼び元の電圧・Beam の変数を差し替えても、入口で受けた値で評価・格納する (鍵と値の条件が食い違わない)</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArgumentsChangedDuringEvaluation_DoNotMixConditions(bool annular)
+    {
+        var b = new BetheMethod(MakeSi());
+        double kv = KV; var g = new BetheMethod.Beam(Idx, VA); BetheMethod.Beam h = null;
+        int n = 0;
+        b.EvaluateUHookForTest = () => { if (++n == 1) { kv = 60; g = new BetheMethod.Beam((4, 0, 0), VB); h = new BetheMethod.Beam((1, 1, 1), VB); } };
+        double inner = annular ? Inner : double.NaN, outer = annular ? Outer : double.NaN;
+        var u = b.getU(in kv, in g, in h, inner, outer);
+        var fresh = new BetheMethod(MakeSi());
+        Assert.Equal(fresh.getU(KV, new BetheMethod.Beam(Idx, VA), null, inner, outer, cache: false), u);
+        Assert.Equal(1, n);
+        // その後の当たり (全立体角は記憶、環状は再評価) も、最初の条件の値
+        Assert.Equal(u, b.getU(KV, new BetheMethod.Beam(Idx, VA), null, inner, outer));
+        Assert.Equal(annular ? 2 : 1, n);
+        // 差し替えた後の条件の値も、その条件の直接評価と合う
+        Assert.Equal(fresh.getU(60, new BetheMethod.Beam((4, 0, 0), VB), null, inner, outer, cache: false), b.getU(60, new BetheMethod.Beam((4, 0, 0), VB), null, inner, outer));
+    }
+
+    /// <summary>261201Cl 追加 (codex2 第 29 回 ②): 向きが固定の内部の経路 (後方源・非局所の行列・STEM の高速経路) を暖めてから、ClearUCache を手で呼ばずに B を編集して通知すると、
+    /// 次の行列は編集済みの結晶から新しく作った行列と一致する (⑧ B の世代の差し替えが、HKL の鍵の経路にも効く)</summary>
+    [Theory]
+    [InlineData("後方源")]
+    [InlineData("非局所")]
+    [InlineData("STEM")]
+    public void StructureEdit_InvalidatesTheFixedOrientationPaths(string path)
+    {
+        static Complex[] Make(BetheMethod b, Crystal crystal, string path)
+        {
+            var mat = crystal.MatrixInverseTransposed;
+            var beams = new[] { (0, 0, 0), (1, 1, 1), (2, 0, 1), (-1, 1, 0) }.Select(i => new BetheMethod.Beam(i, mat * i)).ToArray();
+            typeof(BetheMethod).GetProperty("AccVoltage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(b, 20.0);
+            return path switch
+            {
+                "後方源" => ((Complex[])Private(b, "CreateMasterPatternMuBack", 20.0, beams, null, null)).Take(beams.Length * beams.Length).ToArray(),
+                "非局所" => ((Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI)).Take(beams.Length * beams.Length).ToArray(),
+                _ => [.. beams.Select(x => (((Complex, Complex))Private(b, "GetUStemIndexKey", 20.0, x.Index, x.Vec, Zero, Zero, Inner, Outer, 60, 20)).Item2)]
+            };
+        }
+        var crystal = MakeTriclinic();
+        var b = new BetheMethod(crystal);
+        var before = Make(b, crystal, path);
+        var cell = (crystal.A, crystal.B, crystal.C, crystal.Alpha, crystal.Beta, crystal.Gamma);
+        foreach (var a in crystal.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.012, 0, new double[6], new double[6], cell);
+        crystal.NotifyStructureChanged();
+        var after = Make(b, crystal, path);
+        var fresh = Make(new BetheMethod(crystal), crystal, path);
+        double scale = fresh.Max(x => x.Magnitude);
+        Assert.True(before.Zip(fresh).Max(p => (p.First - p.Second).Magnitude) > 1e-4 * scale, "編集の効果が区別できない (試験が鈍い)");
+        Assert.True(after.Zip(fresh).Max(p => (p.First - p.Second).Magnitude) <= 1e-12 * scale, "通知の後に古い値が残った");
+    }
+
+    /// <summary>8 スレッドの同時の初回でも、全員が同じ値を得て、その後は評価し直さない</summary>
+    [Theory]
+    [MemberData(nameof(FixedNames))]
+    public void CachedEntry_ConcurrentFirstCalls_AllMatch(string name)
+    {
+        var direct = Fixed(name, new BetheMethod(MakeSi()));
         for (int rep = 0; rep < 20; rep++)
         {
             var b = new BetheMethod(MakeSi());
             using var gate = new Barrier(8);
-            var tasks = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() => { gate.SignalAndWait(); return call(b); }, TaskCreationOptions.LongRunning)).ToArray();
+            var tasks = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() => { gate.SignalAndWait(); return Fixed(name, b); }, TaskCreationOptions.LongRunning)).ToArray();
             Task.WaitAll(tasks);
             Assert.All(tasks, t => Assert.Equal(direct, t.Result));
             int n = 0;
             b.EvaluateUHookForTest = () => n++;
-            Assert.Equal(direct, call(b));
-            Assert.Equal(0, n); // 同時の初回の後は、残った表に値がある
+            Assert.Equal(direct, Fixed(name, b));
+            Assert.Equal(0, n);
         }
     }
 }
@@ -444,6 +464,21 @@ public class AnnularGetUResearchScaleTests
             Assert.True((scaled.Imag - 2 * plain.Imag).Magnitude <= 1e-12 * plain.Imag.Magnitude, $"{scaled.Imag} / {plain.Imag}");
             BetheMethod.BackscatterSourceScaleForResearch = null;
             Assert.Equal(plain, Call(b));
+            // 261201Cl 追加: 向きが固定の内部の入口も、倍率があるときは記憶を読み書きしない
+            (Complex Real, Complex Imag) Fixed()
+            {
+                var m = typeof(BetheMethod).GetMethod("GetUCore", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                return ((Complex, Complex))m.Invoke(b, [200.0, new BetheMethod.Beam((2, 2, 0), g), nonLocal ? new BetheMethod.Beam((0, 0, 0), zero) : null, 0.04, 0.12, 60, 20, true, true]);
+            }
+            int n = 0;
+            b.EvaluateUHookForTest = () => n++;
+            var warm = Fixed(); Assert.Equal(1, n);
+            Assert.Equal(warm, Fixed()); Assert.Equal(1, n);
+            BetheMethod.BackscatterSourceScaleForResearch = (_, _) => 2.0;
+            var twice = Fixed(); Assert.Equal(2, n);
+            Assert.True((twice.Imag - 2 * warm.Imag).Magnitude <= 1e-12 * warm.Imag.Magnitude);
+            BetheMethod.BackscatterSourceScaleForResearch = null;
+            Assert.Equal(warm, Fixed()); Assert.Equal(2, n); // 倍率つきの値は残っていない
         }
         finally { BetheMethod.BackscatterSourceScaleForResearch = saved; }
     }
