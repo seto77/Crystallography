@@ -140,6 +140,7 @@ public sealed class PseudoVoigt2DTests // 261126Cl 追加
     }
 
     /// <summary>261126Cl 追加 (codex2 査読 s13 中 1): 一様な背景と片側のマスクがあっても、中心検出は背景の列を解かずに (残差と同じく固定して) 中心を大きく外さない。
+    /// (上は旧仕様。261130Cl 変更: 規格化後の符号付き定数 B1 を有効画素の上で同時に推定する。傾きは 0)
     /// 以前の 9 列の正規方程式では X が約 0.015 ずれた (codex2 の独立計算)</summary>
     [Fact]
     public void Marcal2DWithFlatBackgroundAndMask()
@@ -152,7 +153,102 @@ public sealed class PseudoVoigt2DTests // 261126Cl 追加
             for (int j = 0; j < n; j++)
                 data[i, j] = i < 7 ? double.NaN : Marquardt.PseudoVoigt(new double[] { i, j }, x0, y0, hx, hy, 0, 0.6, area) + 0.03; // 一様な背景 0.03
         var center = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(data);
-        Assert.True(Math.Abs(center.X - x0) < 0.01 && Math.Abs(center.Y - y0) < 0.01, $"center = ({center.X}, {center.Y})");
+        //Assert.True(Math.Abs(center.X - x0) < 0.01 && Math.Abs(center.Y - y0) < 0.01, $"center = ({center.X}, {center.Y})"); // 261130Cl 変更前 (背景を解かない 6 列)
+        Assert.True(Dist(center, x0, y0) <= 1e-4, $"center = ({center.X}, {center.Y})"); // 261130Cl 変更: 定数背景を解くので、真値まで 1e-4 px
+    }
+
+    private static double Dist(PointD p, double x, double y) => Math.Sqrt((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y)); // 261130Cl 追加
+
+    /// <summary>261130Cl 追加: 合成のピーク。β = 定数背景 ÷ 背景を除いた連続ピークの頂点の高さ。片側マスクは中心から maskPx より左の列</summary>
+    private static double[,] Synthetic(int r, double x0, double y0, double hx, double hy, double eta, double beta, int maskPx)
+    {
+        int n = 2 * r + 1;
+        double top = Marquardt.PseudoVoigt(new double[] { x0, y0 }, x0, y0, hx, hy, 0, eta, 1000), b = beta * top;
+        var data = new double[n, n];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+                data[i, j] = maskPx > 0 && i < x0 - maskPx ? double.NaN : Marquardt.PseudoVoigt(new double[] { i, j }, x0, y0, hx, hy, 0, eta, 1000) + b;
+        return data;
+    }
+
+    /// <summary>261130Cl 追加 (codex2 の設計 §5 の事前の線): 無雑音の孤立ピーク。幅 (Gauss 換算 σ 1.5・3 px)・η 0/0.6/1・円と軸比 0.75 (と転置)・β 0/0.02/0.2/1.0・
+    /// 窓 r 5/8/12/20・片側マスクなし/2 px/4 px の組み合わせで、中心の誤差 ≤ 0.01 px</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(20)]
+    public void Marcal2DSolvesConstantBackground(int r)
+    {
+        var bad = new System.Collections.Generic.List<string>();
+        int count = 0;
+        foreach (double sigma in new[] { 1.5, 3 })
+            foreach (double eta in new[] { 0.0, 0.6, 1 })
+                foreach (var (ax, ay) in new[] { (1.0, 1.0), (1, 0.75), (0.75, 1) })
+                    foreach (double beta in new[] { 0, 0.02, 0.2, 1.0 })
+                        foreach (int mask in new[] { 0, 2, 4 })
+                        {
+                            double x0 = r + 0.3, y0 = r - 0.4, h = Math.Sqrt(2 * Math.Log(2)) * sigma;
+                            var c = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Synthetic(r, x0, y0, h * ax, h * ay, eta, beta, mask));
+                            count++;
+                            if (!(Dist(c, x0, y0) <= 0.01)) bad.Add($"σ{sigma} η{eta} {ax}:{ay} β{beta} mask{mask}: ({c.X - x0:F4}, {c.Y - y0:F4})");
+                        }
+        Assert.True(bad.Count == 0, $"{bad.Count}/{count}: " + string.Join("; ", bad));
+    }
+
+    /// <summary>261130Cl 追加: 同じ画素・同じマスクに正負の定数を足しても中心は変わらない (総和が正の範囲)。負の背景で裾が負の画素になってもよい</summary>
+    [Theory]
+    [InlineData(-0.02)]
+    [InlineData(0.02)]
+    [InlineData(0.5)]
+    public void Marcal2DIsInvariantToAConstantOffset(double beta)
+    {
+        const double x0 = 8.3, y0 = 7.6, h = 1.7661; // σ 1.5 px
+        var p0 = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Synthetic(8, x0, y0, h, h * 0.75, 0.0, 0, 4));
+        var p1 = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Synthetic(8, x0, y0, h, h * 0.75, 0.0, beta, 4));
+        Assert.True(Dist(p1, x0, y0) <= 1e-4 && Dist(p1, p0.X, p0.Y) <= 1e-4, $"({p0.X}, {p0.Y}) ({p1.X}, {p1.Y})");
+    }
+
+    /// <summary>261130Cl 追加: 決まらない入力は NaN (一定の画像・有効 7 画素・一直線・負の総和)。ラッパーは元の中心をそのまま返す</summary>
+    [Fact]
+    public void Marcal2DRejectsDegenerateInputs()
+    {
+        double[,] Fill(Func<int, int, double> f) { var d = new double[11, 11]; for (int i = 0; i < 11; i++) for (int j = 0; j < 11; j++) d[i, j] = f(i, j); return d; }
+        var cases = new[]
+        {
+            Fill((i, j) => 3),                                              // 正の一定画像
+            Fill((i, j) => i == 5 && j < 4 || i == 6 && j < 3 ? 1 + i + j : double.NaN), // 有効 7 画素
+            Fill((i, j) => i == j ? 1 + i % 3 : double.NaN),                // 一直線
+            Fill((i, j) => -1 - (i + j) % 2),                               // 負の総和
+        };
+        foreach (var d in cases)
+        {
+            var p = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(d);
+            Assert.True(double.IsNaN(p.X) && double.IsNaN(p.Y));
+        }
+        var flat = new double[60 * 60];
+        Array.Fill(flat, 2);
+        var c = new PointD(30.25, 29.75);
+        var w = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(flat, 60, c, 5);
+        Assert.Equal((c.X, c.Y), (w.X, w.Y));
+    }
+
+    /// <summary>261130Cl 追加 (codex2 の査読): 背景 0 の陰性対照。背景を解かない 6 列の版 (aa13932) が**同じ生配列・同じマスク**で返した中心を固定し (3 件とも 12.3, 11.6)、
+    /// その値との距離と、真値との距離を別々に 1e-4 px 以内と検査する</summary>
+    [Theory]
+    [InlineData(0.0, 0, 12.3, 11.6)]
+    [InlineData(0.6, 0, 12.3, 11.6)]
+    [InlineData(0.6, 4, 12.3, 11.6)]
+    public void Marcal2DWithoutBackgroundMatchesTheSixColumnFit(double eta, int maskColumns, double oldX, double oldY)
+    {
+        const double x0 = 12.3, y0 = 11.6, hk = 6, cc = 1.4;
+        var data = new double[25, 25];
+        for (int i = 0; i < 25; i++)
+            for (int j = 0; j < 25; j++)
+                data[i, j] = i < maskColumns ? double.NaN : Marquardt.PseudoVoigt(new double[] { i, j }, x0, y0, hk / 2, hk / (2 * Math.Sqrt(cc)), 0, eta, 50);
+        var c = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(data);
+        Assert.True(Dist(c, oldX, oldY) <= 1e-4, $"6 列の版との差: ({c.X}, {c.Y})");
+        Assert.True(Dist(c, x0, y0) <= 1e-4, $"真値との差: ({c.X}, {c.Y})");
     }
 
     /// <summary>261126Cl 追加 (codex2 査読 s13 中 2): 範囲外の初期値 (η = 1.25) から始めても、Solve は η を [0,1] の中で返す</summary>

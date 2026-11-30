@@ -936,7 +936,8 @@ public class FittingPeak
         int yLength = intensity.GetLength(1);
 
         double A = 1, Eta = 0.5, Hk = (xLength + yLength) / 4.0, X = xLength / 2.0, Y = yLength / 2.0, B1 = 0, B2 = 0, B3 = 0, C = 1;
-        double A_New, Eta_New, Hk_New, X_New, Y_New, /*B1_New, B2_New, B3_New,*/ C_New;
+        //double A_New, Eta_New, Hk_New, X_New, Y_New, /*B1_New, B2_New, B3_New,*/ C_New; // 261130Cl 変更前
+        double A_New, Eta_New, Hk_New, X_New, Y_New, B1_New, /*B2_New, B3_New,*/ C_New; // 261130Cl 変更: 定数背景 B1 も解く
 
         //範囲内で一番高い点を探す
         // double MaxIntensity = double.NegativeInfinity;
@@ -947,6 +948,23 @@ public class FittingPeak
             if (!double.IsNaN(d))
                 sum += d;
         if (!(sum > 0) || double.IsInfinity(sum)) return new PointD(double.NaN, double.NaN); // 261126Cl 追加: 全部がマスク・総和が 0 以下なら規格化できない (呼び出し側は元の中心を返す)
+
+        // 261130Cl 追加 (作者の決定 11-30、codex2 の設計): 有効画素が足りない・一直線上・全部同じ値なら中心が決まらないので失敗 (呼び出し側は元の中心を返す)
+        {
+            int nValid = 0, i1 = 0, j1 = 0, di = 0, dj = 0;
+            bool second = false, planar = false, varied = false;
+            double first = 0;
+            for (int i = 0; i < xLength; i++)
+                for (int j = 0; j < yLength; j++)
+                {
+                    if (double.IsNaN(intensity[i, j])) continue;
+                    if (nValid++ == 0) { (i1, j1, first) = (i, j, intensity[i, j]); continue; }
+                    if (!second) { (di, dj, second) = (i - i1, j - j1, true); }
+                    else if (di * (j - j1) != dj * (i - i1)) planar = true;
+                    if (intensity[i, j] != first) varied = true;
+                }
+            if (nValid <= 7 || !planar || !varied) return new PointD(double.NaN, double.NaN);
+        }
 
         for (int i = 0; i < xLength; i++)
             for (int j = 0; j < yLength; j++)
@@ -967,7 +985,25 @@ public class FittingPeak
         //var Beta = new DenseMatrix(9, 1);
         // 261126Cl 変更 (codex2 査読 s13 中 1): 背景 (B1〜B3) は 0 に固定して更新しない (残差の評価にも入れていない) ので、正規方程式も 6 列 (A, η, Hk, X, Y, C) で解く。
         //  以前は背景の 3 列も入れて解き、その 3 成分を捨てていた (背景のある画像で中心がずれる)
-        const int nFit = 6;
+        //const int nFit = 6; // 261130Cl 変更前
+        // 261130Cl 変更 (作者の決定 11-30、codex2 の設計): 規格化後の符号付きの定数背景 B1 を、有効画素の上でピークと同時に推定する (7 列目)。傾き B2・B3 は 0 のまま。
+        //  背景を 0 に固定すると、背景がピークの 4〜20 % ある直接光で、擬 Voigt の裾 (正規化した 2D Cauchy) が背景に合わせにいき中心がずれる
+        //  (IPAnalyzer の実画像 23 件: 窓 ±8 px で最大 0.50 px)。総和で割った後なので B1 = b / sum (b は元の画像の背景。負でもよい)
+        const int nFit = 7;
+        bool accepted = false; // 261130Cl 追加: 有限な改善を一度でも採用したか
+        // 261130Cl 追加: 背景の初期値 = 有効画素の中央値、ピークの初期面積 = それを超えた分の和。背景 0・面積 1 から始めると、窓 ±20 px・背景 20 % 以上で
+        //  広い初期の幅から抜け出せず、中心が 0.1〜13 px 外れる例があった (合成 216 件中 21 件 → 0 件)
+        {
+            var valid = new System.Collections.Generic.List<double>(xLength * yLength);
+            foreach (double d in intensity)
+                if (!double.IsNaN(d)) valid.Add(d);
+            valid.Sort();
+            B1 = valid.Count % 2 == 1 ? valid[valid.Count / 2] : (valid[valid.Count / 2 - 1] + valid[valid.Count / 2]) / 2;
+            double above = 0;
+            foreach (double d in valid)
+                if (d > B1) above += d - B1;
+            if (above > 0) A = above;
+        }
         double[,,] diff = new double[nFit, xLength, yLength];
         var Alpha = new DenseMatrix(nFit, nFit);
         var Beta = new DenseMatrix(nFit, 1);
@@ -1012,7 +1048,7 @@ public class FittingPeak
                     //  2 * A / Hk / PI * (Eta / (1 + 4 * tmp3) + (1 - Eta) * SqrtLn2PI * Math.Exp(-4 * Ln2 * tmp3))
                     //    + B1 + B2 * (X - i) + B3 * (Y - j)
                     //  );
-                    ResidualCurrent[i, j] = intensity[i, j] - (Peak(A, Eta, Hk, C, X - i, Y - j).F0 + B1 + B2 * (X - i) + B3 * (Y - j)); // 261126Cl
+                    ResidualCurrent[i, j] = intensity[i, j] - (Peak(A, Eta, Hk, C, X - i, Y - j).F0 + B1 + B2 * (X - i) + B3 * (Y - j)); // 261126Cl (B2・B3 は常に 0)
                     ResidualSquareCurrent += ResidualCurrent[i, j] * ResidualCurrent[i, j];
                 }
 
@@ -1020,6 +1056,9 @@ public class FittingPeak
 
         while (lambda < 1000000000 && count < 300)//lambdaが大きくなりすぎた時か、試行回数が一定以上になった時、止める
         {
+            // 261130Cl 追加 (codex2 の査読): 反復の先頭で残差を見る。有限でなければ失敗、ちょうど 0 なら今の解で成功 (逆行列の失敗より先に)
+            if (!double.IsFinite(ResidualSquareCurrent)) return new PointD(double.NaN, double.NaN);
+            if (ResidualSquareCurrent == 0) return new PointD(X, Y);
             count++;
             for (int i = 0; i < xLength; i++)//偏微分を作る
                 for (int j = 0; j < yLength; j++)
@@ -1062,6 +1101,7 @@ public class FittingPeak
                     diff[5, i, j] = f0 / (2 * C) + fq * 4 * dy * dy / (Hk * Hk); //∂F/∂C
                     //∂F/∂B1 = 1
                     //diff[6, i, j] = 1; // 261126Cl 変更前: 背景は解かない
+                    diff[6, i, j] = 1; // 261130Cl 変更: 定数背景を解く
                     //∂F/∂B2 = (X-x)
                     //diff[7, i, j] = X - i; // 261126Cl 変更前
                     //∂F/∂B3 = (Y-y)
@@ -1100,17 +1140,22 @@ public class FittingPeak
                 Beta[k, 0] = sumB;
             }
 
+            for (int k = 0; k < nFit; k++) // 261130Cl 追加: 正規方程式が有限でなければ反転の前に失敗
+                if (!double.IsFinite(Beta[k, 0]) || !double.IsFinite(Alpha[k, k])) return new PointD(double.NaN, double.NaN);
             if (!Alpha.TryInverse(out Matrix<double> alphaInv))
                 return new PointD(double.NaN, double.NaN);
 
             var delta = alphaInv * Beta;
+            for (int k = 0; k < nFit; k++) // 261130Cl 追加: 有限でない更新量は失敗
+                if (!double.IsFinite(delta[k, 0])) return new PointD(double.NaN, double.NaN);
 
             A_New = A + delta[0, 0];
             if (A_New < 0) A_New = A;
             Eta_New = Eta + delta[1, 0];
             if (Eta_New > 1 || Eta_New < 0) Eta_New = Eta;
             Hk_New = Hk + delta[2, 0];
-            if (Hk_New < 0 || Hk_New > (xLength + yLength) * 4) Hk_New = Hk;
+            //if (Hk_New < 0 || Hk_New > (xLength + yLength) * 4) Hk_New = Hk; // 261130Cl 変更前 (0 を許していた)
+            if (Hk_New <= 0 || Hk_New > (xLength + yLength) * 4) Hk_New = Hk; // 261130Cl 変更: 幅は厳密に正
             X_New = X + delta[3, 0];
             if (X_New < 0 || X_New > xLength) X_New = X;
             Y_New = Y + delta[4, 0];
@@ -1118,6 +1163,7 @@ public class FittingPeak
             C_New = C + delta[5, 0];
             if (C_New < 0.1 || C_New > 10) C_New = C;
             //B1_New = B1 + delta.E[6, 0];
+            B1_New = B1 + delta[6, 0]; // 261130Cl 変更: 符号の制約は付けない
             //B2_New = B2 + delta.E[7, 0];
             //B3_New = B3 + delta.E[8, 0];
 
@@ -1133,7 +1179,8 @@ public class FittingPeak
                         //  2 * A_New / Hk_New / PI * (Eta_New / (1 + 4 * tmp3) + (1 - Eta_New) * SqrtLn2PI * Math.Exp(-4 * Ln2 * tmp3))
                         //  // + B1_New + B2_New * (X_New - i) + B3_New * (Y_New - j)
                         //  );
-                        ResidualNew[i, j] = intensity[i, j] - Peak(A_New, Eta_New, Hk_New, C_New, X_New - i, Y_New - j).F0; // 261126Cl
+                        //ResidualNew[i, j] = intensity[i, j] - Peak(A_New, Eta_New, Hk_New, C_New, X_New - i, Y_New - j).F0; // 261126Cl // 261130Cl 変更前
+                        ResidualNew[i, j] = intensity[i, j] - (Peak(A_New, Eta_New, Hk_New, C_New, X_New - i, Y_New - j).F0 + B1_New); // 261130Cl 変更: B1
                         ResidualSquareNew += ResidualNew[i, j] * ResidualNew[i, j];
                     }
 
@@ -1146,7 +1193,7 @@ public class FittingPeak
                     for (int i = 0; i < xLength; i++)
                         for (int j = 0; j < yLength; j++)
                             ResidualCurrent[i, j] = ResidualNew[i, j];//残差行列を書き換える
-                    A = A_New; Eta = Eta_New; Hk = Hk_New; X = X_New; Y = Y_New; C = C_New; // 260718Cl: C が書き戻されず「残差は C_New・保持は旧C」の不整合だった (C も delta 適用・残差評価されるフィット対象)。B1/B2/B3 は delta 適用も残差も除外で一貫のためコメントアウトのまま維持
+                    A = A_New; Eta = Eta_New; Hk = Hk_New; X = X_New; Y = Y_New; C = C_New; B1 = B1_New; accepted = true; /* 261130Cl: B1・accepted */ // 260718Cl: C が書き戻されず「残差は C_New・保持は旧C」の不整合だった (C も delta 適用・残差評価されるフィット対象)。B1/B2/B3 は delta 適用も残差も除外で一貫のためコメントアウトのまま維持 (261130Cl: 当時の説明。今は B1 だけ解いて書き戻す。B2・B3 は 0 のまま)
                 }
                 else
                     break;
@@ -1156,6 +1203,7 @@ public class FittingPeak
                 lambda *= 1.6;//lambdaを大きくする
         }
 
+        if (!accepted) return new PointD(double.NaN, double.NaN); // 261130Cl 追加: 一度も改善できなければ失敗 (呼び出し側は元の中心を返す)
         return new PointD(X, Y);
     }
 }
