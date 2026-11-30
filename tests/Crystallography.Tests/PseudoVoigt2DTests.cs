@@ -209,6 +209,45 @@ public sealed class PseudoVoigt2DTests // 261126Cl 追加
         Assert.True(Dist(p1, x0, y0) <= 1e-4 && Dist(p1, p0.X, p0.Y) <= 1e-4, $"({p0.X}, {p0.Y}) ({p1.X}, {p1.Y})");
     }
 
+    /// <summary>261130Cl 追加 (codex2 f3 §4): 片側マスクの無雑音例。範囲の外へ出た成分だけを捨てて残りを採用する前の形 (724281c) では、300 回で打ち切られて
+    /// 中心が 0.5〜8 px 外れていた (合成の無作為な 5,439 例から選んだ)。誤差 ≤ 0.01 px</summary>
+    [Theory]
+    [InlineData(8, 3.0, 10.8, 0.4, 0.6, 0.0, 'T', 11.3)]
+    [InlineData(8, 14.1, 2.8, 0.6, 0.6, 0.02, 'B', 3.0)]
+    [InlineData(5, 1.1, 1.5, 0.6, 0.0, 0.02, 'B', 2.0)]
+    [InlineData(8, 12.2, 13.8, 0.9, 0.0, 0.02, 'R', 12.4)]
+    [InlineData(8, 4.4, 4.1, 0.4, 0.2, 0.02, 'L', 3.9)]
+    [InlineData(8, 7.6, 12.9, 0.9, 0.0, 0.2, 'L', 7.8)]
+    [InlineData(5, 8.6, 2.7, 0.9, 0.6, 0.02, 'B', 3.2)]
+    public void Marcal2DDoesNotFreezeAtABound(int r, double x0, double y0, double h, double eta, double beta, char side, double edge)
+    {
+        int n = 2 * r + 1;
+        double b = beta * Marquardt.PseudoVoigt(new double[] { x0, y0 }, x0, y0, h, h, 0, eta, 1000);
+        var data = new double[n, n];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+            {
+                bool masked = side switch { 'L' => i < edge, 'R' => i > edge, 'T' => j < edge, _ => j > edge };
+                data[i, j] = masked ? double.NaN : Marquardt.PseudoVoigt(new double[] { i, j }, x0, y0, h, h, 0, eta, 1000) + b;
+            }
+        var c = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(data);
+        Assert.True(Dist(c, x0, y0) <= 0.01, $"({c.X}, {c.Y})");
+    }
+
+    /// <summary>261130Cl 追加 (codex2 f3 §4): 良条件の無雑音例を転置・左右反転・90 度回転しても、逆に戻した中心は 1e-4 px 以内で同じ (反転の座標は n − 1 − x)</summary>
+    [Fact]
+    public void Marcal2DIsCovariantUnderRotationAndReflection()
+    {
+        const int r = 8, n = 2 * r + 1;
+        const double x0 = 8.3, y0 = 7.4;
+        var d = Synthetic(r, x0, y0, 2.1, 2.1, 0.3, 0.2, 0);
+        double[,] Map(Func<int, int, (int, int)> m) { var q = new double[n, n]; for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) { var (a, b) = m(i, j); q[a, b] = d[i, j]; } return q; }
+        var t = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Map((i, j) => (j, i)));
+        var f = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Map((i, j) => (n - 1 - i, j)));
+        var rot = FittingPeak.FitPeakAsPseudoVoigtByMarcal2D(Map((i, j) => (n - 1 - j, i)));
+        Assert.True(Dist(t, y0, x0) <= 1e-4 && Dist(f, n - 1 - x0, y0) <= 1e-4 && Dist(rot, n - 1 - y0, x0) <= 1e-4, $"({t.X}, {t.Y}) ({f.X}, {f.Y}) ({rot.X}, {rot.Y})");
+    }
+
     /// <summary>261130Cl 追加: 決まらない入力は NaN (一定の画像・有効 7 画素・一直線・負の総和)。ラッパーは元の中心をそのまま返す</summary>
     [Fact]
     public void Marcal2DRejectsDegenerateInputs()

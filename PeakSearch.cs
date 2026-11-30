@@ -1142,6 +1142,40 @@ public class FittingPeak
 
             for (int k = 0; k < nFit; k++) // 261130Cl 追加: 正規方程式が有限でなければ反転の前に失敗
                 if (!double.IsFinite(Beta[k, 0]) || !double.IsFinite(Alpha[k, k])) return new PointD(double.NaN, double.NaN);
+            // 261130Cl 変更 (作者の決定 11-30「原因を調べて直す」、codex2 の設計): 境界にいて外向きに動こうとする成分だけをその試行で固定し、残りを解き直す。
+            //  X・Y・Hk が範囲の外へ出る試行は全部捨てて λ を増やし、A・η・C は境界へ寄せる。以前は、外へ出た成分だけを捨てて残りを採用していたので、
+            //  X などが凍ったまま 300 回で打ち切られることがあった (IPA の実画像 2392 行で 300 回に達した行 495 → 194、基準から 1 px 超 61 → 52)
+            {
+                double[] prm = [A, Eta, Hk, X, Y, C, B1], lower = [0, 0, 1e-12, 0, 0, 0.1, double.NegativeInfinity], upper = [double.PositiveInfinity, 1, (xLength + yLength) * 4.0, xLength, yLength, 10, double.PositiveInfinity];
+                var step = new double[nFit];
+                var free = new System.Collections.Generic.List<int>(nFit);
+                for (int k = 0; k < nFit; k++) free.Add(k);
+                while (true)
+                {
+                    var sub = DenseMatrix.Create(free.Count, free.Count, (r, c) => Alpha[free[r], free[c]]);
+                    var rhs = DenseVector.Create(free.Count, r => Beta[free[r], 0]);
+                    var sol = sub.LU().Solve(rhs);
+                    Array.Clear(step);
+                    for (int k = 0; k < free.Count; k++)
+                    {
+                        if (!double.IsFinite(sol[k])) return new PointD(double.NaN, double.NaN); // 分解の失敗 (特異) も非有限として現れる
+                        step[free[k]] = sol[k];
+                    }
+                    if (free.RemoveAll(k => prm[k] <= lower[k] && step[k] < 0 || prm[k] >= upper[k] && step[k] > 0) == 0) break;
+                }
+                for (int k = 0; k < nFit; k++) prm[k] += step[k];
+                if (prm[2] < lower[2] || prm[2] > upper[2] || prm[3] < lower[3] || prm[3] > upper[3] || prm[4] < lower[4] || prm[4] > upper[4])
+                {
+                    lambda *= 1.6;
+                    continue;
+                }
+                A_New = Math.Max(prm[0], 0);
+                Eta_New = Math.Clamp(prm[1], 0, 1);
+                (Hk_New, X_New, Y_New) = (prm[2], prm[3], prm[4]);
+                C_New = Math.Clamp(prm[5], 0.1, 10);
+                B1_New = prm[6];
+            }
+            /* 261130Cl 変更前 (外れた成分だけを捨てる形)
             if (!Alpha.TryInverse(out Matrix<double> alphaInv))
                 return new PointD(double.NaN, double.NaN);
 
@@ -1167,6 +1201,8 @@ public class FittingPeak
             //B2_New = B2 + delta.E[7, 0];
             //B3_New = B3 + delta.E[8, 0];
 
+            */
+
             //あたらしいパラメータでの残差の二乗和を計算
             ResidualSquareNew = 0;
             for (int i = 0; i < xLength; i++)
@@ -1186,7 +1222,8 @@ public class FittingPeak
 
             if (ResidualSquareCurrent > ResidualSquareNew)//新旧の残差の二乗和を比較
             {//改善したとき
-                if ((ResidualSquareCurrent - ResidualSquareNew) / ResidualSquareCurrent > 0.000001 || count < 15 || lambda > 1)
+                //if ((ResidualSquareCurrent - ResidualSquareNew) / ResidualSquareCurrent > 0.000001 || count < 15 || lambda > 1) // 261130Cl 変更前 (1e-6)
+                if ((ResidualSquareCurrent - ResidualSquareNew) / ResidualSquareCurrent > 1e-9 || count < 15 || lambda > 1) // 261130Cl 変更: 1e-9
                 {//改善率が0.0000000001 以上 (まだまだ改善の余地がある)、あるいはcountが15以下 (回数が少ない)、あるいはlambdaが1より大きいとき (まだまだ改善の余地がある)
                     ResidualSquareCurrent = ResidualSquareNew;//残差の二乗和を書き換える
                     lambda *= 0.625;//lambdaを小さくする
@@ -1203,7 +1240,7 @@ public class FittingPeak
                 lambda *= 1.6;//lambdaを大きくする
         }
 
-        if (!accepted) return new PointD(double.NaN, double.NaN); // 261130Cl 追加: 一度も改善できなければ失敗 (呼び出し側は元の中心を返す)
+        if (!accepted || !(A > 0)) return new PointD(double.NaN, double.NaN); // 261130Cl 追加: 一度も改善できない・ピークの面積が 0 なら失敗 (呼び出し側は元の中心を返す)。300 回か λ の上限なら最後に採用した中心を返す
         return new PointD(X, Y);
     }
 }
