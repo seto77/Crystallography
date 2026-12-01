@@ -894,32 +894,15 @@ public partial class DiffractionProfile2 : ICloneable
             (pt, err) = convertPairedSrcToDest();
         else
         {
-            pt = ConvertSrcToDest([.. SourceProfile.Pt]);
-            err = ConvertSrcToDest([.. SourceProfile.Err]);
+            // pt = ConvertSrcToDest([.. SourceProfile.Pt]); // 261201Cl 変更前
+            // err = ConvertSrcToDest([.. SourceProfile.Err]);
+            pt = toDest([.. SourceProfile.Pt], convertMeasuredX([.. SourceProfile.Pt.Select(q => q.X)])); // 261201Cl 変更: 2θ の補正は、換算の前に元の軸で。X の換算は対の経路・ConvertSourceX と共用
+            err = toDest([.. SourceProfile.Err], convertMeasuredX([.. SourceProfile.Err.Select(q => q.X)]));
         }
 
-        //ここから、2ThetaOffset処理
-        if (IsShiftX)
-        {
-            for (int i = 0; i < pt.Length; i++)
-                pt[i] = new PointD(pt[i].X + ShiftX, pt[i].Y);
-            for (int i = 0; i < err.Length; i++)
-                err[i] = new PointD(err[i].X + ShiftX, err[i].Y);
-        }
-
-        if (DoesTwoThetaOffset && DstProperty.AxisMode == HorizontalAxis.Angle)
-        {
-            for (int i = 0; i < pt.Length; i++)
-            {
-                var tan = Math.Tan(pt[i].X / 360.0 * Math.PI);
-                pt[i] = new PointD(pt[i].X + TwoThetaOffsetCoeff0 + TwoThetaOffsetCoeff1 * tan + TwoThetaOffsetCoeff2 * tan * tan, pt[i].Y);
-            }
-            for (int i = 0; i < err.Length; i++)
-            {
-                var tan = Math.Tan(err[i].X / 360.0 * Math.PI);
-                err[i] = new PointD(err[i].X + TwoThetaOffsetCoeff0 + TwoThetaOffsetCoeff1 * tan + TwoThetaOffsetCoeff2 * tan * tan, err[i].Y);
-            }
-        }
+        // 261201Cl 変更前 (7 行): IsShiftX のとき、ここで pt・err の X に ShiftX を足していた。今は convertMeasuredX の最後で足し、有限でなくなった点は強度と誤差の組で除く
+        // 261201Cl 変更前 (13 行): DoesTwoThetaOffset かつ表示の軸が 2θ のとき、換算とシフトの後の表示の数値に、単位も波長も見ずに補正の式 (測定した波長の度の式) を足していた。
+        //  ラジアンでは +1 rad、センチ度では +0.01°、別の波長では換算した後の角度に +1°、d・q では補正が効かなかった (PDIndexer の便り r3)。今は correctTwoTheta で換算の前に補正する
 
         //ここまで
 
@@ -1361,6 +1344,47 @@ public partial class DiffractionProfile2 : ICloneable
     #region 横軸を変換するメソッド群
 
     #region X軸の変換 Src => Dest
+    /// <summary>261201Cl 追加 (PDIndexer の便り r3): 測定点の 2θ の補正。測定器の 2θ (測定した波長) の式 2θ + c₀ + c₁ tan(2θ/2) + c₂ tan²(2θ/2) (度) なので、表示の軸に換算する前に、元の軸の値に掛ける。
+    /// 同心円積分で、元の軸が 2θ のときだけ (Radial の X は方位角、エネルギー・d などから換算した 2θ には測定器の補正の根拠が無い)。tan の項は |2θ| &lt; 180° の範囲だけ (外は NaN = 除く)。
+    /// 曲線 (測定点・誤差) だけに使う。制御点 BgPoints は「表示の位置を軸の換算だけで元の単位に直した値」で保存されているので、その往復 (ConvertSrcToDest・ConvertDestToSrc) には使わない</summary>
+    private double[] correctTwoTheta(double[] xs)
+    {
+        var (c0, c1, c2) = (TwoThetaOffsetCoeff0, TwoThetaOffsetCoeff1, TwoThetaOffsetCoeff2);
+        if (!DoesTwoThetaOffset || Mode != DiffractionProfileMode.Concentric || SrcProperty.AxisMode != HorizontalAxis.Angle || c0 == 0 && c1 == 0 && c2 == 0)
+            return xs;
+        // 元の単位の 1 が何度か、元の単位での 180°
+        var (degree, half) = SrcProperty.TwoThetaUnit switch { AngleUnitEnum.Degree => (1.0, 180.0), AngleUnitEnum.CentiDegree => (0.01, 18000.0), AngleUnitEnum.MilliRadian => (0.18 / Math.PI, 1000 * Math.PI), _ => (180 / Math.PI, Math.PI) };
+        var ux = new double[xs.Length];
+        for (int i = 0; i < xs.Length; i++)
+        {
+            double u = xs[i] * degree;
+            if (c1 == 0 && c2 == 0)
+            {
+                ux[i] = (u + c0) / degree;
+                continue;
+            }
+            var tan = Math.Tan(u / 360.0 * Math.PI);
+            var v = u + c0 + c1 * tan + c2 * tan * tan;
+            ux[i] = Math.Abs(xs[i]) < half && Math.Abs(v) < 180 ? v / degree : double.NaN; // tan の極の外と、補正した後の角が 2θ の範囲を外れた点は除く
+        }
+        return ux;
+    }
+
+    /// <summary>261201Cl 追加: 測定点の X (元の軸) を、補正 → 換算 → 横軸のシフトで表示の X にする。曲線の強度・誤差と <see cref="ConvertSourceX"/> が共用する。表示できない点は NaN (曲線では、強度と誤差の組で除く)。
+    /// 軸の換算ができない (空配列が返る) ときは、元と表示が同じ、換算の要らない軸 (None・Length) なら X を素通しし、ほかは NaN (単位の違う値をそのまま出さない。旧は、対の経路は同じ軸なら素通し、対でない経路は X を 0 にしていた)</summary>
+    private double[] convertMeasuredX(double[] xs)
+    {
+        var ux = correctTwoTheta(xs);
+        var cx = xs.Length == 0 ? ux : HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty);
+        if (cx.Length != xs.Length)
+            cx = SrcProperty.AxisMode == DstProperty.AxisMode && SrcProperty.AxisMode is HorizontalAxis.None or HorizontalAxis.Length ? ux : Array.ConvertAll(ux, _ => double.NaN);
+        return Array.ConvertAll(cx, x => (IsShiftX ? x + ShiftX : x) is var shown && double.IsFinite(shown) ? shown : double.NaN);
+    }
+
+    /// <summary>261201Cl 追加: 測定点の X (元の軸) が、曲線のどこ (表示の横軸) に出るか (補正 → 換算 → 横軸のシフト。<see cref="SetConvertedProfile()"/> と同じ経路)。換算できない点は NaN。入力の順のまま。
+    /// 制御点 BgPoints の表示には使わない (<see cref="ConvertSrcToDest"/> を使う)</summary>
+    public double[] ConvertSourceX(double[] xs) => convertMeasuredX(xs);
+
     /// <summary>Srcの横軸をDestの横軸に変換する</summary>
     /// <param name="pt"></param>
     /// <returns></returns>
@@ -1387,13 +1411,15 @@ public partial class DiffractionProfile2 : ICloneable
         int n = SourceProfile.Pt.Count;
         var xs = new double[n];
         for (int i = 0; i < n; i++) xs[i] = SourceProfile.Pt[i].X;
-        var cx = HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty);
+        // var cx = HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty); // 261201Cl 変更前
+        var cx = convertMeasuredX(xs); // 261201Cl 変更: 2θ の補正は、換算の前に元の軸で。X の換算は対でない経路・ConvertSourceX と共用
         var pts = new List<PointD>(n);
         var errs = new List<PointD>(n);
         for (int i = 0; i < n; i++)
         {
             // 261124Cl (codex2 の査読): 軸の変換ができない (空配列が返る) ときは、同じ軸なら X を素通しし、違う軸なら除く (旧の 1 点ずつの変換は X を 0 にしていた)
-            double x = cx.Length == n ? cx[i] : SrcProperty.AxisMode == DstProperty.AxisMode ? xs[i] : double.NaN;
+            // double x = cx.Length == n ? cx[i] : SrcProperty.AxisMode == DstProperty.AxisMode ? xs[i] : double.NaN; // 261201Cl 変更前 (convertMeasuredX の中へ)
+            double x = cx[i];
             double y = SourceProfile.Pt[i].Y, s = SourceProfile.Err[i].X == xs[i] ? SourceProfile.Err[i].Y : double.NaN; // X が対応しない行の誤差は使わない
             if (IsCPS && ExposureTime > 0) { y /= ExposureTime; s /= ExposureTime; }
             if (IsLogIntensity)
@@ -1423,7 +1449,12 @@ public partial class DiffractionProfile2 : ICloneable
         var xs = new double[pt.Length];
         for (int i = 0; i < pt.Length; i++)
             xs[i] = pt[i].X;
-        var cx = pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty);
+        return toDest(pt, pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty)); // 261201Cl 変更: 縦軸の変換と除外は toDest へ (曲線と共用)
+    }
+
+    /// <summary>261201Cl 追加 (ConvertSrcToDest から切り出し): 換算した X (cx) と縦軸の変換で表示の点にし、有限でない点を除く。cx の長さが合わないときは旧と同じ 1 点ずつの換算</summary>
+    private PointD[] toDest(PointD[] pt, double[] cx)
+    {
         var dest = new List<PointD>(pt.Length);
         for (int i = 0; i < pt.Length; i++)
         {
@@ -1755,6 +1786,14 @@ public static class HorizontalAxisConverter
                         AngleUnitEnum.Degree => [.. x.Select(x => x / 1000.0 * 180 / Math.PI)],//ミリラジアン -> 度
                         AngleUnitEnum.CentiDegree => [.. x.Select(x => x / 1000.0 * 180 / Math.PI *100)],//ミリラジアン -> センチ度
                         AngleUnitEnum.Radian => [.. x.Select(x => x /1000.0)],//ミリラジアン -> ラジアン
+                        _ => x,
+                    };
+                else if (src.TwoThetaUnit == AngleUnitEnum.CentiDegree) // 261201Cl 追加: 元がセンチ度のときも倍率だけで (旧は下の d を経る換算に落ち、180° を超えると折り返した)
+                    return dst.TwoThetaUnit switch
+                    {
+                        AngleUnitEnum.Degree => [.. x.Select(x => x / 100)],//センチ度 -> 度
+                        AngleUnitEnum.Radian => [.. x.Select(x => x / 100 / 180 * Math.PI)],//センチ度 -> ラジアン
+                        AngleUnitEnum.MilliRadian => [.. x.Select(x => x / 100 / 180 * Math.PI * 1000.0)],//センチ度 -> ミリラジアン
                         _ => x,
                     };
             }

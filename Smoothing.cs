@@ -17,7 +17,8 @@ public class Smoothing
         if (pointNum < 2) return profile.CopyTo();
         if (pointNum < order + 1) order = pointNum - 1;
         if (order <= 0) return profile.CopyTo();
-        if (profile.Pt.Count < 3) return profile.CopyTo();
+        // if (profile.Pt.Count < 3) return profile.CopyTo(); // 261201Cl 変更前
+        if (profile.Pt.Count < Math.Max(3, pointNum)) return profile.CopyTo(); // 261201Cl 変更: 点が窓より少ないときは平滑化しない (別の波長で表示できない点が除かれると、SavitzkyGolayAccuracy が窓の数の点があるものとして読み、例外になった)
 
         if (Math.Abs((profile.Pt[^1].X - profile.Pt[^2].X) / (profile.Pt[1].X - profile.Pt[0].X) - 1) < 0.000000001)
             return new Profile(SavitzkyGolaySimple([.. profile.Pt], pointNum, order));
