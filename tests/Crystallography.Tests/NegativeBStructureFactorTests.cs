@@ -35,6 +35,14 @@ public class NegativeBStructureFactorTests
         Assert.All(All(Two(Iso(0.008)), (3, -1, 2)).Zip(All(zero, (3, -1, 2))), p => Assert.True((p.First - p.Second).Magnitude > 0.01 * p.Second.Magnitude));
     }
 
+    /// <summary>異方性の欠測 (NaN の成分) は従来どおり温度因子 1 (B = 0 の結晶とビット単位で同じ)。指数があふれる負の ADP も同じ</summary>
+    [Theory, InlineData(double.NaN), InlineData(-900.0), InlineData(double.NegativeInfinity)]
+    public void AnisotropicMissingOrOverflow(double beta)
+    {
+        var zero = Two(Iso(0)); var c = Two(new(DiffuseScatteringFactor.Type.B, false, 0, 0, [beta, beta, beta, 0, 0, 0], new double[6], Cell));
+        foreach (var i in Index.Where(i => i.Item1 != 0 && i.Item2 != 0 && i.Item3 != 0)) Assert.Equal(All(zero, i), All(c, i));
+    }
+
     /// <summary>参照: 等価な原子ごとの直接の和。q = hᵀ(R β Rᵀ)h (R = 位置の対称操作の行列。ConvertPlaneIndex を使わない)、温度因子 = exp(−max(0, q))。負の q と正の q の数も返す</summary>
     private static (Complex F, int Neg, int Pos) Direct(Crystal c, WaveSource w, (int H, int K, int L) i)
     {
