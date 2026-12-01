@@ -103,6 +103,59 @@ public class TwoThetaOffsetTests
         Near([.. new double[] { 11, 16, 21 }.Select(x => x * Math.PI / 180)], p.ConvertedProfile.Pt.Select(q => q.X)); Near([.. new double[] { 11, 16 }.Select(x => x * Math.PI / 180)], p.ConvertedProfile.Err.Select(q => q.X));
     }
 
+    /// <summary>180° の点は、元のどの単位でも tan の極として除く (mrad では換算の丸めで 179.99…° になり、巨大な値が残った)。補正した後の角が 2θ の範囲を外れた点も除く</summary>
+    [Theory]
+    [InlineData(AngleUnitEnum.Degree, 180)]
+    [InlineData(AngleUnitEnum.CentiDegree, 18000)]
+    [InlineData(AngleUnitEnum.Radian, Math.PI)]
+    [InlineData(AngleUnitEnum.MilliRadian, 1000 * Math.PI)]
+    public void Pole_IsDroppedInEveryUnit(AngleUnitEnum unit, double half)
+    {
+        foreach (var sign in new[] { 1, -1 })
+            foreach (bool err in new[] { false, true })
+            {
+                var p = Make([10], unit, 0, 1, err: err); p.SourceProfile.Pt.Add(new PointD(sign * half, 9)); if (err) p.SourceProfile.Err.Add(new PointD(sign * half, 1));
+                p.SetConvertedProfile(P(HorizontalAxis.Angle)); Near([10 + Math.Tan(Math.PI / 36)], p.ConvertedProfile.Pt.Select(q => q.X)); Assert.True(double.IsNaN(p.ConvertSourceX([sign * half])[0]));
+            }
+        var over = Make([10, 179.5], unit, 0, 1); over.SetConvertedProfile(P(HorizontalAxis.d)); Assert.Single(over.ConvertedProfile.Pt); // 179.5° + tan(89.75°) = 408°
+    }
+
+    /// <summary>別の波長で表示できない点が除かれて、点が平滑化の窓より少なくなっても、例外にならない</summary>
+    [Fact]
+    public void SmoothingWithFewRemainingPoints_DoesNotThrow()
+    {
+        var p = Make([55, 56, 57, 58, 59, 60], AngleUnitEnum.Degree, 3); p.DoesSmoothing = true; p.SazitkyGorayM = 5; p.SazitkyGorayN = 2;
+        p.SetConvertedProfile(P(HorizontalAxis.Angle, wl: 0.08)); Assert.InRange(p.ConvertedProfile.Pt.Count, 1, 4); Near([.. p.ConvertedProfile.Pt.Select(q => q.Y)], p.SmoothedProfile.Pt.Select(q => q.Y));
+    }
+
+    /// <summary>元がセンチ度のとき、同じ波長への単位の換算は倍率だけ (180° を超えても折り返さない)</summary>
+    [Fact]
+    public void CentiDegreeSource_IsScaledOnly()
+    {
+        var p = Make([179.5], AngleUnitEnum.CentiDegree, 1); p.SetConvertedProfile(P(HorizontalAxis.Angle)); Near([180.5], p.ConvertedProfile.Pt.Select(q => q.X), 1e-12);
+        double[] x = [1234.5, 9000]; foreach (var u in new[] { AngleUnitEnum.Degree, AngleUnitEnum.Radian, AngleUnitEnum.MilliRadian, AngleUnitEnum.CentiDegree }) Near([.. x.Select(v => v / 100 * Unit(u))], HorizontalAxisConverter.Convert(x, P(HorizontalAxis.Angle, AngleUnitEnum.CentiDegree), P(HorizontalAxis.Angle, u)), 1e-12);
+    }
+
+    /// <summary>軸の換算ができないときの扱いは、誤差のある曲線・ない曲線・ConvertSourceX で同じ (違う軸なら除く・NaN、同じ軸なら素通し)。d で無限大になる 0° も除く</summary>
+    [Fact]
+    public void UnsupportedConversions_AreTheSameOnAllPaths()
+    {
+        foreach (bool err in new[] { false, true })
+        {
+            DiffractionProfile2 Of(HorizontalAxisProperty src) { var d = new DiffractionProfile2 { SrcProperty = src }; d.SourceProfile = new Profile([new PointD(10, 7)]); if (err) d.SourceProfile.Err = [new PointD(10, 1)]; return d; }
+            var p = Of(P(HorizontalAxis.Length)); p.SetConvertedProfile(P(HorizontalAxis.Angle)); Assert.Empty(p.ConvertedProfile.Pt); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
+            p = Of(P(HorizontalAxis.None)); p.SetConvertedProfile(P(HorizontalAxis.None)); Near([10], p.ConvertedProfile.Pt.Select(q => q.X)); Near([7], p.ConvertedProfile.Pt.Select(q => q.Y)); Near([10], p.ConvertSourceX([10]));
+        }
+        var z = Make([0, 10], AngleUnitEnum.Degree, 1); z.TwoThetaOffsetCoeff0 = 0; z.SetConvertedProfile(P(HorizontalAxis.d)); Assert.Single(z.ConvertedProfile.Pt); Assert.True(double.IsNaN(z.ConvertSourceX([0])[0]));
+    }
+
+    /// <summary>補正が効かないとき (オフ・係数 0) は、恒等変換の値がビット単位で元のまま。入力の配列を書き換えない</summary>
+    [Fact]
+    public void WithoutCorrection_ValuesAreUntouched()
+    {
+        double[] x = [0.013, 0.27]; var p = Make([0], AngleUnitEnum.Radian, 0); p.DstProperty = P(HorizontalAxis.Angle, AngleUnitEnum.Radian); Assert.Equal([0.013, 0.27], p.ConvertSourceX(x)); p.IsShiftX = true; p.ShiftX = 1; p.ConvertSourceX(x); Assert.Equal([0.013, 0.27], x);
+    }
+
     /// <summary>誤差は、CPS・対数でも、補正した同じ X の組のまま</summary>
     [Fact]
     public void ErrorsFollowThePoints()
