@@ -1994,7 +1994,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             if (atoms.Dsf.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
-                if (double.IsNaN(T))
+                // if (double.IsNaN(T)) // 261202Cl 変更前
+                if (!(T <= 1)) // 261202Cl 変更 (作者の決定): 負の B (負の U_iso) も 0 とみなす (動力学の getU と同じ規則)。旧は T > 1 で高角の強度が膨らんだ
                     T = 1;
                 var amplitude = f * T;
                 foreach (var atom in atoms.Atom)
@@ -2007,7 +2008,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                     var (H, K, L) = atom.Operation.ConvertPlaneIndex(h, k, l);
                     var T = Math.Exp(-(atoms.Dsf.B11 * H * H + atoms.Dsf.B22 * K * K + atoms.Dsf.B33 * L * L
                         + 2 * atoms.Dsf.B12 * H * K + 2 * atoms.Dsf.B23 * K * L + 2 * atoms.Dsf.B31 * L * H));
-                    if (double.IsNaN(T))
+                    // if (double.IsNaN(T)) // 261202Cl 変更前
+                    if (!(T <= 1)) // 261202Cl 変更 (作者の決定): 負の B (正定値でない ADP の、この面の方向) も 0 とみなす (動力学の getU と同じ規則)。旧は T > 1 で高角の強度が膨らんだ
                         T = 1;
                     AddStructureFactorContribution(ref realSum, ref imagSum, f * T, h * atom.X + k * atom.Y + l * atom.Z);
                 }
@@ -2077,7 +2079,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             if (atoms.Dsf.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
-                if (double.IsNaN(T))
+                // if (double.IsNaN(T)) // 261202Cl 変更前
+                if (!(T <= 1)) // 261202Cl 変更 (作者の決定): 負の B (負の U_iso) も 0 とみなす (動力学の getU と同じ規則)。旧は T > 1 で高角の強度が膨らんだ
                     T = 1;
                 if (realAmp)
                 {
@@ -2099,7 +2102,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                     var (H, K, L) = atom.Operation.ConvertPlaneIndex(h, k, l);
                     var T = Math.Exp(-(atoms.Dsf.B11 * H * H + atoms.Dsf.B22 * K * K + atoms.Dsf.B33 * L * L
                         + 2 * atoms.Dsf.B12 * H * K + 2 * atoms.Dsf.B23 * K * L + 2 * atoms.Dsf.B31 * L * H));
-                    if (double.IsNaN(T))
+                    // if (double.IsNaN(T)) // 261202Cl 変更前
+                    if (!(T <= 1)) // 261202Cl 変更 (作者の決定): 負の B (正定値でない ADP の、この面の方向) も 0 とみなす (動力学の getU と同じ規則)。旧は T > 1 で高角の強度が膨らんだ
                         T = 1;
                     var ph = h * atom.X + k * atom.Y + l * atom.Z;
                     if (realAmp)
