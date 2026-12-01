@@ -117,6 +117,7 @@ public class TwoThetaOffsetTests
                 var p = Make([10], unit, 0, 1, err: err); p.SourceProfile.Pt.Add(new PointD(sign * half, 9)); if (err) p.SourceProfile.Err.Add(new PointD(sign * half, 1));
                 p.SetConvertedProfile(P(HorizontalAxis.Angle)); Near([10 + Math.Tan(Math.PI / 36)], p.ConvertedProfile.Pt.Select(q => q.X)); Assert.True(double.IsNaN(p.ConvertSourceX([sign * half])[0]));
             }
+        var tiny = Make([10], AngleUnitEnum.MilliRadian, 0, -1e-14); Assert.True(double.IsNaN(tiny.ConvertSourceX([1000 * Math.PI])[0])); // 度に直すと 179.99…° になり、補正した後も範囲の中に入る点も、元の単位の極として除く
         var over = Make([10, 179.5], unit, 0, 1); over.SetConvertedProfile(P(HorizontalAxis.d)); Assert.Single(over.ConvertedProfile.Pt); // 179.5° + tan(89.75°) = 408°
     }
 
@@ -144,6 +145,12 @@ public class TwoThetaOffsetTests
         {
             DiffractionProfile2 Of(HorizontalAxisProperty src) { var d = new DiffractionProfile2 { SrcProperty = src }; d.SourceProfile = new Profile([new PointD(10, 7)]); if (err) d.SourceProfile.Err = [new PointD(10, 1)]; return d; }
             var p = Of(P(HorizontalAxis.Length)); p.SetConvertedProfile(P(HorizontalAxis.Angle)); Assert.Empty(p.ConvertedProfile.Pt); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
+            p = Of(P(HorizontalAxis.Length)); p.SetConvertedProfile(P(HorizontalAxis.Length)); Near([10], p.ConvertedProfile.Pt.Select(q => q.X));
+            // TOF の ms は換算が無い: µs の表示に、ms の数値をそのまま出さない
+            var ms = P(HorizontalAxis.NeutronTOF) with { TofTimeUnit = TimeUnitEnum.MilliSecond }; p = Of(ms); p.SetConvertedProfile(ms with { TofTimeUnit = TimeUnitEnum.MicroSecond }); Assert.Empty(p.ConvertedProfile.Pt); Assert.Empty(p.ConvertedProfile.Err); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
+            p = Of(ms); p.SetConvertedProfile(ms); Near([10], p.ConvertedProfile.Pt.Select(q => q.X));
+            // シフトの後に有限でない X は、強度と誤差の組で除く
+            foreach (var bad in new[] { double.NaN, double.PositiveInfinity }) { p = Of(P(HorizontalAxis.Angle)); p.IsShiftX = true; p.ShiftX = bad; p.SetConvertedProfile(P(HorizontalAxis.Angle)); Assert.Empty(p.ConvertedProfile.Pt); Assert.Empty(p.ConvertedProfile.Err); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0])); }
             p = Of(P(HorizontalAxis.None)); p.SetConvertedProfile(P(HorizontalAxis.None)); Near([10], p.ConvertedProfile.Pt.Select(q => q.X)); Near([7], p.ConvertedProfile.Pt.Select(q => q.Y)); Near([10], p.ConvertSourceX([10]));
         }
         var z = Make([0, 10], AngleUnitEnum.Degree, 1); z.TwoThetaOffsetCoeff0 = 0; z.SetConvertedProfile(P(HorizontalAxis.d)); Assert.Single(z.ConvertedProfile.Pt); Assert.True(double.IsNaN(z.ConvertSourceX([0])[0]));

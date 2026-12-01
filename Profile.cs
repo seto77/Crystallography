@@ -900,15 +900,7 @@ public partial class DiffractionProfile2 : ICloneable
             err = toDest([.. SourceProfile.Err], convertMeasuredX([.. SourceProfile.Err.Select(q => q.X)]));
         }
 
-        //ここから、2ThetaOffset処理
-        if (IsShiftX)
-        {
-            for (int i = 0; i < pt.Length; i++)
-                pt[i] = new PointD(pt[i].X + ShiftX, pt[i].Y);
-            for (int i = 0; i < err.Length; i++)
-                err[i] = new PointD(err[i].X + ShiftX, err[i].Y);
-        }
-
+        // 261201Cl 変更前 (7 行): IsShiftX のとき、ここで pt・err の X に ShiftX を足していた。今は convertMeasuredX の最後で足し、有限でなくなった点は強度と誤差の組で除く
         // 261201Cl 変更前 (13 行): DoesTwoThetaOffset かつ表示の軸が 2θ のとき、換算とシフトの後の表示の数値に、単位も波長も見ずに補正の式 (測定した波長の度の式) を足していた。
         //  ラジアンでは +1 rad、センチ度では +0.01°、別の波長では換算した後の角度に +1°、d・q では補正が効かなかった (PDIndexer の便り r3)。今は correctTwoTheta で換算の前に補正する
 
@@ -1378,18 +1370,20 @@ public partial class DiffractionProfile2 : ICloneable
         return ux;
     }
 
-    /// <summary>261201Cl 追加: 測定点の X (元の軸) を、補正 → 換算で表示の X にする (横軸のシフトの前)。曲線の強度・誤差と <see cref="ConvertSourceX"/> が共用する。
-    /// 軸の換算ができない (空配列が返る) ときは、同じ軸なら X を素通しし、違う軸なら NaN (261124Cl の対の経路の規則。対でない経路は、旧は X を 0 にしていた)</summary>
+    /// <summary>261201Cl 追加: 測定点の X (元の軸) を、補正 → 換算 → 横軸のシフトで表示の X にする。曲線の強度・誤差と <see cref="ConvertSourceX"/> が共用する。表示できない点は NaN (曲線では、強度と誤差の組で除く)。
+    /// 軸の換算ができない (空配列が返る) ときは、元と表示が同じ、換算の要らない軸 (None・Length) なら X を素通しし、ほかは NaN (単位の違う値をそのまま出さない。旧は、対の経路は同じ軸なら素通し、対でない経路は X を 0 にしていた)</summary>
     private double[] convertMeasuredX(double[] xs)
     {
         var ux = correctTwoTheta(xs);
         var cx = xs.Length == 0 ? ux : HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty);
-        return cx.Length == xs.Length ? cx : SrcProperty.AxisMode == DstProperty.AxisMode ? ux : Array.ConvertAll(ux, _ => double.NaN);
+        if (cx.Length != xs.Length)
+            cx = SrcProperty.AxisMode == DstProperty.AxisMode && SrcProperty.AxisMode is HorizontalAxis.None or HorizontalAxis.Length ? ux : Array.ConvertAll(ux, _ => double.NaN);
+        return Array.ConvertAll(cx, x => (IsShiftX ? x + ShiftX : x) is var shown && double.IsFinite(shown) ? shown : double.NaN);
     }
 
-    /// <summary>261201Cl 追加: 測定点の X (元の軸) が、曲線のどこ (表示の横軸) に出るか。補正 → 換算 → 横軸のシフト (<see cref="SetConvertedProfile()"/> と同じ経路)。換算できない点は NaN。入力の順のまま。
+    /// <summary>261201Cl 追加: 測定点の X (元の軸) が、曲線のどこ (表示の横軸) に出るか (補正 → 換算 → 横軸のシフト。<see cref="SetConvertedProfile()"/> と同じ経路)。換算できない点は NaN。入力の順のまま。
     /// 制御点 BgPoints の表示には使わない (<see cref="ConvertSrcToDest"/> を使う)</summary>
-    public double[] ConvertSourceX(double[] xs) => Array.ConvertAll(convertMeasuredX(xs), x => double.IsFinite(x) ? x + (IsShiftX ? ShiftX : 0) : double.NaN);
+    public double[] ConvertSourceX(double[] xs) => convertMeasuredX(xs);
 
     /// <summary>Srcの横軸をDestの横軸に変換する</summary>
     /// <param name="pt"></param>
