@@ -894,8 +894,10 @@ public partial class DiffractionProfile2 : ICloneable
             (pt, err) = convertPairedSrcToDest();
         else
         {
-            pt = ConvertSrcToDest([.. SourceProfile.Pt]);
-            err = ConvertSrcToDest([.. SourceProfile.Err]);
+            // pt = ConvertSrcToDest([.. SourceProfile.Pt]); // 261201Cl 変更前
+            // err = ConvertSrcToDest([.. SourceProfile.Err]);
+            pt = ConvertSrcToDest([.. SourceProfile.Pt.Select(q => new PointD(correctTwoTheta(q.X), q.Y))]); // 261201Cl 変更: 2θ の補正は、換算の前に元の軸で
+            err = ConvertSrcToDest([.. SourceProfile.Err.Select(q => new PointD(correctTwoTheta(q.X), q.Y))]);
         }
 
         //ここから、2ThetaOffset処理
@@ -907,19 +909,8 @@ public partial class DiffractionProfile2 : ICloneable
                 err[i] = new PointD(err[i].X + ShiftX, err[i].Y);
         }
 
-        if (DoesTwoThetaOffset && DstProperty.AxisMode == HorizontalAxis.Angle)
-        {
-            for (int i = 0; i < pt.Length; i++)
-            {
-                var tan = Math.Tan(pt[i].X / 360.0 * Math.PI);
-                pt[i] = new PointD(pt[i].X + TwoThetaOffsetCoeff0 + TwoThetaOffsetCoeff1 * tan + TwoThetaOffsetCoeff2 * tan * tan, pt[i].Y);
-            }
-            for (int i = 0; i < err.Length; i++)
-            {
-                var tan = Math.Tan(err[i].X / 360.0 * Math.PI);
-                err[i] = new PointD(err[i].X + TwoThetaOffsetCoeff0 + TwoThetaOffsetCoeff1 * tan + TwoThetaOffsetCoeff2 * tan * tan, err[i].Y);
-            }
-        }
+        // 261201Cl 変更前 (13 行): DoesTwoThetaOffset かつ表示の軸が 2θ のとき、換算とシフトの後の表示の数値に、単位も波長も見ずに補正の式 (測定した波長の度の式) を足していた。
+        //  ラジアンでは +1 rad、センチ度では +0.01°、別の波長では換算した後の角度に +1°、d・q では補正が効かなかった (PDIndexer の便り r3)。今は correctTwoTheta で換算の前に補正する
 
         //ここまで
 
@@ -1361,6 +1352,34 @@ public partial class DiffractionProfile2 : ICloneable
     #region 横軸を変換するメソッド群
 
     #region X軸の変換 Src => Dest
+    /// <summary>261201Cl 追加 (PDIndexer の便り r3): 測定点の 2θ の補正。測定器の 2θ (測定した波長) の式 2θ + c₀ + c₁ tan(2θ/2) + c₂ tan²(2θ/2) (度) なので、表示の軸に換算する前に、元の軸の値に掛ける。
+    /// 同心円積分で、元の軸が 2θ のときだけ (Radial の X は方位角、エネルギー・d などから換算した 2θ には測定器の補正の根拠が無い)。tan の項は |2θ| &lt; 180° の範囲だけ (外は NaN = 除く)。
+    /// 曲線 (測定点・誤差) だけに使う。制御点 BgPoints は「表示の位置を軸の換算だけで元の単位に直した値」で保存されているので、その往復 (ConvertSrcToDest・ConvertDestToSrc) には使わない</summary>
+    private double correctTwoTheta(double x)
+    {
+        if (!DoesTwoThetaOffset || Mode != DiffractionProfileMode.Concentric || SrcProperty.AxisMode != HorizontalAxis.Angle)
+            return x;
+        double degree = SrcProperty.TwoThetaUnit switch { AngleUnitEnum.Degree => 1, AngleUnitEnum.CentiDegree => 0.01, AngleUnitEnum.MilliRadian => 0.18 / Math.PI, AngleUnitEnum.Radian => 180 / Math.PI, _ => double.NaN };
+        double u = x * degree;
+        if (TwoThetaOffsetCoeff1 == 0 && TwoThetaOffsetCoeff2 == 0)
+            return (u + TwoThetaOffsetCoeff0) / degree;
+        if (!(Math.Abs(u) < 180))
+            return double.NaN;
+        var tan = Math.Tan(u / 360.0 * Math.PI);
+        return (u + TwoThetaOffsetCoeff0 + TwoThetaOffsetCoeff1 * tan + TwoThetaOffsetCoeff2 * tan * tan) / degree;
+    }
+
+    /// <summary>261201Cl 追加: 測定点の X (元の軸) が、曲線のどこ (表示の横軸) に出るか。補正 → 換算 → 横軸のシフト (<see cref="SetConvertedProfile()"/> と同じ経路)。換算できない点は NaN。
+    /// 制御点 BgPoints の表示には使わない (<see cref="ConvertSrcToDest"/> を使う)</summary>
+    public double[] ConvertSourceX(double[] xs)
+    {
+        var ux = Array.ConvertAll(xs, correctTwoTheta);
+        var cx = xs.Length == 0 ? ux : HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty);
+        if (cx.Length != xs.Length)
+            cx = SrcProperty.AxisMode == DstProperty.AxisMode ? ux : Array.ConvertAll(ux, _ => double.NaN);
+        return IsShiftX ? Array.ConvertAll(cx, x => x + ShiftX) : cx;
+    }
+
     /// <summary>Srcの横軸をDestの横軸に変換する</summary>
     /// <param name="pt"></param>
     /// <returns></returns>
@@ -1387,13 +1406,15 @@ public partial class DiffractionProfile2 : ICloneable
         int n = SourceProfile.Pt.Count;
         var xs = new double[n];
         for (int i = 0; i < n; i++) xs[i] = SourceProfile.Pt[i].X;
-        var cx = HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty);
+        // var cx = HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty); // 261201Cl 変更前
+        var ux = Array.ConvertAll(xs, correctTwoTheta); // 261201Cl 変更: 2θ の補正は、換算の前に元の軸で
+        var cx = HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty);
         var pts = new List<PointD>(n);
         var errs = new List<PointD>(n);
         for (int i = 0; i < n; i++)
         {
             // 261124Cl (codex2 の査読): 軸の変換ができない (空配列が返る) ときは、同じ軸なら X を素通しし、違う軸なら除く (旧の 1 点ずつの変換は X を 0 にしていた)
-            double x = cx.Length == n ? cx[i] : SrcProperty.AxisMode == DstProperty.AxisMode ? xs[i] : double.NaN;
+            double x = cx.Length == n ? cx[i] : SrcProperty.AxisMode == DstProperty.AxisMode ? ux[i] : double.NaN;
             double y = SourceProfile.Pt[i].Y, s = SourceProfile.Err[i].X == xs[i] ? SourceProfile.Err[i].Y : double.NaN; // X が対応しない行の誤差は使わない
             if (IsCPS && ExposureTime > 0) { y /= ExposureTime; s /= ExposureTime; }
             if (IsLogIntensity)
