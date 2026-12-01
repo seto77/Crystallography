@@ -524,7 +524,7 @@ public partial class BetheMethod
         long StructureVersion = 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
         AnisotropicAbsorptionModel AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB); // 261201Cl 追加 (B1): 異方性の原子の吸収の形も固有解の条件 (SAED・PED・HRTEM が Tensor を使う)
 
-    /// <summary>261201Cl 追加 (B1): 平行ビーム (SAED・HRTEM)・PED の計算の条件を、入口で 1 度だけ読む。HRTEM の厚さの列は、列の始めに読んだ条件を全部の厚さで使う</summary>
+    /// <summary>261201Cl 追加 (B1): 平行ビーム (SAED・HRTEM)・PED の計算の条件を、入口で 1 度だけ読む。HRTEM の厚さの列は、列の始めに読んだ異方性の吸収の形を全部の厚さで使う (結晶の構造は写さず、弾性の模型は getU が自分の入口で読むので、列の途中の構造・模型の変更から守るものではない)</summary>
     private DiffractionEigenSettings CaptureDiffractionSettings(int maxNumOfBloch, double voltage, Matrix3D rotation) =>
         new(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
             ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
@@ -5308,7 +5308,7 @@ public partial class BetheMethod
         Complex[] tccPhase = null; // 261106Ch: 固定した方位・絞り・焦点で厚さに依らない Kai(g,d) だけを保持 (O(ND))。
         PointD[] tccVectors = null; // 261106Ch: 対の幾何を反射ごとに保持 (O(N))。
         double[] tccLengthsSquared = null; // 261106Ch
-        var settings = CaptureDiffractionSettings(BlochNum, AccVol, rot); // 261201Cl 追加 (B1): 厚さの列の途中で設定が変わっても、列の全部を始めの条件で計算する
+        var settings = CaptureDiffractionSettings(BlochNum, AccVol, rot); // 261201Cl 追加 (B1): 厚さの列の途中で異方性の吸収の形の設定が変わっても、列の全部を始めの形で計算する
         for (int t = 0; t < tLen; t++)
         {
             // var beams = GetDifractedBeamAmpriltudes(BlochNum, AccVol, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速 // 261201Cl 変更前
