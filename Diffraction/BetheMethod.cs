@@ -3536,8 +3536,8 @@ public partial class BetheMethod
 
     #region Precession electron diffraction
 
-    /// <summary>261201Cl 追加: PED の全方位の反射の和集合 (最初に現れた順。g・Q・P は基準の方位、U′ は Tensor のとき歳差の軸での値) と、方位 k の i 番目の反射の番号。EigenValuesPED と同じ寿命</summary>
-    private (List<Beam> First, int[][] Slot) pedUnion;
+    /// <summary>261201Cl 追加: PED の全方位の反射の和集合 (最初に現れた順。g・Q・P は基準の方位、U′ は Tensor のとき歳差の軸での値)、その反射が最初に現れた方位の Beam、方位 k の i 番目の反射の番号。EigenValuesPED と同じ寿命</summary>
+    private (List<Beam> First, List<Beam> Owner, int[][] Slot) pedUnion;
 
     /// <summary>PEDの計算</summary>
     /// <param name="maxNumOfBloch"></param>
@@ -3628,13 +3628,14 @@ public partial class BetheMethod
             //  (旧は厚さを変えるたびに、全方位の反射を hkl の辞書で集め直し、g・P・Q も計算し直していた)
             // (B1): 返すビーム (全方位の強度の平均) の U′ は、Tensor では方位ごとに違うので、歳差の軸 (基準の方位) の内部の入射での値にする (半角 0 で SAED と同じ。最初に現れた方位に依らない)
             var axisUPrime = tensor?.UPrime(toCrystal * getVecK0(kvac, u0, new Vector3D(0, 0, -1)), beamsPED.SelectMany(b => b).Select(b => b.Index).ToHashSet());
-            var number = new Dictionary<(int H, int K, int L), int>(); var unique = new List<Beam>();
-            union = (unique, [.. beamsPED.Select(beamsK => beamsK.Select(b =>
+            var number = new Dictionary<(int H, int K, int L), int>(); var unique = new List<Beam>(); var owner = new List<Beam>(); var mat = BaseRotation * Crystal.MatrixInverseTransposed;
+            union = (unique, owner, [.. beamsPED.Select(beamsK => beamsK.Select(b =>
             {
                 if (!number.TryGetValue(b.Index, out int n))
                 {
                     number.Add(b.Index, n = unique.Count);
-                    var g = BaseRotation * Crystal.MatrixInverseTransposed * b.Index; // 基準の方位での g・Q・P
+                    owner.Add(b);
+                    var g = mat * b.Index; // 基準の方位での g・Q・P
                     unique.Add(new Beam(b.Index, g, (b.Ureal, axisUPrime == null ? b.Uimag : axisUPrime[b.Index]), getQP(g, kvac, u0)));
                 }
                 return n;
@@ -3690,7 +3691,7 @@ public partial class BetheMethod
         {
             var slot = union.Slot[k];
             var psiK = psiPED[k];
-            if (slot.Length > 0 && (psiK is null || psiK.Length != slot.Length)) // 261118Cl 追加 (codex2 第 12 回): 反射のある方位は振幅がそろっていること
+            if (slot.Length > 0 && (psiK is null || psiK.Length != slot.Length || beamsPED[k].Length != slot.Length)) // 261118Cl 追加 (codex2 第 12 回): 反射のある方位は振幅がそろっていること
                 throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, k, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.Unknown), $"missing amplitudes ({psiK?.Length ?? 0} of {slot.Length}); ");
             for (int i = 0; i < slot.Length; i++)
                 sum[slot[i]] += psiK[i].MagnitudeSquared() / step;
@@ -3731,7 +3732,8 @@ public partial class BetheMethod
         //     if (psiPED[k] is { } psiK)
         //         for (int i = 0; i < BeamsPED[k].Length && i < psiK.Length; i++)
         //             BeamsPED[k][i].Psi = psiK[i];
-        // foreach (var (first, intensity) in compiled.Values) first.intensity = intensity; // 旧と同じく最初に現れた Beam に和を残す (外から読む所は無い) // 261201Cl 変更前 (読む所が無いのでやめた)
+        // foreach (var (first, intensity) in compiled.Values) first.intensity = intensity; // 旧と同じく最初に現れた Beam に和を残す (外から読む所は無い) // 261201Cl 変更前
+        for (int n = 0; n < sum.Length; n++) union.Owner[n].intensity = sum[n]; // 261201Cl 変更: 旧と同じく、公開した方位ごとの組の中で最初に現れた Beam に和を残す
 
         //並び替え
         beams.Sort((a, b) =>
