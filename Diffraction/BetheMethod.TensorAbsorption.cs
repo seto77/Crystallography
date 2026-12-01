@@ -10,7 +10,7 @@ using static System.Numerics.Complex;
 namespace Crystallography;
 
 /// <summary>261201Cl 追加 (B1): 異方性の原子変位パラメータ (ADP) を持つ原子の、熱散漫散乱 (TDS) による吸収因子の形。
-/// 等方の原子 (UseIso) と B = 0 の原子の値は、どちらでも同じ</summary>
+/// 異方性の原子が 1 つも無い結晶は、どちらでも同じ (従来の経路をそのまま使う)</summary>
 public enum AnisotropicAbsorptionModel
 {
     /// <summary>従来: 反射 g の方向の B を、積分の全部の散乱ベクトルにも使う (g ごとに別のガウス分布を使うことになり、吸収が熱で揺れる投影ポテンシャルの分散の形にならない)</summary>
@@ -62,24 +62,58 @@ public partial class BetheMethod
         return v;
     }
 
-    /// <summary>261201Cl 追加 (B1): 入射の向きにも結晶の構造にも依らない部分。球面 |k₀ + p| = k₀ の求積点 (p の面内の大きさと縦の成分) と、f₁f₂ (G は面内) の角度展開を (Z、イオンのエントリ、|G|²) ごとに記憶する</summary>
+    /// <summary>261201Cl 追加 (B1): 入射の向きにも結晶の構造にも依らない部分。球面 |k₀ + p| = k₀ の求積点と、f₁f₂ の Legendre 展開を (Z、イオンのエントリ、|G|²) ごとに記憶する。
+    /// <para>f₁f₂ = f(|p − G/2|) f(|p + G/2|) は、|p| と |G| を決めると μ = p̂·Ĝ の偶関数なので Σ a_l P_l(μ) (l = 0, 2, …, LMax)。a_l は G の向きにも入射の向きにも依らない。
+    /// 向きは、加法定理 P_l(p̂·Ĝ) = Σ_m (2 − δ_m0) Q_lm(cosθ_p) Q_lm(cosθ_G) cos m(φ − ψ) で受ける (Q_lm = √((l−m)!/(l+m)!) P_l^m)</para></summary>
     internal sealed class AngularFactors
     {
-        public const int Harmonics = 6;
-        private const int QuadPhi = 16;
+        /// <summary>Legendre 展開の最大の次数 (偶数次だけ)、その項数、(l, m) の組の数。l ≤ 10 の打ち切りの誤差は 5〜200 keV の石英の全 Δ で U′₀ の 5e-5 以下 (2026-12-01)</summary>
+        public const int LMax = 10, Terms = LMax / 2 + 1, Pairs = Terms * Terms;
+        private const int QuadMu = 16;
         private const double KeyScale = 1e9; // |G|² [nm⁻²] を丸める刻み。表は丸めた |G|² から作る (同じ鍵なら順序に依らず同じ値)
         private const long TableByteLimit = 128L << 20; // 記憶の上限。超えたら、新しい分は記憶しないで毎回計算する
         private static readonly double[] Edges = [0, 0.3, 1, 3, 9, 27, 81, 243, 729, double.PositiveInfinity]; // |p| [nm⁻¹] の区間の境 (FactorImaginary と同じ)
+        private static readonly double[] muX = new double[QuadMu], muW = new double[QuadMu * Terms]; // ∫₀¹ の求積点と、(2l + 1) × 重み × P_l
 
         public readonly double KV;
         public readonly AbsorptionElasticModel Model;
         /// <summary>求積点の数と、それを Vector の幅に切り上げた数</summary>
         public readonly int Nodes, Padded;
-        /// <summary>求積点の p の面内の大きさ (R) と縦の成分 (Z) [nm⁻¹]</summary>
-        public readonly double[] R, Z;
+        /// <summary>求積点の p の面内の大きさ (R) と縦の成分 (Z) [nm⁻¹]。Q[t Padded + k] = (2 − δ_m0) Q_lm(cosθ_p)、t = <see cref="Pair"/></summary>
+        public readonly double[] R, Z, Q;
         private readonly double[] w;
         private readonly ConcurrentDictionary<(int Z, int Sub, long Key), double[]> table = new();
         private long bytes;
+
+        /// <summary>(l, m) の番号 (l は偶数、0 ≤ m ≤ l)</summary>
+        public static int Pair(int l, int m) => l / 2 * (l / 2) + m;
+        public static long Key(double g2) => (long)Math.Round(g2 * KeyScale);
+
+        static AngularFactors()
+        {
+            var rule = new GaussLegendreRule(0, 1, QuadMu); Span<double> y = stackalloc double[Pairs];
+            for (int j = 0; j < QuadMu; j++)
+            {
+                muX[j] = rule.GetAbscissa(j); NormalizedLegendre(muX[j], y);
+                for (int l = 0; l <= LMax; l += 2) muW[l / 2 * QuadMu + j] = (2 * l + 1) * rule.GetWeight(j) * y[Pair(l, 0)];
+            }
+        }
+
+        /// <summary>Q_lm(x) = √((l−m)!/(l+m)!) P_l^m(x) を、偶数の l について並べる (Q_l0 = P_l)</summary>
+        public static void NormalizedLegendre(double x, Span<double> y)
+        {
+            double s = Math.Sqrt(Math.Max(0, 1 - x * x)), mm = 1; // mm = Q_mm
+            for (int m = 0; m <= LMax; m++)
+            {
+                if (m > 0) mm *= s * Math.Sqrt((2 * m - 1) / (2.0 * m));
+                double a = 0, b = mm; // Q_{l−1,m}, Q_{l,m}
+                for (int l = m; l <= LMax; l++)
+                {
+                    if ((l & 1) == 0) y[Pair(l, m)] = b;
+                    (a, b) = (b, ((2 * l + 1) * x * b - Math.Sqrt(l * l - m * m) * a) / Math.Sqrt((l + 1) * (l + 1) - m * m));
+                }
+            }
+        }
 
         public AngularFactors(double kV, AbsorptionElasticModel model)
         {
@@ -100,24 +134,30 @@ public partial class BetheMethod
             int pad = Vector<double>.Count; Padded = (Nodes + pad - 1) / pad * pad;
             while (rr.Count < Padded) { rr.Add(0); zz.Add(0); ww.Add(0); }
             (R, Z, w) = ([.. rr], [.. zz], [.. ww]);
-        }
-
-        /// <summary>f₁f₂ の角度展開 a[m Padded + k] = 2π w_k α_m(k) (m = 0 は平均、m ≥ 1 は cos 2mφ の係数)</summary>
-        public double[] Get(int z, int sub, double g2)
-        {
-            long key = (long)Math.Round(g2 * KeyScale);
-            if (table.TryGetValue((z, sub, key), out var a)) return a;
-            a = new double[Harmonics * Padded];
-            double gg = key / KeyScale, gh = Math.Sqrt(gg) / 2; var es = AtomStatic.ElectronScatteringPeng[z][sub];
+            Q = new double[Pairs * Padded]; Span<double> y = stackalloc double[Pairs];
             for (int k = 0; k < Nodes; k++)
             {
-                double q0 = (R[k] * R[k] + Z[k] * Z[k] + gg / 4) / 4, d = R[k] * gh / 2;
-                for (int j = 0; j < QuadPhi; j++)
+                NormalizedLegendre(Z[k] / Math.Sqrt(R[k] * R[k] + Z[k] * Z[k]), y);
+                for (int l = 0; l <= LMax; l += 2) for (int m = 0; m <= l; m++) Q[Pair(l, m) * Padded + k] = (m == 0 ? 1 : 2) * y[Pair(l, m)];
+            }
+        }
+
+        /// <summary>f₁f₂ の Legendre 展開 A[(l/2) Padded + k] = 2π w_k a_l(k)。末尾の Terms 個は Σ_k A_l(k) P_l(cosθ_p) (C₀ の係数: C₀ = Σ_l 末尾[l/2] P_l(cosθ_G))</summary>
+        public double[] Get(int z, int sub, double g2)
+        {
+            long key = Key(g2);
+            if (table.TryGetValue((z, sub, key), out var a)) return a;
+            a = new double[Terms * Padded + Terms];
+            double gg = key / KeyScale, g = Math.Sqrt(gg); var es = AtomStatic.ElectronScatteringPeng[z][sub];
+            for (int k = 0; k < Nodes; k++)
+            {
+                double pp = R[k] * R[k] + Z[k] * Z[k], q0 = (pp + gg / 4) / 4, d = Math.Sqrt(pp) * g / 4; // |p ∓ G/2|²/4 = q0 ∓ d μ
+                for (int j = 0; j < QuadMu; j++)
                 {
-                    double ph = Math.PI / 2 * (j + 0.5) / QuadPhi, c = Math.Cos(ph);
-                    double ff = es.ElasticFactorWithTail((q0 - d * c) / 100, true, Model) * es.ElasticFactorWithTail((q0 + d * c) / 100, true, Model) * w[k] * 2 * Math.PI / QuadPhi;
-                    for (int m = 0; m < Harmonics; m++) a[m * Padded + k] += ff * Math.Cos(2 * m * ph) * (m == 0 ? 1 : 2);
+                    double ff = es.ElasticFactorWithTail((q0 - d * muX[j]) / 100, true, Model) * es.ElasticFactorWithTail((q0 + d * muX[j]) / 100, true, Model) * w[k] * 2 * Math.PI;
+                    for (int t = 0; t < Terms; t++) a[t * Padded + k] += ff * muW[t * QuadMu + j];
                 }
+                for (int t = 0; t < Terms; t++) a[Terms * Padded + t] += a[t * Padded + k] * Q[t * t * Padded + k]; // Pair(2t, 0) = t²
             }
             if (System.Threading.Interlocked.Read(ref bytes) < TableByteLimit && table.TryAdd((z, sub, key), a))
                 System.Threading.Interlocked.Add(ref bytes, a.Length * 8L);
@@ -128,11 +168,11 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1、案 Emix): 異方性の原子の TDS 吸収因子。原子 (変位テンソル・占有率・位置) は作るときに読み、1 回の計算だけで使う。
     /// <para>F(G) = (γ k₀/2) ∫dΩ f(q₁) f(q₂) [e^{−M(G)} − e^{−M(q₁) − M(q₂)}]、q₁ = p − G/2、q₂ = p + G/2、p = k₀(sinθcosφ, sinθsinφ, cosθ − 1)、M(q) = 2π² qᵀU q。
     /// M(q₁) + M(q₂) = M(G)/2 + 2M(p) なので、F = e^{−M/2} [ expm1(−M/2) C₀ − J ]、C₀ = ∫ f₁f₂、J = ∫ f₁f₂ expm1(−2M(p)) (桁落ちしない)。
-    /// f₁f₂ だけ G を面内に置き (長さは保つ)、φ について cos 2mφ (m &lt; 6) で展開する。J はサイトのテンソルの角度平均 (縦横の混合 U₁₃・U₂₃ も含む) との積和。
-    /// 面内近似の誤差は、開発用の 2 結晶の 12 条件で強度の相対 rms 0.07 % 以下 (実 G の球面の参照との差、設計書 §7)</para></summary>
+    /// f₁f₂ は <see cref="AngularFactors"/> の Legendre 展開、熱振動の因子 expm1(−2M(p)) はサイトのテンソルの φ の Fourier 成分 (縦横の混合 U₁₃・U₂₃ も含む) で、J は (l, m) ごとの動径の積和になる。
+    /// G は実際の向きのまま (面内近似をしない)。打ち切りは l ≤ 10 だけ</para></summary>
     internal sealed class TensorAbsorption
     {
-        private const int Harmonics = AngularFactors.Harmonics;
+        private const int LMax = AngularFactors.LMax, Terms = AngularFactors.Terms, Pairs = AngularFactors.Pairs;
         /// <summary>負の主値とみなす線 (トレースに対する比)。三角関数の固有値の式は、固有値が重なると桁が半分 (10⁻⁸) 落ちるので、階数 1 のテンソルを誤って落とさないよう 10⁻⁶ にする</summary>
         private const double NegativePrincipalLimit = -1e-6;
 
@@ -140,7 +180,7 @@ public partial class BetheMethod
         private sealed class Group
         {
             public int Element, Sub;
-            public double[,] U; // デカルトの変位テンソル [nm²]。null = 従来の扱い (等方・欠測・負の主値のあるサイト)
+            public double[,] U; // デカルトの変位テンソル [nm²]。null = 従来の扱い (異方性の成分の欠測・負の主値のあるサイト)
             public Atoms Atoms; public Vector3D First; // 従来の扱いのときに使う
             public readonly List<(Vector3D Atom, double Occ)> Sites = [];
         }
@@ -162,11 +202,11 @@ public partial class BetheMethod
             foreach (var atoms in c.Atoms)
             {
                 var dsf = atoms.Dsf;
-                if (dsf.IsZero) continue; // B = 0: 吸収 0
+                if (dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
                 int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
                 foreach (var atom in atoms.Atom)
                 {
-                    var u = dsf.UseIso ? null : CartesianU(c, dsf, atom);
+                    var u = dsf.UseIso ? IsotropicU(dsf.Biso) : CartesianU(c, dsf, atom);
                     // 有意に負の主値 (非物理な ADP)、または成分の欠測 (CIF の ? は NaN。比較が偽になる) のサイトは従来の式のまま
                     if (u != null && !(SmallestPrincipal(u) >= NegativePrincipalLimit * (Math.Abs(u[0, 0]) + Math.Abs(u[1, 1]) + Math.Abs(u[2, 2])))) u = null;
                     // 並進・反転で結ばれる席は同じテンソル (負号・並進はテンソルに効かない)。丸めず、値が同じものだけまとめる
@@ -176,7 +216,7 @@ public partial class BetheMethod
                 }
             }
             groups = [.. gs];
-            HasAnisotropicSite = groups.Any(g => g.U != null);
+            HasAnisotropicSite = groups.Any(g => g.U != null && !g.Atoms.Dsf.UseIso);
         }
 
         /// <summary>等価位置の変位テンソル (結晶のデカルト、nm²)。対称操作の線形部を、位置の側 (ApplyMatrix) から取る</summary>
@@ -195,6 +235,12 @@ public partial class BetheMethod
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) m[i, j] += a[i, k] * r[k, j];
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) for (int l = 0; l < 3; l++) u[i, j] += m[i, k] * s[k, l] * m[j, l];
             return u;
+        }
+
+        private static double[,] IsotropicU(double b)
+        {
+            double u = b / (8 * Math.PI * Math.PI);
+            return new double[3, 3] { { u, 0, 0 }, { 0, u, 0 }, { 0, 0, u } };
         }
 
         private static bool Same(double[,] a, double[,] b)
@@ -228,36 +274,65 @@ public partial class BetheMethod
             var half = deltas.Select(Half).Distinct().ToArray();
             var f = new double[half.Length][];
             var mat = crystal.MatrixInverseTransposed;
-            Parallel.For(0, half.Length, q =>
+            var gVec = new Vector3DBase[half.Length];
+            for (int q = 0; q < half.Length; q++) gVec[q] = mat * half[q]; // 結晶のデカルトの逆格子ベクトル (向きに依らない)
+            // 動径の積和は |G| だけで決まるので、|G| (丸めた鍵) が同じ Δ をまとめて 1 度だけ行う
+            var shells = Enumerable.Range(0, half.Length).GroupBy(q => AngularFactors.Key(gVec[q].Length2)).Select(x => x.ToArray()).ToArray();
+            Parallel.For(0, shells.Length, shell =>
             {
-                var gv = mat * half[q]; // 結晶のデカルトの逆格子ベクトル (向きに依らない)
-                double g2 = gv.Length2, g1 = gv.X * ax + gv.Y * ay + gv.Z * az, g2p = gv.X * bx + gv.Y * by + gv.Z * bz;
-                double psi = 2 * Math.Atan2(g2p, g1); // 面内成分が 0 (G ∥ n、G = 0) のときは 0 (f₁f₂ は面内の任意の向きに置く)
-                Span<double> cs = stackalloc double[2 * Harmonics];
-                for (int m = 0; m < Harmonics; m++) (cs[2 * m + 1], cs[2 * m]) = Math.SinCos(m * psi);
-                var r = new double[groups.Length];
+                var members = shells[shell];
+                double g2 = gVec[members[0]].Length2;
+                // 各 Δ の向き: Yc[t] = Q_lm(cosθ_G) cos mψ、Ys[t] = … sin mψ
+                var y = new double[members.Length * 2 * Pairs]; Span<double> leg = stackalloc double[Pairs];
+                for (int i = 0; i < members.Length; i++)
+                {
+                    var gv = gVec[members[i]]; f[members[i]] = new double[groups.Length];
+                    double g1 = gv.X * ax + gv.Y * ay + gv.Z * az, gp = gv.X * bx + gv.Y * by + gv.Z * bz, gz = gv.X * nx + gv.Y * ny + gv.Z * nz;
+                    double gl = Math.Sqrt(g1 * g1 + gp * gp + gz * gz), psi = Math.Atan2(gp, g1); // G ∥ n では m ≥ 1 の Q_lm が 0 なので ψ は効かない
+                    AngularFactors.NormalizedLegendre(gl == 0 ? 1 : Math.Clamp(gz / gl, -1, 1), leg);
+                    for (int m = 0; m <= LMax; m++)
+                    {
+                        var (sn, cs) = Math.SinCos(m * psi);
+                        for (int l = m + (m & 1); l <= LMax; l += 2)
+                        {
+                            int t = AngularFactors.Pair(l, m);
+                            (y[i * 2 * Pairs + t], y[i * 2 * Pairs + Pairs + t]) = (leg[t] * cs, leg[t] * sn);
+                        }
+                    }
+                }
+                Span<double> coef = stackalloc double[2 * Pairs];
                 for (int g = 0; g < groups.Length; g++)
                 {
                     var grp = groups[g];
                     if (grp.U == null)
                     {
-                        // 等方 (または欠測・有意に負の主値) のサイト: 従来の式 (getU と同じ)
-                        double mB = LegacyB(grp.Atoms.Dsf, grp.First, half[q], g2 / 4);
-                        r[g] = mB == 0 ? 0 : FactorImaginaryMemo(AtomStatic.ElectronScatteringPeng[grp.Element][grp.Sub], grp.Element, grp.Sub, factors.KV, g2 / 4, mB, factors.Model) * Math.Exp(-mB * g2 / 4);
+                        // 異方性の成分の欠測・有意に負の主値のサイト: 従来の式 (getU と同じ)
+                        foreach (int q in members)
+                        {
+                            double s2 = gVec[q].Length2 / 4, mB = LegacyB(grp.Atoms.Dsf, grp.First, half[q], s2);
+                            f[q][g] = mB == 0 ? 0 : FactorImaginaryMemo(AtomStatic.ElectronScatteringPeng[grp.Element][grp.Sub], grp.Element, grp.Sub, factors.KV, s2, mB, factors.Model) * Math.Exp(-mB * s2);
+                        }
                         continue;
                     }
                     var a = factors.Get(grp.Element, grp.Sub, g2); var rad = radial[g];
-                    double c0 = Sum(a, 0), j = 0;
-                    for (int m = 0; m < Harmonics; m++)
-                    {
-                        j += cs[2 * m] * Dot(a, m * padded, rad, m * padded);
-                        if (m > 0) j += cs[2 * m + 1] * Dot(a, m * padded, rad, (Harmonics + m) * padded);
-                    }
+                    for (int l = 0; l <= LMax; l += 2)
+                        for (int m = 0; m <= l; m++)
+                        {
+                            int t = AngularFactors.Pair(l, m);
+                            coef[t] = Dot(a, l / 2 * padded, rad, t * padded);
+                            coef[Pairs + t] = m == 0 ? 0 : Dot(a, l / 2 * padded, rad, (Pairs + t) * padded);
+                        }
                     var u = grp.U;
-                    double mg = 2 * Math.PI * Math.PI * (u[0, 0] * gv.X * gv.X + u[1, 1] * gv.Y * gv.Y + u[2, 2] * gv.Z * gv.Z + 2 * (u[0, 1] * gv.X * gv.Y + u[0, 2] * gv.X * gv.Z + u[1, 2] * gv.Y * gv.Z));
-                    r[g] = Math.Exp(-mg / 2) * (Expm1(-mg / 2) * c0 - j);
+                    for (int i = 0; i < members.Length; i++)
+                    {
+                        var gv = gVec[members[i]]; var yi = y.AsSpan(i * 2 * Pairs, 2 * Pairs);
+                        double c0 = 0, j = 0;
+                        for (int t = 0; t < Terms; t++) c0 += a[Terms * padded + t] * yi[t * t]; // Pair(2t, 0) = t²
+                        for (int t = 0; t < coef.Length; t++) j += coef[t] * yi[t];
+                        double mg = 2 * Math.PI * Math.PI * (u[0, 0] * gv.X * gv.X + u[1, 1] * gv.Y * gv.Y + u[2, 2] * gv.Z * gv.Z + 2 * (u[0, 1] * gv.X * gv.Y + u[0, 2] * gv.X * gv.Z + u[1, 2] * gv.Y * gv.Z));
+                        f[members[i]][g] = Math.Exp(-mg / 2) * (Expm1(-mg / 2) * c0 - j);
+                    }
                 }
-                f[q] = r;
             });
             var table = new Dictionary<(int, int, int), int>(half.Length);
             for (int q = 0; q < half.Length; q++) table[half[q]] = q;
@@ -278,56 +353,51 @@ public partial class BetheMethod
             return result;
         }
 
-        /// <summary>従来の m (getU と同じ規則: 等方は B、異方性の g = 0 は B_eq、ほかは g の方向の B)</summary>
+        /// <summary>従来の m (getU と同じ規則: g = 0 は B_eq、ほかは g の方向の B)</summary>
         private static double LegacyB(DiffuseScatteringFactor dsf, Vector3D atom, (int H, int K, int L) d, double s2)
         {
-            double m;
-            if (dsf.UseIso) m = dsf.Biso;
-            else if (d == (0, 0, 0)) m = dsf.BisoEffective;
-            else
-            {
-                var (h, k, l) = atom.Operation.ConvertPlaneIndex(d);
-                m = (dsf.B11 * h * h + dsf.B22 * k * k + dsf.B33 * l * l + 2 * dsf.B12 * h * k + 2 * dsf.B23 * k * l + 2 * dsf.B31 * l * h) / s2;
-            }
+            if (d == (0, 0, 0)) return dsf.BisoEffective;
+            var (h, k, l) = atom.Operation.ConvertPlaneIndex(d);
+            double m = (dsf.B11 * h * h + dsf.B22 * k * k + dsf.B33 * l * l + 2 * dsf.B12 * h * k + 2 * dsf.B23 * k * l + 2 * dsf.B31 * l * h) / s2;
             return m > 0 ? m : 0; // 負・NaN は 0 (getU と同じ規則)
         }
 
-        /// <summary>サイトのテンソルの角度平均 r[m padded + k] = ⟨expm1(−2M(p)) cos 2mφ⟩、r[(Harmonics + m) padded + k] = ⟨… sin 2mφ⟩ (φ は [0, 2π)、p = k の節点の円周)。
-        /// φ と φ + π の組 (縦横の混合の符号が反転) の平均なので、偶数次だけが残る</summary>
+        /// <summary>サイトのテンソルの角度平均に、球面の側の Q_lm を掛けたもの: r[t padded + k] = (2 − δ_m0) Q_lm(cosθ_p) ⟨expm1(−2M(p)) cos mφ⟩、r[(Pairs + t) padded + k] = … sin mφ
+        /// (φ は [0, 2π)、p = k の節点の円周、t = (l, m) の番号)。φ と φ + π を組にして足す (縦横の混合の符号が反転する。偶数の m は和、奇数の m は差)</summary>
         private double[] RadialMoments(double[,] u, (double X, double Y, double Z) a, (double X, double Y, double Z) b, (double X, double Y, double Z) n)
         {
-            double Q((double X, double Y, double Z) p, (double X, double Y, double Z) q)
+            double Quad((double X, double Y, double Z) p, (double X, double Y, double Z) q)
                 => p.X * (u[0, 0] * q.X + u[0, 1] * q.Y + u[0, 2] * q.Z) + p.Y * (u[0, 1] * q.X + u[1, 1] * q.Y + u[1, 2] * q.Z) + p.Z * (u[0, 2] * q.X + u[1, 2] * q.Y + u[2, 2] * q.Z);
-            double u11 = Q(a, a), u22 = Q(b, b), u12 = Q(a, b), u33 = Q(n, n), u13 = Q(a, n), u23 = Q(b, n);
+            double u11 = Quad(a, a), u22 = Quad(b, b), u12 = Quad(a, b), u33 = Quad(n, n), u13 = Quad(a, n), u23 = Quad(b, n);
             const double f4 = 4 * Math.PI * Math.PI; // 2M(p) = 4π² pᵀU p
-            var r = new double[2 * Harmonics * padded];
+            var r = new double[2 * Pairs * padded];
+            Span<double> ec = stackalloc double[LMax + 1], es = stackalloc double[LMax + 1];
             for (int k = 0; k < factors.Nodes; k++)
             {
                 double rk = factors.R[k], zk = factors.Z[k];
                 double sweep = f4 * (Math.Abs(u11 - u22) + 2 * Math.Abs(u12)) * rk * rk + 2 * f4 * Math.Abs(rk * zk) * (Math.Abs(u13) + Math.Abs(u23));
                 int nq = Math.Min(512, 32 + 16 * (int)Math.Sqrt(sweep));
+                ec.Clear(); es.Clear();
                 for (int q = 0; q < nq; q++)
                 {
                     var (sn, cs) = Math.SinCos(Math.PI * (q + 0.5) / nq);
                     double b0 = -f4 * (rk * rk * (u11 * cs * cs + u22 * sn * sn + 2 * u12 * sn * cs) + u33 * zk * zk), mix = 2 * f4 * rk * zk * (u13 * cs + u23 * sn);
-                    double e = 0.5 * (Expm1(b0 - mix) + Expm1(b0 + mix)) / nq;
-                    // cos 2mφ・sin 2mφ を漸化式で
-                    double c2 = cs * cs - sn * sn, s2 = 2 * sn * cs, c = 1, s = 0;
-                    for (int m = 0; m < Harmonics; m++)
+                    double e1 = Expm1(b0 - mix), e2 = Expm1(b0 + mix), even = 0.5 * (e1 + e2) / nq, odd = 0.5 * (e1 - e2) / nq, c = 1, s = 0;
+                    for (int m = 0; m <= LMax; m++)
                     {
-                        r[m * padded + k] += e * c; r[(Harmonics + m) * padded + k] += e * s;
-                        (c, s) = (c * c2 - s * s2, s * c2 + c * s2);
+                        double e = (m & 1) == 0 ? even : odd;
+                        ec[m] += e * c; es[m] += e * s;
+                        (c, s) = (c * cs - s * sn, s * cs + c * sn); // cos mφ・sin mφ を漸化式で
                     }
                 }
+                for (int l = 0; l <= LMax; l += 2)
+                    for (int m = 0; m <= l; m++)
+                    {
+                        int t = AngularFactors.Pair(l, m); double qlm = factors.Q[t * padded + k];
+                        (r[t * padded + k], r[(Pairs + t) * padded + k]) = (qlm * ec[m], qlm * es[m]);
+                    }
             }
             return r;
-        }
-
-        private double Sum(double[] a, int offset)
-        {
-            double s = 0;
-            for (int k = 0; k < factors.Nodes; k++) s += a[offset + k];
-            return s;
         }
 
         private double Dot(double[] a, int ia, double[] b, int ib)

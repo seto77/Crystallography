@@ -7,8 +7,7 @@ using Xunit;
 namespace Crystallography.Tests;
 
 /// <summary>261201Cl 新規 (B1 段 2・3、設計 = .project-guidance の B1 の設計書 §7): 異方性の原子の TDS 吸収をテンソルのまま使う SAED (<see cref="BetheMethod.AnisotropicAbsorption"/> = Tensor)。
-/// 判定: 独立の参照 (この試験の中の球面の二重積分) と、面内の G では実 G と ≤ 1e-4 U′₀、一般の G では同じ面内近似を独立に書いた参照と ≤ 1e-4 U′₀ (実装の検査)。
-/// 近似そのものの大きさは、実際の SAED のビームの間の Δ で実 G と ≤ 5e-3 U′₀ (はじめは任意の Δ に 5e-3 と書いたが、任意の Δ では近似が 2.5e-2 まで外れるので、2026-12-01 に 2 つに分けた)。
+/// 判定: 独立の参照 (この試験の中の、実 G の球面の二重積分) と、任意の Δ で ≤ 1e-4 U′₀ (G ∥ n・大きな縦の成分も含む)。
 /// 等方・旧式・ほかの経路はビット一致。計算の順 (向き・厚さ・設定・構造の編集) に依らず、新規の個体と一致 (≤ 1e-12)。
 /// 同じ個体の呼び出しは直列が前提 (BetheMethod の Beams・固有解は共有。並列の計算は別の個体で行う)</summary>
 [Collection("Bethe global settings")]
@@ -77,15 +76,12 @@ public class TensorAbsorptionTests
     private static readonly Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double> Fe = (Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>)typeof(AtomStatic.ES)
         .GetMethod("ElasticFactorWithTail", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate(typeof(Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>));
 
-    // inPlane = true: 製品と同じ近似 (f₁f₂ では G の長さを保って面内に置く。面内成分が無ければ e₁ の向き)。外側の DW と熱振動の因子は実 G・実テンソル
-    private static Complex Reference(Crystal c, double kV, Vector3DBase n, (int H, int K, int L) d, bool inPlane = false)
+    private static Complex Reference(Crystal c, double kV, Vector3DBase n, (int H, int K, int L) d)
     {
         double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV), gamma = 1 + UniversalConstants.e0 * kV * 1E3 / UniversalConstants.m0 / UniversalConstants.c2;
         double nl = n.Length; double[] w = [n.X / nl, n.Y / nl, n.Z / nl], t = Math.Abs(w[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]; double td = t[0] * w[0] + t[1] * w[1] + t[2] * w[2];
         double[] e1 = [t[0] - td * w[0], t[1] - td * w[1], t[2] - td * w[2]]; double el = Math.Sqrt(e1.Sum(x => x * x)); e1 = [.. e1.Select(x => x / el)]; double[] e2 = [w[1] * e1[2] - w[2] * e1[1], w[2] * e1[0] - w[0] * e1[2], w[0] * e1[1] - w[1] * e1[0]];
         var g = d.H * c.A_Star + d.K * c.B_Star + d.L * c.C_Star; Complex sum = 0;
-        double gp1 = g.X * e1[0] + g.Y * e1[1] + g.Z * e1[2], gp2 = g.X * e2[0] + g.Y * e2[1] + g.Z * e2[2], gpl = Math.Sqrt(gp1 * gp1 + gp2 * gp2), gl = g.Length;
-        (double X, double Y, double Z) f = !inPlane ? (g.X, g.Y, g.Z) : gpl > 1e-9 * Math.Max(gl, 1) ? ((gp1 * e1[0] + gp2 * e2[0]) / gpl * gl, (gp1 * e1[1] + gp2 * e2[1]) / gpl * gl, (gp1 * e1[2] + gp2 * e2[2]) / gpl * gl) : (e1[0] * gl, e1[1] * gl, e1[2] * gl);
         foreach (var at in c.Atoms) foreach (var e in at.Atom)
         {
             // M(q) = 2π² qᵀUq。U は β から (結晶のデカルト): U_ab = Σ β_ij A_ai A_bj / 2π²
@@ -109,9 +105,8 @@ public class TensorAbsorptionTests
                     {
                         var (sp, cp) = Math.SinCos(2 * Math.PI * (j + 0.5) / np); double a = k0 * st * cp, b = k0 * st * sp, cz = k0 * (ct - 1);
                         double X = a * e1[0] + b * e2[0] + cz * w[0], Y = a * e1[1] + b * e2[1] + cz * w[1], Z = a * e1[2] + b * e2[2] + cz * w[2];
-                        double x1 = X - f.X / 2, y1 = Y - f.Y / 2, z1 = Z - f.Z / 2, x2 = X + f.X / 2, y2 = Y + f.Y / 2, z2 = Z + f.Z / 2;
-                        // 実 G: e^{−M(q₁)−M(q₂)}。面内: 外側 e^{−M(G)/2} は実 G、熱振動の因子は e^{−2M(p)} (M(q₁)+M(q₂) = M(G)/2 + 2M(p) の恒等式の右辺)
-                        double thermal = inPlane ? Math.Exp(-mg / 2 - 2 * M(X, Y, Z)) : Math.Exp(-M(x1, y1, z1) - M(x2, y2, z2));
+                        double x1 = X - g.X / 2, y1 = Y - g.Y / 2, z1 = Z - g.Z / 2, x2 = X + g.X / 2, y2 = Y + g.Y / 2, z2 = Z + g.Z / 2;
+                        double thermal = Math.Exp(-M(x1, y1, z1) - M(x2, y2, z2));
                         acc += Fe(es, (x1 * x1 + y1 * y1 + z1 * z1) / 400, true, AbsorptionElasticModel.TemariHybrid) * Fe(es, (x2 * x2 + y2 * y2 + z2 * z2) / 400, true, AbsorptionElasticModel.TemariHybrid) * (Math.Exp(-mg) - thermal);
                     }
                     return acc * 2 * Math.PI / np * st;
@@ -131,7 +126,7 @@ public class TensorAbsorptionTests
         return ((Dictionary<(int H, int K, int L), Complex>)t.GetMethod("UPrime").Invoke(o, [n, d])).ToDictionary(p => (p.Key.H, p.Key.K, p.Key.L), p => p.Value);
     }
 
-    /// <summary>独立の参照 (実 G) と、面内の G・一般の G・000・± の両符号で合う。複素共役の組 (非中心対称で虚部がある) も</summary>
+    /// <summary>独立の参照 (実 G) と、面内の G・一般の G (縦の成分が大きい (3, 4, 1) を含む)・G ∥ n・000・± の両符号で合う。複素共役の組 (非中心対称で虚部がある) も</summary>
     [Fact]
     public void UPrime_MatchesTheIndependentRealGReference()
     {
@@ -140,15 +135,20 @@ public class TensorAbsorptionTests
         var n = new Vector3DBase(c.A_Axis.X, c.A_Axis.Y, c.A_Axis.Z);
         (int H, int K, int L)[] inPlane = [(0, 0, 0), (0, 1, 0), (0, -1, 0), (0, 2, -1), (0, -3, 4), (0, 6, 5)], general = [(1, 0, 0), (-1, 0, 0), (1, -2, 1), (-1, 2, -1), (2, 1, -3), (3, 4, 1)];
         var tab = Table(c, n, [.. inPlane, .. general]); double u0 = Reference(c, KV, n, (0, 0, 0)).Magnitude;
-        foreach (var d in inPlane) Assert.True((tab[d] - Reference(c, KV, n, d)).Magnitude <= 1e-4 * u0, $"面内 {d}: {(tab[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
-        // 任意の Δ (入射方向の成分が大きいものを含む): 製品と同じ「面内 G」の近似を独立に書いた参照と 1e-4 (= 実装の検査)。
-        // 近似そのものの大きさ (実 G との差) は、実際の SAED のビームの間の Δ で見る (RealSaedDeltas_...、線 5e-3)。任意の Δ では実 G と 2.5e-2 まで違う例がある (2026-12-01、Δ (3, 4, 1)。既知の限界)
-        foreach (var d in general) Assert.True((tab[d] - Reference(c, KV, n, d, inPlane: true)).Magnitude <= 1e-4 * u0, $"一般 {d}: {(tab[d] - Reference(c, KV, n, d, inPlane: true)).Magnitude / u0:e2}");
+        foreach (var d in inPlane.Concat(general)) Assert.True((tab[d] - Reference(c, KV, n, d)).Magnitude <= 1e-4 * u0, $"{d}: {(tab[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
+        // G ∥ n: 面内の射影が 0 の向きと、90° 離れた 2 方向から近づいた向き。値がつながる (面内近似では、近づく方位で 1e-3 U′₀ 違った)
+        var gPar = c.MatrixInverseTransposed * (0, 0, 3); Vector3DBase Cross(Vector3DBase p, Vector3DBase q) => new(p.Y * q.Z - p.Z * q.Y, p.Z * q.X - p.X * q.Z, p.X * q.Y - p.Y * q.X); var p1 = Cross(gPar, new Vector3DBase(1, 0, 0)); var p2 = Cross(gPar, p1);
+        var exact = Table(c, gPar, (0, 0, 0), (0, 0, 3)); Assert.True((exact[(0, 0, 3)] - Reference(c, KV, gPar, (0, 0, 3))).Magnitude <= 1e-4 * exact[(0, 0, 0)].Magnitude, "G ∥ n");
+        foreach (var p in new[] { p1, p2 })
+        {
+            double w = 1e-6 * gPar.Length / p.Length; var near = Table(c, new Vector3DBase(gPar.X + w * p.X, gPar.Y + w * p.Y, gPar.Z + w * p.Z), (0, 0, 0), (0, 0, 3));
+            Assert.True((near[(0, 0, 3)] - exact[(0, 0, 3)]).Magnitude <= 1e-5 * exact[(0, 0, 0)].Magnitude, "G ∥ n への近づき方");
+        }
         foreach (var d in new[] { (1, 0, 0), (1, -2, 1), (0, 1, 0) }) Assert.True((tab[(-d.Item1, -d.Item2, -d.Item3)] - Complex.Conjugate(tab[d])).Magnitude <= 1e-14 * u0);
         Assert.Contains(general, d => Math.Abs(tab[d].Imaginary) > 1e-3 * u0); // 非中心対称: 虚部のある反射がある (試験が鈍くない)
     }
 
-    /// <summary>実際の SAED のビームの間の Δ で、独立の参照 (実 G) との差が 5e-3 U′₀ 以下 (2026-12-01 の実測の最悪 7.6e-4)</summary>
+    /// <summary>実際の SAED のビームの間の Δ で、独立の参照 (実 G) との差が 1e-4 U′₀ 以下 (面内近似の版の線は 5e-3、実測の最悪 7.6e-4 だった)</summary>
     [Fact]
     public void RealSaedDeltas_MatchTheIndependentRealGReference()
     {
@@ -159,7 +159,7 @@ public class TensorAbsorptionTests
             var n = rot.Inverse() * new Vector3DBase(0, 0, -1);
             (int H, int K, int L)[] ds = [.. bm.SelectMany(x => bm, (x, y) => (x.H - y.H, x.K - y.K, x.L - y.L)).Distinct().Where((_, i) => i % 16 == 0)];
             var tab = Table(c, n, ds); double u0 = Reference(c, KV, n, (0, 0, 0)).Magnitude;
-            foreach (var d in ds) Assert.True((tab[d] - Reference(c, KV, n, d)).Magnitude <= 5e-3 * u0, $"{d}: {(tab[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
+            foreach (var d in ds) Assert.True((tab[d] - Reference(c, KV, n, d)).Magnitude <= 1e-4 * u0, $"{d}: {(tab[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
         }
     }
 
@@ -282,16 +282,19 @@ public class TensorAbsorptionTests
         Assert.Equal(a.Hkl, b.Hkl); Assert.Equal(a.Psi, b.Psi); Assert.Equal(a.Uimag, b.Uimag);
     }
 
-    /// <summary>等方のテンソルを異方性の表記で書いた結晶は、等方の結晶と同じ (求積の丸めの範囲)</summary>
+    /// <summary>異方性のサイトと混在する等方のサイトは、同じ等方のテンソルを異方性の表記で書いたサイトと同じ値。面内の G (n に垂直) では従来の等方の式とも一致 (従来の式は G を面内に置く近似)</summary>
     [Fact]
-    public void IsotropicTensorWrittenAsAnisotropic_MatchesIsotropic()
+    public void IsotropicSites_AreTheSameTensorFormula()
     {
-        double u1 = 0.006 / (8 * Math.PI * Math.PI), u2 = 0.009 / (8 * Math.PI * Math.PI);
-        var iso = MakeIso(); var asAniso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(u1, u1, u1, 3))), At("O1", 8, 0.61, 0.07, 0.45, 0.8, Aniso(Rotated(u2, u2, u2, 4))));
-        var a = Legacy(new BetheMethod(iso), RotA); var b = Tensor(new BetheMethod(asAniso), RotA);
-        Assert.Equal(a.Hkl, b.Hkl);
-        Assert.True(a.Uimag.Zip(b.Uimag).Max(p => (p.First - p.Second).Magnitude) <= 2e-4 * a.Uimag[0].Magnitude, "U′ の差 (線 2e-4 U′₀)");
-        Assert.True(MaxDiff(a, b) <= 1e-3, $"ψ の差 {MaxDiff(a, b):e2}");
+        double u = 0.006 / (8 * Math.PI * Math.PI); var o = At("O1", 8, 0.61, 0.07, 0.45, 0.8, Aniso(Rotated(8e-5, 8e-5, 3e-4, 2)));
+        var asIso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Iso(0.006)), o); var asAniso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(new double[,] { { u, 0, 0 }, { 0, u, 0 }, { 0, 0, u } })), o);
+        (int, int, int)[] ds = [(0, 0, 0), (1, 0, 0), (2, 1, -3), (-1, 4, 2)]; var n = new Vector3DBase(0.2, 0.3, 1);
+        var a = Table(asIso, n, ds); var b = Table(asAniso, n, ds);
+        foreach (var d in ds) Assert.True((a[d] - b[d]).Magnitude <= 1e-10 * a[(0, 0, 0)].Magnitude, $"{d}");
+        AssertSame(Tensor(new BetheMethod(asAniso), RotA), Tensor(new BetheMethod(asIso), RotA), 1e-9, "SAED");
+        // 等方のサイトだけの寄与 (全体 − 異方性のサイトだけ) = 従来の等方の式 (面内の G)
+        var only = Build(o); var axis = new Vector3DBase(asIso.A_Axis.X, asIso.A_Axis.Y, asIso.A_Axis.Z); (int, int, int)[] plane = [(0, 0, 0), (0, 1, 0), (0, 2, -1), (0, -3, 4)]; var t = Table(asIso, axis, plane); var to = Table(only, axis, plane); var iso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Iso(0.006))); var g = new BetheMethod(iso);
+        foreach (var d in plane) Assert.True((t[d] - to[d] - g.getU(KV, new BetheMethod.Beam(d, iso.MatrixInverseTransposed * d)).Imag).Magnitude <= 2e-4 * t[(0, 0, 0)].Magnitude, $"従来の等方 {d}");
     }
 
     /// <summary>旧式の設定では、以前の SAED と同じ (Tensor の設定で計算した後に戻しても、新しい個体でも)</summary>
