@@ -1,0 +1,338 @@
+﻿using MathNet.Numerics.Integration;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using static System.Numerics.Complex;
+
+namespace Crystallography;
+
+/// <summary>261201Cl 追加 (B1): 異方性の原子変位パラメータ (ADP) を持つ原子の、熱散漫散乱 (TDS) による吸収因子の形。
+/// 等方の原子 (UseIso) と B = 0 の原子の値は、どちらでも同じ</summary>
+public enum AnisotropicAbsorptionModel
+{
+    /// <summary>従来: 反射 g の方向の B を、積分の全部の散乱ベクトルにも使う (g ごとに別のガウス分布を使うことになり、吸収が熱で揺れる投影ポテンシャルの分散の形にならない)</summary>
+    DirectionalB,
+    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビームの SAED の入口だけで有効</summary>
+    Tensor
+}
+
+public partial class BetheMethod
+{
+    /// <summary>261201Cl 追加 (B1): 異方性の原子の吸収因子の形 (グローバル設定)。<see cref="AbsorptionElasticModel"/> と同じく static で全結晶共有。
+    /// SAED の入口 (<see cref="GetDifractedBeamAmpriltudes"/>。HRTEM も同じ結果を使う) だけが計算の開始時に 1 度読む。固有解の使い回しの条件に入る</summary>
+    public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB;
+
+    /// <summary>261201Cl 追加 (B1): 散乱因子の角度展開の記憶。結晶の構造 (原子・ADP・占有率・格子) に依らない値だけを持つので、原子の編集・ClearUCache・向きの変更では捨てなくてよい (電圧・吸収の模型が変われば作り直す)</summary>
+    private AngularFactors angularFactors;
+
+    /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
+    private TensorAbsorption GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
+    {
+        if (Crystal.Atoms.All(a => a.Dsf.UseIso || a.Dsf.IsZero)) return null;
+        var f = angularFactors;
+        if (f == null || f.KV != kV || f.Model != model) angularFactors = f = new AngularFactors(kV, model);
+        var t = new TensorAbsorption(Crystal, ion, f);
+        return t.HasAnisotropicSite ? t : null;
+    }
+
+    /// <summary>261201Cl 追加 (B1): SAED の固有値問題のポテンシャル行列 V (P で割る前、長さは厳密に N²、V[行 + 列 N])。弾性の部分は従来の getU、吸収だけをテンソルの値に替える。
+    /// 対角は i U′₀。列 g_列 − 行 g_行 の Δ を使うのは getPotentialMatrix と同じ。各ビームの Uimag も、この計算で使った U′(+g) にする (Spot 詳細・CSV・吸収ポテンシャル像が同じ値を読む)</summary>
+    private Complex[] GetTensorPotentialMatrix(Beam[] beams, TensorAbsorption tensor, Vector3DBase axisCrystal)
+    {
+        int n = beams.Length;
+        var deltas = new HashSet<(int H, int K, int L)>();
+        foreach (var c in beams) foreach (var r in beams) deltas.Add((c.H - r.H, c.K - r.K, c.L - r.L));
+        var uPrime = tensor.UPrime(axisCrystal, deltas);
+        var v = new Complex[n * n];
+        for (int col = 0; col < n; col++)
+            for (int row = 0; row < n; row++)
+            {
+                var d = (beams[col].H - beams[row].H, beams[col].K - beams[row].K, beams[col].L - beams[row].L);
+                var absorption = ImaginaryOne * uPrime[d];
+                v[row + col * n] = row == col ? absorption : getU(beams[col] - beams[row]).Real + absorption;
+            }
+        foreach (var b in beams) b.Uimag = uPrime[b.Index];
+        return v;
+    }
+
+    /// <summary>261201Cl 追加 (B1): 入射の向きにも結晶の構造にも依らない部分。球面 |k₀ + p| = k₀ の求積点 (p の面内の大きさと縦の成分) と、f₁f₂ (G は面内) の角度展開を (Z、イオンのエントリ、|G|²) ごとに記憶する</summary>
+    internal sealed class AngularFactors
+    {
+        public const int Harmonics = 6;
+        private const int QuadPhi = 16;
+        private const double KeyScale = 1e9; // |G|² [nm⁻²] を丸める刻み。表は丸めた |G|² から作る (同じ鍵なら順序に依らず同じ値)
+        private const long TableByteLimit = 128L << 20; // 記憶の上限。超えたら、新しい分は記憶しないで毎回計算する
+        private static readonly double[] Edges = [0, 0.3, 1, 3, 9, 27, 81, 243, 729, double.PositiveInfinity]; // |p| [nm⁻¹] の区間の境 (FactorImaginary と同じ)
+
+        public readonly double KV;
+        public readonly AbsorptionElasticModel Model;
+        /// <summary>求積点の数と、それを Vector の幅に切り上げた数</summary>
+        public readonly int Nodes, Padded;
+        /// <summary>求積点の p の面内の大きさ (R) と縦の成分 (Z) [nm⁻¹]</summary>
+        public readonly double[] R, Z;
+        private readonly double[] w;
+        private readonly ConcurrentDictionary<(int Z, int Sub, long Key), double[]> table = new();
+        private long bytes;
+
+        public AngularFactors(double kV, AbsorptionElasticModel model)
+        {
+            (KV, Model) = (kV, model);
+            double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV), gamma = 1 + UniversalConstants.e0 * kV * 1E3 / UniversalConstants.m0 / UniversalConstants.c2;
+            var rr = new List<double>(); var zz = new List<double>(); var ww = new List<double>();
+            for (int seg = 0; seg + 1 < Edges.Length && Edges[seg] < k0; seg++)
+            {
+                double ta = 2 * Math.Asin(Edges[seg] / k0), tb = Edges[seg + 1] >= k0 ? Math.PI : 2 * Math.Asin(Edges[seg + 1] / k0);
+                var rule = new GaussLegendreRule(ta, tb, 12);
+                for (int q = 0; q < 12; q++)
+                {
+                    var (st, ct) = Math.SinCos(rule.GetAbscissa(q));
+                    rr.Add(k0 * st); zz.Add(k0 * (ct - 1)); ww.Add(gamma * k0 / 2 * 0.01 * rule.GetWeight(q) * st); // 0.01: f の単位 Å² と nm² の換算 (FactorImaginary と同じ)
+                }
+            }
+            Nodes = rr.Count;
+            int pad = Vector<double>.Count; Padded = (Nodes + pad - 1) / pad * pad;
+            while (rr.Count < Padded) { rr.Add(0); zz.Add(0); ww.Add(0); }
+            (R, Z, w) = ([.. rr], [.. zz], [.. ww]);
+        }
+
+        /// <summary>f₁f₂ の角度展開 a[m Padded + k] = 2π w_k α_m(k) (m = 0 は平均、m ≥ 1 は cos 2mφ の係数)</summary>
+        public double[] Get(int z, int sub, double g2)
+        {
+            long key = (long)Math.Round(g2 * KeyScale);
+            if (table.TryGetValue((z, sub, key), out var a)) return a;
+            a = new double[Harmonics * Padded];
+            double gg = key / KeyScale, gh = Math.Sqrt(gg) / 2; var es = AtomStatic.ElectronScatteringPeng[z][sub];
+            for (int k = 0; k < Nodes; k++)
+            {
+                double q0 = (R[k] * R[k] + Z[k] * Z[k] + gg / 4) / 4, d = R[k] * gh / 2;
+                for (int j = 0; j < QuadPhi; j++)
+                {
+                    double ph = Math.PI / 2 * (j + 0.5) / QuadPhi, c = Math.Cos(ph);
+                    double ff = es.ElasticFactorWithTail((q0 - d * c) / 100, true, Model) * es.ElasticFactorWithTail((q0 + d * c) / 100, true, Model) * w[k] * 2 * Math.PI / QuadPhi;
+                    for (int m = 0; m < Harmonics; m++) a[m * Padded + k] += ff * Math.Cos(2 * m * ph) * (m == 0 ? 1 : 2);
+                }
+            }
+            if (System.Threading.Interlocked.Read(ref bytes) < TableByteLimit && table.TryAdd((z, sub, key), a))
+                System.Threading.Interlocked.Add(ref bytes, a.Length * 8L);
+            return a;
+        }
+    }
+
+    /// <summary>261201Cl 追加 (B1、案 Emix): 異方性の原子の TDS 吸収因子。原子 (変位テンソル・占有率・位置) は作るときに読み、1 回の計算だけで使う。
+    /// <para>F(G) = (γ k₀/2) ∫dΩ f(q₁) f(q₂) [e^{−M(G)} − e^{−M(q₁) − M(q₂)}]、q₁ = p − G/2、q₂ = p + G/2、p = k₀(sinθcosφ, sinθsinφ, cosθ − 1)、M(q) = 2π² qᵀU q。
+    /// M(q₁) + M(q₂) = M(G)/2 + 2M(p) なので、F = e^{−M/2} [ expm1(−M/2) C₀ − J ]、C₀ = ∫ f₁f₂、J = ∫ f₁f₂ expm1(−2M(p)) (桁落ちしない)。
+    /// f₁f₂ だけ G を面内に置き (長さは保つ)、φ について cos 2mφ (m &lt; 6) で展開する。J はサイトのテンソルの角度平均 (縦横の混合 U₁₃・U₂₃ も含む) との積和。
+    /// 面内近似の誤差は、開発用の 2 結晶の 12 条件で強度の相対 rms 0.07 % 以下 (実 G の球面の参照との差、設計書 §7)</para></summary>
+    internal sealed class TensorAbsorption
+    {
+        private const int Harmonics = AngularFactors.Harmonics;
+        /// <summary>負の主値とみなす線 (トレースに対する比)。三角関数の固有値の式は、固有値が重なると桁が半分 (10⁻⁸) 落ちるので、階数 1 のテンソルを誤って落とさないよう 10⁻⁶ にする</summary>
+        private const double NegativePrincipalLimit = -1e-6;
+
+        /// <summary>同じ元素 (イオンのエントリを含む)・同じ変位テンソルのサイトの組 (並進・反転で結ばれる席は同じ組)</summary>
+        private sealed class Group
+        {
+            public int Element, Sub;
+            public double[,] U; // デカルトの変位テンソル [nm²]。null = 従来の扱い (等方・欠測・負の主値のあるサイト)
+            public Atoms Atoms; public Vector3D First; // 従来の扱いのときに使う
+            public readonly List<(Vector3D Atom, double Occ)> Sites = [];
+        }
+
+        private readonly Crystal crystal;
+        private readonly AngularFactors factors;
+        private readonly Group[] groups;
+        private readonly double prefactor;
+        private readonly int padded;
+
+        /// <summary>吸収を変えるべき原子 (異方性で B が 0 でなく、成分が揃い、主値が有意に負でない) があるか</summary>
+        public bool HasAnisotropicSite { get; }
+
+        public TensorAbsorption(Crystal c, ElasticIonModel ion, AngularFactors f)
+        {
+            (crystal, factors, padded) = (c, f, f.Padded);
+            prefactor = (1 + UniversalConstants.e0 * f.KV * 1E3 / UniversalConstants.m0 / UniversalConstants.c2) / Math.PI / c.Volume;
+            var gs = new List<Group>();
+            foreach (var atoms in c.Atoms)
+            {
+                var dsf = atoms.Dsf;
+                if (dsf.IsZero) continue; // B = 0: 吸収 0
+                int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
+                foreach (var atom in atoms.Atom)
+                {
+                    var u = dsf.UseIso ? null : CartesianU(c, dsf, atom);
+                    // 有意に負の主値 (非物理な ADP)、または成分の欠測 (CIF の ? は NaN。比較が偽になる) のサイトは従来の式のまま
+                    if (u != null && !(SmallestPrincipal(u) >= NegativePrincipalLimit * (Math.Abs(u[0, 0]) + Math.Abs(u[1, 1]) + Math.Abs(u[2, 2])))) u = null;
+                    // 並進・反転で結ばれる席は同じテンソル (負号・並進はテンソルに効かない)。丸めず、値が同じものだけまとめる
+                    var g = u == null ? null : gs.Find(x => x.Element == atoms.AtomicNumber && x.Sub == sub && x.U != null && Same(x.U, u));
+                    if (g == null) gs.Add(g = new Group { Element = atoms.AtomicNumber, Sub = sub, U = u, Atoms = atoms, First = atom });
+                    g.Sites.Add((atom, atoms.Occ));
+                }
+            }
+            groups = [.. gs];
+            HasAnisotropicSite = groups.Any(g => g.U != null);
+        }
+
+        /// <summary>等価位置の変位テンソル (結晶のデカルト、nm²)。対称操作の線形部を、位置の側 (ApplyMatrix) から取る</summary>
+        private static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom)
+        {
+            double f = 1 / (2 * Math.PI * Math.PI);
+            double[,] s = { { d.B11 * f, d.B12 * f, d.B31 * f }, { d.B12 * f, d.B22 * f, d.B23 * f }, { d.B31 * f, d.B23 * f, d.B33 * f } };
+            var r = new double[3, 3];
+            for (int j = 0; j < 3; j++)
+            {
+                var (x, y, z) = atom.Operation.ApplyMatrix(j == 0 ? 1.0 : 0, j == 1 ? 1.0 : 0, j == 2 ? 1.0 : 0);
+                (r[0, j], r[1, j], r[2, j]) = (x, y, z);
+            }
+            double[,] a = { { c.A_Axis.X, c.B_Axis.X, c.C_Axis.X }, { c.A_Axis.Y, c.B_Axis.Y, c.C_Axis.Y }, { c.A_Axis.Z, c.B_Axis.Z, c.C_Axis.Z } };
+            var m = new double[3, 3]; var u = new double[3, 3];
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) m[i, j] += a[i, k] * r[k, j];
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) for (int l = 0; l < 3; l++) u[i, j] += m[i, k] * s[k, l] * m[j, l];
+            return u;
+        }
+
+        private static bool Same(double[,] a, double[,] b)
+            => a[0, 0] == b[0, 0] && a[1, 1] == b[1, 1] && a[2, 2] == b[2, 2] && a[0, 1] == b[0, 1] && a[0, 2] == b[0, 2] && a[1, 2] == b[1, 2];
+
+        /// <summary>対称 3×3 の最小の固有値 (三角関数の式)</summary>
+        private static double SmallestPrincipal(double[,] u)
+        {
+            double q = (u[0, 0] + u[1, 1] + u[2, 2]) / 3, p1 = u[0, 1] * u[0, 1] + u[0, 2] * u[0, 2] + u[1, 2] * u[1, 2];
+            double p = Math.Sqrt(((u[0, 0] - q) * (u[0, 0] - q) + (u[1, 1] - q) * (u[1, 1] - q) + (u[2, 2] - q) * (u[2, 2] - q) + 2 * p1) / 6);
+            if (p <= 1e-300) return q;
+            double b00 = (u[0, 0] - q) / p, b11 = (u[1, 1] - q) / p, b22 = (u[2, 2] - q) / p, b01 = u[0, 1] / p, b02 = u[0, 2] / p, b12 = u[1, 2] / p;
+            double det = b00 * (b11 * b22 - b12 * b12) - b01 * (b01 * b22 - b12 * b02) + b02 * (b01 * b12 - b11 * b02);
+            return q + 2 * p * Math.Cos(Math.Acos(Math.Clamp(det / 2, -1, 1)) / 3 + 2 * Math.PI / 3);
+        }
+
+        private static (int H, int K, int L) Half((int H, int K, int L) d) => d.H < 0 || d.H == 0 && (d.K < 0 || d.K == 0 && d.L < 0) ? (-d.H, -d.K, -d.L) : d;
+
+        /// <summary>入射の向き axis (結晶のデカルト。符号は値に効かない) での、全部の Δhkl の U′ (getU の Imag と同じ単位・位相の符号)</summary>
+        public Dictionary<(int H, int K, int L), Complex> UPrime(Vector3DBase axis, IReadOnlyCollection<(int H, int K, int L)> deltas)
+        {
+            double len = axis.Length;
+            double nx = axis.X / len, ny = axis.Y / len, nz = axis.Z / len;
+            // ビームに垂直な面内の直交する 2 軸 (e1, e2)、n
+            double tx = Math.Abs(nx) < 0.8 ? 1 : 0, ty = 1 - tx, td = tx * nx + ty * ny;
+            double ax = tx - td * nx, ay = ty - td * ny, az = -td * nz, al = Math.Sqrt(ax * ax + ay * ay + az * az); ax /= al; ay /= al; az /= al;
+            double bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax;
+            var radial = new double[groups.Length][];
+            Parallel.For(0, groups.Length, g => { if (groups[g].U != null) radial[g] = RadialMoments(groups[g].U, (ax, ay, az), (bx, by, bz), (nx, ny, nz)); });
+
+            var half = deltas.Select(Half).Distinct().ToArray();
+            var f = new double[half.Length][];
+            var mat = crystal.MatrixInverseTransposed;
+            Parallel.For(0, half.Length, q =>
+            {
+                var gv = mat * half[q]; // 結晶のデカルトの逆格子ベクトル (向きに依らない)
+                double g2 = gv.Length2, g1 = gv.X * ax + gv.Y * ay + gv.Z * az, g2p = gv.X * bx + gv.Y * by + gv.Z * bz;
+                double psi = 2 * Math.Atan2(g2p, g1); // 面内成分が 0 (G ∥ n、G = 0) のときは 0 (f₁f₂ は面内の任意の向きに置く)
+                Span<double> cs = stackalloc double[2 * Harmonics];
+                for (int m = 0; m < Harmonics; m++) (cs[2 * m + 1], cs[2 * m]) = Math.SinCos(m * psi);
+                var r = new double[groups.Length];
+                for (int g = 0; g < groups.Length; g++)
+                {
+                    var grp = groups[g];
+                    if (grp.U == null)
+                    {
+                        // 等方 (または欠測・有意に負の主値) のサイト: 従来の式 (getU と同じ)
+                        double mB = LegacyB(grp.Atoms.Dsf, grp.First, half[q], g2 / 4);
+                        r[g] = mB == 0 ? 0 : FactorImaginaryMemo(AtomStatic.ElectronScatteringPeng[grp.Element][grp.Sub], grp.Element, grp.Sub, factors.KV, g2 / 4, mB, factors.Model) * Math.Exp(-mB * g2 / 4);
+                        continue;
+                    }
+                    var a = factors.Get(grp.Element, grp.Sub, g2); var rad = radial[g];
+                    double c0 = Sum(a, 0), j = 0;
+                    for (int m = 0; m < Harmonics; m++)
+                    {
+                        j += cs[2 * m] * Dot(a, m * padded, rad, m * padded);
+                        if (m > 0) j += cs[2 * m + 1] * Dot(a, m * padded, rad, (Harmonics + m) * padded);
+                    }
+                    var u = grp.U;
+                    double mg = 2 * Math.PI * Math.PI * (u[0, 0] * gv.X * gv.X + u[1, 1] * gv.Y * gv.Y + u[2, 2] * gv.Z * gv.Z + 2 * (u[0, 1] * gv.X * gv.Y + u[0, 2] * gv.X * gv.Z + u[1, 2] * gv.Y * gv.Z));
+                    r[g] = Math.Exp(-mg / 2) * (Expm1(-mg / 2) * c0 - j);
+                }
+                f[q] = r;
+            });
+            var table = new Dictionary<(int, int, int), int>(half.Length);
+            for (int q = 0; q < half.Length; q++) table[half[q]] = q;
+            var result = new Dictionary<(int H, int K, int L), Complex>(deltas.Count);
+            foreach (var d in deltas)
+            {
+                if (result.ContainsKey(d)) continue;
+                var h = Half(d); var r = f[table[h]]; Complex v = 0;
+                for (int g = 0; g < groups.Length; g++)
+                {
+                    if (r[g] == 0) continue;
+                    Complex s = 0;
+                    foreach (var (atom, occ) in groups[g].Sites) s += occ * Exp(TwoPiI * (atom * d));
+                    v += r[g] * s;
+                }
+                result[d] = v * prefactor;
+            }
+            return result;
+        }
+
+        /// <summary>従来の m (getU と同じ規則: 等方は B、異方性の g = 0 は B_eq、ほかは g の方向の B)</summary>
+        private static double LegacyB(DiffuseScatteringFactor dsf, Vector3D atom, (int H, int K, int L) d, double s2)
+        {
+            double m;
+            if (dsf.UseIso) m = dsf.Biso;
+            else if (d == (0, 0, 0)) m = dsf.BisoEffective;
+            else
+            {
+                var (h, k, l) = atom.Operation.ConvertPlaneIndex(d);
+                m = (dsf.B11 * h * h + dsf.B22 * k * k + dsf.B33 * l * l + 2 * dsf.B12 * h * k + 2 * dsf.B23 * k * l + 2 * dsf.B31 * l * h) / s2;
+            }
+            return double.IsNaN(m) ? 0 : m;
+        }
+
+        /// <summary>サイトのテンソルの角度平均 r[m padded + k] = ⟨expm1(−2M(p)) cos 2mφ⟩、r[(Harmonics + m) padded + k] = ⟨… sin 2mφ⟩ (φ は [0, 2π)、p = k の節点の円周)。
+        /// φ と φ + π の組 (縦横の混合の符号が反転) の平均なので、偶数次だけが残る</summary>
+        private double[] RadialMoments(double[,] u, (double X, double Y, double Z) a, (double X, double Y, double Z) b, (double X, double Y, double Z) n)
+        {
+            double Q((double X, double Y, double Z) p, (double X, double Y, double Z) q)
+                => p.X * (u[0, 0] * q.X + u[0, 1] * q.Y + u[0, 2] * q.Z) + p.Y * (u[0, 1] * q.X + u[1, 1] * q.Y + u[1, 2] * q.Z) + p.Z * (u[0, 2] * q.X + u[1, 2] * q.Y + u[2, 2] * q.Z);
+            double u11 = Q(a, a), u22 = Q(b, b), u12 = Q(a, b), u33 = Q(n, n), u13 = Q(a, n), u23 = Q(b, n);
+            const double f4 = 4 * Math.PI * Math.PI; // 2M(p) = 4π² pᵀU p
+            var r = new double[2 * Harmonics * padded];
+            for (int k = 0; k < factors.Nodes; k++)
+            {
+                double rk = factors.R[k], zk = factors.Z[k];
+                double sweep = f4 * (Math.Abs(u11 - u22) + 2 * Math.Abs(u12)) * rk * rk + 2 * f4 * Math.Abs(rk * zk) * (Math.Abs(u13) + Math.Abs(u23));
+                int nq = Math.Min(512, 32 + 16 * (int)Math.Sqrt(sweep));
+                for (int q = 0; q < nq; q++)
+                {
+                    var (sn, cs) = Math.SinCos(Math.PI * (q + 0.5) / nq);
+                    double b0 = -f4 * (rk * rk * (u11 * cs * cs + u22 * sn * sn + 2 * u12 * sn * cs) + u33 * zk * zk), mix = 2 * f4 * rk * zk * (u13 * cs + u23 * sn);
+                    double e = 0.5 * (Expm1(b0 - mix) + Expm1(b0 + mix)) / nq;
+                    // cos 2mφ・sin 2mφ を漸化式で
+                    double c2 = cs * cs - sn * sn, s2 = 2 * sn * cs, c = 1, s = 0;
+                    for (int m = 0; m < Harmonics; m++)
+                    {
+                        r[m * padded + k] += e * c; r[(Harmonics + m) * padded + k] += e * s;
+                        (c, s) = (c * c2 - s * s2, s * c2 + c * s2);
+                    }
+                }
+            }
+            return r;
+        }
+
+        private double Sum(double[] a, int offset)
+        {
+            double s = 0;
+            for (int k = 0; k < factors.Nodes; k++) s += a[offset + k];
+            return s;
+        }
+
+        private double Dot(double[] a, int ia, double[] b, int ib)
+        {
+            var acc = Vector<double>.Zero; int w = Vector<double>.Count;
+            for (int k = 0; k < padded; k += w) acc += new Vector<double>(a, ia + k) * new Vector<double>(b, ib + k);
+            return Vector.Sum(acc);
+        }
+
+        private static double Expm1(double x) => Math.Abs(x) < 1e-5 ? x + x * x / 2 + x * x * x / 6 : Math.Exp(x) - 1;
+    }
+}

@@ -521,7 +521,8 @@ public partial class BetheMethod
         int CandidateMultiplier, BeamBoundaryTieMode BoundaryTieMode, BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy,
         string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
         ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland, // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
-        long StructureVersion = 0); // 261130Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
+        long StructureVersion = 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
+        AnisotropicAbsorptionModel AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB); // 261201Cl 追加 (B1): 異方性の原子の吸収の形も固有解の条件 (SAED だけが Tensor を使う)
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)</summary>
     private static string DiffractionEigenPath(int maxNumOfBloch) =>
@@ -3404,7 +3405,8 @@ public partial class BetheMethod
         var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
             ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
             pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
-            Crystal?.StructureVersion ?? 0); // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
+            Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
+            AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形 (計算の開始時に 1 度読む)
         // if (AccVoltage != voltage) // 261106Ch 変更前: 模型の切替後も以前の U と固有解が残った
         // 261106Ch: U は hkl・電圧・模型の関数。方位・表面・N だけの変更では再計算せず従来の cache 利得を保つ。
         // 261130Cl 変更 (codex2 第 16 回の低): 条件は 1 度だけ読む (null の確かめの後に読み直すと、同時の通知で null に戻って例外になりうる)
@@ -3459,7 +3461,10 @@ public partial class BetheMethod
             }
             dim = newBeams.Length;
             // var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(newBeams), "SAED", voltage, thickness, -1); // 261130Cl 変更前
-            var potentialMatrix = getEigenMatrix(newBeams); // 261130Cl 変更: 試験の口を挟むために分けた
+            // var potentialMatrix = getEigenMatrix(newBeams); // 261130Cl 変更: 試験の口を挟むために分けた // 261201Cl 変更前
+            // 261201Cl 変更 (B1): 異方性の原子がある結晶で Tensor のとき、吸収を入射の向きのテンソルの値に替える (異方性の原子が無ければ null で、従来とビット単位で同じ)
+            var tensor = settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor ? GetTensorAbsorption(voltage, settings.IonModel, settings.AbsorptionModel) : null;
+            var potentialMatrix = getEigenMatrix(newBeams, tensor == null ? null : GetTensorPotentialMatrix(newBeams, tensor, rotation.Inverse() * vecK0)); // n = 内部の入射ベクトルを結晶のデカルトへ戻したもの
             AfterPotentialMatrixHookForTest?.Invoke("SAED"); // 261130Cl 追加 (試験専用、codex2 第 15 回)
             var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, potentialMatrix, "SAED", voltage, thickness, -1);
             var psiNew = DiffractionAmplitudes(newBeams, values, vectors, inverse, thickness);
