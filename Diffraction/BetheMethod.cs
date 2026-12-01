@@ -3536,6 +3536,9 @@ public partial class BetheMethod
 
     #region Precession electron diffraction
 
+    /// <summary>261201Cl 追加: PED の全方位の反射の和集合 (最初に現れた順。g・Q・P は基準の方位、U′ は Tensor のとき歳差の軸での値) と、方位 k の i 番目の反射の番号。EigenValuesPED と同じ寿命</summary>
+    private (List<Beam> First, int[][] Slot) pedUnion;
+
     /// <summary>PEDの計算</summary>
     /// <param name="maxNumOfBloch"></param>
     /// <param name="voltage"></param>
@@ -3571,7 +3574,7 @@ public partial class BetheMethod
         //   BeamsPED・EigenValuesPED などをまとめて公開する (旧は計算の前に公開の配列を差し替えていた)。反射の無い方位は EVD に渡さず空の組 (SAED と同じ扱い)
         DVec[] valuesPED = EigenValuesPED; DMat[] vectorsPED = EigenVectorsPED, inversePED = EigenVectorsInversePED; Beam[][] beamsPED = BeamsPED; // 261118Cl 追加
         bool rebuilt = false; // 261118Cl 追加: 固有解を作り直したか (作り直したら下で公開する)
-        var axisUPrime = pedAxisUPrime; // 261201Cl 追加 (B1): 返すビームの U′ (歳差の軸での値。旧式のとき null)
+        var union = pedUnion; // 261201Cl 追加: 全方位の反射の和集合 (固有解と同じ寿命)
         if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
             || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation)
             || settings != pedEigenSettings)
@@ -3621,8 +3624,21 @@ public partial class BetheMethod
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
                 throw;
             }
-            // 261201Cl 追加 (B1): 返すビーム (全方位の強度の平均) の U′ は方位ごとに違うので、歳差の軸 (基準の方位) の内部の入射での値にする (半角 0 で SAED と同じ。最初に現れた方位に依らない)
-            axisUPrime = tensor?.UPrime(toCrystal * getVecK0(kvac, u0, new Vector3D(0, 0, -1)), beamsPED.SelectMany(b => b).Select(b => b.Index).ToHashSet());
+            // 261201Cl 追加: 全方位の反射の和集合 (最初に現れた順) を、固有解を作ったときに 1 度だけ作る。厚さだけの再計算では、番号で足すだけ
+            //  (旧は厚さを変えるたびに、全方位の反射を hkl の辞書で集め直し、g・P・Q も計算し直していた)
+            // (B1): 返すビーム (全方位の強度の平均) の U′ は、Tensor では方位ごとに違うので、歳差の軸 (基準の方位) の内部の入射での値にする (半角 0 で SAED と同じ。最初に現れた方位に依らない)
+            var axisUPrime = tensor?.UPrime(toCrystal * getVecK0(kvac, u0, new Vector3D(0, 0, -1)), beamsPED.SelectMany(b => b).Select(b => b.Index).ToHashSet());
+            var number = new Dictionary<(int H, int K, int L), int>(); var unique = new List<Beam>();
+            union = (unique, [.. beamsPED.Select(beamsK => beamsK.Select(b =>
+            {
+                if (!number.TryGetValue(b.Index, out int n))
+                {
+                    number.Add(b.Index, n = unique.Count);
+                    var g = BaseRotation * Crystal.MatrixInverseTransposed * b.Index; // 基準の方位での g・Q・P
+                    unique.Add(new Beam(b.Index, g, (b.Ureal, axisUPrime == null ? b.Uimag : axisUPrime[b.Index]), getQP(g, kvac, u0)));
+                }
+                return n;
+            }).ToArray())]);
             // pedEigenSettings = settings; // 261106Ch 追加: 全方位の固有値分解に成功してから条件を記録 // 261118Cl 変更前 (公開と一緒に下へ)
         }
 
@@ -3667,36 +3683,28 @@ public partial class BetheMethod
         //         else
         //             value.intensity += beam.Psi.MagnitudeSquared() / step;
         //     }
-        // 261118Cl 変更 (codex2 第 10 回): 強度の和は一時の辞書に (最初に現れた Beam と、方位の順に足した和。足す順は従来と同じ)
-        var compiled = new Dictionary<(int h, int k, int l), (Beam First, double Intensity)>();
+        // 261118Cl 変更 (codex2 第 10 回): 強度の和は一時の場所に (足す順は、方位の順・方位の中の反射の順で、従来と同じ)
+        // 261201Cl 変更前: 毎回 compiled = Dictionary<hkl, (最初に現れた Beam, 和)> に集めて、mat * hkl と getQP から返すビームを作っていた (261118Cl の形、29 行)
+        var sum = new double[union.First.Count];
         for (int k = 0; k < step; k++)
         {
-            if (beamsPED[k] is not { } beamsEach) continue;
+            var slot = union.Slot[k];
             var psiK = psiPED[k];
-            if (beamsEach.Length > 0 && (psiK is null || psiK.Length != beamsEach.Length)) // 261118Cl 追加 (codex2 第 12 回): 反射のある方位は振幅がそろっていること
-                throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, k, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.Unknown), $"missing amplitudes ({psiK?.Length ?? 0} of {beamsEach.Length}); ");
-            for (int i = 0; i < beamsEach.Length; i++)
-            {
-                var beam = beamsEach[i];
-                // var add = beam.Psi.MagnitudeSquared() / step; (旧は書き込んだ Psi から。振幅の無い方位の Beam は Psi の旧い値を足していた)
-                var add = (psiK is not null && i < psiK.Length ? psiK[i] : beam.Psi).MagnitudeSquared() / step;
-                compiled[beam.Index] = compiled.TryGetValue(beam.Index, out var e) ? (e.First, e.Intensity + add) : (beam, add);
-            }
+            if (slot.Length > 0 && (psiK is null || psiK.Length != slot.Length)) // 261118Cl 追加 (codex2 第 12 回): 反射のある方位は振幅がそろっていること
+                throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, k, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.Unknown), $"missing amplitudes ({psiK?.Length ?? 0} of {slot.Length}); ");
+            for (int i = 0; i < slot.Length; i++)
+                sum[slot[i]] += psiK[i].MagnitudeSquared() / step;
         }
 
         //基準の方位でP,Q,Sなどを再セット
-        var mat = BaseRotation * Crystal.MatrixInverseTransposed;
-        // var beams = compiled.Values.ToList(); // 261118Cl 変更前
-        var beams = new List<Beam>(compiled.Count);
-        foreach (var (first, intensity) in compiled.Values)
+        var beams = new List<Beam>(sum.Length);
+        for (int n = 0; n < sum.Length; n++)
         {
-            var g = mat * first.Index;
-            var (Q, P) = getQP(g, kvac, u0);
-            var psi = new Complex(Math.Sqrt(intensity), 0);
+            var f = union.First[n];
+            var psi = new Complex(Math.Sqrt(sum[n]), 0);
             if (!double.IsFinite(psi.Real)) // 261118Cl 追加 (codex2 第 10 回): 二乗和の平方根 (最終の値) の有限性
-                throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, -1, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.NonFiniteOutput), $"non-finite averaged intensity of {first.Index}; ");
-            // beams.Add(new Beam(first.Index, g, (first.Ureal, first.Uimag), (Q, P)) { Psi = psi }); // 261201Cl 変更前
-            beams.Add(new Beam(first.Index, g, (first.Ureal, axisUPrime == null ? first.Uimag : axisUPrime[first.Index]), (Q, P)) { Psi = psi }); // 261201Cl 変更 (B1)
+                throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, -1, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.NonFiniteOutput), $"non-finite averaged intensity of {f.Index}; ");
+            beams.Add(new Beam(f.Index, new Vector3DBase(f.Vec.X, f.Vec.Y, f.Vec.Z), (f.Ureal, f.Uimag), (f.Q, f.P)) { Psi = psi }); // 返すビームは呼び出しごとに新しく作る
         }
         // for (int i = 0; i < beams.Count; i++) // 261118Cl 変更前 (上の foreach へ)
         // {
@@ -3715,7 +3723,7 @@ public partial class BetheMethod
         if (rebuilt)
         {
             (EigenValuesPED, EigenVectorsPED, EigenVectorsInversePED, BeamsPED) = (valuesPED, vectorsPED, inversePED, beamsPED);
-            pedAxisUPrime = axisUPrime; // 261201Cl 追加 (B1)
+            pedUnion = union; // 261201Cl 追加
             pedEigenSettings = settings; // 261106Ch: 全方位の固有値分解に成功してから条件を記録 (261118Cl: 最終の値の検査の後)
         }
         (Thickness, SemianglePED) = (thickness, semiangle); // 261118Cl 追加 (codex2 第 11 回)
@@ -3723,7 +3731,7 @@ public partial class BetheMethod
         //     if (psiPED[k] is { } psiK)
         //         for (int i = 0; i < BeamsPED[k].Length && i < psiK.Length; i++)
         //             BeamsPED[k][i].Psi = psiK[i];
-        foreach (var (first, intensity) in compiled.Values) first.intensity = intensity; // 旧と同じく最初に現れた Beam に和を残す (外から読む所は無い)
+        // foreach (var (first, intensity) in compiled.Values) first.intensity = intensity; // 旧と同じく最初に現れた Beam に和を残す (外から読む所は無い) // 261201Cl 変更前 (読む所が無いのでやめた)
 
         //並び替え
         beams.Sort((a, b) =>

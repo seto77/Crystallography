@@ -29,9 +29,6 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 散乱因子の角度展開の記憶。結晶の構造 (原子・ADP・占有率・格子) に依らない値だけを持つので、原子の編集・ClearUCache・向きの変更では捨てなくてよい (電圧・吸収の模型が変われば作り直す)</summary>
     private AngularFactors angularFactors;
 
-    /// <summary>261201Cl 追加 (B1): PED の固有解と同じ寿命の、歳差の軸での U′(+g) (返すビームの Uimag)。旧式の吸収で作った固有解のとき null</summary>
-    private Dictionary<(int H, int K, int L), Complex> pedAxisUPrime;
-
     /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
     private TensorAbsorption GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
     {
