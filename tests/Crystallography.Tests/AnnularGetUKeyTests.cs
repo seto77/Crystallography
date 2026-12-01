@@ -154,7 +154,7 @@ public class AnnularGetUKeyTests
     }
 
     private static (Complex Real, Complex Imag) Core(BetheMethod b, double kv, Vector3DBase g, Vector3DBase h, double inner, double outer, (int, int, int)? hIdx = null)
-        => ((Complex, Complex))Private(b, "GetUCore", kv, new BetheMethod.Beam(Idx, g), h is null ? null : new BetheMethod.Beam(hIdx ?? (0, 0, 0), h), inner, outer, 60, 20, true, true);
+        => ((Complex, Complex))Private(b, "GetUCore", kv, new BetheMethod.Beam(Idx, g), h is null ? null : new BetheMethod.Beam(hIdx ?? (0, 0, 0), h), inner, outer, 60, 20, true, true, false); // 261201Cl: 末尾に elasticOnly (false)
 
     public static IEnumerable<object[]> PublicAnnularNames => [["Beam 版・局所"], ["Beam 版・非局所"], ["三ベクトル版"]];
     private static (Complex Real, Complex Imag) PublicAnnular(string name, BetheMethod b, Vector3DBase g) => name switch
@@ -468,7 +468,7 @@ public class AnnularGetUResearchScaleTests
             (Complex Real, Complex Imag) Fixed()
             {
                 var m = typeof(BetheMethod).GetMethod("GetUCore", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                return ((Complex, Complex))m.Invoke(b, [200.0, new BetheMethod.Beam((2, 2, 0), g), nonLocal ? new BetheMethod.Beam((0, 0, 0), zero) : null, 0.04, 0.12, 60, 20, true, true]);
+                return ((Complex, Complex))m.Invoke(b, [200.0, new BetheMethod.Beam((2, 2, 0), g), nonLocal ? new BetheMethod.Beam((0, 0, 0), zero) : null, 0.04, 0.12, 60, 20, true, true, false]); // 261201Cl: 末尾に elasticOnly (false)
             }
             int n = 0;
             b.EvaluateUHookForTest = () => n++;

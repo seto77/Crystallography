@@ -56,7 +56,7 @@ public partial class BetheMethod
             {
                 var d = (beams[col].H - beams[row].H, beams[col].K - beams[row].K, beams[col].L - beams[row].L);
                 var absorption = ImaginaryOne * uPrime[d];
-                v[row + col * n] = row == col ? absorption : getU(beams[col] - beams[row]).Real + absorption;
+                v[row + col * n] = row == col ? absorption : GetUCore(AccVoltage, beams[col] - beams[row], null, double.NaN, double.NaN, 60, 20, cache: true, fixedOrientation: false, elasticOnly: true).Real + absorption; // 弾性の部分だけ (従来の吸収は計算しない)
             }
         foreach (var b in beams) b.Uimag = uPrime[b.Index];
         return v;

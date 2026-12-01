@@ -5492,7 +5492,9 @@ public partial class BetheMethod
     /// <summary>getU (Beam 版) の本体 (261201Cl: 公開の入口から分けた)。<paramref name="fixedOrientation"/> = true は、このキャッシュの寿命の間 (Clear まで)、同じ HKL が同じ行列
     /// (BaseRotation × MatrixInverseTransposed) から得た同じ格子ベクトルを表すと分かっている呼び出しだけが渡す (EBSD の従来の軸の後方源・非局所吸収、STEM の局所 TDS)。
     /// そのときだけ、環状でも HKL の鍵で引く。引数は値で受ける (公開の入口の in のままだと、評価の途中で呼び元の変数が替わったとき、鍵と値の条件が食い違いうる。codex2 第 29 回)</summary>
-    private (Complex Real, Complex Imag) GetUCore(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi, bool cache, bool fixedOrientation)
+    // private (Complex Real, Complex Imag) GetUCore(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi, bool cache, bool fixedOrientation) // 261201Cl 旧シグネチャ
+    /// <param name="elasticOnly">261201Cl 追加 (B1): 弾性の部分だけを求める (Imag は 0)。キャッシュの条件も別なので、吸収を含む値とは混ざらない</param>
+    private (Complex Real, Complex Imag) GetUCore(double kV, Beam g, Beam h, double inner, double outer, int nTheta, int nPhi, bool cache, bool fixedOrientation, bool elasticOnly = false)
     {
         //var key1 = compose(g.Index); // 261126Cl 変更前 (2 行。下の bucket の後へ)
         //var key2 = h is null ? int.MaxValue : compose(h.Index);
@@ -5500,7 +5502,8 @@ public partial class BetheMethod
         // 261118Cl (codex2 第 3 回): 模型 (弾性のイオン・吸収) は uCtx を作るときに 1 度だけ読み、下の評価はすべて uCtx の値を使う (評価の途中で設定が変わっても、鍵と値の模型が食い違わない)。
         //   研究用の倍率も 1 度だけ読み、判定と呼び出しで同じ参照を使う。入れ物は入口で 1 度だけ取り、探すところから格納までそれを使う
         //   (途中で Clear されたら、値は捨てられる古い世代へ入り、新しい世代には入らない)
-        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi);
+        // var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // 261201Cl 変更前
+        var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi, elasticOnly); // 261201Cl 変更 (B1)
         var researchScale = BackscatterSourceScaleForResearch;
         bool annular = !double.IsNaN(inner * outer);
         // var bucket = cache && !(researchScale != null && annular) ? uDictionary.Get(uCtx) : null; // 261201Cl 変更前
@@ -5575,7 +5578,7 @@ public partial class BetheMethod
                             // if (BackscatterSourceScaleForResearch != null && !double.IsNaN(inner * outer)) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                             //     imag *= BackscatterSourceScaleForResearch(atoms.AtomicNumber, kV);
                             // 261118Cl 変更 (codex2 第 3 回): 吸収の模型と研究用の倍率は入口で読んだ値を渡す
-                            imag = m == 0 ? 0 : !annular ? FactorImaginaryMemo(es, atoms.AtomicNumber, sub, kV, s2, m, uCtx.Absorption) :
+                            imag = m == 0 || elasticOnly ? 0 : !annular ? FactorImaginaryMemo(es, atoms.AtomicNumber, sub, kV, s2, m, uCtx.Absorption) :
                                 h is null ? es.FactorImaginaryAnnular(kV, g.Vec, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : es.FactorImaginaryAnnular(kV, g.Vec, h.Vec, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元
                             if (researchScale != null && annular) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                                 imag *= researchScale(atoms.AtomicNumber, kV);
@@ -5717,21 +5720,22 @@ public partial class BetheMethod
     /// 結晶の中身 (原子・B) の変更は鍵に入らないので、既存の Clear (計算の開始時) を寿命の管理として残す</summary>
     // internal readonly record struct UContext(double KV, double Inner, double Outer, int NTheta, int NPhi, ElasticIonModel Ion, AbsorptionElasticModel Absorption) // 261128Cl 変更前
     internal readonly record struct UContext(double KV, double Inner, double Outer, int NTheta, int NPhi, ElasticIonModel Ion, AbsorptionElasticModel Absorption,
-        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland) // 261128Cl 追加: 弾性の散乱因子の表も鍵に
+        ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland, // 261128Cl 追加: 弾性の散乱因子の表も鍵に
+        bool ElasticOnly = false) // 261201Cl 追加 (B1): 弾性の部分だけの値 (Imag は 0) を、吸収を含む値と別の入れ物に
     {
         /// <summary>ハッシュを計算せずに比べる (NaN どうしは同じとみなす)</summary>
-        public bool Same(in UContext o) => KV == o.KV && NTheta == o.NTheta && NPhi == o.NPhi && Ion == o.Ion && Absorption == o.Absorption && FactorTable == o.FactorTable // 261128Cl 変更: 表も
+        public bool Same(in UContext o) => KV == o.KV && NTheta == o.NTheta && NPhi == o.NPhi && Ion == o.Ion && Absorption == o.Absorption && FactorTable == o.FactorTable && ElasticOnly == o.ElasticOnly // 261128Cl 変更: 表も。261201Cl: 弾性だけかも
             && (Inner == o.Inner || double.IsNaN(Inner) && double.IsNaN(o.Inner)) && (Outer == o.Outer || double.IsNaN(Outer) && double.IsNaN(o.Outer));
     }
 
     /// <summary>261118Cl 追加: <see cref="UContext"/> を作る (全立体角なら角度と点数を正規化)。
     /// 261118Cl 変更 (単位 4): static をやめ、run の開始時に固定した設定 (<see cref="pinnedRunSettings"/>) があればそちらの模型を使う</summary>
-    private UContext UContextOf(double kV, double inner, double outer, int nTheta, int nPhi)
+    private UContext UContextOf(double kV, double inner, double outer, int nTheta, int nPhi, bool elasticOnly = false) // 261201Cl 変更 (B1): elasticOnly を足した (旧: (kV, inner, outer, nTheta, nPhi))
     {
         bool annular = !double.IsNaN(inner * outer);
         var pinned = pinnedRunSettings;
         return new UContext(kV, annular ? inner : double.NaN, annular ? outer : double.NaN, annular ? nTheta : 0, annular ? nPhi : 0,
-            pinned?.Ion ?? _elasticIonModel, pinned?.Absorption ?? AbsorptionElasticModel, pinned?.FactorTable ?? ElasticFactorTable); // 261128Cl 変更: 表も
+            pinned?.Ion ?? _elasticIonModel, pinned?.Absorption ?? AbsorptionElasticModel, pinned?.FactorTable ?? ElasticFactorTable, elasticOnly); // 261128Cl 変更: 表も
     }
 
     /// <summary>261118Cl 追加: getU のキャッシュ。条件 (<see cref="UContext"/>) ごとの入れ物の中を、従来どおり index の組 (int 2 つ) で引く。

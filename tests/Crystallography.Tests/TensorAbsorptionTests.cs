@@ -446,6 +446,26 @@ public class TensorAbsorptionTests
         Assert.True(MaxDiff(Tensor(new BetheMethod(zero), RotA), Tensor(new BetheMethod(Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0.008)))), RotA)) > 1e-3);
     }
 
+    /// <summary>弾性だけの口 (Tensor の行列が使う) は、公開の getU の実部とビット一致・虚部 0。記憶は別で、弾性だけを先に求めても、公開の getU は吸収を含む値を返す (逆順も)</summary>
+    [Fact]
+    public void ElasticOnly_MatchesGetU_AndIsCachedSeparately()
+    {
+        var c = MakeAniso(); var core = typeof(BetheMethod).GetMethod("GetUCore", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (bool elasticFirst in new[] { true, false })
+        {
+            var b = new BetheMethod(c);
+            foreach (var i in new[] { (0, 0, 0), (1, 0, 0), (-2, 1, 3) })
+            {
+                BetheMethod.Beam G() => new(i, c.MatrixInverseTransposed * i);
+                (Complex Real, Complex Imag) E() => ((Complex, Complex))core.Invoke(b, [KV, G(), null, double.NaN, double.NaN, 60, 20, true, false, true]);
+                var fresh = new BetheMethod(c).getU(KV, G()); (Complex Real, Complex Imag) e = default, u = default;
+                for (int k = 0; k < 2; k++) { if (elasticFirst == (k == 0)) e = E(); else u = b.getU(KV, G()); }
+                Assert.Equal(fresh, u); Assert.Equal(fresh.Real, e.Real); Assert.Equal(Complex.Zero, e.Imag); Assert.NotEqual(Complex.Zero, u.Imag);
+                Assert.Equal(u, b.getU(KV, G())); Assert.Equal(e, E()); // 2 度目 (記憶から)
+            }
+        }
+    }
+
     /// <summary>斜めの固定の表面 (屈折で内部の入射が真空の −z と違う) では、内部の入射ベクトルを結晶へ戻した向きの U′ を使う</summary>
     [Fact]
     public void TiltedSurface_UsesTheInternalIncidentDirection()
