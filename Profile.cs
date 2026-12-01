@@ -1469,10 +1469,14 @@ public partial class DiffractionProfile2 : ICloneable
     {
         var x = HorizontalAxisConverter.Convert([pt.X], DstProperty, SrcProperty)[0];
         var y = pt.Y;
-        if (IsCPS && ExposureTime != 0)
-            y *= ExposureTime;
-        if (IsLogIntensity)
+        // if (IsCPS && ExposureTime != 0) // 261201Cl 変更前 (4 行。順変換 (÷露出時間 → log10) の逆になっておらず、CPS かつ対数で露出時間 ≠ 1 のとき、背景の点が誤った強度になった。PDIndexer の便り r2)
+        //     y *= ExposureTime;
+        // if (IsLogIntensity)
+        //     y = Math.Pow(10, y);
+        if (IsLogIntensity) // 261201Cl 変更: 順変換の逆の順 (10^ → 露出時間を掛ける)。露出時間の条件も順変換と同じ (> 0)
             y = Math.Pow(10, y);
+        if (IsCPS && ExposureTime > 0)
+            y *= ExposureTime;
         return new PointD(x, y);
     }
 
@@ -1500,10 +1504,14 @@ public partial class DiffractionProfile2 : ICloneable
             if (cx.Length == pt.Length)
             {
                 var y = pt[i].Y; // 以下 ConvertDestToSrc(PointD) と同じ式
-                if (IsCPS && ExposureTime != 0)
-                    y *= ExposureTime;
-                if (IsLogIntensity)
+                // if (IsCPS && ExposureTime != 0) // 261201Cl 変更前 (4 行。単点版と同じ理由)
+                //     y *= ExposureTime;
+                // if (IsLogIntensity)
+                //     y = Math.Pow(10, y);
+                if (IsLogIntensity) // 261201Cl 変更: 単点版と同じ
                     y = Math.Pow(10, y);
+                if (IsCPS && ExposureTime > 0)
+                    y *= ExposureTime;
                 p = new PointD(cx[i], y);
             }
             else
