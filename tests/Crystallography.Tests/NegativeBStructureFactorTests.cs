@@ -44,7 +44,7 @@ public class NegativeBStructureFactorTests
     }
 
     /// <summary>参照: 等価な原子ごとの直接の和。q = hᵀ(R β Rᵀ)h (R = 位置の対称操作の行列。ConvertPlaneIndex を使わない)、温度因子 = exp(−max(0, q))。負の q と正の q の数も返す</summary>
-    private static (Complex F, int Neg, int Pos) Direct(Crystal c, WaveSource w, (int H, int K, int L) i)
+    private static (Complex F, int Neg, int Pos) Direct(Crystal c, WaveSource w, (double H, double K, double L) i)
     {
         double s2 = (i.H * c.A_Star + i.K * c.B_Star + i.L * c.C_Star).Length2 / 4; Complex sum = 0; int neg = 0, pos = 0; double[] h = [i.H, i.K, i.L];
         foreach (var at in c.Atoms) foreach (var e in at.Atom)
@@ -53,6 +53,7 @@ public class NegativeBStructureFactorTests
             var d = at.Dsf; double[,] beta = { { d.B11, d.B12, d.B31 }, { d.B12, d.B22, d.B23 }, { d.B31, d.B23, d.B33 } }; double q = 0;
             if (d.UseIso) q = d.Biso * s2;
             else for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) q += beta[a, b] * col[a].Zip(h).Sum(p => p.First * p.Second) * col[b].Zip(h).Sum(p => p.First * p.Second);
+            if (double.IsNaN(q)) q = 0;
             if (q < -1e-3) neg++; else if (q > 1e-3) pos++;
             Complex f = w switch { WaveSource.Electron => at.GetAtomicScatteringFactorForElectron(s2), WaveSource.Xray => at.GetAtomicScatteringFactorForXray(s2), _ => at.GetAtomicScatteringFactorForNeutron() };
             sum += f * Math.Exp(-Math.Max(0, q)) * Complex.Exp(-2 * Math.PI * Complex.ImaginaryOne * (i.H * e.X + i.K * e.Y + i.L * e.Z));
@@ -76,7 +77,23 @@ public class NegativeBStructureFactorTests
                 Assert.True((c.GetStructureFactor(w, (h, k, l)) - f).Magnitude <= 1e-12 * scale, $"{which} {w} {h} {k} {l} (整数の入口)");
                 Assert.True((Crystal.GetStructureFactor(w, c.Atoms, ((double)h, (double)k, (double)l), s2) - f).Magnitude <= 1e-12 * scale, $"{which} {w} {h} {k} {l} (実数の入口)");
             }
+        foreach (var (h, k, l) in new[] { (2.37, -1.21, 0.5), (-0.4, 3.6, 2.2), (5.5, 4.5, -3.5), (0.3, 0.2, 0.1) }) // 分数の指数 (実数の入口だけ)
+            foreach (var w in new[] { WaveSource.Electron, WaveSource.Xray, WaveSource.Neutron })
+                Assert.True((Crystal.GetStructureFactor(w, c.Atoms, (h, k, l), (h * c.A_Star + k * c.B_Star + l * c.C_Star).Length2 / 4) - Direct(c, w, (h, k, l)).F).Magnitude <= 1e-12 * Direct(c, w, (0, 0, 0)).F.Magnitude, $"{which} {w} {h} {k} {l} (分数)");
         Assert.Equal(which != "P23-positive", neg > 0); Assert.True(pos > 0); Assert.Equal(which is "P3" or "P23" or "P4", mixed > 0); // 負の方向・混ざった反射を実際に通る
+    }
+
+    /// <summary>異方性の 1 成分だけが欠測 (β₁₂ = NaN): その席の温度因子は 1、ほかの席は変わらない。欠測の席と値のある席が混ざっても</summary>
+    [Fact]
+    public void AnisotropicPartlyMissing()
+    {
+        var c = Make(Hex, Sg(143), At("Si1", 14, Sg(143), 0.12, 0.21, 0.33, new(DiffuseScatteringFactor.Type.B, false, 0, 0, [0.02, 0.02, 0.01, double.NaN, 0, 0], new double[6], Hex)),
+            At("O1", 8, Sg(143), 0.61, 0.07, 0.45, new(DiffuseScatteringFactor.Type.B, false, 0, 0, [-0.012, 0.02, 0.008, 0.004, -0.003, 0.002], new double[6], Hex), 0.8));
+        foreach (var w in new[] { WaveSource.Electron, WaveSource.Xray, WaveSource.Neutron }) foreach (var (h, k, l) in Index)
+        {
+            var f = Direct(c, w, (h, k, l)).F; double scale = Direct(c, w, (0, 0, 0)).F.Magnitude, s2 = (h * c.A_Star + k * c.B_Star + l * c.C_Star).Length2 / 4;
+            Assert.True((c.GetStructureFactor(w, (h, k, l)) - f).Magnitude <= 1e-12 * scale && (Crystal.GetStructureFactor(w, c.Atoms, ((double)h, (double)k, (double)l), s2) - f).Magnitude <= 1e-12 * scale, $"{w} {h} {k} {l}");
+        }
     }
 
     /// <summary>製品の使い方: 粉末線・粉末の強度・回折のベクトルが、B = 0 の結晶と同じ (旧は非有限、または高角が最強になった)</summary>
