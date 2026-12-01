@@ -3505,26 +3505,30 @@ public partial class BetheMethod
         return Beams;
     }
 
-    /// <summary>261118Cl 追加 (codex2 第 10 回、GetDifractedBeamAmpriltudes から切り出し): 厚さ t の出射面の振幅 ψ = P(t)·V·diag(exp(2πiγt))·V⁻¹e₀ (検査は呼び出し側)</summary>
+    /// <summary>261201Cl 追加 (B1 段 5 の測定で見つかった): 厚さ t の振幅 V·diag(exp(2πiγt))·V⁻¹e₀ (出射面の位相 P を掛ける前)。SAED と PED で共用。
+    /// 行列とベクトルの積は逐次で足す。旧は MathNet の行列積で、200×200 でも並列に分けるので、スレッドプールの人数が増えると (22 → 32) 厚さだけの再計算が 0.19 → 0.7 ms に遅くなった (逐次は 0.06 ms、2026-12-01)。
+    /// 入射波は e₀ なので alpha = V⁻¹e₀ は column-major の逆行列の第一列 (261106Ch)</summary>
+    private static Complex[] BlochAmplitudes(int dim, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness)
+    {
+        var psi = new Complex[dim];
+        for (int n = 0; n < dim; n++)
+        {
+            var a = Exp(TwoPiI * eigenValues[n] * thickness) * eigenVectorsInverse[n];
+            var column = eigenVectors.AsSpan(n * dim, dim);
+            for (int g = 0; g < column.Length; g++)
+                psi[g] += column[g] * a;
+        }
+        return psi;
+    }
+
+    /// <summary>261118Cl 追加 (codex2 第 10 回、GetDifractedBeamAmpriltudes から切り出し): 厚さ t の出射面の振幅 ψ = P(t)·V·diag(exp(2πiγt))·V⁻¹e₀ (検査は呼び出し側)。
+    /// 出射面での境界条件を考慮した位相 exp(πiP_g t) を掛ける (20230827)</summary>
     private static Complex[] DiffractionAmplitudes(Beam[] beams, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness)
     {
-        int dim = beams.Length;
-        // var psi0 = new DVec(new Complex[dim]) { [0] = 1 };//入射面での波動関数を定義 (261106Ch 変更前)
-        // var alpha = new DMat(dim, dim, EigenVectorsInverse).Multiply(psi0);//アルファベクトルを求める (261106Ch 変更前)
-        // 261106Ch: 入射波は e0 なので alpha = V^-1 e0 は column-major 逆行列の第一列そのもの。
-        // 公開の逆行列は保持し、厚さを変えるたびの dense GEMV と一時ベクトルを省く。
-        //ガンマの対称行列×アルファを作成
-        // var gamma_alpha = new DVec([.. ValueEnumerable.Range(0, dim).Select(n => Exp(TwoPiI * EigenValues[n] * thickness) * alpha[n])]); // 261106Ch 変更前
-        // var gamma_alpha = new DVec([.. ValueEnumerable.Range(0, dim).Select(n => Exp(TwoPiI * EigenValues[n] * thickness) * EigenVectorsInverse[n])]); // 261111Cl 変更前
-        var gamma_alpha = new DVec([.. Enumerable.Range(0, dim).Select(n => Exp(TwoPiI * eigenValues[n] * thickness) * eigenVectorsInverse[n])]); // 261111Cl 変更: ZLinq を外したので標準 LINQ
-
-        //出射面での境界条件を考慮した位相にする (20230827)
-        var p = new DiagonalMatrix(dim, dim, [.. beams.Select(b => Exp(PiI * b.P * thickness))]);
-
-        //深さZにおけるψを求める
-        var psi_atZ = p.Multiply(new DMat(dim, dim, eigenVectors).Multiply(gamma_alpha));
-        var psiValues = new Complex[dim];
-        for (int i = 0; i < dim; i++) psiValues[i] = psi_atZ[i];
+        // 261201Cl 変更前 (261106Ch・261111Cl の形): gamma_alpha = exp(2πiγt)·α を DVec に作り、DiagonalMatrix p = exp(πiPt) と DMat(V) の積 p.Multiply(V.Multiply(gamma_alpha))
+        var psiValues = BlochAmplitudes(beams.Length, eigenValues, eigenVectors, eigenVectorsInverse, thickness);
+        for (int g = 0; g < beams.Length; g++)
+            psiValues[g] *= Exp(PiI * beams[g].P * thickness);
         return psiValues;
     }
 
@@ -3631,22 +3635,8 @@ public partial class BetheMethod
             // if (EigenValuesPED[k] is not null) // 261118Cl 変更前 (公開の配列を読んでいた)
             if (valuesPED[k] is not null)
             {
-                var len = valuesPED[k].Count;
-                // var psi0 = new DVec(new Complex[len]) { [0] = 1 };//入射面での波動関数を定義 (261106Ch 変更前)
-                // var alpha = EigenVectorsInversePED[k].Multiply(psi0);//アルファベクトルを求める (261106Ch 変更前)
-                // 261106Ch: alpha = V^-1 e0 は第一列。逆行列を公開する既存 API は変えない。
-                var inverseValues = inversePED[k].Values;
-                //ガンマの対称行列×アルファを作成
-                // var gamma_alpha = new DVec([.. ValueEnumerable.Range(0, len).Select(n => Exp(TwoPiI * EigenValuesPED[k][n] * thickness) * alpha[n])]); // 261106Ch 変更前
-                // var gamma_alpha = new DVec([.. ValueEnumerable.Range(0, len).Select(n => Exp(TwoPiI * EigenValuesPED[k][n] * thickness) * inverseValues[n])]); // 261111Cl 変更前
-                // var gamma_alpha = new DVec([.. Enumerable.Range(0, len).Select(n => Exp(TwoPiI * EigenValuesPED[k][n] * thickness) * inverseValues[n])]); // 261111Cl 変更: ZLinq を外したので標準 LINQ // 261118Cl 変更前
-                var gamma_alpha = new DVec([.. Enumerable.Range(0, len).Select(n => Exp(TwoPiI * valuesPED[k][n] * thickness) * inverseValues[n])]); // 261118Cl 変更: 一時の配列から
-                //深さZにおけるψを求める
-                // var psi_atZ = EigenVectorsPED[k].Multiply(gamma_alpha); // 261118Cl 変更前
-                var psi_atZ = vectorsPED[k].Multiply(gamma_alpha);
-                // for (int i = 0; i < BeamsPED[k].Length && i < len; i++) // 261118Cl 変更前 (その場で書いていた)
-                //     BeamsPED[k][i].Psi = psi_atZ[i];
-                var psiK = psi_atZ.ToArray();
+                // 261201Cl 変更前 (261106Ch・261118Cl の形): gamma_alpha = exp(2πiγt)·α (α = 逆行列の第一列) を DVec に作り、vectorsPED[k].Multiply(gamma_alpha)
+                var psiK = BlochAmplitudes(valuesPED[k].Count, valuesPED[k].Values, vectorsPED[k].Values, inversePED[k].Values, thickness); // 261201Cl 変更: SAED と共用の逐次の積
                 // RequireFiniteDiffraction(psiK, "PED", voltage, thickness, k, "amplitude of beam"); // 261118Cl 変更前 (第 11 回)
                 RequireFiniteDiffraction(psiK, "PED", voltage, thickness, k, "amplitude of beam", checkIntensity: true); // 261118Cl 変更 (codex2 第 11 回): 強度の有限性も
                 psiPED[k] = psiK;
