@@ -211,7 +211,8 @@ public sealed class AlchemiMuBuilder
                             m = (dwf.B11 * H * H + dwf.B22 * K * K + dwf.B33 * L * L
                                 + 2 * dwf.B12 * H * K + 2 * dwf.B23 * K * L + 2 * dwf.B31 * L * H) / s2;
                         }
-                        if (double.IsNaN(m))
+                        // if (double.IsNaN(m)) // 261201Cl 変更前
+                        if (!(m > 0)) // 261201Cl 変更: 負の B も 0 とみなす (getU と同じ規則)
                             m = 0;
                     }
                     //負位相 e^{−2πiG·r_a} を直接生成 (既存 getU の「正位相を作って共役」規約を持ち込まない)

@@ -552,7 +552,8 @@ public partial class BetheMethod
     /// <param name="checkIntensity">261118Cl 追加 (codex2 第 11 回): 振幅なら |ψ|² (強度) の有限性も (有限な振幅でも 2 乗があふれうる)</param>
     private void RequireFiniteDiffraction(ReadOnlySpan<Complex> a, string method, double voltage, double thickness, int direction, string what, NumericStage stage = NumericStage.ValueCheck, bool checkIntensity = false)
     {
-        var status = stage switch { NumericStage.Evd => NativeWrapper.NativeSolveStatus.NonFiniteEigen, NumericStage.Boundary => NativeWrapper.NativeSolveStatus.NonFiniteSolve, _ => NativeWrapper.NativeSolveStatus.NonFiniteOutput };
+        // var status = stage switch { NumericStage.Evd => …NonFiniteEigen, NumericStage.Boundary => …NonFiniteSolve, _ => …NonFiniteOutput }; // 261201Cl 変更前
+        var status = stage switch { NumericStage.Input => NativeWrapper.NativeSolveStatus.NonFiniteInput, NumericStage.Evd => NativeWrapper.NativeSolveStatus.NonFiniteEigen, NumericStage.Boundary => NativeWrapper.NativeSolveStatus.NonFiniteSolve, _ => NativeWrapper.NativeSolveStatus.NonFiniteOutput };
         for (int i = 0; i < a.Length; i++)
         {
             if (!double.IsFinite(a[i].Real) || !double.IsFinite(a[i].Imaginary))
@@ -570,6 +571,8 @@ public partial class BetheMethod
     {
         if (eigenPath == "native-checked")
             return CheckedEigenWithInverse(dim, potentialMatrix, method, voltage, thickness, direction);
+        // 261201Cl 追加 (codex2 第 32 回): 検査つきの native でない経路 (N ≥ 400 の managed・旧い DLL) も、入力の有限性を先に確かめる (MathNet の Evd は NaN の行列で戻らず、画面が固まった)
+        RequireFiniteDiffraction(potentialMatrix.AsSpan(0, dim * dim), method, voltage, thickness, direction, "structure matrix element", NumericStage.Input);
         Complex[] values, vectors, inverse;
         if (eigenPath == "native-legacy")
         {
@@ -5554,7 +5557,8 @@ public partial class BetheMethod
                                 var (H, K, L) = atom.Operation.ConvertPlaneIndex(index);
                                 m = (dsf.B11 * H * H + dsf.B22 * K * K + dsf.B33 * L * L + 2 * dsf.B12 * H * K + 2 * dsf.B23 * K * L + 2 * dsf.B31 * L * H) / s2;
                             }
-                            if (double.IsNaN(m))
+                            // if (double.IsNaN(m)) // 261201Cl 変更前
+                            if (!(m > 0)) // 261201Cl 変更 (作者の決定): 負の B (CIF の負の U_iso、正定値でない ADP の g の方向) も 0 とみなす (g = 0 の BisoEffective と同じ規則)。旧は exp(+…) で U′ が非有限になった
                                 m = 0;
 
                             // imag = m == 0 ? 0 : double.IsNaN(inner * outer) ? es.FactorImaginary(kV, s2, m) : // 261110Cl 変更前
@@ -5797,7 +5801,8 @@ public partial class BetheMethod
                         var (H, K, L) = atom.Operation.ConvertPlaneIndex(index);
                         m = (dsf.B11 * H * H + dsf.B22 * K * K + dsf.B33 * L * L + 2 * dsf.B12 * H * K + 2 * dsf.B23 * K * L + 2 * dsf.B31 * L * H) / s2;
                     }
-                    if (double.IsNaN(m))
+                    // if (double.IsNaN(m)) // 261201Cl 変更前
+                    if (!(m > 0)) // 261201Cl 変更: 負の B も 0 とみなす (getU と同じ規則)
                         m = 0;
                 }
                 structureSum += Exp(-m * s2 - TwoPiI * (atom * index)) * atoms.Occ;//負位相直生成
