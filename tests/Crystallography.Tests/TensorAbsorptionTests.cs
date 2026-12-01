@@ -400,6 +400,9 @@ public class TensorAbsorptionTests
         var t = Tensor(new BetheMethod(bad), RotA); var l = Legacy(new BetheMethod(bad), RotA);
         Assert.All(t.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary)));
         AssertSame(l, t, 0, "負の主値だけの結晶では旧の経路と同じ"); // 異方性として扱えるサイトが無い
+        // 主値が負の異方性のサイトと、正常な等方のサイトだけの結晶: テンソルを使うサイトが無いので、従来の経路とビット一致 (等方のサイトの式も変えない)
+        var badIso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(-5e-5, 1e-4, 1e-4, 5))), At("O1", 8, 0.61, 0.07, 0.45, 1, Iso(0.007)));
+        AssertSame(Legacy(new BetheMethod(badIso), RotA), Tensor(new BetheMethod(badIso), RotA), 0, "負の主値 + 等方");
         // 階数 1 (1 方向だけの変位) は受け付ける
         var rank1 = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(0, 0, 2e-4, 7))), At("O1", 8, 0.61, 0.07, 0.45, 1, Iso(0.007)));
         var r = Tensor(new BetheMethod(rank1), RotA);
@@ -443,7 +446,17 @@ public class TensorAbsorptionTests
             }
             Assert.True(MaxDiff(t, l) > 1e-4, $"{k}: 正常なサイトのテンソルが効いていない");
         }
+        // 主値が負のサイト (従来の式) で、g の方向の B が負の反射: その寄与は B = 0 と同じ (getU と同じ規則)。従来の getU とも一致
+        {
+            var badBeta = new double[] { -0.004, 0.006, 0.005, 0, 0, 0 }; var bad = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, AnisoBeta(badBeta))); var only2 = Build(good); var n = new Vector3DBase(0.2, 0.3, 1); (int, int, int)[] ds = [(0, 0, 0), (3, 0, 0), (0, 3, 0)];
+            var tBad = Table(bad, n, ds); var tGood = Table(only2, n, ds); Complex U(Crystal cr, (int, int, int) x) => new BetheMethod(cr).getU(KV, new BetheMethod.Beam(x, cr.MatrixInverseTransposed * x)).Imag;
+            foreach (var x in ds) Assert.True((tBad[x] - tGood[x] - (U(bad, x) - U(only2, x))).Magnitude <= 1e-12 * tGood[(0, 0, 0)].Magnitude, $"負の主値 {x}");
+            Assert.True((tBad[(3, 0, 0)] - tGood[(3, 0, 0)]).Magnitude <= 1e-12 * tGood[(0, 0, 0)].Magnitude, "a* の方向は B < 0 なので寄与 0"); Assert.True((tBad[(0, 3, 0)] - tGood[(0, 3, 0)]).Magnitude > 1e-3 * tGood[(0, 0, 0)].Magnitude);
+        }
         // 正常な異方性のサイトと混在する、負の等方 B のサイト: B が 0 のサイトと同じ (getU と同じ規則)
+        // (負の等方 B の原子に、使わない異方性の値が残っていても = CIF に U_iso と U_ij の両方がある)
+        var left = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, -0.008, 0, BetaOf(Rotated(8e-5, 8e-5, 3e-4, 2)), new double[6], Cell); Assert.NotEqual(0, left.B11);
+        AssertSame(Tensor(new BetheMethod(Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0)))), RotA), Tensor(new BetheMethod(Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, left))), RotA), 0, "負の等方 B (異方性の値が残る)");
         var neg = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(-0.008))); var zero = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0)));
         AssertSame(Tensor(new BetheMethod(zero), RotA), Tensor(new BetheMethod(neg), RotA), 0, "負の等方 B");
         Assert.True(MaxDiff(Tensor(new BetheMethod(zero), RotA), Tensor(new BetheMethod(Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0.008)))), RotA)) > 1e-3);
@@ -467,6 +480,41 @@ public class TensorAbsorptionTests
                 Assert.Equal(u, b.getU(KV, G())); Assert.Equal(e, E()); // 2 度目 (記憶から)
             }
         }
+    }
+
+    /// <summary>|G| が同じで、入射との角や外側の DW が違う反射を 1 度に求めても、それぞれが自分の向き・自分の M(G) の値 (動径の積和は |G| で共有する)。求める順に依らない</summary>
+    [Fact]
+    public void ReflectionsOfTheSameLength_KeepTheirOwnDirections()
+    {
+        (double, double, double, double, double, double) cell = (0.5, 0.5, 0.5, Math.PI / 2, Math.PI / 2, Math.PI / 2); double b1 = 2 * Math.PI * Math.PI * 6e-5 / 0.25, b3 = 2 * Math.PI * Math.PI * 3.5e-4 / 0.25; // U = diag(u, u, v)
+        var c = BuildIn(cell, P1, (14, 0, 0, 0, 1.0, [b1, b1, b3, 0, 0, 0])); var n = new Vector3DBase(c.A_Axis.X, c.A_Axis.Y, c.A_Axis.Z);
+        foreach (int h in new[] { 2, 6 })
+        {
+            (int, int, int)[] ds = [(0, 0, 0), (h, 0, 0), (0, h, 0), (0, 0, h), (0, -h, 0), (0, 0, -h)]; double u0 = Reference(c, KV, n, (0, 0, 0)).Magnitude;
+            foreach (var order in new[] { ds, [.. ds.Reverse()] })
+            {
+                var t = Table(c, n, order);
+                foreach (var d in ds) Assert.True((t[d] - Reference(c, KV, n, d)).Magnitude <= 1e-4 * u0, $"{d}: {(t[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
+                Assert.True((t[(0, h, 0)] - t[(0, 0, h)]).Magnitude > 1e-3 * u0 && (t[(h, 0, 0)] - t[(0, h, 0)]).Magnitude > 2e-4 * u0, $"{h}: 組の中の値が違わない (試験が鈍い): {(t[(0, h, 0)] - t[(0, 0, h)]).Magnitude / u0:e2} {(t[(h, 0, 0)] - t[(0, h, 0)]).Magnitude / u0:e2}");
+            }
+        }
+    }
+
+    /// <summary>寄与のない異方性の席 (占有率 0) や、原子の並び順で、結晶の方式が替わらない。占有率 0 の異方性の席だけなら従来の経路とビット一致</summary>
+    [Fact]
+    public void ZeroOccupancyAndAtomOrder_DoNotChangeTheMethod()
+    {
+        Atoms Si() => At("Si1", 14, 0.12, 0.21, 0.33, 1, Iso(0.006)); var empty = At("O9", 8, 0.61, 0.07, 0.45, 0, Aniso(Rotated(4e-5, 9e-5, 2.2e-4, 1)));
+        var l = Legacy(new BetheMethod(Build(Si(), empty)), RotA); var t = Tensor(new BetheMethod(Build(Si(), empty)), RotA); Assert.Equal(l.Hkl, t.Hkl); Assert.Equal(l.Psi, t.Psi); Assert.Equal(l.Uimag, t.Uimag);
+        // 占有率 0 の有効な異方性の席 + 主値が負の席 + 等方の席: テンソルを使う席が無いので従来の経路とビット一致
+        var npd = Build(Si(), empty, At("O8", 8, 0.33, 0.72, 0.81, 1, Aniso(Rotated(-5e-5, 1e-4, 1e-4, 5)))); AssertSame(Legacy(new BetheMethod(npd), RotA), Tensor(new BetheMethod(npd), RotA), 0, "占有率 0 + 負の主値");
+        // 同じ元素・同じ U (球対称) の 2 席を、等方の表記と異方性の表記で。異方性の表記の席があれば、並び順に依らず Tensor の式
+        (double, double, double, double, double, double) cell = (0.5, 0.5, 0.5, Math.PI / 2, Math.PI / 2, Math.PI / 2); double b = 0.008, beta = b / 4 / 0.25; // 立方の計量: β = B / (4a²)
+        Atoms I(double x) => new("A", 14, 0, 0, null, P1, new Vector3DBase(x, 0.1, 0.2), new Vector3DBase(0, 0, 0), 1, 0, new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, b, 0, new double[6], new double[6], cell));
+        Atoms A(double x) => new("B", 14, 0, 0, null, P1, new Vector3DBase(x, 0.1, 0.2), new Vector3DBase(0, 0, 0), 1, 0, new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, false, 0, 0, [beta, beta, beta, 0, 0, 0], new double[6], cell));
+        Crystal Of(params Atoms[] a) => new(cell, null, P1, "TensorAbsorptionTests", Color.Gray, new Matrix3D(), a, ("", "", "", ""), []);
+        var x1 = Tensor(new BetheMethod(Of(I(0), A(0.5))), RotA, kv: 5); var x2 = Tensor(new BetheMethod(Of(A(0.5), I(0))), RotA, kv: 5); AssertSame(x1, x2, 1e-10, "並び順");
+        Assert.True(x1.Uimag.Zip(Legacy(new BetheMethod(Of(I(0), A(0.5))), RotA, kv: 5).Uimag).Max(p => (p.First - p.Second).Magnitude) > 1e-9, "従来の経路のまま (試験が鈍い)");
     }
 
     /// <summary>斜めの固定の表面 (屈折で内部の入射が真空の −z と違う) では、内部の入射ベクトルを結晶へ戻した向きの U′ を使う</summary>
@@ -561,9 +609,9 @@ public class TensorAbsorptionTests
         AssertSame(Tensor(new BetheMethod(c), RotA), Tensor(b, RotA), 1e-12, "PED の後の SAED");
         c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); Check(T, 0.04, 55, "編集の後");
         c.Atoms[0].Occ = 0.6; b.ClearUCache(); Check(T, 0.04, 55, "直接の編集 + ClearUCache");
-        // 等方の結晶では設定によらず同じ (並列の足し算の揺れ 1e-13)
+        // 等方の結晶では設定によらず同じ。並列の方位のどれが先に getU を記憶させるかで U′ の最後の桁が変わる (従来の経路の揺れ。実測 U′ 8e-17、ψ 4e-13) ので、ビット一致でなく丸めの範囲で
         var iso = MakeIso(); var i1 = Ped(new BetheMethod(iso), T, RotA, 0.04).Beams; var i0 = Ped(new BetheMethod(iso), D, RotA, 0.04).Beams.ToDictionary(x => (x.H, x.K, x.L));
-        foreach (var x in i1) Assert.True((x.Psi - i0[(x.H, x.K, x.L)].Psi).Magnitude <= 1e-13 && x.Uimag == i0[(x.H, x.K, x.L)].Uimag);
+        foreach (var x in i1) { var y = i0[(x.H, x.K, x.L)]; Assert.True((x.Psi - y.Psi).Magnitude <= 1e-11 && (x.Uimag - y.Uimag).Magnitude <= 1e-13 * Math.Max(1e-3, y.Uimag.Magnitude), $"{x.Index}: ψ {x.Psi.Real:r} {y.Psi.Real:r} U′ {x.Uimag} {y.Uimag}"); }
     }
 
     // ---- HRTEM ----

@@ -35,7 +35,7 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
     private TensorAbsorption GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
     {
-        if (Crystal.Atoms.All(a => a.Dsf.UseIso || a.Dsf.IsZero)) return null;
+        if (Crystal.Atoms.All(a => a.Dsf.UseIso || a.Dsf.IsZero || a.Occ == 0)) return null;
         var f = angularFactors;
         if (f == null || f.KV != kV || f.Model != model) angularFactors = f = new AngularFactors(kV, model);
         var t = new TensorAbsorption(Crystal, ion, f);
@@ -67,7 +67,7 @@ public partial class BetheMethod
     /// 向きは、加法定理 P_l(p̂·Ĝ) = Σ_m (2 − δ_m0) Q_lm(cosθ_p) Q_lm(cosθ_G) cos m(φ − ψ) で受ける (Q_lm = √((l−m)!/(l+m)!) P_l^m)</para></summary>
     internal sealed class AngularFactors
     {
-        /// <summary>Legendre 展開の最大の次数 (偶数次だけ)、その項数、(l, m) の組の数。l ≤ 10 の打ち切りの誤差は 5〜200 keV の石英の全 Δ で U′₀ の 5e-5 以下 (2026-12-01)</summary>
+        /// <summary>Legendre 展開の最大の次数 (偶数次だけ)、その項数、(l, m) の組の数。l ≤ 10 の打ち切りの誤差は、石英 [123] N150 の全 Δ (5・20・200 keV) で U′₀ の 5.2e-5 以下、階数 1・近階数 1 の高角の要素で 8.4e-4 (2026-12-01)</summary>
         public const int LMax = 10, Terms = LMax / 2 + 1, Pairs = Terms * Terms;
         private const int QuadMu = 16;
         private const double KeyScale = 1e9; // |G|² [nm⁻²] を丸める刻み。表は丸めた |G|² から作る (同じ鍵なら順序に依らず同じ値)
@@ -191,24 +191,25 @@ public partial class BetheMethod
         private readonly double prefactor;
         private readonly int padded;
 
-        /// <summary>吸収を変えるべき原子 (異方性で B が 0 でなく、成分が揃い、主値が有意に負でない) があるか</summary>
+        /// <summary>吸収を変えるべき原子 (異方性の表記で、占有率も B も 0 でなく、成分が揃い、主値が有意に負でない) があるか</summary>
         public bool HasAnisotropicSite { get; }
 
         public TensorAbsorption(Crystal c, ElasticIonModel ion, AngularFactors f)
         {
             (crystal, factors, padded) = (c, f, f.Padded);
             prefactor = (1 + UniversalConstants.e0 * f.KV * 1E3 / UniversalConstants.m0 / UniversalConstants.c2) / Math.PI / c.Volume;
-            var gs = new List<Group>();
+            var gs = new List<Group>(); bool anisotropic = false;
             foreach (var atoms in c.Atoms)
             {
                 var dsf = atoms.Dsf;
-                if (dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
+                if (atoms.Occ == 0 || dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // 占有率 0、または B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
                 int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
                 foreach (var atom in atoms.Atom)
                 {
                     var u = dsf.UseIso ? IsotropicU(dsf.Biso) : CartesianU(c, dsf, atom);
                     // 有意に負の主値 (非物理な ADP)、または成分の欠測 (CIF の ? は NaN。比較が偽になる) のサイトは従来の式のまま
                     if (u != null && !(SmallestPrincipal(u) >= NegativePrincipalLimit * (Math.Abs(u[0, 0]) + Math.Abs(u[1, 1]) + Math.Abs(u[2, 2])))) u = null;
+                    anisotropic |= !dsf.UseIso && u != null; // 席をまとめる前に見る (まとめた組の先頭の原子の表記や、原子の並び順に依らない)
                     // 並進・反転で結ばれる席は同じテンソル (負号・並進はテンソルに効かない)。丸めず、値が同じものだけまとめる
                     var g = u == null ? null : gs.Find(x => x.Element == atoms.AtomicNumber && x.Sub == sub && x.U != null && Same(x.U, u));
                     if (g == null) gs.Add(g = new Group { Element = atoms.AtomicNumber, Sub = sub, U = u, Atoms = atoms, First = atom });
@@ -216,7 +217,7 @@ public partial class BetheMethod
                 }
             }
             groups = [.. gs];
-            HasAnisotropicSite = groups.Any(g => g.U != null && !g.Atoms.Dsf.UseIso);
+            HasAnisotropicSite = anisotropic;
         }
 
         /// <summary>等価位置の変位テンソル (結晶のデカルト、nm²)。対称操作の線形部を、位置の側 (ApplyMatrix) から取る</summary>
