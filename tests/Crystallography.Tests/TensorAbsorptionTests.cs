@@ -541,6 +541,18 @@ public class TensorAbsorptionTests
         var after = Tensor(b, RotA); AssertSame(Tensor(new BetheMethod(c), RotA), after, 1e-12, "編集の後"); Assert.True(MaxDiff(before, after) > 1e-3);
     }
 
+    /// <summary>共用の振幅の積 ψ = V diag(exp(2πiγt)) V⁻¹e₀ が、複素・非対称の 2×2 の手式と一致 (列優先の並び・転置・共役・位相の取り違えを見る)</summary>
+    [Fact]
+    public void BlochAmplitudes_MatchTheHandFormula()
+    {
+        var m = typeof(BetheMethod).GetMethod("BlochAmplitudes", BindingFlags.Static | BindingFlags.NonPublic);
+        Complex a = new(1, 0.2), b = new(0.3, -0.5), c = new(-0.4, 0.7), d = new(0.9, 0.1), det = a * d - b * c, g0 = new(0.013, 0.002), g1 = new(-0.021, 0.0035); const double t = 17.3; // V = [[a, b], [c, d]] (行, 列)
+        Complex e0 = Complex.Exp(2 * Math.PI * Complex.ImaginaryOne * g0 * t), e1 = Complex.Exp(2 * Math.PI * Complex.ImaginaryOne * g1 * t);
+        var psi = (Complex[])m.Invoke(null, [2, new[] { g0, g1 }, new[] { a, c, b, d }, new[] { d / det, -c / det, -b / det, a / det }, t]); // 列優先
+        Assert.True((psi[0] - (a * e0 * d - b * e1 * c) / det).Magnitude <= 1e-14); Assert.True((psi[1] - (c * e0 * d - d * e1 * c) / det).Magnitude <= 1e-14);
+        Assert.True(((Complex[])m.Invoke(null, [2, new[] { g0, g1 }, new[] { a, c, b, d }, new[] { d / det, -c / det, -b / det, a / det }, 0.0]))[0].Magnitude is > 1 - 1e-12 and < 1 + 1e-12);
+    }
+
     // ---- PED ----
     private record struct PedOut(BetheMethod.Beam[] Beams, BetheMethod.Beam[][] Each);
     private static PedOut Ped(BetheMethod b, AnisotropicAbsorptionModel m, Matrix3D rot, double semi, double t = 30, int n = 40, int step = 4) => With(m, () => new PedOut(b.GetPrecessionElectronDiffraction(n, KV, rot, t, semi, step), b.BeamsPED));
