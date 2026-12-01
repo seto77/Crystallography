@@ -42,11 +42,17 @@ public partial class Crystal2
 
     public List<Atoms2> atoms;
 
-    public float[] d;//強度8位までのd値
+    // public float[] d;//強度8位までのd値 // 261201Cl 廃止 (cdb4): lineD・lineI に置き替えた
 
     public string fileName;
 
     public byte datatype; //DatabaseType (AMCSD, CODなど) の値を格納する
+
+    /// <summary>261201Cl 追加 (cdb4): 粉末回折線の位置 (d の大きい順)。d = <see cref="LineToD"/>(値)。計算していない・線が無いときは null</summary>
+    public ushort[] lineD;
+
+    /// <summary>261201Cl 追加 (cdb4): 粉末回折線の X 線の強度 (lineD と同じ順・同じ本数)。m|F|²d²/V² を登録の最大で割った値 = <see cref="LineToIntensity"/>(値)、0 が最強。LP を含まないので、どの波長でも使える</summary>
+    public byte[] lineI;
 
     #endregion
 
@@ -271,6 +277,33 @@ public partial class Crystal2
         }
         catch { return null; }
     }
+
+    #region 261201Cl 追加 (cdb4): 粉末回折線
+    /// <summary>lineD の値 → d (nm)</summary>
+    public static double LineToD(ushort code) => Crystal.LineD0 * Math.Exp(code / Crystal.LineKD);
+
+    /// <summary>lineI の値 → 最強を 1 とした強度 (LP を含まない)</summary>
+    public static double LineToIntensity(byte code) => Math.Pow(Crystal.LineKI, -code);
+
+    /// <summary>粉末回折線を、Lorentz・偏光因子をかけて強い順に並べたときの、上位の d (nm)。結晶の検索 (d 値) に使う。線が無ければ空</summary>
+    /// <param name="waveLength">X 線の波長 (nm)。既定は Cu Kα</param>
+    /// <param name="maxTwoThetaDeg">数える線の 2θ の上限 (度)。2θ → 180° では LP 因子が発散するので上限が要る</param>
+    public float[] GetStrongLines(double waveLength = 0.154, int bestNum = 16, double maxTwoThetaDeg = 150)
+    {
+        if (lineD == null || lineI == null) return [];
+        var list = new List<(double D, double Intensity)>(lineD.Length);
+        for (int i = 0; i < Math.Min(lineD.Length, lineI.Length); i++)
+        {
+            var d = LineToD(lineD[i]);
+            var sin = waveLength / 2 / d;
+            if (sin > Math.Sin(maxTwoThetaDeg / 360 * Math.PI)) break; // d の大きい順なので、以後も 2θ の上限より外
+            var cos2 = 1 - 2 * sin * sin;
+            list.Add((d, LineToIntensity(lineI[i]) / (d * d) * (1 + cos2 * cos2) / (sin * sin * Math.Sqrt(1 - sin * sin)))); // w/d² × (1 + cos²2θ)/(sin²θ cosθ)
+        }
+        list.Sort((a, b) => b.Intensity.CompareTo(a.Intensity));
+        return [.. list.Take(bestNum).Select(e => (float)e.D)];
+    }
+    #endregion
 
     [MemoryPackIgnore]
     private static readonly CultureInfo culture = CultureInfo.InvariantCulture;

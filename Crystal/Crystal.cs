@@ -1658,85 +1658,116 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #endregion
 
-    #region 回折強度の強いものを検索
+    #region 261201Cl 追加 (cdb4): 粉末回折線の位置と強度 (結晶データベースに入れる)
+    /// <summary>粉末回折線の符号。d = LineD0 exp(符号/LineKD)、強度 = LineKI^(−符号)</summary>
+    public const double LineD0 = 0.05, LineKD = 9000, LineKI = 1.04;
 
-    /// <summary>現在の結晶構造で強度が上位最大16位までのものを検索し、返す</summary>
-    /// <param name="waveLength">X線の波長を指定 単位はnm </param>
-    /// <param name="maxNum"> 計算する結晶面の数 </param>
-    /// <param name="maxTwoThetaDeg">261105Cl 追加: 数える反射の 2θ の上限 (度)。2θ → 180° では LP 因子 (1+cos²2θ)/(sin2θ sinθ) が発散するので、
-    /// 上限が無いと実在しない強い反射が上位を占める (2025-12 に作った AMCSD.cdb3 では d ≈ λ/2 の値が上位に並んでいた)</param>
-    /// <returns></returns>
-    //public float[] GetDspacingList(double waveLength, int maxNum = 512, int bestNum = 16) // 261105Cl 変更前
-    public float[] GetDspacingList(double waveLength, int maxNum = 512, int bestNum = 16, double maxTwoThetaDeg = 150)
+    /// <summary>粉末回折線 (d > 0.08 nm) の位置と X 線の強度を、データベースに入れる符号で返す。線が無ければ (原子が無いなど) null。
+    /// <para>強度は m|F|²d²/V² (LP を含まない。異常分散なし)。同じ位置の符号になった線は 1 本にまとめる。ln d の幅 0.35 の帯ごとに強い 12 本まで、最強の 0.002 倍より弱い線は帯の強い 4 本までを残す。
+    /// 面の列挙に本数の上限はつけない (既定の 8000 では、COD の標本の 23 % の登録が 0.08 nm に届かず打ち切られた)</para></summary>
+    public (ushort[] D, byte[] I) GetPowderLines()
     {
-        var gMax = 2 * Math.Sin(maxTwoThetaDeg / 360 * Math.PI) / waveLength; // 261105Cl 追加: 2θ の上限に当たる |g|
-        double aX = A_Star.X, aY = A_Star.Y, aZ = A_Star.Z, bX = B_Star.X, bY = B_Star.Y, bZ = B_Star.Z, cX = C_Star.X, cY = C_Star.Y, cZ = C_Star.Z;
-        var outer = new List<(int H, int K, int L, double gLen)>() { (0, 0, 0, 0) };
-        var whole = new HashSet<(int H, int K, int L)>() { (0, 0, 0) }; 
-        var min = 0.0;
-        var list = new List<(double D, double intensity)>(maxNum * 2);
+        const double dMin = 0.08, band = 0.35;
+        if (Atoms == null || Atoms.Length == 0) return (null, null);
+        SetPlanes(1000, dMin, true, true, false, true, HorizontalAxis.d, 1e-9, 0.154, int.MaxValue / 4);
+        SetPeakIntensity(WaveSource.Xray, WaveColor.FlatWhite, 0.154, null);
 
-        //260605Cl 小さな LINQ 割り当てを避け、各方向を直接走査して最大シフトを求める(SetPlanes と同形・shift値は bit 一致)
-        var shift = 0.0;
-        foreach (var dir in directions)
-        {
-            var candidate = (MatrixInverse * dir).Length;
-            if (candidate > shift)
-                shift = candidate;
-        }
+        var w = new Dictionary<ushort, double>();
+        foreach (var p in Plane)
+            if (p.RawIntensity > 0 && double.IsFinite(p.RawIntensity))
+            {
+                var code = (ushort)Math.Clamp(Math.Round(Math.Log(p.d / LineD0) * LineKD), 0, ushort.MaxValue);
+                w[code] = w.GetValueOrDefault(code) + p.RawIntensity;
+            }
+        if (w.Count == 0) return (null, null);
 
-        //while (list.Count < maxNum) // 261105Cl 変更前
-        while (list.Count < maxNum && outer[0].gLen <= gMax) // 261105Cl 変更: 2θ の上限より外の面しか残っていなければ止める (小さい格子では maxNum に届かない)
-        {
-            min = outer[0].gLen + shift;
-            var end = outer.FindLastIndex(o => o.gLen - min < 0) + 1;
-            foreach (var (h1, k1, l1, _) in CollectionsMarshal.AsSpan(outer)[..end])
-                foreach (var (h2, k2, l2) in directions)
-                {
-                    int h = h1 + h2, k = k1 + k2, l = l1 + l2;
-                    if (whole.Add((h, k, l)))
-                    {
-                        double x = h * aX + k * bX + l * cX, y = h * aY + k * bY + l * cY, z = h * aZ + k * bZ + l * cZ;
-                        double gLen2 = x * x + y * y + z * z, gLen = Math.Sqrt(gLen2);
-                        outer.Add((h, k, l, gLen));
-
-                        //if (SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out var indices)) // 261105Cl 変更前
-                        // 261105Cl 変更: 粉末の X 線では h と −h の強度が等しい (Friedel 則) ので、対称心を足した群 (Laue 群) で同じ面とみなす
-                        // (多重度もその群で数える)。以前は非中心対称の結晶で同じ d が 2 回ずつ並んでいた。2θ の上限より外は数えない
-                        //if (gLen <= gMax && SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out var indices, addInversion: true)) // 261111Cl 変更前
-                        if (gLen <= gMax && SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out int multiplicity, addInversion: true)) // 261111Cl 変更: 等価面の配列を作らない版
-                            if (!Symmetry.HasExtinction(h, k, l))//260605Cl 旧: Symmetry.CheckExtinctionRule(h, k, l).Length == 0
-                            {
-                                double sinTheta = waveLength / 2 * gLen, twoTheta = 2 * Math.Asin(sinTheta), cosTwoTheta = 1 - 2 * sinTheta * sinTheta, sinTwoTheta = Math.Sin(twoTheta);
-                                var F2 = GetStructureFactor(WaveSource.Xray, Atoms, (h, k, l), gLen2 / 4.0).MagnitudeSquared();
-                                //var intensity = F2 * indices.Length  * (1 + cosTwoTheta * cosTwoTheta) / sinTwoTheta / sinTheta;  // 261111Cl 変更前
-                                var intensity = F2 * multiplicity * (1 + cosTwoTheta * cosTwoTheta) / sinTwoTheta / sinTheta; // 261111Cl
-                                list.Add((1 / gLen, intensity));
-                            }
-                    }
-                }
-            outer.RemoveRange(0, end);
-            outer.Sort((e1, e2) => e1.gLen.CompareTo(e2.gLen));
-        }
-
-        // 261105Cl 追加: 数学的に同じ d (立方晶の 333 と 511 のように、等価でない面の d が一致する場合) は 1 つにまとめ、強度を足す
-        // (粉末のピークとしては 1 本)。以前は同じ d が上位に 2 回以上並んでいた。相対差 1e-6 未満を同じ d とする: 格子定数は有効数字 6〜8 桁で
-        // 与えられるので、理想構造 (AMCSD の Pyroxene-ideal など) の数学的に同じ d も 1e-8〜1e-7 ずれる。この差はどの回折計でも分けられない
-        list.Sort((e1, e2) => e1.D.CompareTo(e2.D));
-        var merged = new List<(double D, double intensity)>(list.Count);
-        foreach (var e in list)
-        {
-            if (merged.Count > 0 && Math.Abs(e.D - merged[^1].D) < 1e-6 * e.D)
-                merged[^1] = (merged[^1].D, merged[^1].intensity + e.intensity);
-            else
-                merged.Add(e);
-        }
-        list = merged;
-
-        //強度の順にソート
-        list.Sort((e1, e2) => e2.intensity.CompareTo(e1.intensity));
-        return [.. list[..Math.Min(list.Count, bestNum)].Select(e => (float)e.D)];
+        var max = w.Values.Max();
+        var lines = w.GroupBy(e => (int)Math.Floor(Math.Log(LineD0 * Math.Exp(e.Key / LineKD)) / band))
+            .SelectMany(g => g.OrderByDescending(e => e.Value).ThenByDescending(e => e.Key).Take(12).Where((e, i) => e.Value >= 0.002 * max || i < 4 && e.Value > 1e-9 * max))
+            .OrderByDescending(e => e.Key).ToArray();
+        return ([.. lines.Select(e => e.Key)], [.. lines.Select(e => (byte)Math.Clamp(Math.Round(-Math.Log(e.Value / max) / Math.Log(LineKI)), 0, 255))]);
     }
+    #endregion
+
+    #region 261201Cl 廃止 (cdb4): 強度の強い d の一覧 (GetPowderLines に置き替えた)
+
+    ///// <summary>現在の結晶構造で強度が上位最大16位までのものを検索し、返す</summary>
+    ///// <param name="waveLength">X線の波長を指定 単位はnm </param>
+    ///// <param name="maxNum"> 計算する結晶面の数 </param>
+    ///// <param name="maxTwoThetaDeg">261105Cl 追加: 数える反射の 2θ の上限 (度)。2θ → 180° では LP 因子 (1+cos²2θ)/(sin2θ sinθ) が発散するので、
+    ///// 上限が無いと実在しない強い反射が上位を占める (2025-12 に作った AMCSD.cdb3 では d ≈ λ/2 の値が上位に並んでいた)</param>
+    ///// <returns></returns>
+    ////public float[] GetDspacingList(double waveLength, int maxNum = 512, int bestNum = 16) // 261105Cl 変更前
+    //public float[] GetDspacingList(double waveLength, int maxNum = 512, int bestNum = 16, double maxTwoThetaDeg = 150)
+    //{
+    //    var gMax = 2 * Math.Sin(maxTwoThetaDeg / 360 * Math.PI) / waveLength; // 261105Cl 追加: 2θ の上限に当たる |g|
+    //    double aX = A_Star.X, aY = A_Star.Y, aZ = A_Star.Z, bX = B_Star.X, bY = B_Star.Y, bZ = B_Star.Z, cX = C_Star.X, cY = C_Star.Y, cZ = C_Star.Z;
+    //    var outer = new List<(int H, int K, int L, double gLen)>() { (0, 0, 0, 0) };
+    //    var whole = new HashSet<(int H, int K, int L)>() { (0, 0, 0) }; 
+    //    var min = 0.0;
+    //    var list = new List<(double D, double intensity)>(maxNum * 2);
+
+    //    //260605Cl 小さな LINQ 割り当てを避け、各方向を直接走査して最大シフトを求める(SetPlanes と同形・shift値は bit 一致)
+    //    var shift = 0.0;
+    //    foreach (var dir in directions)
+    //    {
+    //        var candidate = (MatrixInverse * dir).Length;
+    //        if (candidate > shift)
+    //            shift = candidate;
+    //    }
+
+    //    //while (list.Count < maxNum) // 261105Cl 変更前
+    //    while (list.Count < maxNum && outer[0].gLen <= gMax) // 261105Cl 変更: 2θ の上限より外の面しか残っていなければ止める (小さい格子では maxNum に届かない)
+    //    {
+    //        min = outer[0].gLen + shift;
+    //        var end = outer.FindLastIndex(o => o.gLen - min < 0) + 1;
+    //        foreach (var (h1, k1, l1, _) in CollectionsMarshal.AsSpan(outer)[..end])
+    //            foreach (var (h2, k2, l2) in directions)
+    //            {
+    //                int h = h1 + h2, k = k1 + k2, l = l1 + l2;
+    //                if (whole.Add((h, k, l)))
+    //                {
+    //                    double x = h * aX + k * bX + l * cX, y = h * aY + k * bY + l * cY, z = h * aZ + k * bZ + l * cZ;
+    //                    double gLen2 = x * x + y * y + z * z, gLen = Math.Sqrt(gLen2);
+    //                    outer.Add((h, k, l, gLen));
+
+    //                    //if (SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out var indices)) // 261105Cl 変更前
+    //                    // 261105Cl 変更: 粉末の X 線では h と −h の強度が等しい (Friedel 則) ので、対称心を足した群 (Laue 群) で同じ面とみなす
+    //                    // (多重度もその群で数える)。以前は非中心対称の結晶で同じ d が 2 回ずつ並んでいた。2θ の上限より外は数えない
+    //                    //if (gLen <= gMax && SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out var indices, addInversion: true)) // 261111Cl 変更前
+    //                    if (gLen <= gMax && SymmetryStatic.IsRootPlane((h, k, l), Symmetry, out int multiplicity, addInversion: true)) // 261111Cl 変更: 等価面の配列を作らない版
+    //                        if (!Symmetry.HasExtinction(h, k, l))//260605Cl 旧: Symmetry.CheckExtinctionRule(h, k, l).Length == 0
+    //                        {
+    //                            double sinTheta = waveLength / 2 * gLen, twoTheta = 2 * Math.Asin(sinTheta), cosTwoTheta = 1 - 2 * sinTheta * sinTheta, sinTwoTheta = Math.Sin(twoTheta);
+    //                            var F2 = GetStructureFactor(WaveSource.Xray, Atoms, (h, k, l), gLen2 / 4.0).MagnitudeSquared();
+    //                            //var intensity = F2 * indices.Length  * (1 + cosTwoTheta * cosTwoTheta) / sinTwoTheta / sinTheta;  // 261111Cl 変更前
+    //                            var intensity = F2 * multiplicity * (1 + cosTwoTheta * cosTwoTheta) / sinTwoTheta / sinTheta; // 261111Cl
+    //                            list.Add((1 / gLen, intensity));
+    //                        }
+    //                }
+    //            }
+    //        outer.RemoveRange(0, end);
+    //        outer.Sort((e1, e2) => e1.gLen.CompareTo(e2.gLen));
+    //    }
+
+    //    // 261105Cl 追加: 数学的に同じ d (立方晶の 333 と 511 のように、等価でない面の d が一致する場合) は 1 つにまとめ、強度を足す
+    //    // (粉末のピークとしては 1 本)。以前は同じ d が上位に 2 回以上並んでいた。相対差 1e-6 未満を同じ d とする: 格子定数は有効数字 6〜8 桁で
+    //    // 与えられるので、理想構造 (AMCSD の Pyroxene-ideal など) の数学的に同じ d も 1e-8〜1e-7 ずれる。この差はどの回折計でも分けられない
+    //    list.Sort((e1, e2) => e1.D.CompareTo(e2.D));
+    //    var merged = new List<(double D, double intensity)>(list.Count);
+    //    foreach (var e in list)
+    //    {
+    //        if (merged.Count > 0 && Math.Abs(e.D - merged[^1].D) < 1e-6 * e.D)
+    //            merged[^1] = (merged[^1].D, merged[^1].intensity + e.intensity);
+    //        else
+    //            merged.Add(e);
+    //    }
+    //    list = merged;
+
+    //    //強度の順にソート
+    //    list.Sort((e1, e2) => e2.intensity.CompareTo(e1.intensity));
+    //    return [.. list[..Math.Min(list.Count, bestNum)].Select(e => (float)e.D)];
+    //}
     #endregion
 
     #region 261129Cl 追加 (コード 8、codex2 第 13 回の B): 構造の編集の完了を、この結晶を使う全部の BetheMethod へ知らせる
