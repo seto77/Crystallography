@@ -303,14 +303,21 @@ public class TensorAbsorptionTests
         AssertSame(first, again, 0, "旧 → Tensor → 旧"); AssertSame(fresh, again, 0, "新しい個体");
     }
 
-    /// <summary>Tensor に設定しても、SAED の外の経路は変わらない: 公開の getU、PED (正の半角)、CBED (収束 1 点)。ビット単位</summary>
+    /// <summary>Tensor に設定しても (同じ個体で Tensor の SAED を計算した後も)、平行ビームと PED の外の経路は変わらない: CBED・STEM・EBSD・公開の getU・平均吸収長。
+    /// 比べる線は、同じ設定の 2 回の間の揺れの線 (CBED 1e-12、STEM 1e-9、EBSD 1e-10 × 最大)。物理の 1 % の線は、意図しない変更を見逃すので使わない</summary>
     [Fact]
     public void OtherPaths_AreUnchanged()
     {
         var c = MakeAniso(); var rot = RotA;
-        // PED は並列の足し算の順で、同じ設定でも 1e-15 ほど揺れる (2026-12-01 に同じ設定の 2 回で確認) ので、ビット一致でなく 1e-13
-        Complex[] Ped(AnisotropicAbsorptionModel m) => With(m, () => new BetheMethod(c).GetPrecessionElectronDiffraction(30, 200, rot, 20, 0.02, 6).Select(b => b.Psi).ToArray());
-        Assert.True(Ped(AnisotropicAbsorptionModel.DirectionalB).Zip(Ped(AnisotropicAbsorptionModel.Tensor)).Max(q => (q.First - q.Second).Magnitude) <= 1e-13);
+        T Run<T>(AnisotropicAbsorptionModel m, Func<BetheMethod, T> f) => With(m, () => { var b = new BetheMethod(c); if (m == AnisotropicAbsorptionModel.Tensor) Saed(b, rot); return f(b); });
+        void Same(Func<BetheMethod, double[]> f, double tol, string what)
+        {
+            var a = Run(AnisotropicAbsorptionModel.DirectionalB, f); var t = Run(AnisotropicAbsorptionModel.Tensor, f); double scale = a.Max(Math.Abs);
+            Assert.True(scale > 0 && a.All(double.IsFinite) && a.Length == t.Length, what); Assert.True(a.Zip(t).Max(x => Math.Abs(x.First - x.Second)) <= tol * scale, what);
+        }
+        var (h0, d0) = Run(AnisotropicAbsorptionModel.DirectionalB, b => DynamicalRuns.Cbed(b, rot, KV)); var (h1, d1) = Run(AnisotropicAbsorptionModel.Tensor, b => DynamicalRuns.Cbed(b, rot, KV));
+        Assert.Equal(h0, h1); Assert.True(d0.Any(x => x.Magnitude > 0.1) && d0.Zip(d1).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "CBED");
+        Same(b => DynamicalRuns.Stem(b, rot, KV), 1e-9, "STEM"); Same(b => DynamicalRuns.Ebsd(b, KV), 1e-10, "EBSD");
         (Complex, Complex)[] U(AnisotropicAbsorptionModel m) => With(m, () => { var b = new BetheMethod(c); return new[] { (1, 0, 0), (0, 1, 1), (2, -1, 1) }.Select(i => { var r = b.getU(200, new BetheMethod.Beam(i, c.MatrixInverseTransposed * i)); return (r.Real, r.Imag); }).ToArray(); });
         Assert.Equal(U(AnisotropicAbsorptionModel.DirectionalB), U(AnisotropicAbsorptionModel.Tensor));
         // 同じ個体で SAED(Tensor) の後に公開の getU を呼んでも、新しい個体の値と同じ (記憶に混ざらない)
@@ -433,6 +440,10 @@ public class TensorAbsorptionTests
             }
             Assert.True(MaxDiff(t, l) > 1e-4, $"{k}: 正常なサイトのテンソルが効いていない");
         }
+        // 正常な異方性のサイトと混在する、負の等方 B のサイト: B が 0 のサイトと同じ (getU と同じ規則)
+        var neg = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(-0.008))); var zero = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0)));
+        AssertSame(Tensor(new BetheMethod(zero), RotA), Tensor(new BetheMethod(neg), RotA), 0, "負の等方 B");
+        Assert.True(MaxDiff(Tensor(new BetheMethod(zero), RotA), Tensor(new BetheMethod(Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, Iso(0.008)))), RotA)) > 1e-3);
     }
 
     /// <summary>斜めの固定の表面 (屈折で内部の入射が真空の −z と違う) では、内部の入射ベクトルを結晶へ戻した向きの U′ を使う</summary>
@@ -457,6 +468,101 @@ public class TensorAbsorptionTests
         p.SetValue(b, (Action<string>)(_ => { if (calls++ > 0) return; c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); }));
         AssertSame(before, Tensor(b, RotA), 1e-12, "編集の前に作った行列の結果"); Assert.Equal(1, calls);
         var after = Tensor(b, RotA); AssertSame(Tensor(new BetheMethod(c), RotA), after, 1e-12, "編集の後"); Assert.True(MaxDiff(before, after) > 1e-3);
+    }
+
+    // ---- PED ----
+    private record struct PedOut(BetheMethod.Beam[] Beams, BetheMethod.Beam[][] Each);
+    private static PedOut Ped(BetheMethod b, AnisotropicAbsorptionModel m, Matrix3D rot, double semi, double t = 30, int n = 40, int step = 4) => With(m, () => new PedOut(b.GetPrecessionElectronDiffraction(n, KV, rot, t, semi, step), b.BeamsPED));
+    private static Vector3DBase PedDirection(BetheMethod b, Crystal c, Matrix3D rot, double semi, int k, int step)
+    {
+        double ph = 2 * Math.PI * k / step; var r = Matrix3D.Rot(new Vector3DBase(Math.Cos(ph), Math.Sin(ph), 0), semi);
+        return rot.Inverse() * b.getVecK0(UniversalConstants.Convert.EnergyToElectronWaveNumber(KV), new BetheMethod(c).getU(KV).Real.Real, r * new Vector3D(0, 0, -1));
+    }
+
+    /// <summary>半角 0 の PED は SAED に戻る (HKL の集合・強度 1e-10・表示の U′ 1e-12)。返す Psi は実数で非負、方位ごとの組は step 個。斜めの固定の表面でも</summary>
+    [Fact]
+    public void Ped_ZeroSemiangle_MatchesSaed()
+    {
+        var c = MakeAniso();
+        foreach (var surface in new[] { new Vector3D(0, 0, -1), new Vector3D(Math.Sin(0.6), 0, -Math.Cos(0.6)) })
+        {
+            BetheMethod New() => new(c) { Surface = surface };
+            var saed = Tensor(New(), RotA); var b = New(); var ped = Ped(b, AnisotropicAbsorptionModel.Tensor, RotA, 0);
+            Assert.Equal(4, ped.Each.Length); Assert.All(ped.Beams, x => Assert.True(x.Psi.Imaginary == 0 && x.Psi.Real >= 0));
+            var s = saed.Hkl.Select((h, i) => (h, i)).ToDictionary(x => x.h, x => x.i); double u0 = saed.Uimag[0].Magnitude;
+            Assert.Equal(saed.Hkl.Length, ped.Beams.Length);
+            foreach (var x in ped.Beams) { int i = s[x.Index]; Assert.True(Math.Abs(x.Psi.Magnitude * x.Psi.Magnitude - saed.Psi[i].Magnitude * saed.Psi[i].Magnitude) < 1e-10, $"{x.Index}"); Assert.True((x.Uimag - saed.Uimag[i]).Magnitude <= 1e-12 * u0, $"U′ {x.Index}"); }
+        }
+    }
+
+    /// <summary>正の半角: 各方位の U′ はその方位の内部の入射の向きの値 (1e-12)、返すビームの U′ は歳差の軸の値、強度は各方位の平均。軸の値で全方位を代用した版・旧式とは違う</summary>
+    [Fact]
+    public void Ped_UsesEachDirection()
+    {
+        var c = MakeAniso(); const double semi = 0.04; const int step = 6; var b = new BetheMethod(c); var ped = Ped(b, AnisotropicAbsorptionModel.Tensor, RotA, semi, step: step); double worstAxis = 0, u0 = 0;
+        var axis = RotA.Inverse() * new Vector3DBase(0, 0, -1);
+        for (int k = 0; k < step; k++)
+        {
+            (int, int, int)[] hkl = [.. ped.Each[k].Select(x => ((int, int, int))x.Index)];
+            var t = Table(c, PedDirection(b, c, RotA, semi, k, step), hkl); var a = Table(c, axis, hkl); u0 = t[(0, 0, 0)].Magnitude;
+            foreach (var x in ped.Each[k]) { Assert.True((x.Uimag - t[x.Index]).Magnitude <= 1e-12 * u0, $"方位 {k} {x.Index}"); worstAxis = Math.Max(worstAxis, (t[x.Index] - a[x.Index]).Magnitude / u0); }
+        }
+        Assert.True(worstAxis > 1e-3, $"軸の値で代用しても区別できない (試験が鈍い): {worstAxis:e2}");
+        var ax = Table(c, axis, [.. ped.Beams.Select(x => ((int, int, int))x.Index)]);
+        foreach (var x in ped.Beams)
+        {
+            Assert.True((x.Uimag - ax[x.Index]).Magnitude <= 1e-12 * u0, $"軸の U′ {x.Index}");
+            double sum = ped.Each.SelectMany(e => e).Where(e => e.Index == x.Index).Sum(e => e.Psi.Magnitude * e.Psi.Magnitude) / step;
+            Assert.True(Math.Abs(x.Psi.Magnitude * x.Psi.Magnitude - sum) <= 1e-12, $"強度 {x.Index}");
+        }
+        var old = Ped(new BetheMethod(c), AnisotropicAbsorptionModel.DirectionalB, RotA, semi, step: step).Beams.ToDictionary(x => (x.H, x.K, x.L), x => x.Psi.Magnitude);
+        Assert.True(ped.Beams.Max(x => Math.Abs(x.Psi.Magnitude - old[(x.H, x.K, x.L)])) > 1e-3);
+    }
+
+    /// <summary>半角 0 → 正 → 0、設定の切り替え、厚さだけ、構造の編集: 使い回した個体と新しい個体が一致。厚さだけなら固有解を使い回す</summary>
+    [Fact]
+    public void Ped_Sequence_MatchesAFreshInstance()
+    {
+        var c = MakeAniso(); var b = new BetheMethod(c);
+        void Check(AnisotropicAbsorptionModel m, double semi, double t, string what)
+        {
+            var got = Ped(b, m, RotA, semi, t).Beams.ToDictionary(x => (x.H, x.K, x.L)); var fresh = Ped(new BetheMethod(c), m, RotA, semi, t).Beams;
+            Assert.Equal(fresh.Length, got.Count);
+            foreach (var x in fresh) Assert.True((got[(x.H, x.K, x.L)].Psi - x.Psi).Magnitude <= 1e-12 && (got[(x.H, x.K, x.L)].Uimag - x.Uimag).Magnitude <= 1e-12 * fresh.Max(y => y.Uimag.Magnitude), $"{what} {x.Index}");
+        }
+        var (T, D) = (AnisotropicAbsorptionModel.Tensor, AnisotropicAbsorptionModel.DirectionalB);
+        Check(T, 0, 30, "0"); Check(T, 0.04, 30, "正"); Check(T, 0, 30, "0 に戻す"); Check(T, 0.04, 30, "正 (2)"); var values = b.EigenValuesPED;
+        Check(T, 0.04, 55, "厚さだけ"); Assert.Same(values, b.EigenValuesPED);
+        Check(D, 0.04, 55, "旧式へ"); Check(T, 0.04, 55, "Tensor へ"); Check(D, 0, 30, "旧式の 0");
+        Tensor(b, RotB); Check(T, 0.04, 55, "SAED の後"); Ped(b, T, RotA, 0.04); Check(T, 0, 55, "PED の後");
+        AssertSame(Tensor(new BetheMethod(c), RotA), Tensor(b, RotA), 1e-12, "PED の後の SAED");
+        c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); Check(T, 0.04, 55, "編集の後");
+        c.Atoms[0].Occ = 0.6; b.ClearUCache(); Check(T, 0.04, 55, "直接の編集 + ClearUCache");
+        // 等方の結晶では設定によらず同じ (並列の足し算の揺れ 1e-13)
+        var iso = MakeIso(); var i1 = Ped(new BetheMethod(iso), T, RotA, 0.04).Beams; var i0 = Ped(new BetheMethod(iso), D, RotA, 0.04).Beams.ToDictionary(x => (x.H, x.K, x.L));
+        foreach (var x in i1) Assert.True((x.Psi - i0[(x.H, x.K, x.L)].Psi).Magnitude <= 1e-13 && x.Uimag == i0[(x.H, x.K, x.L)].Uimag);
+    }
+
+    // ---- HRTEM ----
+    private static double[][][] Hrtem(BetheMethod b, bool quasi) { b.GetHRTEMImage(40, KV, RotA, (double.PositiveInfinity, 0, 0), new Size(8, 6), 0.03, 0.5e6, 0.0002, 3, [10.0, 30.0], [-40.0, 0.0], quasi); return b.ResultHRTEM.Image; }
+    private static double MaxImageDiff(double[][][] a, double[][][] b) => a.SelectMany(x => x).SelectMany(x => x).Zip(b.SelectMany(x => x).SelectMany(x => x)).Max(p => Math.Abs(p.First - p.Second)) / a.SelectMany(x => x).SelectMany(x => x).Max();
+
+    /// <summary>HRTEM: 設定が効く (Tensor と旧式で像が違う)。厚さの列の途中で設定が変わっても、列の全部が始めの設定、次の列は変わった後の設定 (準干渉・TCC)</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hrtem_KeepsTheSettingOfTheSeries(bool quasi)
+    {
+        var c = MakeAniso(); c.RotationMatrix = RotA;
+        var tensor = With(AnisotropicAbsorptionModel.Tensor, () => Hrtem(new BetheMethod(c), quasi)); var legacy = With(AnisotropicAbsorptionModel.DirectionalB, () => Hrtem(new BetheMethod(c), quasi));
+        Assert.True(MaxImageDiff(tensor, legacy) > 1e-3); for (int t = 0; t < 2; t++) Assert.True(MaxImageDiff([tensor[t]], [legacy[t]]) > 1e-3, $"厚さ {t}");
+        var b = new BetheMethod(c); var p = typeof(BetheMethod).GetProperty("AfterPotentialMatrixHookForTest", BindingFlags.Instance | BindingFlags.NonPublic); int calls = 0;
+        With(AnisotropicAbsorptionModel.Tensor, () =>
+        {
+            p.SetValue(b, (Action<string>)(_ => { if (calls++ == 0) BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB; }));
+            Assert.True(MaxImageDiff(tensor, Hrtem(b, quasi)) <= 1e-12, "列の途中で設定が変わった"); Assert.Equal(1, calls);
+            Assert.True(MaxImageDiff(legacy, Hrtem(b, quasi)) <= 1e-12, "次の列"); return 0;
+        });
     }
 
     /// <summary>並列に (同じ個体ではなく、同じ結晶を共有する複数の個体で) 計算しても、逐次の値と一致</summary>

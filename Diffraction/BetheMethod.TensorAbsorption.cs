@@ -15,18 +15,22 @@ public enum AnisotropicAbsorptionModel
 {
     /// <summary>従来: 反射 g の方向の B を、積分の全部の散乱ベクトルにも使う (g ごとに別のガウス分布を使うことになり、吸収が熱で揺れる投影ポテンシャルの分散の形にならない)</summary>
     DirectionalB,
-    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビームの SAED の入口だけで有効</summary>
+    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM) と PED だけで有効</summary>
     Tensor
 }
 
 public partial class BetheMethod
 {
     /// <summary>261201Cl 追加 (B1): 異方性の原子の吸収因子の形 (グローバル設定)。<see cref="AbsorptionElasticModel"/> と同じく static で全結晶共有。
-    /// SAED の入口 (<see cref="GetDifractedBeamAmpriltudes"/>。HRTEM も同じ結果を使う) だけが計算の開始時に 1 度読む。固有解の使い回しの条件に入る</summary>
+    /// 平行ビーム (<see cref="GetDifractedBeamAmpriltudes"/>・<see cref="GetHRTEMImage"/>) と PED (<see cref="GetPrecessionElectronDiffraction"/>) だけが、計算の開始時に 1 度読む。固有解の使い回しの条件に入る。
+    /// 公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値</summary>
     public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB;
 
     /// <summary>261201Cl 追加 (B1): 散乱因子の角度展開の記憶。結晶の構造 (原子・ADP・占有率・格子) に依らない値だけを持つので、原子の編集・ClearUCache・向きの変更では捨てなくてよい (電圧・吸収の模型が変われば作り直す)</summary>
     private AngularFactors angularFactors;
+
+    /// <summary>261201Cl 追加 (B1): PED の固有解と同じ寿命の、歳差の軸での U′(+g) (返すビームの Uimag)。旧式の吸収で作った固有解のとき null</summary>
+    private Dictionary<(int H, int K, int L), Complex> pedAxisUPrime;
 
     /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
     private TensorAbsorption GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
@@ -285,7 +289,7 @@ public partial class BetheMethod
                 var (h, k, l) = atom.Operation.ConvertPlaneIndex(d);
                 m = (dsf.B11 * h * h + dsf.B22 * k * k + dsf.B33 * l * l + 2 * dsf.B12 * h * k + 2 * dsf.B23 * k * l + 2 * dsf.B31 * l * h) / s2;
             }
-            return double.IsNaN(m) ? 0 : m;
+            return m > 0 ? m : 0; // 負・NaN は 0 (getU と同じ規則)
         }
 
         /// <summary>サイトのテンソルの角度平均 r[m padded + k] = ⟨expm1(−2M(p)) cos 2mφ⟩、r[(Harmonics + m) padded + k] = ⟨… sin 2mφ⟩ (φ は [0, 2π)、p = k の節点の円周)。

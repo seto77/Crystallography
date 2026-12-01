@@ -522,7 +522,15 @@ public partial class BetheMethod
         string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
         ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland, // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
         long StructureVersion = 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
-        AnisotropicAbsorptionModel AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB); // 261201Cl 追加 (B1): 異方性の原子の吸収の形も固有解の条件 (SAED だけが Tensor を使う)
+        AnisotropicAbsorptionModel AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB); // 261201Cl 追加 (B1): 異方性の原子の吸収の形も固有解の条件 (SAED・PED・HRTEM が Tensor を使う)
+
+    /// <summary>261201Cl 追加 (B1): 平行ビーム (SAED・HRTEM)・PED の計算の条件を、入口で 1 度だけ読む。HRTEM の厚さの列は、列の始めに読んだ条件を全部の厚さで使う</summary>
+    private DiffractionEigenSettings CaptureDiffractionSettings(int maxNumOfBloch, double voltage, Matrix3D rotation) =>
+        new(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
+            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
+            pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
+            Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
+            AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)</summary>
     private static string DiffractionEigenPath(int maxNumOfBloch) =>
@@ -3401,15 +3409,16 @@ public partial class BetheMethod
     /// <param name="rotation"></param>
     /// <param name="thickness"></param>
     /// <returns></returns>
-    public Beam[] GetDifractedBeamAmpriltudes(int maxNumOfBloch, double voltage, Matrix3D rotation, double thickness)
+    public Beam[] GetDifractedBeamAmpriltudes(int maxNumOfBloch, double voltage, Matrix3D rotation, double thickness) =>
+        GetDiffractedBeams(CaptureDiffractionSettings(maxNumOfBloch, voltage, rotation), rotation, thickness); // 261201Cl 変更: 条件の読み取りと本体を分けた
+
+    /// <summary>261201Cl 追加 (GetDifractedBeamAmpriltudes から切り出し): 読み取り済みの条件での平行ビームの計算</summary>
+    private Beam[] GetDiffractedBeams(DiffractionEigenSettings settings, Matrix3D rotation, double thickness)
     {
+        var (maxNumOfBloch, voltage) = (settings.MaxNumOfBloch, settings.Voltage);
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
-        var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
-            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
-            pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
-            Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
-            AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形 (計算の開始時に 1 度読む)
+        // var settings = new DiffractionEigenSettings(… 6 行。CaptureDiffractionSettings と同じ); // 261201Cl 変更前
         // if (AccVoltage != voltage) // 261106Ch 変更前: 模型の切替後も以前の U と固有解が残った
         // 261106Ch: U は hkl・電圧・模型の関数。方位・表面・N だけの変更では再計算せず従来の cache 利得を保つ。
         // 261130Cl 変更 (codex2 第 16 回の低): 条件は 1 度だけ読む (null の確かめの後に読み直すと、同時の通知で null に戻って例外になりうる)
@@ -3535,10 +3544,8 @@ public partial class BetheMethod
     {
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
-        var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
-            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
-            pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
-            Crystal?.StructureVersion ?? 0); // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
+        // var settings = new DiffractionEigenSettings(… 5 行。吸収の形を除いて CaptureDiffractionSettings と同じ); // 261201Cl 変更前
+        var settings = CaptureDiffractionSettings(maxNumOfBloch, voltage, baseRotation); // 261201Cl 変更 (B1、作者の決定 12-01): 異方性の原子の吸収の形も (PED の全部の半角で SAED と同じ式)
         //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage);
         //U0を計算
@@ -3560,6 +3567,7 @@ public partial class BetheMethod
         //   BeamsPED・EigenValuesPED などをまとめて公開する (旧は計算の前に公開の配列を差し替えていた)。反射の無い方位は EVD に渡さず空の組 (SAED と同じ扱い)
         DVec[] valuesPED = EigenValuesPED; DMat[] vectorsPED = EigenVectorsPED, inversePED = EigenVectorsInversePED; Beam[][] beamsPED = BeamsPED; // 261118Cl 追加
         bool rebuilt = false; // 261118Cl 追加: 固有解を作り直したか (作り直したら下で公開する)
+        var axisUPrime = pedAxisUPrime; // 261201Cl 追加 (B1): 返すビームの U′ (歳差の軸での値。旧式のとき null)
         if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
             || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation)
             || settings != pedEigenSettings)
@@ -3577,6 +3585,9 @@ public partial class BetheMethod
             // BeamsPED = new Beam[step][];
             (valuesPED, vectorsPED, inversePED, beamsPED) = (new DVec[step], new DMat[step], new DMat[step], new Beam[step][]);
             rebuilt = true;
+            // 261201Cl 追加 (B1、作者の決定 12-01): Tensor のとき、各方位の行列の吸収を、その方位の内部の入射の向きの値に替える (半角 0 の特例は無い)
+            var tensor = settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor ? GetTensorAbsorption(voltage, settings.IonModel, settings.AbsorptionModel) : null;
+            var toCrystal = BaseRotation.Inverse();
 
             try { // 261118Cl 追加 (codex2 第 9 回): 数値の失敗は並列の包みを外して渡す (字下げは変えない)
             stepP.ForAll(k =>
@@ -3593,7 +3604,8 @@ public partial class BetheMethod
                 if (beamsK.Length == 0) return; // 261118Cl 追加: 反射の無い方位 (固有解は null のまま。振幅も強度も足さない)
                 var dim = beamsK.Length;
                 // var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, getEigenMatrix(beamsK), "PED", voltage, thickness, k); // 261130Cl 変更前
-                var potentialK = getEigenMatrix(beamsK); // 261130Cl 変更: 試験の口を挟むために分けた
+                // var potentialK = getEigenMatrix(beamsK); // 261130Cl 変更: 試験の口を挟むために分けた // 261201Cl 変更前
+                var potentialK = getEigenMatrix(beamsK, tensor == null ? null : GetTensorPotentialMatrix(beamsK, tensor, toCrystal * vecK0)); // 261201Cl 変更 (B1)
                 if (k == 0) AfterPotentialMatrixHookForTest?.Invoke("PED"); // 261130Cl 追加 (試験専用、codex2 第 15 回)
                 var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k);
                 (valuesPED[k], vectorsPED[k], inversePED[k]) = (new DVec(val), new DMat(dim, dim, vec), new DMat(dim, dim, inv));
@@ -3605,6 +3617,8 @@ public partial class BetheMethod
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
                 throw;
             }
+            // 261201Cl 追加 (B1): 返すビーム (全方位の強度の平均) の U′ は方位ごとに違うので、歳差の軸 (基準の方位) の内部の入射での値にする (半角 0 で SAED と同じ。最初に現れた方位に依らない)
+            axisUPrime = tensor?.UPrime(toCrystal * getVecK0(kvac, u0, new Vector3D(0, 0, -1)), beamsPED.SelectMany(b => b).Select(b => b.Index).ToHashSet());
             // pedEigenSettings = settings; // 261106Ch 追加: 全方位の固有値分解に成功してから条件を記録 // 261118Cl 変更前 (公開と一緒に下へ)
         }
 
@@ -3691,7 +3705,8 @@ public partial class BetheMethod
             var psi = new Complex(Math.Sqrt(intensity), 0);
             if (!double.IsFinite(psi.Real)) // 261118Cl 追加 (codex2 第 10 回): 二乗和の平方根 (最終の値) の有限性
                 throw DiffractionFailed("PED", voltage, thickness, new NumericFailure(0, -1, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.NonFiniteOutput), $"non-finite averaged intensity of {first.Index}; ");
-            beams.Add(new Beam(first.Index, g, (first.Ureal, first.Uimag), (Q, P)) { Psi = psi });
+            // beams.Add(new Beam(first.Index, g, (first.Ureal, first.Uimag), (Q, P)) { Psi = psi }); // 261201Cl 変更前
+            beams.Add(new Beam(first.Index, g, (first.Ureal, axisUPrime == null ? first.Uimag : axisUPrime[first.Index]), (Q, P)) { Psi = psi }); // 261201Cl 変更 (B1)
         }
         // for (int i = 0; i < beams.Count; i++) // 261118Cl 変更前 (上の foreach へ)
         // {
@@ -3710,6 +3725,7 @@ public partial class BetheMethod
         if (rebuilt)
         {
             (EigenValuesPED, EigenVectorsPED, EigenVectorsInversePED, BeamsPED) = (valuesPED, vectorsPED, inversePED, beamsPED);
+            pedAxisUPrime = axisUPrime; // 261201Cl 追加 (B1)
             pedEigenSettings = settings; // 261106Ch: 全方位の固有値分解に成功してから条件を記録 (261118Cl: 最終の値の検査の後)
         }
         (Thickness, SemianglePED) = (thickness, semiangle); // 261118Cl 追加 (codex2 第 11 回)
@@ -5292,9 +5308,11 @@ public partial class BetheMethod
         Complex[] tccPhase = null; // 261106Ch: 固定した方位・絞り・焦点で厚さに依らない Kai(g,d) だけを保持 (O(ND))。
         PointD[] tccVectors = null; // 261106Ch: 対の幾何を反射ごとに保持 (O(N))。
         double[] tccLengthsSquared = null; // 261106Ch
+        var settings = CaptureDiffractionSettings(BlochNum, AccVol, rot); // 261201Cl 追加 (B1): 厚さの列の途中で設定が変わっても、列の全部を始めの条件で計算する
         for (int t = 0; t < tLen; t++)
         {
-            var beams = GetDifractedBeamAmpriltudes(BlochNum, AccVol, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速
+            // var beams = GetDifractedBeamAmpriltudes(BlochNum, AccVol, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速 // 261201Cl 変更前
+            var beams = GetDiffractedBeams(settings, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速
             beams = ExtractInsideBeams(beams, AccVol, aperture.R, aperture.X, aperture.Y);
 
             //gList[gNUm]を全て計算
