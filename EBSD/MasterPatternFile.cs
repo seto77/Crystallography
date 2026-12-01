@@ -153,7 +153,8 @@ public static class MasterPatternFile
     // public const string PhysicsVersion = "261118"; // 261125Cl 変更前
     // public const string PhysicsVersion = "261124"; // 261125Cl 変更 (codex2 の 11-25 の議論 第 1 回 §1-1): v.4.954 で保存したマスターは旧い物理と知らせる // 261127Cl 変更前
     // public const string PhysicsVersion = "261127"; // 261127Cl 変更 (作者の決定 11-27): ビーム候補の列挙を C に。261124 は未公開の中間版 // 261128Cl 変更前
-    public const string PhysicsVersion = "261128"; // 261128Cl 変更 (作者の決定 11-28): 弾性の散乱因子の表の既定を Kirkland に (BetheMethod.ElasticFactorTable)
+    // public const string PhysicsVersion = "261128"; // 261128Cl 変更 (作者の決定 11-28): 弾性の散乱因子の表の既定を Kirkland に (BetheMethod.ElasticFactorTable) // 261201Cl 変更前
+    public const string PhysicsVersion = "261201"; // 261201Cl 変更 (作者の決定 12-01): 負の B を 0 とみなす (正定値でない異方性 ADP を持つ結晶だけ結果が変わる。負の等方 B は、以前は計算できなかった)
 
     // 261124Cl 追加: 形式 v2 の区画の種類・方式・大きさ
     const int KindPlanePositive = 1, KindPlaneNegative = 2, KindElectrons = 3;
