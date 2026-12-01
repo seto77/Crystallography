@@ -306,6 +306,20 @@ public class TensorAbsorptionTests
         AssertSame(first, again, 0, "旧 → Tensor → 旧"); AssertSame(fresh, again, 0, "新しい個体");
     }
 
+    /// <summary>261201Cl 追加: 既定は Tensor (作者の決定)。何も設定しない SAED・HRTEM・PED が Tensor の値で、従来の値ではない</summary>
+    [Fact]
+    public void Default_IsTensor()
+    {
+        Assert.Equal(AnisotropicAbsorptionModel.Tensor, BetheMethod.AnisotropicAbsorption);
+        var c = MakeAniso(); double Max(Out a, Out b) => a.Psi.Zip(b.Psi).Max(x => (x.First - x.Second).Magnitude);
+        var plain = Saed(new BetheMethod(c), RotA); var tensor = Tensor(new BetheMethod(c), RotA); var legacy = Legacy(new BetheMethod(c), RotA);
+        AssertSame(tensor, plain, 0, "SAED の既定"); Assert.True(Max(plain, legacy) > 1e-4, "従来と違う");
+        Assert.Equal(With(AnisotropicAbsorptionModel.Tensor, () => Hrtem(new BetheMethod(c), true)), Hrtem(new BetheMethod(c), true));
+        var ped = new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4); var pedT = With(AnisotropicAbsorptionModel.Tensor, () => new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4));
+        Assert.Equal(pedT.Select(x => (x.H, x.K, x.L)), ped.Select(x => (x.H, x.K, x.L))); Assert.True(pedT.Zip(ped).Max(x => (x.First.Psi - x.Second.Psi).Magnitude + (x.First.Uimag - x.Second.Uimag).Magnitude) <= 1e-12, "PED の既定"); // 固有値分解の丸めは実行ごとに違う
+        var pedL = With(AnisotropicAbsorptionModel.DirectionalB, () => new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4)).ToDictionary(x => x.Index, x => x.Psi); Assert.True(ped.Max(x => (x.Psi - pedL[x.Index]).Magnitude) > 1e-4, "PED: 従来と違う");
+    }
+
     /// <summary>Tensor に設定しても (同じ個体で Tensor の SAED を計算した後も)、平行ビームと PED の外の経路は変わらない: CBED・STEM・EBSD・公開の getU・平均吸収長。
     /// 比べる線は、同じ設定の 2 回の間の揺れの線 (CBED 1e-12、STEM 1e-9、EBSD 1e-10 × 最大)。物理の 1 % の線は、意図しない変更を見逃すので使わない</summary>
     [Fact]

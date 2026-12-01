@@ -23,8 +23,10 @@ public partial class BetheMethod
 {
     /// <summary>261201Cl 追加 (B1): 異方性の原子の吸収因子の形 (グローバル設定)。<see cref="AbsorptionElasticModel"/> と同じく static で全結晶共有。
     /// 平行ビーム (<see cref="GetDifractedBeamAmpriltudes"/>・<see cref="GetHRTEMImage"/>) と PED (<see cref="GetPrecessionElectronDiffraction"/>) だけが、計算の開始時に 1 度読む。固有解の使い回しの条件に入る。
-    /// 公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値</summary>
-    public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB;
+    /// 公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値
+    /// <para>既定は Tensor (作者の決定 2026-12-01。保留した 18 条件の採点に全部合格)。従来の値を再現するときは DirectionalB</para></summary>
+    // public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB; // 261201Cl 変更前
+    public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.Tensor; // 261201Cl 変更
 
     /// <summary>261201Cl 追加 (B1): 散乱因子の角度展開の記憶。結晶の構造 (原子・ADP・占有率・格子) に依らない値だけを持つので、原子の編集・ClearUCache・向きの変更では捨てなくてよい (電圧・吸収の模型が変われば作り直す)</summary>
     private AngularFactors angularFactors;
