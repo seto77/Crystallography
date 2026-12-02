@@ -146,8 +146,10 @@ public class TwoThetaOffsetTests
             DiffractionProfile2 Of(HorizontalAxisProperty src) { var d = new DiffractionProfile2 { SrcProperty = src }; d.SourceProfile = new Profile([new PointD(10, 7)]); if (err) d.SourceProfile.Err = [new PointD(10, 1)]; return d; }
             var p = Of(P(HorizontalAxis.Length)); p.SetConvertedProfile(P(HorizontalAxis.Angle)); Assert.Empty(p.ConvertedProfile.Pt); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
             p = Of(P(HorizontalAxis.Length)); p.SetConvertedProfile(P(HorizontalAxis.Length)); Near([10], p.ConvertedProfile.Pt.Select(q => q.X));
-            // TOF の ms は換算が無い: µs の表示に、ms の数値をそのまま出さない
-            var ms = P(HorizontalAxis.NeutronTOF) with { TofTimeUnit = TimeUnitEnum.MilliSecond }; p = Of(ms); p.SetConvertedProfile(ms with { TofTimeUnit = TimeUnitEnum.MicroSecond }); Assert.Empty(p.ConvertedProfile.Pt); Assert.Empty(p.ConvertedProfile.Err); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
+            // // TOF の ms は換算が無い: µs の表示に、ms の数値をそのまま出さない // 261202Cl 変更前 (2 行)
+            // var ms = P(HorizontalAxis.NeutronTOF) with { TofTimeUnit = TimeUnitEnum.MilliSecond }; p = Of(ms); p.SetConvertedProfile(ms with { TofTimeUnit = TimeUnitEnum.MicroSecond }); Assert.Empty(p.ConvertedProfile.Pt); Assert.Empty(p.ConvertedProfile.Err); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0]));
+            // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ③): ms も換算するようになった (10 ms → 10,000 µs)
+            var ms = P(HorizontalAxis.NeutronTOF) with { TofTimeUnit = TimeUnitEnum.MilliSecond }; p = Of(ms); p.SetConvertedProfile(ms with { TofTimeUnit = TimeUnitEnum.MicroSecond }); Near([10000], p.ConvertedProfile.Pt.Select(q => q.X)); if (err) Near([10000], p.ConvertedProfile.Err.Select(q => q.X));
             p = Of(ms); p.SetConvertedProfile(ms); Near([10], p.ConvertedProfile.Pt.Select(q => q.X));
             // シフトの後に有限でない X は、強度と誤差の組で除く
             foreach (var bad in new[] { double.NaN, double.PositiveInfinity }) { p = Of(P(HorizontalAxis.Angle)); p.IsShiftX = true; p.ShiftX = bad; p.SetConvertedProfile(P(HorizontalAxis.Angle)); Assert.Empty(p.ConvertedProfile.Pt); Assert.Empty(p.ConvertedProfile.Err); Assert.True(double.IsNaN(p.ConvertSourceX([10])[0])); }
