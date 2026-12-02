@@ -1370,12 +1370,17 @@ public partial class DiffractionProfile2 : ICloneable
         return ux;
     }
 
+    /// <summary>261202Cl 追加 (作者の決定、PDIndexer の便り r6 ①): 横軸の換算。Radial の X は方位角 χ (SrcProperty の軸は積分半径の種類) なので換算しない。
+    /// 旧は χ を 2θ とみなして d・別の波長・ラジアンなどへ換算していた (表示の軸が 2θ・同じ波長のときだけ正しかった)</summary>
+    private double[] convertX(double[] x, HorizontalAxisProperty from, HorizontalAxisProperty to) => Mode == DiffractionProfileMode.Radial ? x : HorizontalAxisConverter.Convert(x, from, to);
+
     /// <summary>261201Cl 追加: 測定点の X (元の軸) を、補正 → 換算 → 横軸のシフトで表示の X にする。曲線の強度・誤差と <see cref="ConvertSourceX"/> が共用する。表示できない点は NaN (曲線では、強度と誤差の組で除く)。
     /// 軸の換算ができない (空配列が返る) ときは、元と表示が同じ、換算の要らない軸 (None・Length) なら X を素通しし、ほかは NaN (単位の違う値をそのまま出さない。旧は、対の経路は同じ軸なら素通し、対でない経路は X を 0 にしていた)</summary>
     private double[] convertMeasuredX(double[] xs)
     {
         var ux = correctTwoTheta(xs);
-        var cx = xs.Length == 0 ? ux : HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty);
+        // var cx = xs.Length == 0 ? ux : HorizontalAxisConverter.Convert(ux, SrcProperty, DstProperty); // 261202Cl 変更前
+        var cx = xs.Length == 0 ? ux : convertX(ux, SrcProperty, DstProperty); // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ①)
         if (cx.Length != xs.Length)
             cx = SrcProperty.AxisMode == DstProperty.AxisMode && SrcProperty.AxisMode is HorizontalAxis.None or HorizontalAxis.Length ? ux : Array.ConvertAll(ux, _ => double.NaN);
         return Array.ConvertAll(cx, x => (IsShiftX ? x + ShiftX : x) is var shown && double.IsFinite(shown) ? shown : double.NaN);
@@ -1390,7 +1395,8 @@ public partial class DiffractionProfile2 : ICloneable
     /// <returns></returns>
     private PointD convertSrcToDest(PointD pt)
     {
-        var pts = HorizontalAxisConverter.Convert([pt.X], SrcProperty, DstProperty);
+        // var pts = HorizontalAxisConverter.Convert([pt.X], SrcProperty, DstProperty); // 261202Cl 変更前
+        var pts = convertX([pt.X], SrcProperty, DstProperty); // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ①)
         if (pts.Length == 0)
             return new PointD(0, 0);
         var x = pts[0];
@@ -1449,7 +1455,8 @@ public partial class DiffractionProfile2 : ICloneable
         var xs = new double[pt.Length];
         for (int i = 0; i < pt.Length; i++)
             xs[i] = pt[i].X;
-        return toDest(pt, pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty)); // 261201Cl 変更: 縦軸の変換と除外は toDest へ (曲線と共用)
+        // return toDest(pt, pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, SrcProperty, DstProperty)); // 261201Cl 変更: 縦軸の変換と除外は toDest へ (曲線と共用) // 261202Cl 変更前
+        return toDest(pt, pt.Length == 0 ? xs : convertX(xs, SrcProperty, DstProperty)); // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ①)
     }
 
     /// <summary>261201Cl 追加 (ConvertSrcToDest から切り出し): 換算した X (cx) と縦軸の変換で表示の点にし、有限でない点を除く。cx の長さが合わないときは旧と同じ 1 点ずつの換算</summary>
@@ -1498,7 +1505,8 @@ public partial class DiffractionProfile2 : ICloneable
     /// <returns></returns>
     public PointD ConvertDestToSrc(PointD pt)
     {
-        var x = HorizontalAxisConverter.Convert([pt.X], DstProperty, SrcProperty)[0];
+        // var x = HorizontalAxisConverter.Convert([pt.X], DstProperty, SrcProperty)[0]; // 261202Cl 変更前
+        var x = convertX([pt.X], DstProperty, SrcProperty)[0]; // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ①)
         var y = pt.Y;
         // if (IsCPS && ExposureTime != 0) // 261201Cl 変更前 (4 行。順変換 (÷露出時間 → log10) の逆になっておらず、CPS かつ対数で露出時間 ≠ 1 のとき、背景の点が誤った強度になった。PDIndexer の便り r2)
         //     y *= ExposureTime;
@@ -1527,7 +1535,8 @@ public partial class DiffractionProfile2 : ICloneable
         var xs = new double[pt.Length];
         for (int i = 0; i < pt.Length; i++)
             xs[i] = pt[i].X;
-        var cx = pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, DstProperty, SrcProperty);
+        // var cx = pt.Length == 0 ? xs : HorizontalAxisConverter.Convert(xs, DstProperty, SrcProperty); // 261202Cl 変更前
+        var cx = pt.Length == 0 ? xs : convertX(xs, DstProperty, SrcProperty); // 261202Cl 変更 (作者の決定、PDIndexer の便り r6 ①)
         var dest = new List<PointD>(pt.Length);
         for (int i = 0; i < pt.Length; i++)
         {
@@ -1753,6 +1762,9 @@ public partial record struct HorizontalAxisProperty
 /// <summary>横軸を変換するクラス</summary>
 public static class HorizontalAxisConverter
 {
+    /// <summary>261202Cl 追加: TOF の時間の単位の 1 が何 µs か (ms・µs・ns 以外は 0)</summary>
+    private static double tofMicroSeconds(TimeUnitEnum u) => u switch { TimeUnitEnum.MilliSecond => 1000, TimeUnitEnum.MicroSecond => 1, TimeUnitEnum.NanoSecond => 0.001, _ => 0 };
+
     public static double[] Convert(double[] x, HorizontalAxisProperty src, HorizontalAxisProperty dst)
     {
         #region はじめにSrcとDstのAxisモードが等しいときをチェック
@@ -1831,6 +1843,8 @@ public static class HorizontalAxisConverter
                     return [.. x.Select(x => x * 1_000)];
                 else if (src.TofTimeUnit == TimeUnitEnum.NanoSecond && dst.TofTimeUnit == TimeUnitEnum.MicroSecond)
                     return [.. x.Select(x => x / 1_000)];
+                else if (tofMicroSeconds(src.TofTimeUnit) is var f1 && tofMicroSeconds(dst.TofTimeUnit) is var f2 && f1 > 0 && f2 > 0) // 261202Cl 追加 (作者の決定、PDIndexer の便り r6 ③): ms を含む組 (旧は値をそのまま返すか、点を除いていた)
+                    return [.. x.Select(x => x * f1 / f2)];
             }
 
             //横軸が波数の時
@@ -1902,6 +1916,8 @@ public static class HorizontalAxisConverter
                 tof = x;
             else if (src.TofTimeUnit == TimeUnitEnum.NanoSecond)
                 tof = x.Select(x => x / 1000).ToArray();
+            else if (src.TofTimeUnit == TimeUnitEnum.MilliSecond) // 261202Cl 追加 (作者の決定、PDIndexer の便り r6 ③)
+                tof = x.Select(x => x * 1000).ToArray();
 
             d = NeutronTofToD(tof, src.TofAngle, src.TofLength);
         }
@@ -1964,6 +1980,8 @@ public static class HorizontalAxisConverter
                 return d;
             else if (dst.TofTimeUnit == TimeUnitEnum.NanoSecond)
                 return [.. d.Select(d => d * 1_000)];
+            else if (dst.TofTimeUnit == TimeUnitEnum.MilliSecond) // 261202Cl 追加 (作者の決定、PDIndexer の便り r6 ③。旧は µs の値をそのまま返した)
+                return [.. d.Select(d => d / 1_000)];
         }
         else if (dst.AxisMode == HorizontalAxis.WaveNumber)
         {
