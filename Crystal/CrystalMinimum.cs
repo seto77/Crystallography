@@ -58,7 +58,10 @@ public partial class Crystal2
 
     #region プロパティ
     [MemoryPackIgnore]
-    public static byte ID => 0;
+    // public static byte ID => 0; // 261202Cl 変更前
+    /// <summary>クリップボードで受け渡す結晶の先頭の 1 バイト (DiffractionProfile2 は 2)。261202Cl 変更 (作者の決定): cdb4 で型を替えたので 0 から 3 に。
+    /// 0 のままだと、旧い版 (ReciPro v.4.954・PDIndexer v.4.465 まで) が新しい結晶を読めず、今の結晶を空にした。知らない印なら無視する</summary>
+    public static byte ID => 3;
 
     /// <summary>a,b,c,alpha,beta,gammaの順番. 単位はAと度. エラーは 「9.726|5|」のような形式で表現</summary>
     [MemoryPackIgnore]
