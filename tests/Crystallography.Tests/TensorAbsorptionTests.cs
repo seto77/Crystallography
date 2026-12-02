@@ -380,6 +380,42 @@ public class TensorAbsorptionTests
         Assert.StartsWith("tensor absorption", bs.ResultCbed.AbsorptionDetail);
     }
 
+    /// <summary>261202Cl 追加 (codex2 第 44 回の指摘): 局所法線・中心から 60° を超える広角・節点の表の予算を超えたとき (全方向で直接) でも Tensor で解ける。
+    /// 結果のビームの Uimag は円盤の中心の U′(+g) (= 同じ向き・同じ本数の SAED の Tensor の Uimag)。直接の経路は節点の補間と、補間の誤差の範囲で一致する (同じ式)</summary>
+    [Fact]
+    public void Cbed_Tensor_LocalNormal_WideAngle_Direct_AndCenterUimag()
+    {
+        var c = MakeAniso(); var rot = RotA;
+        static bool Finite(Complex[] d) => d.All(z => double.IsFinite(z.Real) && double.IsFinite(z.Imaginary));
+        // 中心の U′
+        var b0 = new BetheMethod(c); var (h0, d0) = DynamicalRuns.Cbed(b0, rot, KV);
+        var saed = Tensor(new BetheMethod(c), rot, 20, 40);
+        var cu = b0.ResultCbed.Beams.ToDictionary(x => ((int, int, int))x.Index, x => x.Uimag);
+        double u0 = saed.Uimag.Max(x => x.Magnitude);
+        Assert.True(u0 > 0 && saed.Hkl.Select((h, i) => (saed.Uimag[i] - cu[h]).Magnitude).Max() <= 1e-12 * u0, "中心の U′");
+        // 局所法線: 例外なく Tensor の経路
+        var bl = new BetheMethod(c) { UseLocalSurfacePerBeamDirection = true }; var (_, dl) = DynamicalRuns.Cbed(bl, rot, KV);
+        Assert.StartsWith("tensor absorption", bl.ResultCbed.AbsorptionDetail); Assert.True(Finite(dl), "局所法線");
+        // 偶数の分割 (中心の画素が無い。節点の中心は公称の入射 (0, 0, −1) から作る)
+        var be = new BetheMethod(c); var (_, de) = DynamicalRuns.CbedAt(be, rot, KV, 40, 8, 0.008);
+        Assert.StartsWith("tensor absorption", be.ResultCbed.AbsorptionDetail); Assert.True(Finite(de), "偶数の分割");
+        // 広角 (縁の画素の中心で sin 0.88 ≈ 62°、円の中の斜めの画素は最大 sin 0.99。中心から 60° を超える方向がある): 例外なく解け、その方向は直接求める
+        var bw = new BetheMethod(c); var (_, dw) = DynamicalRuns.CbedAt(bw, rot, KV, 40, 9, 0.88);
+        Assert.Contains("computed directly", bw.ResultCbed.AbsorptionDetail); Assert.True(Finite(dw), "広角");
+        // 表の予算を超えたとき: 全方向で直接
+        var saved = BetheMethod.CbedAbsorptionNodes.NodeByteLimit;
+        try
+        {
+            BetheMethod.CbedAbsorptionNodes.NodeByteLimit = 1;
+            var bd = new BetheMethod(c); var (hd, dd) = DynamicalRuns.Cbed(bd, rot, KV);
+            Assert.Contains("every direction is computed directly", bd.ResultCbed.AbsorptionDetail);
+            Assert.Equal(h0, hd);
+            double scale = d0.Max(z => z.Magnitude);
+            Assert.True(d0.Zip(dd).Max(q => (q.First - q.Second).Magnitude) <= 1e-4 * scale, "直接 = 補間 (補間の誤差の範囲)");
+        }
+        finally { BetheMethod.CbedAbsorptionNodes.NodeByteLimit = saved; }
+    }
+
     /// <summary>回転 A → B → A・厚さだけ・電圧・本数・設定の切り替え: 使い回した個体と新しい個体が一致 (向きや設定の値が混ざらない)</summary>
     [Fact]
     public void Sequence_MatchesAFreshInstance()

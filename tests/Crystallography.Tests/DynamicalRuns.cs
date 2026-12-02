@@ -32,8 +32,12 @@ internal static class DynamicalRuns
 
     /// <summary>CBED の円盤の複素振幅 (9×9 方向)。指数の並びも返す</summary>
     public static ((int, int, int)[] Hkl, Complex[] Psi) Cbed(BetheMethod b, Matrix3D rot, double kV = 200, int n = 40)
+        => CbedAt(b, rot, kV, n); // 261202Cl 変更: 中身を CbedAt へ (旧の 5 行は CbedAt と同じ: 9×9・sin 0.008・厚さ 20・60 nm)
+
+    /// <summary>261202Cl 追加: 分割と半角の sin を指定する CBED (div×div 方向、厚さ 20・60 nm)。並びは [厚さ][反射][画素]</summary>
+    public static ((int, int, int)[] Hkl, Complex[] Psi) CbedAt(BetheMethod b, Matrix3D rot, double kV = 200, int n = 40, int div = 9, double sin = 0.008)
     {
-        Wait(h => b.CBED_Completed += h, h => b.CBED_Completed -= h, () => b.RunCBED(n, kV, rot, [20.0, 60.0], Grid(9, 0.008), false, BetheMethod.Solver.Eigen_Eigen, 4), "CBED");
+        Wait(h => b.CBED_Completed += h, h => b.CBED_Completed -= h, () => b.RunCBED(n, kV, rot, [20.0, 60.0], Grid(div, sin), false, BetheMethod.Solver.Eigen_Eigen, 4), "CBED");
         var r = b.ResultCbed;
         return ([.. r.Beams.Select(x => ((int, int, int))x.Index)], [.. r.Disks.SelectMany(t => t).SelectMany(d => d.RawAmplitudes)]);
     }

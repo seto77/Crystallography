@@ -1004,17 +1004,25 @@ public partial class BetheMethod
             psi0 = new DVec([.. Enumerable.Range(0, Beams.Length).Select(g => g == 0 ? One : 0)]); // 261111Cl 変更: ZLinq を外したので標準 LINQ
             //ポテンシャルマトリックスを初期化
             uDictionary.Clear();
-            potentialMatrix = getPotentialMatrix(Beams);
-            // 261202Cl 追加 (B1 の続き、設計書 §8): Tensor のとき、異方性の原子があれば、吸収を内部入射方向の節点の表から方向ごとに補間する (弾性の部分は従来と同じ)
+            // potentialMatrix = getPotentialMatrix(Beams); // 261202Cl 変更前: Tensor のときも従来の V を作っていた (使わない)
+            // 261202Cl 追加 (B1 の続き、設計書 §8): Tensor のとき、異方性の原子があれば、吸収を内部入射方向の節点の表から方向ごとに補間する (弾性の部分は従来と同じ)。
+            //  中心は公称の入射 (0, 0, −1) を明示して画素と同じ関数で内部入射方向へ写す (局所法線のとき、方向を省いた getVecK0 は別の法線を使う。codex2 第 44 回)。
+            //  結果の各ビームの Uimag は円盤の公称の中心の向きの U′(+g) にする (スポットの詳細情報・CSV)
             if (cbedAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor
                 && GetTensorAbsorption(AccVoltage, pinnedRunSettings?.Ion ?? _elasticIonModel, pinnedRunSettings?.Absorption ?? AbsorptionElasticModel) is { } tensor)
             {
                 bwCBED.ReportProgress(0, "Absorption nodes");
                 var toCrystal = BaseRotation.Inverse();
-                absorptionNodes = new CbedAbsorptionNodes(this, Beams, tensor, toCrystal * getVecK0(kvac, u0), [.. beamDirectionsValid.Select(d => toCrystal * getVecK0(kvac, u0, d))], () => bwCBED.CancellationPending);
+                absorptionNodes = new CbedAbsorptionNodes(this, Beams, tensor, toCrystal * getVecK0(kvac, u0, new Vector3DBase(0, 0, -1)), [.. beamDirectionsValid.Select(d => toCrystal * getVecK0(kvac, u0, d))], () => bwCBED.CancellationPending);
                 if (bwCBED.CancellationPending) { e.Cancel = true; return; } // 未完成の表は使わない
-                cbedAbsorptionDetail = $"tensor absorption: {absorptionNodes.NodeCount} nodes ({CbedAbsorptionNodes.Step * 1e3:g3} mrad)";
+                absorptionNodes.SetCenterUimag(Beams);
+                cbedAbsorptionDetail = $"tensor absorption: {absorptionNodes.NodeCount} nodes ({CbedAbsorptionNodes.Step * 1e3:g3} mrad)"
+                    + (absorptionNodes.Direct ? $"; the node table exceeds {CbedAbsorptionNodes.NodeByteLimit >> 20} MiB, so every direction is computed directly"
+                    : absorptionNodes.DirectDirections > 0 ? $"; {absorptionNodes.DirectDirections} directions more than 60 degrees from the disk center are computed directly" : "")
+                    + "; U'g in the spot table is the value at the disk center";
             }
+            else
+                potentialMatrix = getPotentialMatrix(Beams); // 261202Cl 変更: 従来の V は従来の吸収のときだけ作る
             progressStep = Beams.Length switch
             {
                 < 100 => 400,
