@@ -53,6 +53,8 @@ public class HorizontalAxisFixTests
     [InlineData(TimeUnitEnum.NanoSecond, TimeUnitEnum.MilliSecond, 1e6, 1.0)]
     [InlineData(TimeUnitEnum.MicroSecond, TimeUnitEnum.NanoSecond, 1000.0, 1e6)]
     [InlineData(TimeUnitEnum.MilliSecond, TimeUnitEnum.MilliSecond, 2.5, 2.5)]
+    [InlineData(TimeUnitEnum.Seccond, TimeUnitEnum.MicroSecond, 0.001, 1000.0)]
+    [InlineData(TimeUnitEnum.MicroSecond, TimeUnitEnum.Seccond, 1000.0, 0.001)]
     public void Tof_TimeUnits(TimeUnitEnum from, TimeUnitEnum to, double x, double expected)
     {
         var a = new HorizontalAxisProperty(Math.PI / 2, 25, from); var b = a with { TofTimeUnit = to };

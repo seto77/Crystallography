@@ -1649,6 +1649,7 @@ public partial record struct HorizontalAxisProperty
         TimeUnitEnum.NanoSecond => "ns",
         TimeUnitEnum.MicroSecond => "µs",
         TimeUnitEnum.MilliSecond => "ms",
+        TimeUnitEnum.Seccond => "s", // 261202Cl 追加 (codex2 第 6 回の低)
         _ => "",
     };
 
@@ -1763,7 +1764,7 @@ public partial record struct HorizontalAxisProperty
 public static class HorizontalAxisConverter
 {
     /// <summary>261202Cl 追加: TOF の時間の単位の 1 が何 µs か (ms・µs・ns 以外は 0)</summary>
-    private static double tofMicroSeconds(TimeUnitEnum u) => u switch { TimeUnitEnum.MilliSecond => 1000, TimeUnitEnum.MicroSecond => 1, TimeUnitEnum.NanoSecond => 0.001, _ => 0 };
+    private static double tofMicroSeconds(TimeUnitEnum u) => u switch { TimeUnitEnum.Seccond => 1_000_000, TimeUnitEnum.MilliSecond => 1000, TimeUnitEnum.MicroSecond => 1, TimeUnitEnum.NanoSecond => 0.001, _ => 0 }; // 秒も (codex2 第 5 回の低 2)
 
     public static double[] Convert(double[] x, HorizontalAxisProperty src, HorizontalAxisProperty dst)
     {
@@ -1918,6 +1919,8 @@ public static class HorizontalAxisConverter
                 tof = x.Select(x => x / 1000).ToArray();
             else if (src.TofTimeUnit == TimeUnitEnum.MilliSecond) // 261202Cl 追加 (作者の決定、PDIndexer の便り r6 ③)
                 tof = x.Select(x => x * 1000).ToArray();
+            else if (src.TofTimeUnit == TimeUnitEnum.Seccond) // 261202Cl 追加 (codex2 第 5 回の低 2)
+                tof = x.Select(x => x * 1_000_000).ToArray();
 
             d = NeutronTofToD(tof, src.TofAngle, src.TofLength);
         }
@@ -1982,6 +1985,8 @@ public static class HorizontalAxisConverter
                 return [.. d.Select(d => d * 1_000)];
             else if (dst.TofTimeUnit == TimeUnitEnum.MilliSecond) // 261202Cl 追加 (作者の決定、PDIndexer の便り r6 ③。旧は µs の値をそのまま返した)
                 return [.. d.Select(d => d / 1_000)];
+            else if (dst.TofTimeUnit == TimeUnitEnum.Seccond) // 261202Cl 追加 (codex2 第 5 回の低 2)
+                return [.. d.Select(d => d / 1_000_000)];
         }
         else if (dst.AxisMode == HorizontalAxis.WaveNumber)
         {
