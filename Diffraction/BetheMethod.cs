@@ -775,7 +775,14 @@ public partial class BetheMethod
     {
         /// <summary>261118Cl 追加 (codex2 第 7・8 回の順の 4): この run の数値の状態の集計 (検査つきの伝播の段ごとの数・最終の振幅の有限性)</summary>
         public NumericRunStats NumericStats { get; init; }
+        /// <summary>261202Cl 追加 (B1 の続き): 異方性の原子の吸収に実際に使った形。"" = 異方性の原子が無い、または従来 (DirectionalB)。
+        /// Tensor で解いたときは節点の数と刻み、着衣の裾の新方式で解いたときは従来のまま解いた旨</summary>
+        public string AbsorptionDetail { get; init; } = "";
     }
+    /// <summary>261202Cl 追加 (B1 の続き): CBED の異方性の吸収の形 (受理のときに全体の設定 <see cref="AnisotropicAbsorption"/> を写す。専用の BetheMethod だけが使う)</summary>
+    private AnisotropicAbsorptionModel cbedAnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
+    /// <summary>261202Cl 追加 (B1 の続き): この run の <see cref="CbedSimulationResult.AbsorptionDetail"/></summary>
+    private string cbedAbsorptionDetail = "";
     /// <summary>261118Cl 追加 (試験専用): CBED の検査つきの伝播に渡す旗 (<see cref="NativeWrapper.NumericCheckFlags.TestForceNoConvergence"/> で未収束を起こす)。専用の BetheMethod へ写す</summary>
     internal NativeWrapper.NumericCheckFlags CbedCheckFlagsForTest { get; set; }
     /// <summary>261118Cl 追加 (試験専用、codex2 第 10 回): CBED の円盤を組んだ直後 (公開の前の有限性の検査の前) に呼ぶ。異常値を注入して場所つきの失敗を確かめる。専用の BetheMethod へ写す</summary>
@@ -883,6 +890,7 @@ public partial class BetheMethod
                 CbedBeamSelection = beamSelection ?? CbedBeamSelection, CbedDressedTail = dressedTail ?? CbedDressedTail ?? CbedDressedTailDefaults,
                 CbedMemoryBudgetOverride = CbedMemoryBudgetOverride,
                 CbedCheckFlagsForTest = CbedCheckFlagsForTest, // 261118Cl 追加 (試験専用)
+                cbedAnisotropicAbsorption = AnisotropicAbsorption, // 261202Cl 追加 (B1 の続き): 異方性の吸収の形を受理のときに固定する
                 CbedCompiledDisksHookForTest = CbedCompiledDisksHookForTest, // 261118Cl 追加 (試験専用、codex2 第 10 回)
             };
             long runId = Interlocked.Increment(ref cbedRunCounter);
@@ -984,6 +992,8 @@ public partial class BetheMethod
 
         // 従来の準備 (261110Cl: 新方式で解いたときは行わない)
         DVec psi0 = null; Complex[] potentialMatrix = null; int progressStep = 5;
+        CbedAbsorptionNodes absorptionNodes = null; // 261202Cl 追加 (B1 の続き): Tensor の吸収の節点の表 (null = 従来の V を全方向で使う)
+        cbedAbsorptionDetail = "";
         if (dressedAmplitudes == null)
         {
             //計算対象のg-Vectorsを決める。indexが小さく、かつsg(励起誤差)の小さいg-vectorを抽出する
@@ -995,6 +1005,16 @@ public partial class BetheMethod
             //ポテンシャルマトリックスを初期化
             uDictionary.Clear();
             potentialMatrix = getPotentialMatrix(Beams);
+            // 261202Cl 追加 (B1 の続き、設計書 §8): Tensor のとき、異方性の原子があれば、吸収を内部入射方向の節点の表から方向ごとに補間する (弾性の部分は従来と同じ)
+            if (cbedAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor
+                && GetTensorAbsorption(AccVoltage, pinnedRunSettings?.Ion ?? _elasticIonModel, pinnedRunSettings?.Absorption ?? AbsorptionElasticModel) is { } tensor)
+            {
+                bwCBED.ReportProgress(0, "Absorption nodes");
+                var toCrystal = BaseRotation.Inverse();
+                absorptionNodes = new CbedAbsorptionNodes(this, Beams, tensor, toCrystal * getVecK0(kvac, u0), [.. beamDirectionsValid.Select(d => toCrystal * getVecK0(kvac, u0, d))], () => bwCBED.CancellationPending);
+                if (bwCBED.CancellationPending) { e.Cancel = true; return; } // 未完成の表は使わない
+                cbedAbsorptionDetail = $"tensor absorption: {absorptionNodes.NodeCount} nodes ({CbedAbsorptionNodes.Step * 1e3:g3} mrad)";
+            }
             progressStep = Beams.Length switch
             {
                 < 100 => 400,
@@ -1003,14 +1023,21 @@ public partial class BetheMethod
                 _ => 5
             };
         }
+        // 261202Cl 追加 (B1 の続き): 着衣の裾の新方式は別の固有問題を作るので、吸収は従来の形のまま (Tensor を選んでいて異方性の原子があれば、その旨を結果に残す)
+        else if (cbedAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor
+            && GetTensorAbsorption(AccVoltage, pinnedRunSettings?.Ion ?? _elasticIonModel, pinnedRunSettings?.Absorption ?? AbsorptionElasticModel) != null)
+            cbedAbsorptionDetail = "directional B (the dressed-tail beam selection keeps the previous absorption)";
 
         int bLen = Beams.Length, tLen = Thicknesses.Length;
+        var directionPotential = absorptionNodes == null ? null : new ThreadLocal<Complex[]>(() => new Complex[bLen * bLen]); // 261202Cl 追加 (B1 の続き): 方向ごとの V (長さちょうど N²。getEigenMatrix は長さが違うと従来の V を作り直す)
+        var toCrystalDir = BaseRotation.Inverse(); // 261202Cl 追加: 内部入射方向を結晶のデカルトへ戻す
         // 261111Cl 追加: 従来の CBED でも晶帯軸の対称を使う (CbedLegacyUseSymmetry、既定は使わない)。軌道の最小の番号の方向を代表に解き、残りは振幅を位相込みで写す
         if (dressedAmplitudes == null) CbedSymmetryDetail = ""; // 新方式で解いたときは SolveCbedDressedTail が入れた値のまま
         (string Name, int[] DirMap, int[] BeamMap, (double, double, double) W, int[] K)[] legOps = [];
         int[] legRep = null; (int rep, int op)[] legMap = null;
         // if (dressedAmplitudes == null && CbedLegacyUseSymmetry) // 261111Cl 変更前
-        if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption) // 261111Cl 変更: 非局所の吸収 (U' が g と h の組に依る) では判定が単独の g の U しか照合しないので使わない
+        // if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption) // 261111Cl 変更: 非局所の吸収 (U' が g と h の組に依る) では判定が単独の g の U しか照合しないので使わない // 261202Cl 変更前
+        if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption && absorptionNodes == null) // 261202Cl 変更 (B1 の続き): Tensor の吸収は方向ごとに V が変わり、判定が照合する 1 枚の V と違うので使わない
         {
             var bIdx = new Dictionary<(int, int, int), int>(bLen); for (int b = 0; b < bLen; b++) bIdx[Beams[b].Index] = b;
             // 261111Cl 追加 (codex2 第 39 回): 実際に解くポテンシャル行列の全要素で V_{Tg,Th} = exp(2πi(h_{Tg} − h_{Th})·w) V_{g,h} を照合する (w の候補の選び分けの中で)
@@ -1081,7 +1108,15 @@ public partial class BetheMethod
             try
             {
                 reset_gVectors(bLen, Beams, BaseRotation, vecK0, ref beams);//BeamsのPやQをリセット
-                getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);//ポテンシャル行列をセット //コスト高い
+                // getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);//ポテンシャル行列をセット //コスト高い // 261202Cl 変更前
+                if (absorptionNodes == null)
+                    getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);//ポテンシャル行列をセット //コスト高い
+                else
+                {   // 261202Cl 追加 (B1 の続き): この方向の内部入射方向で、節点の表から吸収を補間した V
+                    var v = directionPotential.Value;
+                    absorptionNodes.Fill(toCrystalDir * vecK0, v);
+                    getEigenMatrix(bLen, beams, ref eigenMatrix, v);
+                }
                 Complex[] result;
 
                 //ポテンシャル行列の固有値、固有ベクトルを取得し、resultに格納
@@ -1212,6 +1247,7 @@ public partial class BetheMethod
         {
             foreach (var a in threadLocalNumeric.Values) numeric.Merge(a); // 261118Cl 追加
             threadLocalNumeric.Dispose();
+            directionPotential?.Dispose(); // 261202Cl 追加
         }
         // 261111Cl 追加: 対称で残りの方向へ写す。ψ_{Tg}(Td) = ψ_g(d) exp(+2πi h_{Tg}·w) (新方式と同じ規約。出射面の位相は T で変わらない)
         if (legRep != null) // 取り消しで代表の解が null なら写した先も null
@@ -1388,7 +1424,8 @@ public partial class BetheMethod
             e.Result = new CbedSimulationResult(runId, Disks, Beams, BeamDirections, Thicknesses, RotationArrayValidLength, LACBED, CbedBeamSelection,
                 CbedBeamSelectionUsed, CbedBeamSelectionFallbackReason, CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? CbedBeamSelectionDetail : "",
                 CbedSymmetryDetail, [.. CbedDressedTailStageSeconds], reportString, AccVoltage, new Matrix3D(BaseRotation))
-            { NumericStats = numeric.Build(NumericRunState.Completed) }; // 261118Cl 追加
+            // { NumericStats = numeric.Build(NumericRunState.Completed) }; // 261118Cl 追加 // 261202Cl 変更前
+            { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail }; // 261202Cl 変更 (B1 の続き): 実際に使った吸収の形
     }
 
     private static readonly int[] pow = [4, 1]; 

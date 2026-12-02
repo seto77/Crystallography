@@ -332,8 +332,8 @@ public class TensorAbsorptionTests
             var a = Run(AnisotropicAbsorptionModel.DirectionalB, f); var t = Run(AnisotropicAbsorptionModel.Tensor, f); double scale = a.Max(Math.Abs);
             Assert.True(scale > 0 && a.All(double.IsFinite) && a.Length == t.Length, what); Assert.True(a.Zip(t).Max(x => Math.Abs(x.First - x.Second)) <= tol * scale, what);
         }
-        var (h0, d0) = Run(AnisotropicAbsorptionModel.DirectionalB, b => DynamicalRuns.Cbed(b, rot, KV)); var (h1, d1) = Run(AnisotropicAbsorptionModel.Tensor, b => DynamicalRuns.Cbed(b, rot, KV));
-        Assert.Equal(h0, h1); Assert.True(d0.Any(x => x.Magnitude > 0.1) && d0.Zip(d1).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "CBED");
+        // var (h0, d0) = Run(AnisotropicAbsorptionModel.DirectionalB, b => DynamicalRuns.Cbed(b, rot, KV)); var (h1, d1) = Run(AnisotropicAbsorptionModel.Tensor, b => DynamicalRuns.Cbed(b, rot, KV)); // 261202Cl 変更前 (2 行): CBED も Tensor を使うようになった (Cbed_UsesTensor)
+        // Assert.Equal(h0, h1); Assert.True(d0.Any(x => x.Magnitude > 0.1) && d0.Zip(d1).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "CBED");
         Same(b => DynamicalRuns.Stem(b, rot, KV), 1e-9, "STEM"); Same(b => DynamicalRuns.Ebsd(b, KV), 1e-10, "EBSD");
         (Complex, Complex)[] U(AnisotropicAbsorptionModel m) => With(m, () => { var b = new BetheMethod(c); return new[] { (1, 0, 0), (0, 1, 1), (2, -1, 1) }.Select(i => { var r = b.getU(200, new BetheMethod.Beam(i, c.MatrixInverseTransposed * i)); return (r.Real, r.Imag); }).ToArray(); });
         Assert.Equal(U(AnisotropicAbsorptionModel.DirectionalB), U(AnisotropicAbsorptionModel.Tensor));
@@ -342,6 +342,42 @@ public class TensorAbsorptionTests
         var u1 = shared.getU(KV, new BetheMethod.Beam((1, 0, 0), c.MatrixInverseTransposed * (1, 0, 0))); var u2 = new BetheMethod(c).getU(KV, new BetheMethod.Beam((1, 0, 0), c.MatrixInverseTransposed * (1, 0, 0)));
         Assert.Equal(u2, u1);
         Assert.Equal(new BetheMethod(c).MeanAbsorptionLengthNm([20, 200]), With(AnisotropicAbsorptionModel.Tensor, () => shared.MeanAbsorptionLengthNm([20, 200])));
+    }
+
+    /// <summary>261202Cl 追加 (B1 の続き、設計書 §8): CBED も Tensor を使う。既定 (何も設定しない) は Tensor で、従来 (DirectionalB) と違い、結果に使った形が残る。
+    /// 円盤の中心の画素 (9×9 の中心 = 晶帯軸の向き) は節点 (0, 0) にちょうど乗るので、同じ向き・本数・厚さの SAED の Tensor と強度が一致する
+    /// (ビーム選択・U′ の向き・弾性の部分・補間の重みの取り違えを捕まえる。伝播の解き方が違うので線は 1e-9)。DirectionalB に戻すと、新しい個体の従来の値とビット単位で同じ</summary>
+    [Fact]
+    public void Cbed_UsesTensor()
+    {
+        var c = MakeAniso(); var rot = RotA;
+        var bT = new BetheMethod(c); var (hT, dT) = DynamicalRuns.Cbed(bT, rot, KV); var detailT = bT.ResultCbed.AbsorptionDetail;
+        var bL = new BetheMethod(c); var (hL, dL) = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Cbed(bL, rot, KV));
+        Assert.Equal(hL, hT); Assert.StartsWith("tensor absorption", detailT); Assert.Equal("", bL.ResultCbed.AbsorptionDetail);
+        Assert.True(dT.Zip(dL).Max(q => (q.First - q.Second).Magnitude) > 1e-4, "CBED: 従来と違う");
+        // 同じ個体で Tensor の後に DirectionalB = 新しい個体の DirectionalB (ビット単位)
+        var (hL2, dL2) = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Cbed(bT, rot, KV));
+        Assert.Equal(hL, hL2); Assert.True(dL.Zip(dL2).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "Tensor の後の DirectionalB"); // 同じ設定の 2 回の揺れの線 (OtherPaths と同じ)
+        // 中心の画素 (81 画素の 40 番、厚さの先頭 20 nm) の強度 = SAED の Tensor (同じ 40 本・20 nm)。並びは [厚さ][反射][画素]
+        var saed = Tensor(new BetheMethod(c), rot, 20, 40);
+        Assert.Equal(saed.Hkl.OrderBy(x => x), hT.OrderBy(x => x));
+        var cbedI = hT.Select((h, g) => (h, I: Sq(dT[g * 81 + 40]))).ToDictionary(x => x.h, x => x.I);
+        double worst = saed.Hkl.Select((h, i) => Math.Abs(Sq(saed.Psi[i]) - cbedI[h])).Max();
+        Assert.True(saed.Psi.Max(Sq) > 0.1 && worst <= 1e-9, $"中心の画素と SAED の Tensor の差 {worst:e2}");
+        static double Sq(Complex z) => z.Real * z.Real + z.Imaginary * z.Imaginary;
+    }
+
+    /// <summary>261202Cl 追加 (B1 の続き): 等方の結晶の CBED は Tensor でも従来と同じ (節点の表を作らない。線は同じ設定の 2 回の揺れ 1e-12)・結果の形は ""。
+    /// 晶帯軸の対称で代表だけを解く設定 (CbedLegacyUseSymmetry) を入れても、異方性の Tensor の経路で解く (対称の省略の判定そのものは、対称の無いこの P1 の結晶では試せない)</summary>
+    [Fact]
+    public void Cbed_IsotropicUnchanged()
+    {
+        var c = MakeIso(); var rot = RotA;
+        var bT = new BetheMethod(c); var (hT, dT) = DynamicalRuns.Cbed(bT, rot, KV);
+        var bL = new BetheMethod(c); var (hL, dL) = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Cbed(bL, rot, KV));
+        Assert.Equal(hL, hT); Assert.True(dL.Any(x => x.Magnitude > 0.1) && dL.Zip(dT).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "等方"); Assert.Equal("", bT.ResultCbed.AbsorptionDetail);
+        var bs = new BetheMethod(MakeAniso()) { CbedLegacyUseSymmetry = true }; DynamicalRuns.Cbed(bs, rot, KV);
+        Assert.StartsWith("tensor absorption", bs.ResultCbed.AbsorptionDetail);
     }
 
     /// <summary>回転 A → B → A・厚さだけ・電圧・本数・設定の切り替え: 使い回した個体と新しい個体が一致 (向きや設定の値が混ざらない)</summary>

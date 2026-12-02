@@ -15,7 +15,8 @@ public enum AnisotropicAbsorptionModel
 {
     /// <summary>従来: 反射 g の方向の B を、積分の全部の散乱ベクトルにも使う (g ごとに別のガウス分布を使うことになり、吸収が熱で揺れる投影ポテンシャルの分散の形にならない)</summary>
     DirectionalB,
-    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM) と PED だけで有効</summary>
+    // /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM) と PED だけで有効</summary> // 261202Cl 変更前
+    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM)・PED・CBED (LACBED と Spot ID の動力学の精密化を含む) で有効 (261202Cl 変更: CBED を足した)</summary>
     Tensor
 }
 
@@ -24,6 +25,7 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 異方性の原子の吸収因子の形 (グローバル設定)。<see cref="AbsorptionElasticModel"/> と同じく static で全結晶共有。
     /// 平行ビーム (<see cref="GetDifractedBeamAmpriltudes"/>・<see cref="GetHRTEMImage"/>) と PED (<see cref="GetPrecessionElectronDiffraction"/>) だけが、計算の開始時に 1 度読む。固有解の使い回しの条件に入る。
     /// 公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値
+    /// <para>261202Cl 追記: CBED (<see cref="RunCBED"/>) も受理のときに 1 度読む (内部入射方向の節点の表 <see cref="CbedAbsorptionNodes"/> から補間)。公開の getU・STEM・EBSD・ALCHEMI・菊池は従来の値のまま</para>
     /// <para>既定は Tensor (作者の決定 2026-12-01。保留した 18 条件の採点に全部合格)。従来の値を再現するときは DirectionalB</para></summary>
     // public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB; // 261201Cl 変更前
     public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.Tensor; // 261201Cl 変更
@@ -59,6 +61,98 @@ public partial class BetheMethod
             }
         foreach (var b in beams) b.Uimag = uPrime[b.Index];
         return v;
+    }
+
+    /// <summary>261202Cl 追加 (B1 の続き、設計書 §8): CBED の吸収の節点の表。円盤の方向ごとに入射の向きが変わるので、内部入射方向の接平面 (中心の向き n₀ のまわりの心射の座標) に
+    /// 刻み <see cref="Step"/> の正方格子の節点を置き、節点ごとに Tensor の U′ (全 Δ) を 1 度だけ求め、各方向は周りの 4 節点から双線形で補間する。
+    /// 重みは非負・和 1 の実数で、000 を含む全部の Δ に同じ重みを使う (U′(−G) = U′(G)* を保つ)。外挿はしない (節点は方向を囲む 4 つ)。
+    /// <para>中心の向きの表 1 枚を使い回す案は 20 keV・半角 30 mrad で 0.34 % ずれて退けた。8 mrad の節点の補間は同じ条件で、方向ごとに組み直した値との差 0.0005 %、
+    /// 実 G の球面積分の参照との差 0.0019 % (Tensor そのものの誤差と同じ大きさ。tools/B1AnisoAbsorptionCheck の cbed5・cbedint、2026-12-02)</para>
+    /// <para>表は読むだけ (共有の Beam を書かない)。弾性の部分は <see cref="GetTensorPotentialMatrix"/> と同じ式で 1 度だけ作る</para></summary>
+    private sealed class CbedAbsorptionNodes
+    {
+        /// <summary>節点の刻み [rad] (接平面の心射の座標)。開発の円盤で決めて固定した値 (保留の条件を開く前に固定、設計書 §8.3)</summary>
+        public const double Step = 0.008;
+        private readonly int n;
+        private readonly double[] n0, e1, e2;
+        private readonly int[] deltaIndex; // 行列の要素 [row + col n] → Δ の番号
+        private readonly Complex[] elastic; // 弾性の部分 (N²、対角は 0)
+        private readonly Dictionary<(int I, int J), Complex[]> nodes = []; // 節点 → Δ ごとの U′
+        /// <summary>作った節点の数</summary>
+        public int NodeCount => nodes.Count;
+
+        /// <summary>axis0 = 円盤の中心の内部入射方向、axes = 円の中の全方向の内部入射方向 (どちらも結晶のデカルト)。cancel が true を返したら節点の途中で止める (表は不完全なので、呼び出し側は取消を見て使わない)</summary>
+        public CbedAbsorptionNodes(BetheMethod owner, Beam[] beams, TensorAbsorption tensor, Vector3DBase axis0, IReadOnlyList<Vector3DBase> axes, Func<bool> cancel)
+        {
+            n = beams.Length;
+            n0 = Unit(axis0);
+            // 接平面の軸: 実験室の x を結晶へ戻して n₀ に直交化 (画素の格子と節点の格子の向きをそろえる)。平行に近ければ実験室の y
+            var lab = owner.BaseRotation.Inverse();
+            var t = Unit(lab * new Vector3DBase(1, 0, 0));
+            if (Math.Abs(Dot(t, n0)) > 0.9) t = Unit(lab * new Vector3DBase(0, 1, 0));
+            double d = Dot(t, n0);
+            e1 = Unit(new Vector3DBase(t[0] - d * n0[0], t[1] - d * n0[1], t[2] - d * n0[2]));
+            e2 = [n0[1] * e1[2] - n0[2] * e1[1], n0[2] * e1[0] - n0[0] * e1[2], n0[0] * e1[1] - n0[1] * e1[0]];
+
+            // Δ の一覧と、行列の要素から Δ への対応。弾性の部分 (GetTensorPotentialMatrix と同じ式)
+            var index = new Dictionary<(int H, int K, int L), int>();
+            var list = new List<(int H, int K, int L)>();
+            deltaIndex = new int[n * n]; elastic = new Complex[n * n];
+            for (int col = 0; col < n; col++)
+                for (int row = 0; row < n; row++)
+                {
+                    var dl = (beams[col].H - beams[row].H, beams[col].K - beams[row].K, beams[col].L - beams[row].L);
+                    if (!index.TryGetValue(dl, out int q)) { index[dl] = q = list.Count; list.Add(dl); }
+                    deltaIndex[row + col * n] = q;
+                    if (row != col) elastic[row + col * n] = owner.GetUCore(owner.AccVoltage, beams[col] - beams[row], null, double.NaN, double.NaN, 60, 20, cache: true, fixedOrientation: false, elasticOnly: true).Real;
+                }
+
+            // 要る節点 (重みが 0 でないもの) を集めて、1 つずつ U′ を求める
+            var need = new HashSet<(int, int)>();
+            foreach (var a in axes) foreach (var (key, _) in Weights(Unit(a))) need.Add(key);
+            foreach (var key in need.OrderBy(k => k.Item1).ThenBy(k => k.Item2))
+            {
+                if (cancel()) return;
+                var u = tensor.UPrime(Node(key), list);
+                var arr = new Complex[list.Count];
+                for (int q = 0; q < arr.Length; q++) arr[q] = u[list[q]];
+                nodes[key] = arr;
+            }
+        }
+
+        private static double[] Unit(Vector3DBase v) { double l = v.Length; return [v.X / l, v.Y / l, v.Z / l]; }
+        private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+        /// <summary>節点 (i, j) の向き = n₀ + i h e₁ + j h e₂ を正規化したもの</summary>
+        private Vector3DBase Node((int I, int J) k)
+        {
+            double x = k.I * Step, y = k.J * Step;
+            return new Vector3DBase(n0[0] + x * e1[0] + y * e2[0], n0[1] + x * e1[1] + y * e2[1], n0[2] + x * e1[2] + y * e2[2]);
+        }
+
+        /// <summary>方向 a (単位) を囲む 4 節点と双線形の重み (0 の重みは除く)</summary>
+        private IEnumerable<((int, int) Key, double W)> Weights(double[] a)
+        {
+            double z = Dot(a, n0);
+            if (!(z > 0.5)) throw new ArgumentException("CBED direction is more than 60 degrees from the disk center");
+            double x = Dot(a, e1) / z / Step, y = Dot(a, e2) / z / Step;
+            int i0 = (int)Math.Floor(x), j0 = (int)Math.Floor(y); double fx = x - i0, fy = y - j0;
+            if ((1 - fx) * (1 - fy) > 0) yield return ((i0, j0), (1 - fx) * (1 - fy));
+            if (fx * (1 - fy) > 0) yield return ((i0 + 1, j0), fx * (1 - fy));
+            if ((1 - fx) * fy > 0) yield return ((i0, j0 + 1), (1 - fx) * fy);
+            if (fx * fy > 0) yield return ((i0 + 1, j0 + 1), fx * fy);
+        }
+
+        /// <summary>方向 axis (内部入射方向、結晶のデカルト) のポテンシャル行列 V (P で割る前、長さ N²、V[行 + 列 N]) を v に書く</summary>
+        public void Fill(Vector3DBase axis, Complex[] v)
+        {
+            Array.Copy(elastic, v, n * n);
+            foreach (var (key, w) in Weights(Unit(axis)))
+            {
+                var u = nodes[key];
+                for (int k = 0; k < n * n; k++) v[k] += ImaginaryOne * (w * u[deltaIndex[k]]);
+            }
+        }
     }
 
     /// <summary>261201Cl 追加 (B1): 入射の向きにも結晶の構造にも依らない部分。球面 |k₀ + p| = k₀ の求積点と、f₁f₂ の Legendre 展開を (Z、イオンのエントリ、|G|²) ごとに記憶する。
