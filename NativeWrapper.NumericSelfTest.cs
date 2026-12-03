@@ -21,6 +21,7 @@ public static partial class NativeWrapper
         void Check(bool ok, string what) { if (!ok) failures.Add(what); }
         static bool AllNaN(Complex[] a, int n) { for (int i = 0; i < n; i++) if (!double.IsNaN(a[i].Real) || !double.IsNaN(a[i].Imaginary)) return false; return true; }
         double evdResidual = double.NaN, ebsdRel = double.NaN, cbedRel = double.NaN;
+        double evdBigResidual = double.NaN, gemmErr64 = double.NaN, gemmErr32 = double.NaN; string evdBigBackend = "?"; // 261203Cl 追加: 項目 8・9
         try
         {
             // 1. 正常な EVD: エルミートに吸収 (対角の正の虚部) を足した 6×6 (深さで減衰する固有値)
@@ -115,10 +116,114 @@ public static partial class NativeWrapper
             // 7. 出力のあふれ: exp(2πiλt) が +∞ → NonFiniteOutput
             st = CBEDSolver_EigenChecked(2, [new(1, -50), 0, 0, 2], [1, 0], [1000.0], new Complex[2]);
             Check(st == NativeSolveStatus.NonFiniteOutput, $"overflow: status {st}");
+
+            // 8. 261203Cl 追加: 同梱の固定核 (ZGEEV) を通る大きさの EVD。実効 N ≥ 384 は AVX2・AVX512 の親で ZGEEV、generic・ARM64 は Eigen
+            //    (native の EfZgeevMinDim)。上の 1〜7 は 6×6 以下で、固定核を一度も通らなかった (codex2 見直し第 1・2 回、査読のワークフロー)。
+            //    行列は三重対角 (vendor/zgeev/recipe/smoke.c と同じ) なので、残差と trace を managed で独立に O(N²) で確かめられる。
+            //    native の残差は分母が 0 だと 0 を返すので、各列のノルムが 0 でないことも見る。diag[4] = この呼び出しが使った実装 (0 = Eigen、1 = ZGEEV)
+            const int nBig = 384; // native の EfZgeevMinDim と同じ値。境目を動かすときはここも動かす (上げたままだと AVX2・AVX512 の親で「eigen で走った」と落ちる)
+            var big = new Complex[nBig * nBig];
+            for (int i = 0; i < nBig; i++)
+            {
+                big[i + nBig * i] = new Complex(0.01 * i, 0.0001 * (i % 7));
+                if (i > 0) { big[i + nBig * (i - 1)] = new Complex(0.003, 0.0006); big[i - 1 + nBig * i] = new Complex(0.002, -0.0006); }
+            }
+            var bigValues = new Complex[nBig]; var bigVectors = new Complex[nBig * nBig]; var bigDiag = new double[5];
+            st = EigenSolverChecked(nBig, big, bigValues, bigVectors, NumericCheckFlags.VerifyResidual, bigDiag);
+            Check(st == NativeSolveStatus.Ok && bigDiag[2] >= 0 && bigDiag[2] < 1e-10, $"EVD N={nBig}: status {st}, native residual {bigDiag[2]:e2}");
+            double rr = 0, vv = 0; bool columnsOk = true; Complex trace = 0, lambdaSum = 0;
+            for (int j = 0; j < nBig; j++)
+            {
+                double col = 0;
+                for (int i = 0; i < nBig; i++)
+                {
+                    var y = bigVectors[i + nBig * j];
+                    var r = -bigValues[j] * y;
+                    for (int k = Math.Max(0, i - 1); k <= Math.Min(nBig - 1, i + 1); k++) r += big[i + nBig * k] * bigVectors[k + nBig * j];
+                    rr += r.Real * r.Real + r.Imaginary * r.Imaginary;
+                    col += y.Real * y.Real + y.Imaginary * y.Imaginary;
+                }
+                columnsOk &= double.IsFinite(col) && col > 0;
+                vv += col; trace += big[j + nBig * j]; lambdaSum += bigValues[j];
+            }
+            evdBigResidual = Math.Sqrt(rr / vv);
+            Check(columnsOk && evdBigResidual < 1e-10, $"EVD N={nBig}: independent residual {evdBigResidual:e2}, all columns nonzero {columnsOk}");
+            Check((lambdaSum - trace).Magnitude <= 1e-10 * Math.Max(1, trace.Magnitude), $"EVD N={nBig}: sum of eigenvalues differs from the trace by {(lambdaSum - trace).Magnitude:e2}");
+            // 固定核は Release|x64 の AVX2・AVX512 の親だけに入る (Crystallography.Native.vcxproj)。その親が黙って Eigen に戻ると大きな N が遅くなるだけで数値は合うので (実測は native の EfZgeevMinDim の注記)、実装も確かめる
+            evdBigBackend = bigDiag[4] == 1 ? "zgeev" : bigDiag[4] == 0 ? "eigen" : "unknown";
+            var expectedBackend = LoadedNativeLibrary is { } loaded && (loaded.Contains(".avx2.", StringComparison.OrdinalIgnoreCase) || loaded.Contains(".avx512.", StringComparison.OrdinalIgnoreCase)) ? "zgeev" : "eigen";
+            Check(evdBigBackend == expectedBackend, $"EVD N={nBig} ran on {evdBigBackend}, but {LoadedNativeLibrary} must use {expectedBackend}");
+
+            // 9. 261203Cl 追加: 検査つきの複素 GEMM (単精度・倍精度)。C = α AᴴB + β C を、列優先・余白つき (ld > 行数) で managed の三重ループと比べる。
+            //    A の余白には NaN を置く (有効な行だけを読むこと)。C の余白が保たれること、非有限の入力は NonFiniteInput で有効な出力が全部 NaN、
+            //    容量が 1 要素足りない C は Args で不変 (有限性の判定が /fp:fast で畳まれていないこと・境界の検査を、配布する親ごとに確かめる)
+            const int gm = 37, gn = 29, gk = 41, lda = gk + 2, ldb = gk + 1, ldc = gm + 3;
+            var rng = new Random(261203);
+            Complex Rnd() => new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5);
+            var ga = new Complex[gm * lda]; var gb = new Complex[gn * ldb]; var gc0 = new Complex[gn * ldc];
+            for (int i = 0; i < ga.Length; i++) ga[i] = i % lda < gk ? Rnd() : new Complex(double.NaN, double.NaN);
+            for (int i = 0; i < gb.Length; i++) gb[i] = Rnd();
+            for (int i = 0; i < gc0.Length; i++) gc0[i] = Rnd();
+            Complex gAlpha = new(0.7, -0.4), gBeta = new(-0.3, 0.2);
+            // 参照 (managed の三重ループ、余白は start のまま)。native を呼ぶ前に作る: native が入力を書き換える退行で、期待値まで同じ向きにずれないように (codex2 見直し第 3 回)
+            Complex[] GemmExpected(Complex[] left, Complex[] right, Complex alpha, Complex beta, Complex[] start)
+            {
+                var expected = (Complex[])start.Clone();
+                for (int j = 0; j < gn; j++)
+                    for (int i = 0; i < gm; i++)
+                    {
+                        Complex s = 0;
+                        for (int l = 0; l < gk; l++) s += Complex.Conjugate(left[l + lda * i]) * right[l + ldb * j];
+                        expected[i + ldc * j] = alpha * s + beta * start[i + ldc * j];
+                    }
+                return expected;
+            }
+            // 有効な要素の最大の差 (参照の大きさは 1 の桁) と、余白が元のままか
+            (double Err, bool PadKept) GemmCompare(Complex[] got, Complex[] expected)
+            {
+                double err = 0; bool pad = true;
+                for (int j = 0; j < gn; j++)
+                    for (int i = 0; i < ldc; i++)
+                    {
+                        if (i >= gm) { pad &= got[i + ldc * j] == expected[i + ldc * j]; continue; }
+                        var d = (got[i + ldc * j] - expected[i + ldc * j]).Magnitude;
+                        err = double.IsNaN(d) ? double.NaN : Math.Max(err, d);
+                    }
+                return (err, pad);
+            }
+            static bool ActiveAllNaN(Complex[] c, int m, int n, int ld) { for (int j = 0; j < n; j++) for (int i = 0; i < m; i++) if (!double.IsNaN(c[i + ld * j].Real) || !double.IsNaN(c[i + ld * j].Imaginary)) return false; return true; }
+
+            var expected64 = GemmExpected(ga, gb, gAlpha, gBeta, gc0);
+            var c64 = (Complex[])gc0.Clone();
+            bool has64 = TryGemm64(GemmOperation.ConjugateTranspose, GemmOperation.Normal, gm, gn, gk, gAlpha, ga, lda, gb, ldb, gBeta, c64, ldc, out st);
+            (gemmErr64, bool pad64) = GemmCompare(c64, expected64);
+            Check(has64 && st == NativeSolveStatus.Ok && gemmErr64 < 1e-13 && pad64, $"ZGEMM: entry {has64}, status {st}, error {gemmErr64:e2}, padding kept {pad64}");
+
+            static MathNet.Numerics.Complex32 To32(Complex z) => new((float)z.Real, (float)z.Imaginary);
+            static Complex To64(MathNet.Numerics.Complex32 z) => new(z.Real, z.Imaginary);
+            var a32 = Array.ConvertAll(ga, To32); var b32 = Array.ConvertAll(gb, To32); var c32 = Array.ConvertAll(gc0, To32);
+            var expected32 = GemmExpected(Array.ConvertAll(a32, To64), Array.ConvertAll(b32, To64), To64(To32(gAlpha)), To64(To32(gBeta)), Array.ConvertAll(c32, To64)); // 単精度に丸めた入力と係数から
+            bool has32 = TryGemm32(GemmOperation.ConjugateTranspose, GemmOperation.Normal, gm, gn, gk, To32(gAlpha), a32, lda, b32, ldb, To32(gBeta), c32, ldc, out st);
+            (gemmErr32, bool pad32) = GemmCompare(Array.ConvertAll(c32, To64), expected32);
+            Check(has32 && st == NativeSolveStatus.Ok && gemmErr32 < 1e-4 && pad32, $"CGEMM: entry {has32}, status {st}, error {gemmErr32:e2}, padding kept {pad32}");
+
+            var badB = (Complex[])gb.Clone(); badB[3] = new Complex(0, double.PositiveInfinity);
+            c64 = (Complex[])gc0.Clone();
+            TryGemm64(GemmOperation.ConjugateTranspose, GemmOperation.Normal, gm, gn, gk, gAlpha, ga, lda, badB, ldb, gBeta, c64, ldc, out st);
+            Check(st == NativeSolveStatus.NonFiniteInput && ActiveAllNaN(c64, gm, gn, ldc) && GemmCompare(c64, expected64).PadKept, $"ZGEMM with a nonfinite input: status {st}");
+            var bad32 = (MathNet.Numerics.Complex32[])b32.Clone(); bad32[3] = new MathNet.Numerics.Complex32(float.NaN, 0);
+            c32 = Array.ConvertAll(gc0, To32);
+            TryGemm32(GemmOperation.ConjugateTranspose, GemmOperation.Normal, gm, gn, gk, To32(gAlpha), a32, lda, bad32, ldb, To32(gBeta), c32, ldc, out st);
+            Check(st == NativeSolveStatus.NonFiniteInput && ActiveAllNaN(Array.ConvertAll(c32, To64), gm, gn, ldc) && GemmCompare(Array.ConvertAll(c32, To64), expected32).PadKept, $"CGEMM with a nonfinite input: status {st}");
+
+            var shortC = gc0[..((gn - 1) * ldc + gm - 1)]; var shortBefore = (Complex[])shortC.Clone(); // 必要な長さ (gn−1)·ldc + gm より 1 要素短い
+            TryGemm64(GemmOperation.ConjugateTranspose, GemmOperation.Normal, gm, gn, gk, gAlpha, ga, lda, gb, ldb, gBeta, shortC, ldc, out st);
+            Check(st == NativeSolveStatus.Args && shortC.AsSpan().SequenceEqual(shortBefore), $"ZGEMM with a short output: status {st}");
         }
         catch (Exception ex) { failures.Add($"{ex.GetType().Name}: {ex.Message}"); }
         return failures.Count == 0
-            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1})")
+            // ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1})") // 261203Cl 変更前
+            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD384 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9
             : (false, string.Join("; ", failures));
     }
 }

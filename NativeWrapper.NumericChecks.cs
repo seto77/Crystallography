@@ -40,7 +40,9 @@ public static partial class NativeWrapper
         TestForceNoConvergence = 4,
     }
 
-    /// <summary>261118Cl 追加: diag の長さ ([0] ピボットの比・[1] rcond・[2] EVD の残差・[3] 境界の残差)</summary>
+    /// <summary>261118Cl 追加: diag の長さ ([0] ピボットの比・[1] rcond・[2] EVD の残差・[3] 境界の残差)。
+    /// 261203Cl 追加: <see cref="EigenSolverChecked"/> に長さ 5 以上の diag を渡すと、[4] に EVD に使った実装 (0 = Eigen、1 = 同梱の ZGEEV) が返る
+    /// (自己検査・試験用。通常の呼び出しは長さ 4 のままでよい)</summary>
     public const int NumericDiagLength = 4;
     internal const int NumericChecksAbiVersionExpected = 1;
 

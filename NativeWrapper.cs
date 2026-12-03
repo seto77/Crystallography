@@ -326,43 +326,35 @@ public static partial class NativeWrapper
         if (!string.Equals(libraryName, NativeLibraryFileName, StringComparison.OrdinalIgnoreCase))
             return IntPtr.Zero;
 
-        // 261203Cl 変更: 固定核の作業プールを 1 プロセスに 1 個にする。別の AssemblyLoadContext の
-        // NativeWrapper も同じ CoreLib の手綱を使う。選んだ親はプロセスの終了まで解放しない。
-        const string parentKey = "Crystallography.NativeWrapper.CpuParent.v1";
-        lock (string.Intern(parentKey))
+        // 261203Cl 変更: 一度選んだ親を使い続ける (固定核の作業プールは親ごとに持つので、この NativeWrapper からは 1 本だけにする)。
+        //   同じ日に入れた「プロセスに 1 本」の仕掛けは外した。標準の配布 (同じ flavor・同じ BaseDirectory) では、別の AssemblyLoadContext の
+        //   NativeWrapper も同じ絶対パスを読むので、Windows は同じモジュールを返す (プールは 1 個のまま)。別の親が読まれうるのは、
+        //   CRYSTALLOGRAPHY_NATIVE_FLAVOR を変えてから別の ALC を作る診断のホストと、親を直接ロードする道具だけ
+        //   (codex2 見直し第 2・3 回: 製品には筋が無い)。2 本読んだときの害はコミットの増加だけで、守りの側が硬い失敗 (DllNotFoundException) を足していた。
+        // const string parentKey = "Crystallography.NativeWrapper.CpuParent.v1"; // 261203Cl 変更前 (以下の全体を lock (string.Intern(parentKey)) で包み、
+        // if (AppContext.GetData(parentKey) is Tuple<string, IntPtr> selected) { …候補に無い親なら throw…; return selected.Item2; } //  成功した所で AppContext.SetData(parentKey, …))
+        if (LoadedNativeHandle != IntPtr.Zero) return LoadedNativeHandle;
+        foreach (var candidate in NativeLibraryCandidates)
         {
-            if (AppContext.GetData(parentKey) is Tuple<string, IntPtr> selected)
+            var absolutePath = Path.Combine(AppContext.BaseDirectory, candidate);
+            if (NativeLibrary.TryLoad(absolutePath, out var handle))
             {
-                if (!NativeLibraryCandidates.Contains(selected.Item1, StringComparer.OrdinalIgnoreCase))
-                    throw new DllNotFoundException($"CPU parent {selected.Item1} is already selected in this process.");
-                LoadedNativeLibrary = selected.Item1;
-                LoadedNativeHandle = selected.Item2;
-                return LoadedNativeHandle;
-            }
-            foreach (var candidate in NativeLibraryCandidates)
-            {
-                var absolutePath = Path.Combine(AppContext.BaseDirectory, candidate);
-                if (NativeLibrary.TryLoad(absolutePath, out var handle))
-                {
-                    LoadedNativeLibrary = candidate; // 260611Cl 追加
-                    LoadedNativeHandle = handle; // 261110Cl 追加: 新しい入口 (着衣つきの裾) の有無を TryGetExport で確かめるため
-                    AppContext.SetData(parentKey, Tuple.Create(candidate, handle));
-                    return handle;
-                }
-
-                if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out handle))
-                {
-                    LoadedNativeLibrary = candidate; // 260611Cl 追加
-                    LoadedNativeHandle = handle; // 261110Cl 追加
-                    AppContext.SetData(parentKey, Tuple.Create(candidate, handle));
-                    return handle;
-                }
+                LoadedNativeLibrary = candidate; // 260611Cl 追加
+                LoadedNativeHandle = handle; // 261110Cl 追加: 新しい入口 (着衣つきの裾) の有無を TryGetExport で確かめるため
+                return handle;
             }
 
-            LastLoadError = $"Failed to resolve native library. BaseDir={AppContext.BaseDirectory}, Candidates={string.Join(",", NativeLibraryCandidates)}";
-            // return IntPtr.Zero; // 261203Cl 変更前: CLR の既定検索で未記録の親がロードされ得る
-            throw new DllNotFoundException(LastLoadError);
+            if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out handle))
+            {
+                LoadedNativeLibrary = candidate; // 260611Cl 追加
+                LoadedNativeHandle = handle; // 261110Cl 追加
+                return handle;
+            }
         }
+
+        LastLoadError = $"Failed to resolve native library. BaseDir={AppContext.BaseDirectory}, Candidates={string.Join(",", NativeLibraryCandidates)}";
+        // return IntPtr.Zero; // 261203Cl 変更前: CLR の既定検索で未記録の親がロードされ得る
+        throw new DllNotFoundException(LastLoadError);
     }
 
     //private static string[] GetNativeLibraryCandidates() // 260611Cl 変更前シグネチャ
