@@ -348,21 +348,34 @@ public class NativeFixedKernelTests
         Assert.True(status == NativeSolveStatus.NonFiniteOutput && ActiveAllNaN(Array.ConvertAll(over32, To64), m, n, ldc) && Compare(Array.ConvertAll(over32, To64), start, m, n, ldc).PaddingKept, $"single-precision overflow: status {status}");
     }
 
-    /// <summary>261203Cl 追加: HASWELL 16 MiB の R の前後。Q を超える積で列パネルの境界と余白を検査する。</summary>
+    /// <summary>261203Cl 追加: HASWELL 16 MiB の R の前後。Q を超える積で列パネルの境界と余白を検査する。
+    /// 261203Cl 変更 (査読 wf_3972cd13 の 2 件): 旧い形 (m = 17、k = Q+1、A の非零は後半の K パネルだけ) は、16 MiB の詰め領域の先頭の数 KB しか使わず、
+    /// K の前半のパネルの寄与が恒等的に 0 で足し込みを確かめていなかった。いまは上流の level3.c で満杯のパネルになる形にする:
+    /// m = 2P+1 (min_i = P)、k = 2Q+1 (ls = 0 の min_l = Q、残りは 2 枚に割れる)、n = R±1 (js = 0 の min_j = R)。
+    /// HASWELL の C は P/Q/R = 256/256/7920、Z は 192/192/5248 (BUFFERSIZE 19 = 16 MiB。slot_config.h)。このとき詰め領域は 16,744,448 / 16,711,680 B まで使う。
+    /// A の非零は各行 3 個で、K の 3 枚のパネルに 1 個ずつ置く (列 i mod 64、Q + i mod 64、k−1−(i mod 17))。期待値は整数の閉じた式で、単精度でも厳密。</summary>
     [NativeNumericFact]
     public void Gemm_PackingBoundariesPreserveValuesAndPadding()
     {
-        const int m = 17, ldc = m + 1;
+        // const int m = 17, ldc = m + 1; // 261203Cl 変更前
         foreach (bool single in new[] { true, false })
         {
-            int k = single ? 257 : 193;
+            // int k = single ? 257 : 193; // 261203Cl 変更前
+            int p = single ? 256 : 192, q = single ? 256 : 192; // 261203Cl 追加: HASWELL の GEMM_P・GEMM_Q (C・Z)
+            int m = 2 * p + 1, ldc = m + 1, k = 2 * q + 1; // 261203Cl 変更: 満杯の P・Q のパネルを通す
             int panel = single ? 7920 : 5248;
             foreach (int n in new[] { panel - 1, panel + 1 })
             {
                 var a = new Complex[m * k];
                 var b = new Complex[k * n];
                 var c = Enumerable.Repeat(new Complex(-7, 9), ldc * n).ToArray();
-                for (int i = 0; i < m; i++) a[i + m * (k - i - 1)] = new Complex(1, i % 3);
+                // for (int i = 0; i < m; i++) a[i + m * (k - i - 1)] = new Complex(1, i % 3); // 261203Cl 変更前
+                for (int i = 0; i < m; i++) // 261203Cl 変更: K の 3 枚のパネルに 1 個ずつ
+                {
+                    a[i + m * (i % 64)] = new Complex(1, 0);
+                    a[i + m * (q + i % 64)] = new Complex(0, 1);
+                    a[i + m * (k - 1 - i % 17)] = new Complex(1, i % 3);
+                }
                 for (int j = 0; j < n; j++)
                     for (int h = 0; h < k; h++) b[h + k * j] = new Complex(h % 5, j % 7);
                 if (single)
@@ -379,12 +392,25 @@ public class NativeFixedKernelTests
                         a, m, b, k, Complex.Zero, c, ldc, out var status));
                     Assert.Equal(NativeSolveStatus.Ok, status);
                 }
+                // 261203Cl 変更: 全要素をループで比べ、Assert は最後に 1 回 (要素ごとの Assert は数百万回になる)
+                // for (int j = 0; j < n; j++)
+                // {
+                //     for (int i = 0; i < m; i++)
+                //         Assert.Equal(new Complex(1, i % 3) * new Complex((k - i - 1) % 5, j % 7), c[i + ldc * j]);
+                //     Assert.Equal(new Complex(-7, 9), c[m + ldc * j]);
+                // }
+                Complex B(int h, int j) => new(h % 5, j % 7);
+                int bad = 0; string first = null;
                 for (int j = 0; j < n; j++)
                 {
                     for (int i = 0; i < m; i++)
-                        Assert.Equal(new Complex(1, i % 3) * new Complex((k - i - 1) % 5, j % 7), c[i + ldc * j]);
-                    Assert.Equal(new Complex(-7, 9), c[m + ldc * j]);
+                    {
+                        var expected = B(i % 64, j) + Complex.ImaginaryOne * B(q + i % 64, j) + new Complex(1, i % 3) * B(k - 1 - i % 17, j);
+                        if (c[i + ldc * j] != expected && bad++ == 0) first = $"({i},{j}) = {c[i + ldc * j]}, expected {expected}";
+                    }
+                    if (c[m + ldc * j] != new Complex(-7, 9) && bad++ == 0) first = $"padding of column {j} = {c[m + ldc * j]}";
                 }
+                Assert.True(bad == 0, $"{(single ? "C" : "Z")}GEMM m={m} k={k} n={n}: {bad} wrong elements, first {first}");
             }
         }
     }
