@@ -511,6 +511,7 @@ public partial class BetheMethod
     /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。計算はもう V⁻¹ 全体を作らず、境界解 α = V⁻¹e₀ だけを LU で解く。
     /// そこで読んだときにだけ <see cref="EigenVectors"/> から V⁻¹ (column-major、N² 個) を MathNet で作って返す (読むたびに作り直す。N が大きいと時間がかかる)。
     /// 固有解が無いときは null、反射の無い結果では空。代入は計算に効かないので set は無い。次の版で消す</summary>
+    [System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
     [Obsolete("The calculation no longer forms the inverse of EigenVectors. This getter builds it from EigenVectors on each read and will be removed in the next version.")]
     public Complex[] EigenVectorsInverse => EigenValues == null || EigenVectors == null ? null
         : EigenValues.Length == 0 ? [] : ((DMat)new DMat(EigenValues.Length, EigenValues.Length, EigenVectors).Inverse()).Values;
@@ -688,6 +689,7 @@ public partial class BetheMethod
     // public DMat[] EigenVectorsInversePED { get; set; } // 261203Cl 変更前
     /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。読んだときにだけ <see cref="EigenVectorsPED"/> の各方位の逆行列を MathNet で作って返す
     /// (読むたびに作り直す。反射の無い方位は null)。代入は計算に効かないので set は無い。次の版で消す</summary>
+    [System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
     [Obsolete("The calculation no longer forms the inverses of EigenVectorsPED. This getter builds them on each read and will be removed in the next version.")]
     public DMat[] EigenVectorsInversePED => EigenVectorsPED?.Select(v => v == null ? null : (DMat)v.Inverse()).ToArray();
     /// <summary>261203Cl 追加: PED の方位ごとの境界解 Vα=e₀。反射のない方位には解がない。</summary>

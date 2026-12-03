@@ -13,6 +13,9 @@ public class DiffractionBoundaryAlphaTests
     [Fact]
     public void BoundarySolvesOneIncidentWaveAndReportsFailures()
     {
+        // 261204Cl 追加 (査読 wf_1ce256a1 の指摘): native を要求した実行 (CRYSTALLOGRAPHY_REQUIRE_NUMERIC_CHECKS=1) では、検査の入口が無い DLL で native の脚を黙って落とさない
+        if (Environment.GetEnvironmentVariable("CRYSTALLOGRAPHY_REQUIRE_NUMERIC_CHECKS") == "1")
+            Assert.True(NativeWrapper.NumericChecksAvailable, NativeWrapper.NumericChecksUnavailableReason);
         var (si, _) = BetheEigenReuseTests.TiltedSi();
         var bethe = new BetheMethod(si);
         foreach (bool useNative in NativeWrapper.NumericChecksAvailable ? new[] { false, true } : new[] { false })
@@ -46,6 +49,9 @@ public class DiffractionBoundaryAlphaTests
     [InlineData(true)]
     public void ThicknessReusesBoundaryAndMissingCacheRebuilds(bool ped)
     {
+        // 261204Cl 追加 (査読 wf_1ce256a1 の指摘): native を要求した実行では、検査の入口が無い DLL で managed だけの合格にしない
+        if (Environment.GetEnvironmentVariable("CRYSTALLOGRAPHY_REQUIRE_NUMERIC_CHECKS") == "1")
+            Assert.True(NativeWrapper.NumericChecksAvailable, NativeWrapper.NumericChecksUnavailableReason);
         var (si, rot) = BetheEigenReuseTests.TiltedSi();
         bool previous = BetheMethod.EigenEnabled;
         try
@@ -85,6 +91,15 @@ public class DiffractionBoundaryAlphaTests
                         for (int i = 0; i < b.BeamsPED[k].Length; i++)
                             Assert.True(Complex.Abs(b.BeamsPED[k][i].Psi - 2 * fresh.BeamsPED[k][i].Psi) < 5e-12);
                 Assert.Same(first, cache.GetValue(b));
+
+                // 261204Cl 追加 (査読 wf_1ce256a1 の指摘): α だけが欠けた場合 (Beams・固有解・条件は有効) も、α の長さの条件だけで作り直す。
+                //   下の読み戻しの模擬は Beams も消すので、Beams の条件だけで作り直しになり、α の条件を確かめていなかった
+                cache.SetValue(b, null);
+                int alphaOnlyRebuilds = 0;
+                b.AfterPotentialMatrixHookForTest = _ => Interlocked.Increment(ref alphaOnlyRebuilds);
+                foreach (var beam in Calculate(b, 60))
+                    Assert.True(Complex.Abs(beam.Psi - expected[beam.Index]) < 5e-12);
+                Assert.Equal(1, alphaOnlyRebuilds); Assert.NotNull(cache.GetValue(b));
 
                 // 非直列化の α が欠けた読み戻しを模す。古い V は使わず、物理的な基底を再構築する。
                 cache.SetValue(b, null);
