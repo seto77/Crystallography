@@ -117,11 +117,12 @@ public static partial class NativeWrapper
             st = CBEDSolver_EigenChecked(2, [new(1, -50), 0, 0, 2], [1, 0], [1000.0], new Complex[2]);
             Check(st == NativeSolveStatus.NonFiniteOutput, $"overflow: status {st}");
 
-            // 8. 261203Cl 追加: 同梱の固定核 (ZGEEV) を通る大きさの EVD。実効 N ≥ 384 は AVX2・AVX512 の親で ZGEEV、generic・ARM64 は Eigen
+            // 8. 261203Cl 追加: 同梱の固定核 (ZGEEV) を通る大きさの EVD。実効 N ≥ 320 (261203Cl 変更: 旧 384) は AVX2・AVX512 の親で ZGEEV、generic・ARM64 は Eigen
             //    (native の EfZgeevMinDim)。上の 1〜7 は 6×6 以下で、固定核を一度も通らなかった (codex2 見直し第 1・2 回、査読のワークフロー)。
             //    行列は三重対角 (vendor/zgeev/recipe/smoke.c と同じ) なので、残差と trace を managed で独立に O(N²) で確かめられる。
             //    native の残差は分母が 0 だと 0 を返すので、各列のノルムが 0 でないことも見る。diag[4] = この呼び出しが使った実装 (0 = Eigen、1 = ZGEEV)
-            const int nBig = 384; // native の EfZgeevMinDim と同じ値。境目を動かすときはここも動かす (上げたままだと AVX2・AVX512 の親で「eigen で走った」と落ちる)
+            // const int nBig = 384; // native の EfZgeevMinDim と同じ値。境目を動かすときはここも動かす (上げたままだと AVX2・AVX512 の親で「eigen で走った」と落ちる) (261203Cl 変更前)
+            const int nBig = 320; // 261203Cl 変更: 境目 384 → 320 に合わせた。native の EfZgeevMinDim と同じ値。境目を動かすときはここも動かす (上げたままだと AVX2・AVX512 の親で「eigen で走った」と落ちる)
             var big = new Complex[nBig * nBig];
             for (int i = 0; i < nBig; i++)
             {
@@ -223,7 +224,8 @@ public static partial class NativeWrapper
         catch (Exception ex) { failures.Add($"{ex.GetType().Name}: {ex.Message}"); }
         return failures.Count == 0
             // ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1})") // 261203Cl 変更前
-            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD384 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9
+            // ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD384 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9
+            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD320 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9。境目 384 → 320 で表示も EVD320
             : (false, string.Join("; ", failures));
     }
 }

@@ -8,7 +8,7 @@ using static Crystallography.NativeWrapper;
 
 namespace Crystallography.Tests;
 
-/// <summary>261203Cl 新規: 同梱の固定核 (Crystallography.Native の vendor/zgeev。実効 N ≥ 384 の複素 EVD と検査つきの複素 GEMM) の契約。
+/// <summary>261203Cl 新規: 同梱の固定核 (Crystallography.Native の vendor/zgeev。実効 N ≥ 320 (261203Cl 変更: 旧 384) の複素 EVD と検査つきの複素 GEMM) の契約。
 /// AVX2・AVX512 の親では固定核、generic では Eigen を通るので、x64 の 3 種の親 (CRYSTALLOGRAPHY_NATIVE_FLAVOR = generic・avx2・avx512) で
 /// 同じ試験が同じ結果を返すことを確かめる。この試験プロジェクトは x64 だけなので、ARM64 の親は実機の --smoke の自己検査 (NumericSelfTest の項目 8・9) だけ。
 /// 固定核そのものの試験 (vendor/zgeev/recipe/smoke.c) は固定物を作り直すときにしか走らないので、製品の入口からの試験をここに置く
@@ -70,24 +70,31 @@ public class NativeFixedKernelTests
         return values;
     }
 
-    /// <summary>境目 (実効 N = 384) の両側で、検査つきの EVD が合格し、使われた実装が親に合っていること</summary>
+    /// <summary>261203Cl 追加: 境目の実効 N。native の EfZgeevMinDim・自己検査の nBig と同じ値 (12-03 22:0x に 384 → 320、作者の回答)</summary>
+    private const int SwitchDim = 320;
+
+    /// <summary>境目 (実効 N = SwitchDim) の両側で、検査つきの EVD が合格し、使われた実装が親に合っていること</summary>
     [NativeNumericFact]
     public void Evd_PassesOnBothSidesOfTheSwitch()
     {
-        foreach (int n in new[] { 383, 384, 385 })
+        // foreach (int n in new[] { 383, 384, 385 }) // 261203Cl 変更前
+        foreach (int n in new[] { SwitchDim - 1, SwitchDim, SwitchDim + 1 }) // 261203Cl 変更: 境目 384 → 320
         {
             Solve(n, SeparatedMatrix(n, 1000 + n), out _, out var backend);
             output.WriteLine($"N = {n}: backend {backend}");
-            Assert.Equal(n >= 384 && FixedKernelParent ? 1.0 : 0.0, backend);
+            // Assert.Equal(n >= 384 && FixedKernelParent ? 1.0 : 0.0, backend); // 261203Cl 変更前
+            Assert.Equal(n >= SwitchDim && FixedKernelParent ? 1.0 : 0.0, backend);
         }
     }
 
     /// <summary>A384 = diag(A383, μ) の固有値は A383 の固有値に μ を足したもの。A383 は Eigen、A384 は (AVX2・AVX512 の親では) 固定核が解くので、
-    /// 2 つの実装の固有値が丸めの範囲で合うことの確認になる。μ の固有ベクトルは最後の成分だけ</summary>
+    /// 2 つの実装の固有値が丸めの範囲で合うことの確認になる。μ の固有ベクトルは最後の成分だけ
+    /// (261203Cl: 境目が 320 になったので、変数名の A383・A384 はいまは A319・A320 を指す)</summary>
     [NativeNumericFact]
     public void Evd_DirectSumAcrossTheSwitchKeepsTheEigenvalues()
     {
-        const int n = 383;
+        // const int n = 383; // 261203Cl 変更前
+        const int n = SwitchDim - 1; // 261203Cl 変更: 境目 384 → 320
         var mu = new Complex(5, 0.002);
         var a383 = SeparatedMatrix(n, 77);
         var a384 = new Complex[(n + 1) * (n + 1)];
@@ -340,4 +347,46 @@ public class NativeFixedKernelTests
         // 余白の値 (7, −7) は単精度でも正確なので、倍精度の start とそのまま比べられる
         Assert.True(status == NativeSolveStatus.NonFiniteOutput && ActiveAllNaN(Array.ConvertAll(over32, To64), m, n, ldc) && Compare(Array.ConvertAll(over32, To64), start, m, n, ldc).PaddingKept, $"single-precision overflow: status {status}");
     }
+
+    /// <summary>261203Cl 追加: HASWELL 16 MiB の R の前後。Q を超える積で列パネルの境界と余白を検査する。</summary>
+    [NativeNumericFact]
+    public void Gemm_PackingBoundariesPreserveValuesAndPadding()
+    {
+        const int m = 17, ldc = m + 1;
+        foreach (bool single in new[] { true, false })
+        {
+            int k = single ? 257 : 193;
+            int panel = single ? 7920 : 5248;
+            foreach (int n in new[] { panel - 1, panel + 1 })
+            {
+                var a = new Complex[m * k];
+                var b = new Complex[k * n];
+                var c = Enumerable.Repeat(new Complex(-7, 9), ldc * n).ToArray();
+                for (int i = 0; i < m; i++) a[i + m * (k - i - 1)] = new Complex(1, i % 3);
+                for (int j = 0; j < n; j++)
+                    for (int h = 0; h < k; h++) b[h + k * j] = new Complex(h % 5, j % 7);
+                if (single)
+                {
+                    var cs = Array.ConvertAll(c, To32);
+                    Assert.True(TryGemm32(GemmOperation.Normal, GemmOperation.Normal, m, n, k, Complex32.One,
+                        Array.ConvertAll(a, To32), m, Array.ConvertAll(b, To32), k, Complex32.Zero, cs, ldc, out var status));
+                    Assert.Equal(NativeSolveStatus.Ok, status);
+                    c = Array.ConvertAll(cs, To64);
+                }
+                else
+                {
+                    Assert.True(TryGemm64(GemmOperation.Normal, GemmOperation.Normal, m, n, k, Complex.One,
+                        a, m, b, k, Complex.Zero, c, ldc, out var status));
+                    Assert.Equal(NativeSolveStatus.Ok, status);
+                }
+                for (int j = 0; j < n; j++)
+                {
+                    for (int i = 0; i < m; i++)
+                        Assert.Equal(new Complex(1, i % 3) * new Complex((k - i - 1) % 5, j % 7), c[i + ldc * j]);
+                    Assert.Equal(new Complex(-7, 9), c[m + ldc * j]);
+                }
+            }
+        }
+    }
+
 }
