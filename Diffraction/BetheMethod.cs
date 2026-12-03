@@ -532,9 +532,12 @@ public partial class BetheMethod
             Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
             AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形
 
-    /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)</summary>
+    /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)。
+    /// 261203Cl 変更 (作者 12-03): N ≥ 400 で MathNet に渡すのは MKL が読み込まれているときだけ。MKL が無いと MathNet は C# の 1 スレッドの実装で、
+    /// 検査つきの native より 5〜12 倍遅い (N384〜1024 の BDN、.project-guidance/reports/saed_native_n400_261203.md)。MKL は N ≥ 512 で native より 1.8〜2.5 倍速いので残す</summary>
     private static string DiffractionEigenPath(int maxNumOfBloch) =>
-        EigenEnabled && maxNumOfBloch < 400 ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
+        // EigenEnabled && maxNumOfBloch < 400 ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed"; // 261203Cl 変更前
+        EigenEnabled && (maxNumOfBloch < 400 || !MathNetProviderManager.MklActive) ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の数値の失敗 (結晶・手法・電圧・厚さ・方位の番号・段・状態を文に入れる)</summary>
     private NumericFailureException DiffractionFailed(string method, double voltage, double thickness, NumericFailure f, string what = "") =>
@@ -3608,9 +3611,12 @@ public partial class BetheMethod
             uDictionary.Clear();
 
         // var useEigen = EigenEnabled && maxNumOfBloch < 400; // 261118Cl 変更前 (codex2 第 10 回: 可変の EigenEnabled を読み直していた)
-        var useEigen = settings.EigenPath != "managed"; // 261118Cl 変更: 計算の初めに決めた経路から
+        // var useEigen = settings.EigenPath != "managed"; // 261118Cl 変更: 計算の初めに決めた経路から // 261203Cl 変更前 (並列の数を経路で分けなくなったので使わない)
 
-        var stepP = ParallelEnumerable.Range(0, step).WithDegreeOfParallelism(useEigen ? Environment.ProcessorCount : Math.Max(1, Environment.ProcessorCount / 4));
+        // var stepP = ParallelEnumerable.Range(0, step).WithDegreeOfParallelism(useEigen ? Environment.ProcessorCount : Math.Max(1, Environment.ProcessorCount / 4)); // 261203Cl 変更前
+        // 261203Cl 変更 (作者 12-03): MathNet の経路も全部の CPU で。ProcessorCount / 4 は MKL の内側のスレッドが無制限だった頃の名残 (技術基準 §2)。
+        //   いまの MKL は内側 1 スレッド (MathNetProviderManager.Initialize)、MKL が無ければ native なので (DiffractionEigenPath)、どちらも 1 方位 1 スレッド
+        var stepP = ParallelEnumerable.Range(0, step).WithDegreeOfParallelism(Environment.ProcessorCount);
 
         // if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
         //     || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation)) // 261106Ch 変更前
