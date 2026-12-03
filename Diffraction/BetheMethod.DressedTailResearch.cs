@@ -355,7 +355,8 @@ public partial class BetheMethod
         DressedTailSelectionSettings selection = null, // 261110Cl selection 追加 (本番の経路、codex2 第 31 回): 選択の設定 (null = 研究用の static)
         double modeTau = double.NaN, // 261110Cl modeTau 追加 (CBED の本番の経路): モードの組の打ち切り τ (NaN = 研究用の static DressedModeTau)
         Func<Matrix<Complex>, MathNet.Numerics.LinearAlgebra.Vector<Complex>, Matrix<Complex>, int[], bool[]> modeSelector = null, // 261110Cl modeSelector 追加 (CBED の区画): (V_b, γ, H_b, 明示) → 残すモード。渡すと τ の規則の代わりに使う
-        bool? denseSingle = null, bool? spmmSingle = null) // 261110Cl 追加 (CBED の本番の経路): 着衣の密な積・疎な積を単精度に (null = 研究用の static DressedDenseSingle・DressedSpMMSingle)
+        // 261203Cl 変更前: bool? denseSingle = null, bool? spmmSingle = null)
+        bool? denseSingle = null, bool? spmmSingle = null, bool cbedNative = false) // 261110Cl 追加 (CBED の本番の経路): 着衣の密な積・疎な積を単精度に (null = 研究用の static DressedDenseSingle・DressedSpMMSingle)
     {
         double tauM = double.IsNaN(modeTau) ? DressedModeTau : modeTau; // 261110Cl 追加
         // 261110Cl 追加: 選択の設定。下の行は同じ名前の局所変数を読む (本番の経路は研究用の static を一時代入しない。null なら static の今の値)
@@ -530,11 +531,15 @@ public partial class BetheMethod
             }
         var X0 = new CDense(nQ, nS, x0);
         // var evdB = (HSS + HSQ * X0).Evd(Symmetricity.Asymmetric); // 261109Cl 変更前
-        var hbm = HSS + MulMaybeSingle(HSQ, X0, single: denseSingle); // 261109Cl: 着衣の積は単精度を選べる (DressedDenseSingle。261110Cl: 引数でも)
+        // 261203Cl 変更前: var hbm = HSS + MulMaybeSingle(HSQ, X0, single: denseSingle);
+        var hbm = HSS + MulMaybeSingle(HSQ, X0, single: denseSingle, cbedNative: cbedNative); // 261109Cl: 着衣の積は単精度を選べる (DressedDenseSingle。261110Cl: 引数でも)
         if (timing != null) timing.Project = sw.Elapsed.TotalSeconds; // 261109Cl 追加: X₀ と H_SQ X₀ まで
-        var evdB = hbm.Evd(Symmetricity.Asymmetric);
+        // 261203Cl 追加: CBED の本番から要求された場合だけ検査つき EVD へ。
+        Matrix<Complex> Vb; MathNet.Numerics.LinearAlgebra.Vector<Complex> gb;
+        if (cbedNative) (gb,Vb) = CbedEigenbasis(hbm);
+        else { var evdB = hbm.Evd(Symmetricity.Asymmetric); gb = evdB.EigenValues; Vb = evdB.EigenVectors; }
         if (timing != null) timing.Eig = sw.Elapsed.TotalSeconds - timing.Project; // 261109Cl 追加: H_b の固有分解
-        var gb = evdB.EigenValues; var Vb = evdB.EigenVectors;
+        // 261203Cl 変更前: var gb = evdB.EigenValues; var Vb = evdB.EigenVectors;
         if (timing != null) timing.Dress = sw.Elapsed.TotalSeconds;
         sw.Restart();
         // var EX0 = SpMMTail(table, qArr, map, D, X0, parallel); // 261109Cl 変更前
@@ -575,7 +580,8 @@ public partial class BetheMethod
             for (int t = 0; t < nM; t++) Array.Copy(vbvAll, keep[t] * nS, vk, t * nS, nS);
             Vb = new CDense(nS, nM, vk);
             gb = MathNet.Numerics.LinearAlgebra.Vector<Complex>.Build.Dense(nM, t => gb[keep[t]]);
-            var T = MulMaybeSingle(HQS, Vb, single: denseSingle);
+            // 261203Cl 変更前: var T = MulMaybeSingle(HQS, Vb, single: denseSingle);
+            var T = MulMaybeSingle(HQS, Vb, single: denseSingle, cbedNative: cbedNative);
             var x0v = new CDense(nQ, nM); var x0vv = x0v.Values; var tv = ((CDense)T).Values;
             for (int r = 0; r < nQ; r++)
             {
@@ -594,7 +600,8 @@ public partial class BetheMethod
             if (timing != null) timing.SpMM1 = sw.Elapsed.TotalSeconds;
             sw.Restart();
             // var rhs = (HQS + EX0) * Vb; // 261109Cl 変更前
-            rhs = MulMaybeSingle(HQS + EX0, Vb, single: denseSingle); // 261109Cl
+            // 261203Cl 変更前: rhs = MulMaybeSingle(HQS + EX0, Vb, single: denseSingle);
+            rhs = MulMaybeSingle(HQS + EX0, Vb, single: denseSingle, cbedNative: cbedNative); // 261109Cl
         }
         // var Rkeep = modeBasis ? rhs.Clone() : null; // 261109Cl 追加: 倍率の前の R // 261110Cl 変更前
         var Rkeep = modeBasis && oneProduct ? rhs.Clone() : null; // 261109Cl 追加: 倍率の前の R (261110Cl: 使うのは疎な積 1 回のときだけなので、そのときだけ複製する (codex2 第 37 回))
@@ -1419,7 +1426,8 @@ public partial class BetheMethod
     // private static Matrix<Complex> SpMMTail(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel, bool source = false) // 261109Cl 旧シグネチャ
     private static Matrix<Complex> SpMMTail(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel, bool source = false, // 261109Cl source 追加: 後方散乱の源の表 (F) で積む
         bool[] rowKeep = null, // 261109Cl rowKeep 追加: false の行は積まない (結果は 0)
-        bool? single = null) // 261110Cl single 追加: 単精度にするか (null = 研究用の static DressedSpMMSingle)
+        // 261203Cl 変更前: bool? single = null)
+        bool? single = null, bool cbedNative = false) // 261110Cl single 追加: 単精度にするか (null = 研究用の static DressedSpMMSingle)
     {
         bool sgl = single ?? DressedSpMMSingle; // 261110Cl 追加
         // if (DressedSpMMSingle) return SpMMTailSingle(table, qArr, map, D, X, parallel); // 261109Cl 変更前
@@ -2057,11 +2065,14 @@ public partial class BetheMethod
 
     /// <summary>261109Cl 追加: a·b を、DressedDenseSingle なら単精度で積んで倍精度へ戻す (b32 = b の単精度を渡すと変換を省く)</summary>
     // private static Matrix<Complex> MulMaybeSingle(Matrix<Complex> a, Matrix<Complex> b, MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix b32 = null) // 261110Cl 旧シグネチャ
-    private static Matrix<Complex> MulMaybeSingle(Matrix<Complex> a, Matrix<Complex> b, MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix b32 = null, bool? single = null) // 261110Cl single 追加 (null = static)
+    // 261203Cl 変更前: private static Matrix<Complex> MulMaybeSingle(Matrix<Complex> a, Matrix<Complex> b, MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix b32 = null, bool? single = null)
+    private static Matrix<Complex> MulMaybeSingle(Matrix<Complex> a, Matrix<Complex> b, MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix b32 = null, bool? single = null, bool cbedNative = false) // 261110Cl single 追加 (null = static)
     {
         // if (!DressedDenseSingle) return a * b; // 261110Cl 変更前
-        if (!(single ?? DressedDenseSingle)) return a * b;
-        var p = ToC32(a) * (b32 ?? ToC32(b));
+        // 261203Cl 変更前: if (!(single ?? DressedDenseSingle)) return a * b;
+        if (!(single ?? DressedDenseSingle)) return cbedNative ? CbedProduct(a,b) : a * b;
+        // 261203Cl 変更前: var p = ToC32(a) * (b32 ?? ToC32(b));
+        var p = cbedNative ? CbedProduct32(ToC32(a),b32 ?? ToC32(b)) : ToC32(a) * (b32 ?? ToC32(b));
         var pv = ((MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix)p).Values;
         var r = new Complex[pv.Length];
         for (int i = 0; i < pv.Length; i++) r[i] = new Complex(pv[i].Real, pv[i].Imaginary);

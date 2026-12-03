@@ -503,7 +503,8 @@ public partial class BetheMethod
                 selector = (Vb, gbv, hb, sArrSel) =>
                 {
                     int ns = sArrSel.Length;
-                    var vbInv = Vb.Inverse();
+                    // 261203Cl 変更前: var vbInv = Vb.Inverse();
+                    var vbInv = CbedInverse(Vb);
                     if (InverseResidual(vbInv, Vb) > 1e-6) return Enumerable.Repeat(true, ns).ToArray(); // 261110Cl (codex2 第 37 回): V_b が悪条件なら選び分けない
                     var vnorm = new double[ns]; for (int j = 0; j < ns; j++) vnorm[j] = Vb.Column(j).L2Norm();
                     var w = new double[ns];
@@ -522,12 +523,19 @@ public partial class BetheMethod
                         var kd = getVecK0(kvac, u0, directions[probeList[pi]], n); var (dx, dy, dz) = kd.Tuple;
                         var hd = hb.Clone();
                         for (int i = 0; i < ns; i++) hd[i, i] += Lam(sArrSel[i], dx, dy, dz) - Lam(sArrSel[i], cx, cy, cz);
-                        var evd = hd.Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Asymmetric);
-                        var ad = evd.EigenVectors.Solve(e0);
-                        var tr = vbInv * evd.EigenVectors;
-                        var ph = new CDense(ns, tLen);
-                        for (int t = 0; t < tLen; t++) for (int j = 0; j < ns; j++) ph[j, t] = Complex.Exp(twoPiI * evd.EigenValues[j] * thicknesses[t]) * ad[j];
-                        zs[pi] = tr * ph;
+                        // 261203Cl 追加: 右基底で全厚さへ伝播し、中心の左基底で射影する。
+                        if (CbedNativeChecks && hd is CDense adense) {
+                            var propagated = new CDense(ns,tLen);
+                            CheckCbedAlgebra(NativeWrapper.CBEDSolver_EigenChecked(ns,adense.Values,e0.ToArray(),thicknesses,propagated.Values),"probe propagation");
+                            zs[pi] = CbedProduct(vbInv,propagated);
+                        } else {
+                            var evd = hd.Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Asymmetric);
+                            var ad = evd.EigenVectors.Solve(e0);
+                            var tr = vbInv * evd.EigenVectors;
+                            var ph = new CDense(ns, tLen);
+                            for (int t = 0; t < tLen; t++) for (int j = 0; j < ns; j++) ph[j, t] = Complex.Exp(twoPiI * evd.EigenValues[j] * thicknesses[t]) * ad[j];
+                            zs[pi] = tr * ph;
+                        }
                     });
                     // 中心: z(t) = e^{2πiγt} a0
                     var zc = new CDense(ns, tLen);
@@ -587,7 +595,8 @@ public partial class BetheMethod
             if (set.PromoteOverPatch && members.Length > 1)
                 promote = (members.Length <= 16 ? members : probes.ToArray()).Select(di => (getVecK0(kvac, u0, directions[di], n), n)).ToArray();
             var cr = DressCore(table, ck, n, set.N, set.Ps, set.RegDepthNm, set.OneProduct, parallelInside, dtm, promoteAlso: promote, modeBasis: true, selection: sel, modeTau: set.ModeTau, modeSelector: selector,
-                denseSingle: set.SingleTailProducts, spmmSingle: set.SingleTailProducts);
+                // 261203Cl 変更前: denseSingle: set.SingleTailProducts, spmmSingle: set.SingleTailProducts);
+                denseSingle: set.SingleTailProducts, spmmSingle: set.SingleTailProducts, cbedNative: true);
             double tDress = swp.Elapsed.TotalSeconds; swp.Restart();
             var (sArr, qArr, Dc) = (cr.SArr, cr.QArr, cr.D);
             int nS = sArr.Length, nQ = qArr.Length; nB = cr.Vb.ColumnCount;
@@ -617,19 +626,32 @@ public partial class BetheMethod
             cr = null; // 大きな行列を手放す
             // 一般化固有分解 G_n v = μ G₀ v (G₀ = LL†、C = L⁻¹G_nL⁻† のエルミートの固有分解、V = L⁻†U)
             var Gn = nx * Gx + ny * Gy + nz * Gz;
-            var Linv = G0.Cholesky().Factor.Inverse();
-            var Ch = Linv * Gn * Linv.ConjugateTranspose();
-            Ch = 0.5 * (Ch + Ch.ConjugateTranspose());
-            var evdG = Ch.Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Hermitian);
-            var V = Linv.ConjugateTranspose() * evdG.EigenVectors;
-            mu = evdG.EigenValues.Select(z => z.Real).ToArray();
+            // 261203Cl 追加: 正定値計量から右基底と固有値を同時に作り、全ての変換に同じ V を渡す。
+            Matrix<Complex> V;
+            mu = new double[nB];
+            var nativeV = new CDense(nB,nB);
+            if (CbedNativeChecks && NativeWrapper.TryCbedTailPencil(nB, ((CDense)G0).Values, ((CDense)Gn).Values, mu, nativeV.Values, out var pencilStatus)) {
+                CheckCbedAlgebra(pencilStatus,"Hermitian pencil");
+                V = nativeV;
+            } else {
+                var Linv = G0.Cholesky().Factor.Inverse();
+                var Ch = Linv * Gn * Linv.ConjugateTranspose();
+                Ch = 0.5 * (Ch + Ch.ConjugateTranspose());
+                var evdG = Ch.Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Hermitian);
+                V = Linv.ConjugateTranspose() * evdG.EigenVectors;
+                mu = evdG.EigenValues.Select(z => z.Real).ToArray();
+            }
             var Vh = V.ConjugateTranspose();
-            bc = ((CDense)(Vh * (Cm + iu0 * G0) * V)).Values;
-            bx = ((CDense)(Vh * Gx * V)).Values; by = ((CDense)(Vh * Gy * V)).Values; bz = ((CDense)(Vh * Gz * V)).Values;
-            var wp = (CDense)(wout * V); // 出射のビームの行を基底 V で
+            // 261203Cl 変更前: bc = ((CDense)(Vh * (Cm + iu0 * G0) * V)).Values;
+            bc = ((CDense)CbedProduct(CbedProduct(Vh,Cm + iu0 * G0),V)).Values;
+            // 261203Cl 変更前: bx = ((CDense)(Vh * Gx * V)).Values; by = ((CDense)(Vh * Gy * V)).Values; bz = ((CDense)(Vh * Gz * V)).Values;
+            bx = ((CDense)CbedProduct(CbedProduct(Vh,Gx),V)).Values; by = ((CDense)CbedProduct(CbedProduct(Vh,Gy),V)).Values; bz = ((CDense)CbedProduct(CbedProduct(Vh,Gz),V)).Values;
+            // 261203Cl 変更前: var wp = (CDense)(wout * V);
+            var wp = (CDense)CbedProduct(wout,V); // 出射のビームの行を基底 V で
             var r0v = row0 * V; // W†e₀ = D_c,000 conj(A_S[0, :]) → (V†W†e₀)_j = D_c,000 conj((A_S V)[0, j])
             v0 = new Complex[nB]; for (int j = 0; j < nB; j++) v0[j] = Complex.Conjugate(r0v[j]) * Dc[0];
-            Cm = G0 = Gx = Gy = Gz = Gn = Linv = Ch = V = Vh = null;
+            // 261203Cl 変更前: Cm = G0 = Gx = Gy = Gz = Gn = Linv = Ch = V = Vh = null;
+            Cm = G0 = Gx = Gy = Gz = Gn = V = Vh = null;
             // 区画の中のモードの打ち切り (2 側の射影)。A'(d) = S(d)B(d)、S(d)_i = ½/(n·k0 + μ_i) = S_c,i (1 − Δnk/(n·k0 + μ_i)) ≈ S_c,i (1 − Δnk w_i) (w_i = 1/(n·k_c + μ_i)、Δnk² の項は 1e−11 程度)
             //   → L_k A'(d) R_k = Σ_M c_M (P_M − Δnk Q_M)、P_M = L_k S_c M R_k、Q_M = L_k S_c W M R_k (M = B_c, B_x, B_y, B_z、c = 1, −2k_x, −2k_y, −2k_z)
             double tb2 = swp.Elapsed.TotalSeconds;
@@ -641,9 +663,11 @@ public partial class BetheMethod
                 var scc = new double[nB]; for (int i = 0; i < nB; i++) scc[i] = 0.5 / (nkc + mu[i]);
                 var acv = new Complex[nB * nB];
                 for (int col = 0; col < nB; col++) { int o = col * nB; for (int i = 0; i < nB; i++) acv[o + i] = (bc[o + i] - 2 * (ckx * bx[o + i] + cky * by[o + i] + ckz * bz[o + i])) * scc[i]; }
-                var evc = new CDense(nB, nB, acv).Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Asymmetric);
+                // 261203Cl 変更前: var evc = new CDense(nB, nB, acv).Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Asymmetric);
+                var evc = CbedEigenbasis(new CDense(nB,nB,acv));
                 var Rc = evc.EigenVectors; var gc = evc.EigenValues;
-                var Lc = Rc.Inverse();
+                // 261203Cl 変更前: var Lc = Rc.Inverse();
+                var Lc = CbedInverse(Rc);
                 // 探り (前方の条件を満たすもの) を全次元で解く
                 var zsL = new List<Matrix<Complex>>();
                 // foreach (var di in eprobes.Where(di => !BackwardAt(di, all))) // 261111Cl 変更前 (逐次。対称で区画が少ないと、この段が全体の待ち時間を延ばしてコアが余った)
@@ -661,7 +685,8 @@ public partial class BetheMethod
                     var (a, y0, _, _) = FullSystem(epList[q]);
                     epY[q] = prop == 0 ? NativeWrapper.CBEDSolver_Eigen(a, y0, thicknesses) : prop == 1 ? NativeWrapper.CBEDSolver_MatExp(a, y0, thicknesses) : ManagedPropagate(a, y0, nB); // 通常の方向と同じ 3 分岐
                 });
-                for (int q = 0; q < epList.Length; q++) { probeDone[epList[q]] = epY[q]; zsL.Add(Lc * new CDense(nB, tLen, epY[q])); }
+                // for (int q = 0; q < epList.Length; q++) { probeDone[epList[q]] = epY[q]; zsL.Add(Lc * new CDense(nB, tLen, epY[q])); } // 261203Cl 変更前
+                for (int q = 0; q < epList.Length; q++) { probeDone[epList[q]] = epY[q]; zsL.Add(CbedProduct(Lc, new CDense(nB, tLen, epY[q]))); } // 261203Cl 変更: 検査つきの積 (MKL の撤去で managed に残っていた)
                 // 区画の中心 (方向の平均) の励起: z(t) = e^{2πiγt} L_c y0_c
                 {
                     var y0c = new Complex[nB]; for (int i = 0; i < nB; i++) y0c[i] = 2 * nkc * scc[i] * v0[i];
@@ -682,7 +707,8 @@ public partial class BetheMethod
                     var slowO = rowsS.Where((o, q) => slowS[q]).ToArray();
                     if (slowO.Length > 0)
                     {
-                        var Mo = wp * Rc; // 出射のビームの上のモードの物理振幅 (nOut × nB)
+                        // 261203Cl 変更前: var Mo = wp * Rc;
+                        var Mo = CbedProduct(wp,Rc); // 出射のビームの上のモードの物理振幅 (nOut × nB)
                         forceL = new bool[nB];
                         for (int j = 0; j < nB; j++)
                         {
@@ -708,7 +734,8 @@ public partial class BetheMethod
                     {
                         var Ma = new CDense(nB, nB); var mv = Ma.Values; var src = bsrc[a];
                         for (int col = 0; col < nB; col++) { int o = col * nB; for (int i = 0; i < nB; i++) mv[o + i] = -2 * scc[i] * src[o + i]; }
-                        Ea[a] = Lc * (Ma * Rc);
+                        // 261203Cl 変更前: Ea[a] = Lc * (Ma * Rc);
+                        Ea[a] = CbedProduct(Lc,CbedProduct(Ma,Rc));
                     }
                     var (ckx2, cky2, ckz2) = ck.Tuple;
                     var dks = members.Select(di => { var kd = getVecK0(kvac, u0, directions[di], n); return (kd.X - ckx2, kd.Y - cky2, kd.Z - ckz2); }).ToArray();
@@ -768,9 +795,11 @@ public partial class BetheMethod
                     {
                         var Ms = new CDense(nB, nB); var Mw = new CDense(nB, nB); var msv = Ms.Values; var mwv = Mw.Values; var src = mats[mm];
                         for (int col = 0; col < nB; col++) { int o = col * nB; for (int i = 0; i < nB; i++) { msv[o + i] = src[o + i] * scc[i]; mwv[o + i] = src[o + i] * (scc[i] * wv[i]); } }
-                        redP[mm] = (CDense)(Lk * (Ms * Rk)); redQ[mm] = (CDense)(Lk * (Mw * Rk));
+                        // 261203Cl 変更前: redP[mm] = (CDense)(Lk * (Ms * Rk)); redQ[mm] = (CDense)(Lk * (Mw * Rk));
+                        redP[mm] = (CDense)(CbedProduct(Lk,CbedProduct(Ms,Rk))); redQ[mm] = (CDense)(CbedProduct(Lk,CbedProduct(Mw,Rk)));
                     }
-                    wpR = (CDense)(wp * Rk);
+                    // 261203Cl 変更前: wpR = (CDense)(wp * Rk);
+                    wpR = (CDense)(CbedProduct(wp,Rk));
                     // 261110Cl (codex2 第 37 回): 事後の検査。探りの方向で縮約の解と全次元の解の出射の強度を比べ、上限を超えたら縮約しない
                     //   261110Cl 追加: 区画の内側の 4 方向 (升の中心から ±side/4) も全次元で解いて比べる (端の探りだけでは中の交差を見落とした)
                     var inner4 = new List<int>(); // 261111Cl: 中の 4 点を選んでから並列に解く (下の 2 つのループも並列に。結果は同じ)
@@ -801,7 +830,11 @@ public partial class BetheMethod
                     Parallel.For(0, pdList.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, innerLocal) }, q =>
                     {
                         var yr = ReducedY(pdList[q].Key);
-                        var pr = (wpR * new CDense(nR, tLen, yr)).Values; var pf = (wp * new CDense(nB, tLen, pdList[q].Value)).Values;
+                        // var pr = (wpR * new CDense(nR, tLen, yr)).Values; var pf = (wp * new CDense(nB, tLen, pdList[q].Value)).Values; // 261203Cl 変更前
+                        // 261203Cl 変更: 積は検査つきの積へ (MKL の撤去で managed に残っていた)。縮約の解が非有限なら照合を不合格にする
+                        //   (従来は差が NaN になり、Math.Max が NaN を返して縮約が残った。検査つきの積は非有限で例外になるので、積の前で見る)
+                        if (Array.Exists(yr, z => !double.IsFinite(z.Real) || !double.IsFinite(z.Imaginary))) { pdMax[q] = double.PositiveInfinity; return; }
+                        var pr = ((CDense)CbedProduct(wpR, new CDense(nR, tLen, yr))).Values; var pf = ((CDense)CbedProduct(wp, new CDense(nB, tLen, pdList[q].Value))).Values;
                         for (int i = 0; i < pr.Length; i++) pdMax[q] = Math.Max(pdMax[q], Math.Abs(pr[i].Magnitude * pr[i].Magnitude - pf[i].Magnitude * pf[i].Magnitude));
                     });
                     foreach (var v in pdMax) probeDiff = Math.Max(probeDiff, v);
@@ -838,17 +871,22 @@ public partial class BetheMethod
                     yt = prop == 0 ? NativeWrapper.CBEDSolver_Eigen(a, y0, thicknesses) : prop == 1 ? NativeWrapper.CBEDSolver_MatExp(a, y0, thicknesses) : ManagedPropagate(a, y0, nB);
                 }
                 double t2 = swd.Elapsed.TotalSeconds;
-                var psi = (wUse * new CDense(nUse, tLen, yt)).ToColumnMajorArray(); // nOut × tLen
+                // 261203Cl 変更前: var psi = (wUse * new CDense(nUse, tLen, yt)).ToColumnMajorArray();
+                // 261203Cl 追加: 縮約の解に非有限があれば検査つきの積 (非有限は例外) に渡さず、下の安全装置で全次元で解き直す
+                //   (従来の MathNet の積は NaN を通し、安全装置の !(sI <= 1.1) が拾っていた)。全次元の解の非有限は従来どおり例外で止める
+                bool reducedNonFinite = nUse != nB && Array.Exists(yt, z => !double.IsFinite(z.Real) || !double.IsFinite(z.Imaginary));
+                var psi = reducedNonFinite ? null : ((CDense)CbedProduct(wUse,new CDense(nUse,tLen,yt))).Values; // nOut × tLen
                 // 261110Cl 追加: 縮約の解の安全装置。斜めの射影は非正規な行列で成長するにせのモードを作りうる → 出射の強度の和が 1.1 を超えたら (吸収のある結晶では起きない) 全次元で解き直す
                 if (nUse != nB)
                 {
-                    bool bad = false;
+                    // bool bad = false; // 261203Cl 変更前
+                    bool bad = reducedNonFinite; // 261203Cl 変更
                     for (int t = 0; t < tLen && !bad; t++) { double sI = 0; for (int o = 0; o < nOut; o++) { var z = psi[o + t * nOut]; sI += z.Real * z.Real + z.Imaginary * z.Imaginary; } if (!(sI <= 1.1)) bad = true; }
                     if (bad)
                     {
                         var (a, y0, _, _) = FullSystem(di);
                         yt = prop == 0 ? NativeWrapper.CBEDSolver_Eigen(a, y0, thicknesses) : prop == 1 ? NativeWrapper.CBEDSolver_MatExp(a, y0, thicknesses) : ManagedPropagate(a, y0, nB);
-                        psi = (wp * new CDense(nB, tLen, yt)).ToColumnMajorArray();
+                        psi = ((CDense)CbedProduct(wp,new CDense(nB,tLen,yt))).Values; // 261203Cl 変更
                         Interlocked.Increment(ref nGuardResolved);
                     }
                 }
@@ -940,7 +978,8 @@ public partial class BetheMethod
         CbedBeamSelectionDetail = $"dressed tail {CbedDressedTailSettings.Version}: N {set.N}, pool {pool.Count} within {set.PoolRadiusNm} nm⁻¹, eta {set.Eta}" +
             (double.IsNaN(set.NeighborRadiusNm) ? "" : $", core {set.CoreRadiusNm} + neighbours {set.NeighborRadiusNm} nm⁻¹") + (set.OneProduct ? ", one product" : "") + "; " +
             (adaptive ? $"adaptive patches (radius {set.AdaptiveMaxRadiusMrad} down to {set.PatchRadiusMrad} mrad, indicator limit {set.AdaptiveIndicatorLimit}): {nSolvedPatches} solved, {nSplit} split, {nLevels} rounds" : $"{nSolvedPatches} patches (radius {set.PatchRadiusMrad} mrad)") + $" for {nDir} directions, {nBackward} re-solved alone; explicit {minS}-{maxS} (mean {(nPatchesDone > 0 ? sumS / nPatchesDone : 0)}), tail mean {(nPatchesDone > 0 ? sumQ / nPatchesDone : 0)}, dressed modes mean {(nPatchesDone > 0 ? sumNb / nPatchesDone : 0)}, basis mean {(nPatchesDone > 0 ? sumB / nPatchesDone : 0)} (mode tau {set.ModeTau}{(double.IsFinite(set.ModeReduceTau) ? $", reduced by {set.ModeReduceTau}" : "")}), indicator {etaMin:e2}-{etaMax:e2}{(set.PromoteOverPatch ? ", promoted over patch edges" : "")}, reduction skipped in {nReduceSkipped} patches, modes kept for crossings {nCrossKept}, modes kept for slow beams {nSlowKept}, probe check max |dI| {maxProbeDiff:e1}, directions re-solved by the guard {nGuardResolved}; " +
-            $"output beams {nOut}; propagation {propName[prop]}, dense products {(MathNetProviderManager.MklActive ? "MKL" : "managed (MKL not loaded: about 4 times slower)")}; time (patch-s = sum of patch wall times, includes inner parallel work): tables {stage[0]:f1} s, output-beam selection {stage[1]:f1} s, dressing {stage[2]:f1} patch-s (select {stage[11]:f1}, blocks {stage[12]:f1}, X0 {stage[13]:f1}, eig {stage[14]:f1}, rest {stage[15]:f1}, spmm {stage[16]:f1}+{stage[17]:f1}), basis {stage[3]:f1} patch-s (Gram {stage[8]:f1}, pencil {stage[9]:f1}, reduction {stage[10]:f1}), " +
+            // 261203Cl 変更前: $"output beams {nOut}; propagation {propName[prop]}, dense products {(MathNetProviderManager.MklActive ? "MKL" : "managed (MKL not loaded: about 4 times slower)")}; time (patch-s = sum of patch wall times, includes inner parallel work): tables {stage[0]:f1} s, output-beam selection {stage[1]:f1} s, dressing {stage[2]:f1} patch-s (select {stage[11]:f1}, blocks {stage[12]:f1}, X0 {stage[13]:f1}, eig {stage[14]:f1}, rest {stage[15]:f1}, spmm {stage[16]:f1}+{stage[17]:f1}), basis {stage[3]:f1} patch-s (Gram {stage[8]:f1}, pencil {stage[9]:f1}, reduction {stage[10]:f1}), " +
+            $"output beams {nOut}; propagation {propName[prop]}, dense products {(CbedNativeGemm ? "native checked C/Z GEMM" : "MathNet managed")}; time (patch-s = sum of patch wall times, includes inner parallel work): tables {stage[0]:f1} s, output-beam selection {stage[1]:f1} s, dressing {stage[2]:f1} patch-s (select {stage[11]:f1}, blocks {stage[12]:f1}, X0 {stage[13]:f1}, eig {stage[14]:f1}, rest {stage[15]:f1}, spmm {stage[16]:f1}+{stage[17]:f1}), basis {stage[3]:f1} patch-s (Gram {stage[8]:f1}, pencil {stage[9]:f1}, reduction {stage[10]:f1}), " +
             $"per direction form {stage[4]:f1} / propagate {stage[5]:f1} / output {stage[6]:f1} patch-s, total {stage[7]:f1} s; parallel {outer} patches × {inner}" +
             (symOps.Length > 0 ? $"; symmetry {string.Join(" ", symOps.Select(o => o.Name))}: {nDir} of {nAll} directions solved" : "; symmetry not used"); // 261111Cl 追加
         CbedSymmetryDetail = symOps.Length > 0 ? $"symmetry {string.Join(" ", symOps.Select(o => o.Name))}: {nDir} of {nAll} directions solved" : ""; // 261111Cl 追加
@@ -1081,22 +1120,25 @@ public partial class BetheMethod
         var hssOff = HSS.Clone();
         for (int i = 0; i < nS; i++) hssOff[i, i] = 0;
         // var rq = oneProduct ? cr.R : HQS * AS + cr.EXt; // H_QS A_S + E A_Q // 261110Cl 変更前
-        var rq = oneProduct ? cr.R : (cr.HqsVb ?? HQS * AS) + cr.EXt; // H_QS A_S + E A_Q (261110Cl: 打ち切りの経路では DressCore の T = H_QS V_k を使う)
+        // 261203Cl 変更前: var rq = oneProduct ? cr.R : (cr.HqsVb ?? HQS * AS) + cr.EXt;
+        var rq = oneProduct ? cr.R : (cr.HqsVb ?? CbedProduct(HQS,AS)) + cr.EXt; // H_QS A_S + E A_Q (261110Cl: 打ち切りの経路では DressCore の T = H_QS V_k を使う)
         // var Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + HSQ * AQ) + AQ.ConjugateTransposeThisAndMultiply(rq);
         Matrix<Complex> Koff;
         MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix aq32 = null;
         if (singleTail)
         {
             aq32 = ToC32(AQ);
-            Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + ToC64(ToC32(HSQ) * aq32)) + ToC64(aq32.ConjugateTransposeThisAndMultiply(ToC32(rq)));
+            // 261203Cl 変更前: Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + ToC64(ToC32(HSQ) * aq32)) + ToC64(aq32.ConjugateTransposeThisAndMultiply(ToC32(rq)));
+            Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + ToC64(CbedProduct32(ToC32(HSQ),aq32)),true) + ToC64(CbedProduct32(aq32,ToC32(rq),true));
         }
-        else Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + HSQ * AQ) + AQ.ConjugateTransposeThisAndMultiply(rq);
+        // 261203Cl 変更前: else Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + HSQ * AQ) + AQ.ConjugateTransposeThisAndMultiply(rq);
+        else Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + CbedProduct(HSQ,AQ),true) + CbedProduct(AQ,rq,true);
         rq = null;
         var T = new CDense(nB, 5 * nB);
         void Accumulate(Matrix<Complex> A, int[] idx, int r0, int rows, bool single)
         {
             var av = ((CDense)A).Values; int ld = A.RowCount;
-            if (single) // 裾の塊: 単精度で積む
+            if (single && !CbedNativeGemm) // 261203Cl 追加: 旧 DLL・native を無効にしたときは従来と同じ単精度の積。
             {
                 var ac32 = new MathNet.Numerics.Complex32[rows * nB]; var y32 = new MathNet.Numerics.Complex32[rows * 5 * nB];
                 for (int col = 0; col < nB; col++)
@@ -1111,6 +1153,46 @@ public partial class BetheMethod
                     }
                 var p32 = new MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix(rows, nB, ac32).ConjugateTransposeThisAndMultiply(new MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix(rows, 5 * nB, y32));
                 T.Add(ToC64(p32), T);
+                return;
+            }
+            if (single) // 261203Cl 変更: G0 と |g|² のモーメントを倍精度、3 軸の一次モーメントを単精度で積む。
+            {
+                // 261203Cl 変更前: 5 個の重みを全て単精度の AᴴY として積んでから倍精度へ戻していた。
+                var af = new MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix(rows,nB);
+                var yf = new MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix(rows,3*nB);
+                var ad = new CDense(rows,nB);
+                var yd = new CDense(rows,2*nB);
+                // 261203Cl 追加: 一次モーメントの対角は実数の和。大きな入射波数を掛ける前に倍精度で確定する。
+                var diagonal = new double[3*nB];
+                for (int col = 0; col < nB; col++)
+                    for (int rr = 0; rr < rows; rr++) {
+                        int row = r0 + rr, q = idx[row], i = col*rows + rr, stride = rows*nB;
+                        var x = av[row + col*ld];
+                        double d2 = Dc[q]*Dc[q], gx=pool.GX[q], gy=pool.GY[q], gz=pool.GZ[q];
+                        double probability = (x.Real*x.Real + x.Imaginary*x.Imaginary)*d2;
+                        diagonal[col] += probability*gx;
+                        diagonal[col+nB] += probability*gy;
+                        diagonal[col+2*nB] += probability*gz;
+                        ad.Values[i]=x; yd.Values[i]=x*d2;
+                        yd.Values[i+stride]=x*(d2*Dot3(gx,gx,gy,gy,gz,gz));
+                        af.Values[i]=(MathNet.Numerics.Complex32)x;
+                        yf.Values[i]=(MathNet.Numerics.Complex32)(x*(d2*gx));
+                        yf.Values[i+stride]=(MathNet.Numerics.Complex32)(x*(d2*gy));
+                        yf.Values[i+2*stride]=(MathNet.Numerics.Complex32)(x*(d2*gz));
+                    }
+                var linear = ((MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix)CbedProduct32(af,yf,true)).Values;
+                var scalar = ((CDense)CbedProduct(ad,yd,true)).Values;
+                int plane = nB*nB;
+                for (int i=0;i<plane;i++) {
+                    T.Values[i] += scalar[i]; T.Values[i+4*plane] += scalar[i+plane];
+                }
+                for (int i=0;i<linear.Length;i++) T.Values[i+plane] += new Complex(linear[i].Real,linear[i].Imaginary);
+                for (int axis = 0; axis < 3; axis++)
+                    for (int col = 0; col < nB; col++) {
+                        int i = col*(nB+1);
+                        var rounded = linear[axis*plane+i];
+                        T.Values[(axis+1)*plane+i] += diagonal[col+axis*nB] - new Complex(rounded.Real,rounded.Imaginary);
+                    }
                 return;
             }
             var Ac = new CDense(rows, nB); var ac = Ac.Values;
@@ -1128,7 +1210,8 @@ public partial class BetheMethod
                     yv[rr + (col + 3 * nB) * rows] = x * (d2 * gz);
                     yv[rr + (col + 4 * nB) * rows] = x * (d2 * g2);
                 }
-            T.Add(Ac.ConjugateTransposeThisAndMultiply(Y), T);
+            // 261203Cl 変更前: T.Add(Ac.ConjugateTransposeThisAndMultiply(Y), T);
+            T.Add(CbedProduct(Ac,Y,true), T);
         }
         Accumulate(AS, sArr, 0, nS, false);
         const int chunk = 2048;
@@ -1140,7 +1223,8 @@ public partial class BetheMethod
     /// <summary>261110Cl 追加 (codex2 第 37 回): ‖A B − I‖_max (逆行列の健全性)</summary>
     private static double InverseResidual(Matrix<Complex> A, Matrix<Complex> B)
     {
-        var p = A * B; double r = 0;
+        // 261203Cl 変更前: var p = A * B; double r = 0;
+        var p = CbedProduct(A,B); double r = 0;
         for (int j = 0; j < p.ColumnCount; j++) for (int i = 0; i < p.RowCount; i++) r = Math.Max(r, (p[i, j] - (i == j ? Complex.One : Complex.Zero)).Magnitude);
         return r;
     }

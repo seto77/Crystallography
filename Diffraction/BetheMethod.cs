@@ -126,20 +126,24 @@ public partial class BetheMethod
     /// 旧 field は static ctor の無条件 probe で設定され、GUI のメニュー状態と食い違い得た</summary>
     public static bool MklEnabled => MathNetProviderManager.MklActive;
 
-    /// <summary>260711Cl 追加: STEM の Auto solver が MKL EVD へ切り替わる bLen 閾値。環境変数 RECIPRO_STEM_MKL_BLEN で上書き可。
-    /// 較正ベンチ (9950X/32T アイドル時, Si×3回+Au×2回, full STEM wall, native+全slice物化 vs MKL(外32×内1)+旧経路):
-    /// bLen 377=0.88x / 441-445=1.28-1.33x / 509=1.78x / 553=2.07-2.14x (MKL 側 peakWS は約3倍 = 作者了承済)。
-    /// 境界帯 (441-445, ~1.3x) は低メモリの native に残し、決定的に勝つ 509 以上を確実に拾う 500 を既定とする</summary>
-    public static readonly int MklStemBlenThreshold =
-        int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_MKL_BLEN"), out var mklTh) ? mklTh : 500;
+    // 261203Cl 変更前 (MKL の provider の廃止。STEM の Auto は Crystallography 876af6a から親 DLL が実効の次元で実装を選ぶので、この閾値も環境変数 RECIPRO_STEM_MKL_BLEN も効かなくなっていた):
+    // /// <summary>260711Cl 追加: STEM の Auto solver が MKL EVD へ切り替わる bLen 閾値。環境変数 RECIPRO_STEM_MKL_BLEN で上書き可。
+    // /// 較正ベンチ (9950X/32T アイドル時, Si×3回+Au×2回, full STEM wall, native+全slice物化 vs MKL(外32×内1)+旧経路):
+    // /// bLen 377=0.88x / 441-445=1.28-1.33x / 509=1.78x / 553=2.07-2.14x (MKL 側 peakWS は約3倍 = 作者了承済)。
+    // /// 境界帯 (441-445, ~1.3x) は低メモリの native に残し、決定的に勝つ 509 以上を確実に拾う 500 を既定とする</summary>
+    // public static readonly int MklStemBlenThreshold =
+    //     int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_MKL_BLEN"), out var mklTh) ? mklTh : 500;
+    /// <summary>261203Cl 変更: どの計算も読まない定数 (上の MklEnabled と同じく、ローカルの研究用の道具が来歴の記録に書くので残す)</summary>
+    public static readonly int MklStemBlenThreshold = 500;
 
     public static readonly int ProcessorCount = Environment.ProcessorCount;
 
     //260611Cl 追加: ステータスバー報告用のソルバー表示名。MKL 系 solver でも MKL ネイティブが無い場合は
     //MathNet が managed 実装で動くため "Eigen_Managed"/"MtxExp_Managed" と表示する (x64 の MKL 未導入時・arm64 は常時)
-    private static string SolverLabel(Solver solver) => MklEnabled
-        ? solver.ToString()
-        : solver switch { Solver.Eigen_MKL => "Eigen_Managed", Solver.MtxExp_MKL => "MtxExp_Managed", _ => solver.ToString() };
+    //private static string SolverLabel(Solver solver) => MklEnabled
+    //    ? solver.ToString()
+    //    : solver switch { Solver.Eigen_MKL => "Eigen_Managed", Solver.MtxExp_MKL => "MtxExp_Managed", _ => solver.ToString() }; // 261203Cl 変更前
+    private static string SolverLabel(Solver solver) => solver switch { Solver.Eigen_MKL => "Eigen_Managed", Solver.MtxExp_MKL => "MtxExp_Managed", _ => solver.ToString() }; // 261203Cl 変更: MKL の provider の廃止で MathNet は常に managed
 
     // 260610Cl 追加: 行方向の位相回転再帰でこの画素数ごとに Exp で再アンカー (位相ドリフト ~256·eps 抑制)
     private const int PhaseReanchor = 256;
@@ -964,7 +968,8 @@ public partial class BetheMethod
             if (eigenEnabled) // 261118Cl 変更
                 (solver, thread) = (Solver.MtxExp_Eigen, ProcessorCount);
             else
-                (solver, thread) = (Solver.Eigen_MKL, MklEnabled ? Math.Max(1, ProcessorCount / 4) : ProcessorCount);//260712Cl 注: PC/4 は MKL 内側無制限時代の名残だが、CBED は大 N があり得るため EVD scratch のメモリ増を考慮し、代表的な大 N でのベンチ後に PC 化を判断 (codex 助言)。EBSD/STEM fallback は PC 化済み
+                //(solver, thread) = (Solver.Eigen_MKL, MklEnabled ? Math.Max(1, ProcessorCount / 4) : ProcessorCount);//260712Cl 注: PC/4 は MKL 内側無制限時代の名残だが、CBED は大 N があり得るため EVD scratch のメモリ増を考慮し、代表的な大 N でのベンチ後に PC 化を判断 (codex 助言)。EBSD/STEM fallback は PC 化済み // 261203Cl 変更前
+                (solver, thread) = (Solver.Eigen_MKL, ProcessorCount); // 261203Cl 変更: MKL の provider の廃止 (MklEnabled は常に false)。ここへ来るのは native の無い環境だけで、MathNet の managed で解く
         }
         //260711Cl 追加: MtxExp 経路は等間隔厚み前提 (native は tStart+tStep しか受けず、ゼロ間隔は第1列以降が書かれない)。
         //不等間隔・ゼロ間隔の厚み列は厳密な EVD 系 solver へ振り替える (NativeWrapper.CBEDSolver 側にも防御ガードあり)。

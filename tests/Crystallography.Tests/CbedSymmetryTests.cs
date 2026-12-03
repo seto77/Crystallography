@@ -182,4 +182,50 @@ Si1 Si 0 0 0 0.46
                     Assert.True((a[r] - b[r]).Magnitude <= 1e-5, $"beam {full.ResultCbed.Beams[g].Index}, pixel {r}, t {thick[t]}: {a[r]} vs {b[r]}");
             }
     }
+
+    /// <summary>261203Cl 追加: 「Native を無効化」(EigenEnabled = false) では、新方式 (着衣の裾) の積・EVD・逆行列・ペンシル・伝播も MathNet の managed で解く
+    /// (第 8 回の査読: 裾の native の条件が EigenEnabled を見ていなかった)。native の入口がある環境では、native の結果と単精度の裾の積の丸め (1e−5) の範囲で一致する。
+    /// native が無い CI では managed の経路だけを確かめる</summary>
+    [Fact]
+    public void DressedTailCbed_NativeDisabled_UsesManagedAndMatchesNative()
+    {
+        var crystal = ConvertCrystalData.ConvertFromCifText(SiOrigin1Cif).ToCrystal();
+        var rot = ZoneToZ(crystal, 1, 1, 0);
+        var dirs = Grid(6, 0.3e-3);
+        double[] thick = [40, 80];
+        BetheMethod Run(bool eigen)
+        {
+            BetheMethod.EigenEnabled = eigen;
+            var bethe = new BetheMethod(crystal) { CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail };
+            bethe.CbedDressedTail = BetheMethod.CbedDressedTailDefaults with { N = 60, PoolRadiusNm = 20, CoreRadiusNm = double.NaN, NeighborRadiusNm = double.NaN, PatchRadiusMrad = 1e-6, UseSymmetry = false };
+            using var done = new ManualResetEventSlim();
+            Exception error = null;
+            bethe.CBED_Completed += (s, e) => { error = e.Error; done.Set(); };
+            bethe.RunCBED(64, 200, rot, thick, dirs, false, BetheMethod.Solver.Auto, 4);
+            Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "CBED did not finish");
+            Assert.Null(error);
+            Assert.Equal(BetheMethod.CbedBeamSelectionMethod.DressedTail, bethe.CbedBeamSelectionUsed);
+            return bethe;
+        }
+        bool saved = BetheMethod.EigenEnabled;
+        try
+        {
+            var managed = Run(false);
+            Assert.Contains("propagation MathNet eigen", managed.CbedBeamSelectionDetail);
+            Assert.Contains("dense products MathNet managed", managed.CbedBeamSelectionDetail);
+            if (!NativeWrapper.Enabled || !NativeWrapper.ComplexGemmAvailable || !NativeWrapper.NumericChecksAvailable) return;
+            var native = Run(true);
+            Assert.Contains("dense products native checked C/Z GEMM", native.CbedBeamSelectionDetail);
+            var idx = native.ResultCbed.Beams.Select((b, i) => (b.Index, i)).ToDictionary(x => x.Index, x => x.i);
+            for (int t = 0; t < thick.Length; t++)
+                for (int g = 0; g < managed.ResultCbed.Beams.Length; g++)
+                {
+                    Assert.True(idx.TryGetValue(managed.ResultCbed.Beams[g].Index, out var g1), $"beam {managed.ResultCbed.Beams[g].Index} missing");
+                    var a = managed.Disks[t][g].RawAmplitudes; var b = native.Disks[t][g1].RawAmplitudes;
+                    for (int r = 0; r < a.Length; r++)
+                        Assert.True((a[r] - b[r]).Magnitude <= 1e-5, $"beam {managed.ResultCbed.Beams[g].Index}, pixel {r}, t {thick[t]}: {a[r]} vs {b[r]}");
+                }
+        }
+        finally { BetheMethod.EigenEnabled = saved; }
+    }
 }
