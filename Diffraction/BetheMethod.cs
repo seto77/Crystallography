@@ -527,17 +527,16 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 平行ビーム (SAED・HRTEM)・PED の計算の条件を、入口で 1 度だけ読む。HRTEM の厚さの列は、列の始めに読んだ異方性の吸収の形を全部の厚さで使う (結晶の構造は写さず、弾性の模型は getU が自分の入口で読むので、列の途中の構造・模型の変更から守るものではない)</summary>
     private DiffractionEigenSettings CaptureDiffractionSettings(int maxNumOfBloch, double voltage, Matrix3D rotation) =>
         new(maxNumOfBloch, voltage, rotation.Tuple, Surface.Tuple,
-            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(maxNumOfBloch),
+            ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(), // 261203Cl 変更
             pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
             Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
             AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形
 
-    /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の固有解の経路 (既定の判定 EigenEnabled && N &lt; 400 と、検査つきの入口の有無)。
-    /// 261203Cl 変更 (作者 12-03): N ≥ 400 で MathNet に渡すのは MKL が読み込まれているときだけ。MKL が無いと MathNet は C# の 1 スレッドの実装で、
-    /// 検査つきの native より 5〜12 倍遅い (N384〜1024 の BDN、.project-guidance/reports/saed_native_n400_261203.md)。MKL は N ≥ 512 で native より 1.8〜2.5 倍速いので残す</summary>
-    private static string DiffractionEigenPath(int maxNumOfBloch) =>
-        // EigenEnabled && maxNumOfBloch < 400 ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed"; // 261203Cl 変更前
-        EigenEnabled && (maxNumOfBloch < 400 || !MathNetProviderManager.MklActive) ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
+    /// <summary>261203Cl 変更: 実効次元による Eigen / ZGEEV の選択は選択済みの native 親で行う。</summary>
+    // private static string DiffractionEigenPath(int maxNumOfBloch) => // 261203Cl 変更前
+    //     EigenEnabled && (maxNumOfBloch < 400 || !MathNetProviderManager.MklActive) ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
+    private static string DiffractionEigenPath() =>
+        EigenEnabled ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の数値の失敗 (結晶・手法・電圧・厚さ・方位の番号・段・状態を文に入れる)</summary>
     private NumericFailureException DiffractionFailed(string method, double voltage, double thickness, NumericFailure f, string what = "") =>
@@ -4017,7 +4016,8 @@ public partial class BetheMethod
                 //(solver, thread) = (Solver.Eigen_Eigen, ProcessorCount);//260711Cl 旧: (Solver.MtxExp_Eigen, ProcessorCount) — CBED 由来のコピペ。STEM は下流で eVal/eVec/α を用いるため MtxExp 経路が存在せず、Auto は EVD (Eigen_Eigen) へ解決するのが正
                 //260711Cl 変更 (作者仕様): 大 bLen & MKL ダウンロード済み環境では MKL EVD へ自動切替 (実測でクロスオーバー以遠 ~2-3x)。
                 //MKL 内側=1 は MathNetProviderManager がロード時に保証。MKL 経路は eVec 保持の旧構造で走る (メモリ増) 点は作者了承済
-                (solver, thread) = MklEnabled && bLen >= MklStemBlenThreshold ? (Solver.Eigen_MKL, ProcessorCount) : (Solver.Eigen_Eigen, ProcessorCount);
+                // (solver, thread) = MklEnabled && bLen >= MklStemBlenThreshold ? (Solver.Eigen_MKL, ProcessorCount) : (Solver.Eigen_Eigen, ProcessorCount); // 261203Cl 変更前
+                (solver, thread) = (Solver.Eigen_Eigen, ProcessorCount); // 261203Cl 変更: 固定核の親で選ぶ
             else
                 //(solver, thread) = (Solver.Eigen_MKL, MklEnabled ? Math.Max(1, ProcessorCount / 4) : ProcessorCount);//260712Cl 変更前: PC/4 は MKL 内側スレッド無制限時代の名残
                 (solver, thread) = (Solver.Eigen_MKL, ProcessorCount);//260712Cl 変更 (codex 助言): 内側=1 保証後は外側=PC が正 (native 無し環境限定の fallback)

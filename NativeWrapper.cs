@@ -326,27 +326,43 @@ public static partial class NativeWrapper
         if (!string.Equals(libraryName, NativeLibraryFileName, StringComparison.OrdinalIgnoreCase))
             return IntPtr.Zero;
 
-        foreach (var candidate in NativeLibraryCandidates)
+        // 261203Cl 変更: 固定核の作業プールを 1 プロセスに 1 個にする。別の AssemblyLoadContext の
+        // NativeWrapper も同じ CoreLib の手綱を使う。選んだ親はプロセスの終了まで解放しない。
+        const string parentKey = "Crystallography.NativeWrapper.CpuParent.v1";
+        lock (string.Intern(parentKey))
         {
-            var absolutePath = Path.Combine(AppContext.BaseDirectory, candidate);
-            if (NativeLibrary.TryLoad(absolutePath, out var handle))
+            if (AppContext.GetData(parentKey) is Tuple<string, IntPtr> selected)
             {
-                LoadedNativeLibrary = candidate; // 260611Cl 追加
-                LoadedNativeHandle = handle; // 261110Cl 追加: 新しい入口 (着衣つきの裾) の有無を TryGetExport で確かめるため
-                return handle;
+                if (!NativeLibraryCandidates.Contains(selected.Item1, StringComparer.OrdinalIgnoreCase))
+                    throw new DllNotFoundException($"CPU parent {selected.Item1} is already selected in this process.");
+                LoadedNativeLibrary = selected.Item1;
+                LoadedNativeHandle = selected.Item2;
+                return LoadedNativeHandle;
+            }
+            foreach (var candidate in NativeLibraryCandidates)
+            {
+                var absolutePath = Path.Combine(AppContext.BaseDirectory, candidate);
+                if (NativeLibrary.TryLoad(absolutePath, out var handle))
+                {
+                    LoadedNativeLibrary = candidate; // 260611Cl 追加
+                    LoadedNativeHandle = handle; // 261110Cl 追加: 新しい入口 (着衣つきの裾) の有無を TryGetExport で確かめるため
+                    AppContext.SetData(parentKey, Tuple.Create(candidate, handle));
+                    return handle;
+                }
+
+                if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out handle))
+                {
+                    LoadedNativeLibrary = candidate; // 260611Cl 追加
+                    LoadedNativeHandle = handle; // 261110Cl 追加
+                    AppContext.SetData(parentKey, Tuple.Create(candidate, handle));
+                    return handle;
+                }
             }
 
-            if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out handle))
-            {
-                LoadedNativeLibrary = candidate; // 260611Cl 追加
-                LoadedNativeHandle = handle; // 261110Cl 追加
-                return handle;
-            }
+            LastLoadError = $"Failed to resolve native library. BaseDir={AppContext.BaseDirectory}, Candidates={string.Join(",", NativeLibraryCandidates)}";
+            // return IntPtr.Zero; // 261203Cl 変更前: CLR の既定検索で未記録の親がロードされ得る
+            throw new DllNotFoundException(LastLoadError);
         }
-
-        LastLoadError = $"Failed to resolve native library. BaseDir={AppContext.BaseDirectory}, Candidates={string.Join(",", NativeLibraryCandidates)}";
-
-        return IntPtr.Zero;
     }
 
     //private static string[] GetNativeLibraryCandidates() // 260611Cl 変更前シグネチャ
@@ -354,19 +370,22 @@ public static partial class NativeWrapper
     /// (BetheBench の flavor 間スプレッド実測用)。CPU 非対応 flavor や不正値はロードせず Error を返す (silent ignore しない)</summary>
     private static (string[] Candidates, string? Error) GetNativeLibraryCandidates()
     {
+        // 261203Cl 追加: HASWELL 固定核の命令に合わせる。強制指定にも同じ条件を使う。
+        bool haswell = Avx2.IsSupported && Fma.IsSupported && Popcnt.IsSupported && Bmi1.X64.IsSupported && Bmi2.X64.IsSupported;
+        bool avx512Parent = haswell && Avx512F.IsSupported && Avx512F.VL.IsSupported && Avx512BW.IsSupported && Avx512DQ.IsSupported; // 261203Cl 追加: 親の命令を含む
         var flavor = Environment.GetEnvironmentVariable("CRYSTALLOGRAPHY_NATIVE_FLAVOR");
         if (!string.IsNullOrEmpty(flavor))
             return flavor.ToLowerInvariant() switch
             {
                 "generic" => ([NativeLibraryFileName], null),
-                "avx2" when Avx2.IsSupported => (["Crystallography.Native.avx2.dll"], null),
-                "avx512" when Avx512F.IsSupported => (["Crystallography.Native.avx512.dll"], null),
+                "avx2" when haswell => (["Crystallography.Native.avx2.dll"], null),
+                "avx512" when avx512Parent => (["Crystallography.Native.avx512.dll"], null),
                 _ => ([], $"CRYSTALLOGRAPHY_NATIVE_FLAVOR='{flavor}' is invalid or not supported by this CPU."),
             };
 
-        if (Avx512F.IsSupported)
+        if (avx512Parent)
             return (["Crystallography.Native.avx512.dll", "Crystallography.Native.avx2.dll", NativeLibraryFileName], null);
-        if (Avx2.IsSupported)
+        if (haswell)
             return (["Crystallography.Native.avx2.dll", NativeLibraryFileName], null);
         return ([NativeLibraryFileName], null);
     }
