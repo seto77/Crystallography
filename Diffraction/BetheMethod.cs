@@ -133,8 +133,9 @@ public partial class BetheMethod
     // /// 境界帯 (441-445, ~1.3x) は低メモリの native に残し、決定的に勝つ 509 以上を確実に拾う 500 を既定とする</summary>
     // public static readonly int MklStemBlenThreshold =
     //     int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_MKL_BLEN"), out var mklTh) ? mklTh : 500;
-    /// <summary>261203Cl 変更: どの計算も読まない定数 (上の MklEnabled と同じく、ローカルの研究用の道具が来歴の記録に書くので残す)</summary>
-    public static readonly int MklStemBlenThreshold = 500;
+    // 261203Cl 変更前 (旧 STEM の閾値を撤去):
+    // /// <summary>261203Cl 変更: どの計算も読まない定数 (上の MklEnabled と同じく、ローカルの研究用の道具が来歴の記録に書くので残す)</summary>
+    // public static readonly int MklStemBlenThreshold = 500;
 
     public static readonly int ProcessorCount = Environment.ProcessorCount;
 
@@ -506,8 +507,16 @@ public partial class BetheMethod
     public enum Solver { Eigen_MKL, Eigen_Eigen, MtxExp_MKL, MtxExp_Eigen, Auto }
     public Complex[] EigenValues { get; set; }
     public Complex[] EigenVectors { get; set; }
-    public Complex[] EigenVectorsInverse { get; set; }
-    /// <summary>261105Cl 追加: <see cref="EigenValues"/>/<see cref="EigenVectors"/>/<see cref="EigenVectorsInverse"/> を求めたときの <see cref="Beams"/> 配列 (参照で比べる)。
+    // public Complex[] EigenVectorsInverse { get; set; } // 261203Cl 変更前
+    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。計算はもう V⁻¹ 全体を作らず、境界解 α = V⁻¹e₀ だけを LU で解く。
+    /// そこで読んだときにだけ <see cref="EigenVectors"/> から V⁻¹ (column-major、N² 個) を MathNet で作って返す (読むたびに作り直す。N が大きいと時間がかかる)。
+    /// 固有解が無いときは null、反射の無い結果では空。代入は計算に効かないので set は無い。次の版で消す</summary>
+    [Obsolete("The calculation no longer forms the inverse of EigenVectors. This getter builds it from EigenVectors on each read and will be removed in the next version.")]
+    public Complex[] EigenVectorsInverse => EigenValues == null || EigenVectors == null ? null
+        : EigenValues.Length == 0 ? [] : ((DMat)new DMat(EigenValues.Length, EigenValues.Length, EigenVectors).Inverse()).Values;
+    /// <summary>261203Cl 追加: SAED・HRTEM の境界解 Vα=e₀。固有対と同じ方位・ビーム順で再利用する。</summary>
+    [NonSerialized] private Complex[] saedBoundaryAlpha;
+    /// <summary>261105Cl 追加: <see cref="EigenValues"/>/<see cref="EigenVectors"/>/<see cref="saedBoundaryAlpha"/> を求めたときの <see cref="Beams"/> 配列 (参照で比べる)。
     /// STEM・PED・CBED や外部のコードが Beams を別の配列 (同じ反射を別の順に並べたものなど) に置き換えたあとは、固有解を使い回さない。</summary>
     private Beam[] eigenBeams;
 
@@ -523,7 +532,7 @@ public partial class BetheMethod
         (double, double, double, double, double, double, double, double, double) Rotation,
         (double, double, double) Surface, ElasticIonModel IonModel, AbsorptionElasticModel AbsorptionModel,
         int CandidateMultiplier, BeamBoundaryTieMode BoundaryTieMode, BeamCandidateCutMode CandidateCut = BeamCandidateCutMode.Legacy,
-        string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (native-checked / native-legacy / managed)。検査していない解を検査つきの成功として使い回さない
+        string EigenPath = "", // 261118Cl 追加 (codex2 第 9 回): 固有解の出所 (261203Cl: native-checked / managed)。検査していない解を検査つきの成功として使い回さない
         ElasticFactorTable FactorTable = ElasticFactorTable.Kirkland, // 261128Cl 追加: 弾性の散乱因子の表も固有解の条件に入れる
         long StructureVersion = 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 計算の入口で控えた結晶の構造の版。通知の前に始めた計算が通知の後に完了して条件を書き戻しても、次の計算はその解を再利用しない
         AnisotropicAbsorptionModel AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB); // 261201Cl 追加 (B1): 異方性の原子の吸収の形も固有解の条件 (SAED・PED・HRTEM が Tensor を使う)
@@ -540,26 +549,28 @@ public partial class BetheMethod
     // private static string DiffractionEigenPath(int maxNumOfBloch) => // 261203Cl 変更前
     //     EigenEnabled && (maxNumOfBloch < 400 || !MathNetProviderManager.MklActive) ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
     private static string DiffractionEigenPath() =>
-        EigenEnabled ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed";
+        // EigenEnabled ? (NativeWrapper.NumericChecksAvailable ? "native-checked" : "native-legacy") : "managed"; // 261203Cl 変更前
+        EigenEnabled && NativeWrapper.NumericChecksAvailable ? "native-checked" : "managed"; // 261203Cl: 旧 DLL では未検査の固有解を使わない
 
     /// <summary>261118Cl 追加 (codex2 第 9 回): 平行ビーム・PED の数値の失敗 (結晶・手法・電圧・厚さ・方位の番号・段・状態を文に入れる)</summary>
     private NumericFailureException DiffractionFailed(string method, double voltage, double thickness, NumericFailure f, string what = "") =>
         new(f, $"{method} numeric failure ({Crystal?.Name?.Trim()}) at {voltage:g6} kV, thickness {thickness:g6} nm" + (f.Direction >= 0 ? $", direction #{f.Direction}" : "") + $": {what}{f}");
 
-    /// <summary>261118Cl 追加 (codex2 第 9 回): 検査つきの EVD と逆行列 (V⁻¹、α = V⁻¹e₀ の第一列)。失敗は NumericFailureException</summary>
-    private (Complex[] Values, Complex[] Vectors, Complex[] Inverse) CheckedEigenWithInverse(int dim, Complex[] potentialMatrix, string method, double voltage, double thickness, int direction)
-    {
-        var values = new Complex[dim]; var vectors = new Complex[dim * dim]; var inverse = new Complex[dim * dim];
-        var st = NativeWrapper.EigenSolverChecked(dim, potentialMatrix, values, vectors, DiffractionCheckFlagsForTest?.Invoke(direction) ?? NativeWrapper.NumericCheckFlags.None);
-        if (st != NativeWrapper.NativeSolveStatus.Ok)
-            throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, st is NativeWrapper.NativeSolveStatus.NonFiniteInput or NativeWrapper.NativeSolveStatus.Args ? NumericStage.Input : NumericStage.Evd, st));
-        st = NativeWrapper.InverseChecked(dim, vectors, inverse);
-        if (st != NativeWrapper.NativeSolveStatus.Ok)
-            throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, st));
-        return (values, vectors, inverse);
-    }
+    // 261203Cl 変更前: native の EVD と逆行列。下の DiffractionEigen と SolveDiffractionBoundary に分ける。
+    // /// <summary>261118Cl 追加 (codex2 第 9 回): 検査つきの EVD と逆行列 (V⁻¹、α = V⁻¹e₀ の第一列)。失敗は NumericFailureException</summary>
+    // private (Complex[] Values, Complex[] Vectors, Complex[] Inverse) CheckedEigenWithInverse(int dim, Complex[] potentialMatrix, string method, double voltage, double thickness, int direction)
+    // {
+    //     var values = new Complex[dim]; var vectors = new Complex[dim * dim]; var inverse = new Complex[dim * dim];
+    //     var st = NativeWrapper.EigenSolverChecked(dim, potentialMatrix, values, vectors, DiffractionCheckFlagsForTest?.Invoke(direction) ?? NativeWrapper.NumericCheckFlags.None);
+    //     if (st != NativeWrapper.NativeSolveStatus.Ok)
+    //         throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, st is NativeWrapper.NativeSolveStatus.NonFiniteInput or NativeWrapper.NativeSolveStatus.Args ? NumericStage.Input : NumericStage.Evd, st));
+    //     st = NativeWrapper.InverseChecked(dim, vectors, inverse);
+    //     if (st != NativeWrapper.NativeSolveStatus.Ok)
+    //         throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, st));
+    //     return (values, vectors, inverse);
+    // }
 
-    /// <summary>261118Cl 追加 (codex2 第 9 回): 旧い DLL・managed の固有解と振幅の有限性 (状態を返さない経路)。
+    /// <summary>261118Cl 追加 (codex2 第 9 回): 固有解・境界解と振幅・強度の有限性 (261203Cl: 検査 ABI のない親も managed で解く)。
     /// 261118Cl (codex2 第 10 回): 段を引数に (Evd → NonFiniteEigen、Boundary → NonFiniteSolve、ほか → NonFiniteOutput)。既定は従来の ValueCheck</summary>
     // private void RequireFiniteDiffraction(ReadOnlySpan<Complex> a, string method, double voltage, double thickness, int direction, string what) // 261118Cl 変更前
     // private void RequireFiniteDiffraction(ReadOnlySpan<Complex> a, string method, double voltage, double thickness, int direction, string what, NumericStage stage = NumericStage.ValueCheck) // 261118Cl 変更前 (第 11 回)
@@ -578,32 +589,35 @@ public partial class BetheMethod
         }
     }
 
-    /// <summary>261118Cl 追加 (codex2 第 10 回): 平行ビーム・PED の固有解と逆行列を、計算の初めに決めた経路 (<see cref="DiffractionEigenSettings.EigenPath"/>) だけで選ぶ
-    /// (可変の <see cref="EigenEnabled"/> を読み直さない)。旧い DLL・managed は EVD の直後と逆行列の後に有限性を確かめ、
-    /// MathNet の数値の例外 (収束しない・特異) は発生した段の <see cref="NumericFailureException"/> に換える</summary>
-    private (Complex[] Values, Complex[] Vectors, Complex[] Inverse) DiffractionEigen(string eigenPath, int dim, Complex[] potentialMatrix, string method, double voltage, double thickness, int direction)
+    /// <summary>261203Cl 変更: 入口で決めた経路で固有対と、入射波 e₀ に対応する境界解だけを求める。</summary>
+    // private (Complex[] Values, Complex[] Vectors, Complex[] Inverse) DiffractionEigen(string eigenPath, int dim, Complex[] potentialMatrix, string method, double voltage, double thickness, int direction) // 261203Cl 変更前
+    private (Complex[] Values, Complex[] Vectors, Complex[] Alpha) DiffractionEigen(string eigenPath, int dim, Complex[] potentialMatrix, string method, double voltage, double thickness, int direction)
     {
-        if (eigenPath == "native-checked")
-            return CheckedEigenWithInverse(dim, potentialMatrix, method, voltage, thickness, direction);
-        // 261201Cl 追加 (codex2 第 32 回): 検査つきの native でない経路 (N ≥ 400 の managed・旧い DLL) も、入力の有限性を先に確かめる (MathNet の Evd は NaN の行列で戻らず、画面が固まった)
-        RequireFiniteDiffraction(potentialMatrix.AsSpan(0, dim * dim), method, voltage, thickness, direction, "structure matrix element", NumericStage.Input);
-        Complex[] values, vectors, inverse;
-        if (eigenPath == "native-legacy")
+        bool useNative = eigenPath == "native-checked";
+        Complex[] values, vectors;
+        if (useNative)
         {
-            (values, vectors) = NativeWrapper.EigenSolver(dim, potentialMatrix);
-            RequireFiniteDiffraction(values.AsSpan(0, dim), method, voltage, thickness, direction, "eigenvalue", NumericStage.Evd);
-            RequireFiniteDiffraction(vectors.AsSpan(0, dim * dim), method, voltage, thickness, direction, "eigenvector element", NumericStage.Evd);
-            inverse = NativeWrapper.Inverse(dim, vectors);
+            values = new Complex[dim]; vectors = new Complex[dim * dim];
+            var status = NativeWrapper.EigenSolverChecked(dim, potentialMatrix, values, vectors, DiffractionCheckFlagsForTest?.Invoke(direction) ?? NativeWrapper.NumericCheckFlags.None);
+            if (status != NativeWrapper.NativeSolveStatus.Ok)
+                throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, status is NativeWrapper.NativeSolveStatus.NonFiniteInput or NativeWrapper.NativeSolveStatus.Args ? NumericStage.Input : NumericStage.Evd, status));
         }
+        // 261203Cl 変更前: 検査 ABI がない DLL の EVD と逆行列。
+        // if (eigenPath == "native-legacy")
+        // {
+        //     (values, vectors) = NativeWrapper.EigenSolver(dim, potentialMatrix);
+        //     RequireFiniteDiffraction(values.AsSpan(0, dim), method, voltage, thickness, direction, "eigenvalue", NumericStage.Evd);
+        //     RequireFiniteDiffraction(vectors.AsSpan(0, dim * dim), method, voltage, thickness, direction, "eigenvector element", NumericStage.Evd);
+        //     inverse = NativeWrapper.Inverse(dim, vectors);
+        // }
         else
         {
-            DMat vectorMatrix;
+            RequireFiniteDiffraction(potentialMatrix.AsSpan(0, dim * dim), method, voltage, thickness, direction, "structure matrix element", NumericStage.Input);
             try
             {
                 var evd = new DMat(dim, dim, potentialMatrix).Evd(Symmetricity.Asymmetric);
                 values = ((DVec)evd.EigenValues).Values;
-                vectorMatrix = (DMat)evd.EigenVectors;
-                vectors = vectorMatrix.Values;
+                vectors = ((DMat)evd.EigenVectors).Values;
             }
             catch (MathNet.Numerics.NonConvergenceException ex)
             {
@@ -611,7 +625,45 @@ public partial class BetheMethod
             }
             RequireFiniteDiffraction(values.AsSpan(0, dim), method, voltage, thickness, direction, "eigenvalue", NumericStage.Evd);
             RequireFiniteDiffraction(vectors.AsSpan(0, dim * dim), method, voltage, thickness, direction, "eigenvector element", NumericStage.Evd);
-            try { inverse = ((DMat)vectorMatrix.Inverse()).Values; }
+        }
+        return (values, vectors, SolveDiffractionBoundary(useNative, dim, vectors, method, voltage, thickness, direction));
+    }
+
+    /// <summary>261203Cl 追加: V を保存して Vα=e₀ を部分ピボット LU で解く。失敗には厚さと方位を付ける。</summary>
+    internal Complex[] SolveDiffractionBoundary(bool useNative, int dim, Complex[] vectors, string method, double voltage, double thickness, int direction)
+    {
+        var alpha = new Complex[dim];
+        double pivotRatio;
+        if (useNative)
+        {
+            var incident = new Complex[dim]; incident[0] = Complex.One;
+            var diag = new double[NativeWrapper.NumericDiagLength];
+            var status = NativeWrapper.PartialPivLuSolveChecked(dim, vectors, incident, alpha, diag: diag);
+            if (status != NativeWrapper.NativeSolveStatus.Ok)
+                throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, status));
+            pivotRatio = diag[0];
+        }
+        else
+        {
+            // try { inverse = ((DMat)vectorMatrix.Inverse()).Values; } // 261203Cl 変更前
+            try
+            {
+                var lu = (Complex[])vectors.Clone(); // provider の LUFactor は入力を上書きする。伝播用の V は保存する
+                var pivots = new int[dim];
+                var provider = MathNet.Numerics.Providers.LinearAlgebra.LinearAlgebraControl.Provider;
+                provider.LUFactor(lu, dim, pivots);
+                double smallest = double.PositiveInfinity, largest = 0;
+                for (int i = 0; i < dim; i++)
+                {
+                    double pivot = lu[i * dim + i].Magnitude;
+                    if (pivot == 0 || !double.IsFinite(pivot))
+                        throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, NativeWrapper.NativeSolveStatus.Singular));
+                    smallest = Math.Min(smallest, pivot); largest = Math.Max(largest, pivot);
+                }
+                pivotRatio = smallest / largest;
+                alpha[0] = Complex.One;
+                provider.LUSolveFactored(1, lu, dim, pivots, alpha);
+            }
             // catch (MathNet.Numerics.NativeInterfaceException ex) // 特異 (SingularUMatrixException) など // 261118Cl 変更前 (codex2 第 11 回: 全部を Singular と呼ぶのは広すぎる)
             catch (MathNet.Numerics.SingularUMatrixException ex) // 261118Cl 変更: 特異と分かる例外だけ Singular
             {
@@ -621,15 +673,25 @@ public partial class BetheMethod
             {
                 throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, NativeWrapper.NativeSolveStatus.Unknown), $"{ex.GetType().Name}: {ex.Message}; ");
             }
+            RequireFiniteDiffraction(alpha, method, voltage, thickness, direction, "boundary coefficient", NumericStage.Boundary);
         }
-        RequireFiniteDiffraction(inverse.AsSpan(0, dim * dim), method, voltage, thickness, direction, "inverse element", NumericStage.Boundary);
-        return (values, vectors, inverse);
+        // e₀ が極小ピボットの成分を励起しなくても、正規化した固有基底のピボット比の逆数が表せない場合は境界の失敗。
+        // 精度に基づく新たな打切り値は設けず、表現可能な小さいピボットは従来どおり使う。
+        if (!double.IsFinite(1.0 / pivotRatio))
+            throw DiffractionFailed(method, voltage, thickness, new NumericFailure(0, direction, NumericStage.Boundary, NativeWrapper.NativeSolveStatus.NonFiniteSolve));
+        return alpha;
     }
     private DiffractionEigenSettings eigenSettings, pedEigenSettings; // 261106Ch 追加
 
     public DVec[] EigenValuesPED { get; set; }
     public DMat[] EigenVectorsPED { get; set; }
-    public DMat[] EigenVectorsInversePED { get; set; }
+    // public DMat[] EigenVectorsInversePED { get; set; } // 261203Cl 変更前
+    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。読んだときにだけ <see cref="EigenVectorsPED"/> の各方位の逆行列を MathNet で作って返す
+    /// (読むたびに作り直す。反射の無い方位は null)。代入は計算に効かないので set は無い。次の版で消す</summary>
+    [Obsolete("The calculation no longer forms the inverses of EigenVectorsPED. This getter builds them on each read and will be removed in the next version.")]
+    public DMat[] EigenVectorsInversePED => EigenVectorsPED?.Select(v => v == null ? null : (DMat)v.Inverse()).ToArray();
+    /// <summary>261203Cl 追加: PED の方位ごとの境界解 Vα=e₀。反射のない方位には解がない。</summary>
+    [NonSerialized] private Complex[][] pedBoundaryAlpha;
 
     [NonSerialized]
     public Beam[][] BeamsPED;
@@ -3495,7 +3557,8 @@ public partial class BetheMethod
         //  PED が Beams を置き換えたときも同じ。固有解を作ったときの Beams 配列のままでなければ作り直す。
         // if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValues == null || Beams.Length != EigenValues.Length || EigenVectors == null || !rotation.Equals(BaseRotation)
         //     || !ReferenceEquals(Beams, eigenBeams)) // 261106Ch 変更前
-        if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValues == null || Beams.Length != EigenValues.Length || EigenVectors == null || !rotation.Equals(BaseRotation)
+        if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValues == null || Beams?.Length != EigenValues.Length || EigenVectors == null || !rotation.Equals(BaseRotation)
+            || saedBoundaryAlpha?.Length != EigenValues.Length // 261203Cl: 読み戻した計算物には一時キャッシュがない
             || !ReferenceEquals(Beams, eigenBeams) || settings != eigenSettings) // 261106Ch: 表面と模型も固有解の条件
         // 261118Cl 変更 (codex2 第 10 回): 新しいビームの組と固有解は一時の変数に作り、振幅まで有限と確かめてから Beams・固有解・条件をまとめて公開する
         //   (旧は EVD の前に公開の Beams を差し替えていたので、失敗すると Psi の無い新しい組が残り、反射の表などがそれを読んだ)。
@@ -3520,7 +3583,8 @@ public partial class BetheMethod
             // 261118Cl 変更 (codex2 第 11 回): 反射の無い正当な結果では、前の組の固有解も残さない (空の Beams と前の固有解の組を公開しない)。公開した Beams を返す
             if (newBeams == null || newBeams.Length == 0)
             {
-                (Beams, EigenValues, EigenVectors, EigenVectorsInverse, eigenBeams, Thickness) = ([], [], [], [], null, thickness);
+                // (Beams, EigenValues, EigenVectors, EigenVectorsInverse, eigenBeams, Thickness) = ([], [], [], [], null, thickness); // 261203Cl 変更前
+                (Beams, EigenValues, EigenVectors, saedBoundaryAlpha, eigenBeams, Thickness) = ([], [], [], [], null, thickness); // 261203Cl 変更
                 return Beams;
             }
             dim = newBeams.Length;
@@ -3530,12 +3594,15 @@ public partial class BetheMethod
             var tensor = settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor ? GetTensorAbsorption(voltage, settings.IonModel, settings.AbsorptionModel) : null;
             var potentialMatrix = getEigenMatrix(newBeams, tensor == null ? null : GetTensorPotentialMatrix(newBeams, tensor, rotation.Inverse() * vecK0)); // n = 内部の入射ベクトルを結晶のデカルトへ戻したもの
             AfterPotentialMatrixHookForTest?.Invoke("SAED"); // 261130Cl 追加 (試験専用、codex2 第 15 回)
-            var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, potentialMatrix, "SAED", voltage, thickness, -1);
-            var psiNew = DiffractionAmplitudes(newBeams, values, vectors, inverse, thickness);
+            // var (values, vectors, inverse) = DiffractionEigen(settings.EigenPath, dim, potentialMatrix, "SAED", voltage, thickness, -1); // 261203Cl 変更前
+            var (values, vectors, alpha) = DiffractionEigen(settings.EigenPath, dim, potentialMatrix, "SAED", voltage, thickness, -1); // 261203Cl 変更
+            // var psiNew = DiffractionAmplitudes(newBeams, values, vectors, inverse, thickness); // 261203Cl 変更前
+            var psiNew = DiffractionAmplitudes(newBeams, values, vectors, alpha, thickness); // 261203Cl 変更
             // RequireFiniteDiffraction(psiNew, "SAED", voltage, thickness, -1, "amplitude of beam"); // 261118Cl 変更前 (第 11 回)
             RequireFiniteDiffraction(psiNew, "SAED", voltage, thickness, -1, "amplitude of beam", checkIntensity: true); // 261118Cl 変更 (codex2 第 11 回): 強度の有限性も
             for (int i = 0; i < dim; i++) newBeams[i].Psi = psiNew[i]; // 261118Cl 変更 (codex2 第 11 回): 公開の前に Psi を入れる (旧は公開の後に書いた)
-            (Beams, EigenValues, EigenVectors, EigenVectorsInverse) = (newBeams, values, vectors, inverse);
+            // (Beams, EigenValues, EigenVectors, EigenVectorsInverse) = (newBeams, values, vectors, inverse); // 261203Cl 変更前
+            (Beams, EigenValues, EigenVectors, saedBoundaryAlpha) = (newBeams, values, vectors, alpha); // 261203Cl 変更
             eigenBeams = Beams; // 261105Cl 追加: この固有解がどの Beams 配列 (並び順) に対応するか
             eigenSettings = settings; // 261106Ch 追加: 固有値分解に成功してから条件を記録 (261118Cl: 振幅の検査の後)
             Thickness = thickness; // 261118Cl 追加 (codex2 第 11 回): 成功した結果の厚さ
@@ -3545,7 +3612,8 @@ public partial class BetheMethod
 
         dim = Beams.Length;
         // 261118Cl 変更 (codex2 第 10 回): 振幅の式は DiffractionAmplitudes へ (新しい組と同じ式)。旧の式は DiffractionAmplitudes の中のコメント
-        var psiValues = DiffractionAmplitudes(Beams, EigenValues, EigenVectors, EigenVectorsInverse, thickness);
+        // var psiValues = DiffractionAmplitudes(Beams, EigenValues, EigenVectors, EigenVectorsInverse, thickness); // 261203Cl 変更前
+        var psiValues = DiffractionAmplitudes(Beams, EigenValues, EigenVectors, saedBoundaryAlpha, thickness); // 261203Cl 変更
         // 261118Cl 追加 (codex2 第 9 回): 公開する前に振幅の有限性を確かめる (失敗なら Beams の Psi を書かない。固有解は検査済みなので次の厚さで使い回せる)
         // RequireFiniteDiffraction(psiValues, "SAED", voltage, thickness, -1, "amplitude of beam"); // 261118Cl 変更前 (第 11 回)
         RequireFiniteDiffraction(psiValues, "SAED", voltage, thickness, -1, "amplitude of beam", checkIntensity: true); // 261118Cl 変更 (codex2 第 11 回): 強度の有限性も
@@ -3560,12 +3628,14 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1 段 5 の測定で見つかった): 厚さ t の振幅 V·diag(exp(2πiγt))·V⁻¹e₀ (出射面の位相 P を掛ける前)。SAED と PED で共用。
     /// 行列とベクトルの積は逐次で足す。旧は MathNet の行列積で、200×200 でも並列に分けるので、スレッドプールの人数が増えると (22 → 32) 厚さだけの再計算が 0.19 → 0.7 ms に遅くなった (逐次は 0.06 ms、2026-12-01)。
     /// 入射波は e₀ なので alpha = V⁻¹e₀ は column-major の逆行列の第一列 (261106Ch)</summary>
-    private static Complex[] BlochAmplitudes(int dim, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness)
+    // private static Complex[] BlochAmplitudes(int dim, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness) // 261203Cl 変更前
+    private static Complex[] BlochAmplitudes(int dim, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, double thickness) // 261203Cl 変更
     {
         var psi = new Complex[dim];
         for (int n = 0; n < dim; n++)
         {
-            var a = Exp(TwoPiI * eigenValues[n] * thickness) * eigenVectorsInverse[n];
+            // var a = Exp(TwoPiI * eigenValues[n] * thickness) * eigenVectorsInverse[n]; // 261203Cl 変更前
+            var a = Exp(TwoPiI * eigenValues[n] * thickness) * alpha[n]; // 261203Cl 変更
             var column = eigenVectors.AsSpan(n * dim, dim);
             for (int g = 0; g < column.Length; g++)
                 psi[g] += column[g] * a;
@@ -3575,10 +3645,12 @@ public partial class BetheMethod
 
     /// <summary>261118Cl 追加 (codex2 第 10 回、GetDifractedBeamAmpriltudes から切り出し): 厚さ t の出射面の振幅 ψ = P(t)·V·diag(exp(2πiγt))·V⁻¹e₀ (検査は呼び出し側)。
     /// 出射面での境界条件を考慮した位相 exp(πiP_g t) を掛ける (20230827)</summary>
-    private static Complex[] DiffractionAmplitudes(Beam[] beams, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness)
+    // private static Complex[] DiffractionAmplitudes(Beam[] beams, Complex[] eigenValues, Complex[] eigenVectors, Complex[] eigenVectorsInverse, double thickness) // 261203Cl 変更前
+    private static Complex[] DiffractionAmplitudes(Beam[] beams, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, double thickness) // 261203Cl 変更
     {
         // 261201Cl 変更前 (261106Ch・261111Cl の形): gamma_alpha = exp(2πiγt)·α を DVec に作り、DiagonalMatrix p = exp(πiPt) と DMat(V) の積 p.Multiply(V.Multiply(gamma_alpha))
-        var psiValues = BlochAmplitudes(beams.Length, eigenValues, eigenVectors, eigenVectorsInverse, thickness);
+        // var psiValues = BlochAmplitudes(beams.Length, eigenValues, eigenVectors, eigenVectorsInverse, thickness); // 261203Cl 変更前
+        var psiValues = BlochAmplitudes(beams.Length, eigenValues, eigenVectors, alpha, thickness); // 261203Cl 変更
         for (int g = 0; g < beams.Length; g++)
             psiValues[g] *= Exp(PiI * beams[g].P * thickness);
         return psiValues;
@@ -3627,12 +3699,13 @@ public partial class BetheMethod
         // 261106Ch: PED(A) → 平行ビーム(B) → PED(B) では共有フィールドは B でも PED 固有解は A のまま。
         // 261118Cl 変更 (codex2 第 10 回): 方位ごとのビームの組と固有解は一時の配列に作り、最終の強度まで有限と確かめてから
         //   BeamsPED・EigenValuesPED などをまとめて公開する (旧は計算の前に公開の配列を差し替えていた)。反射の無い方位は EVD に渡さず空の組 (SAED と同じ扱い)
-        DVec[] valuesPED = EigenValuesPED; DMat[] vectorsPED = EigenVectorsPED, inversePED = EigenVectorsInversePED; Beam[][] beamsPED = BeamsPED; // 261118Cl 追加
+        // DVec[] valuesPED = EigenValuesPED; DMat[] vectorsPED = EigenVectorsPED, inversePED = EigenVectorsInversePED; Beam[][] beamsPED = BeamsPED; // 261203Cl 変更前
+        DVec[] valuesPED = EigenValuesPED; DMat[] vectorsPED = EigenVectorsPED; Complex[][] alphaPED = pedBoundaryAlpha; Beam[][] beamsPED = BeamsPED; // 261203Cl 変更
         bool rebuilt = false; // 261118Cl 追加: 固有解を作り直したか (作り直したら下で公開する)
         var union = pedUnion; // 261201Cl 追加: 全方位の反射の和集合 (固有解と同じ寿命)
         if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
             || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation)
-            || settings != pedEigenSettings)
+            || BeamsPED?.Length != step || pedBoundaryAlpha?.Length != step || settings != pedEigenSettings) // 261203Cl: 非直列化の α も再利用の条件
         {
             pedEigenSettings = null; // 261106Ch 追加: 途中で失敗した配列を有効な固有解として扱わない
             MaxNumOfBloch = maxNumOfBloch;
@@ -3645,7 +3718,8 @@ public partial class BetheMethod
             // EigenVectorsPED = new DMat[step];
             // EigenVectorsInversePED = new DMat[step];
             // BeamsPED = new Beam[step][];
-            (valuesPED, vectorsPED, inversePED, beamsPED) = (new DVec[step], new DMat[step], new DMat[step], new Beam[step][]);
+            // (valuesPED, vectorsPED, inversePED, beamsPED) = (new DVec[step], new DMat[step], new DMat[step], new Beam[step][]); // 261203Cl 変更前
+            (valuesPED, vectorsPED, alphaPED, beamsPED) = (new DVec[step], new DMat[step], new Complex[step][], new Beam[step][]); // 261203Cl 変更
             rebuilt = true;
             // 261201Cl 追加 (B1、作者の決定 12-01): Tensor のとき、各方位の行列の吸収を、その方位の内部の入射の向きの値に替える (半角 0 の特例は無い)
             var tensor = settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor ? GetTensorAbsorption(voltage, settings.IonModel, settings.AbsorptionModel) : null;
@@ -3669,8 +3743,10 @@ public partial class BetheMethod
                 // var potentialK = getEigenMatrix(beamsK); // 261130Cl 変更: 試験の口を挟むために分けた // 261201Cl 変更前
                 var potentialK = getEigenMatrix(beamsK, tensor == null ? null : GetTensorPotentialMatrix(beamsK, tensor, toCrystal * vecK0)); // 261201Cl 変更 (B1)
                 if (k == 0) AfterPotentialMatrixHookForTest?.Invoke("PED"); // 261130Cl 追加 (試験専用、codex2 第 15 回)
-                var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k);
-                (valuesPED[k], vectorsPED[k], inversePED[k]) = (new DVec(val), new DMat(dim, dim, vec), new DMat(dim, dim, inv));
+                // var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k); // 261203Cl 変更前
+                var (val, vec, alpha) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k); // 261203Cl 変更
+                // (valuesPED[k], vectorsPED[k], inversePED[k]) = (new DVec(val), new DMat(dim, dim, vec), new DMat(dim, dim, inv)); // 261203Cl 変更前
+                (valuesPED[k], vectorsPED[k], alphaPED[k]) = (new DVec(val), new DMat(dim, dim, vec), alpha); // 261203Cl 変更
             });
             }
             catch (AggregateException ae) when (ae.Flatten().InnerExceptions.All(x => x is NumericFailureException))
@@ -3708,7 +3784,8 @@ public partial class BetheMethod
             if (valuesPED[k] is not null)
             {
                 // 261201Cl 変更前 (261106Ch・261118Cl の形): gamma_alpha = exp(2πiγt)·α (α = 逆行列の第一列) を DVec に作り、vectorsPED[k].Multiply(gamma_alpha)
-                var psiK = BlochAmplitudes(valuesPED[k].Count, valuesPED[k].Values, vectorsPED[k].Values, inversePED[k].Values, thickness); // 261201Cl 変更: SAED と共用の逐次の積
+                // var psiK = BlochAmplitudes(valuesPED[k].Count, valuesPED[k].Values, vectorsPED[k].Values, inversePED[k].Values, thickness); // 261203Cl 変更前
+                var psiK = BlochAmplitudes(valuesPED[k].Count, valuesPED[k].Values, vectorsPED[k].Values, alphaPED[k], thickness); // 261203Cl 変更
                 // RequireFiniteDiffraction(psiK, "PED", voltage, thickness, k, "amplitude of beam"); // 261118Cl 変更前 (第 11 回)
                 RequireFiniteDiffraction(psiK, "PED", voltage, thickness, k, "amplitude of beam", checkIntensity: true); // 261118Cl 変更 (codex2 第 11 回): 強度の有限性も
                 psiPED[k] = psiK;
@@ -3778,7 +3855,8 @@ public partial class BetheMethod
                     beamsPED[k][i].Psi = psiK[i];
         if (rebuilt)
         {
-            (EigenValuesPED, EigenVectorsPED, EigenVectorsInversePED, BeamsPED) = (valuesPED, vectorsPED, inversePED, beamsPED);
+            // (EigenValuesPED, EigenVectorsPED, EigenVectorsInversePED, BeamsPED) = (valuesPED, vectorsPED, inversePED, beamsPED); // 261203Cl 変更前
+            (EigenValuesPED, EigenVectorsPED, pedBoundaryAlpha, BeamsPED) = (valuesPED, vectorsPED, alphaPED, beamsPED); // 261203Cl 変更
             pedUnion = union; // 261201Cl 追加
             pedEigenSettings = settings; // 261106Ch: 全方位の固有値分解に成功してから条件を記録 (261118Cl: 最終の値の検査の後)
         }

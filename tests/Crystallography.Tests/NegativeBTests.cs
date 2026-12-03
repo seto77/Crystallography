@@ -89,11 +89,11 @@ public class NegativeBTests
         Same(c => DynamicalRuns.Stem(new BetheMethod(c), Rot), "STEM"); Same(c => DynamicalRuns.Ebsd(new BetheMethod(c)), "EBSD");
     }
 
-    /// <summary>非有限の行列は、検査つきの native でない経路 (managed・旧 native) でも、固有値分解の前に Input / NonFiniteInput の失敗になる (旧の managed は戻らなかった)。次の正常な計算は通る</summary>
+    /// <summary>非有限の行列は、261203Cl: 検査 ABI が使えない場合も含め、managed 経路で、固有値分解の前に Input / NonFiniteInput の失敗になる (旧の managed は戻らなかった)。次の正常な計算は通る</summary>
     [Theory]
     [InlineData("managed", double.NaN)]
     [InlineData("managed", double.PositiveInfinity)]
-    [InlineData("native-legacy", double.NaN)]
+    // [InlineData("native-legacy", double.NaN)] // 261203Cl 変更前: 検査 ABI のない親も managed へ
     public void NonFiniteMatrix_FailsBeforeTheEigenSolver(string path, double bad)
     {
         var m = typeof(BetheMethod).GetMethod("DiffractionEigen", BindingFlags.Instance | BindingFlags.NonPublic); var b = new BetheMethod(Make(Iso(0.008)));
