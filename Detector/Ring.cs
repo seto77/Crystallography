@@ -260,6 +260,174 @@ public static class Ring
     public static double ChiToAzimuth(double chi)
         => ChiOrigin(ChiDirection) + (ChiRotation == Rotation.Clockwise ? chi : -chi);
 
+    #region 261204Cl 追加: 扇形の積分領域を、画素の面積の割合で扱うための部品
+    // 以前は画素の中心が扇形に入るかどうかだけで決めていたので、弧の幅が画素 1 個に届かない細い扇形では画素が 1 つも入らず、プロファイルが全部 0 になった。
+    // 今は、扇形に少しでも重なる画素を領域に入れ (SetInsideArea)、積分の側で画素を扇形の境界で切って、扇形に入る部分だけを配る
+
+    /// <summary>261204Cl 追加: 扇形の積分領域。Start は生の方位角 (右 (+x) から時計回り、rad, 0 ≤ Start &lt; 2π)、Width は幅 (rad, 0 ≤ Width &lt; 2π)。
+    /// Active が false なら扇形では切らない (矩形の領域、または 360° 以上の扇形)</summary>
+    public readonly record struct SectorRegion(bool Active, double Start, double Width);
+
+    /// <summary>261204Cl 追加: IntegralProperty の扇形 (χ の開始角度・終了角度) を、ChiDirection と ChiRotation に従って生の方位角の区間に直す。
+    /// 終了 &lt; 開始のときは 360° を足す (以前の SetInsideArea と同じ)。開始 = 終了は幅 0 (領域は空)</summary>
+    public static SectorRegion GetSectorRegion(IntegralProperty ip)
+    {
+        if (ip == null || ip.IsRectangle) return default;
+        double width = ip.SectorEndAngle - ip.SectorStartAngle;
+        if (width >= 2 * Math.PI - 1e-9) return default; // 全周 (SetInsideArea と同じ判定)
+        if (width < 0)
+            width -= Math.Floor(width / (2 * Math.PI)) * 2 * Math.PI;
+        // 終了 = 開始 − 360° の整数倍は、丸めで 2π の近くか 0 のすぐ上 (例: 360.02° → 0.02° で 8.9e-16) になるので、どちらも幅 0 にそろえる。
+        // 画面の角度は 0.01° (1.7e-4 rad) 刻みなので、1e-9 以下の幅は意図されたものではない
+        if (width <= 1e-9 || width >= 2 * Math.PI - 1e-9) width = 0;
+        // 時計回りは [開始, 開始 + 幅]、反時計回りは生の方位角では [基準 − (開始 + 幅), 基準 − 開始]
+        var start = ChiToAzimuth(ChiRotation == Rotation.Clockwise ? ip.SectorStartAngle : ip.SectorStartAngle + width);
+        start -= Math.Floor(start / (2 * Math.PI)) * 2 * Math.PI;
+        if (start >= 2 * Math.PI) start = 0; // ごく小さい負の値は、丸めで 2π ちょうどになる
+        return new SectorRegion(true, start, width);
+    }
+
+    /// <summary>261204Cl 追加: 方位角 azimuth (rad) のまわり ±window (0 &lt; window ≤ π) で扇形に入る区間を、azimuth からのずれ (rad) で小さい順に最大 2 個 result に書く。
+    /// 区間の端が窓の外にあるときは ±∞ とする。戻り値は区間の数 (0 なら窓の中に扇形は無い)</summary>
+    internal static int SectorIntervals(in SectorRegion sector, double azimuth, double window, Span<(double Lo, double Hi)> result)
+    {
+        double d = sector.Start - azimuth;
+        d -= Math.Round(d / (2 * Math.PI)) * 2 * Math.PI; // −π ≤ d ≤ π
+        int n = 0;
+        for (int k = -1; k <= 1 && n < 2; k++) // 幅は 2π 未満、窓の幅は 2π 以下なので、重なるのは k = −1, 0 の高々 2 個
+        {
+            double lo = d + 2 * Math.PI * k, hi = lo + sector.Width;
+            if (hi <= -window || lo >= window) continue;
+            result[n++] = (lo <= -window ? double.NegativeInfinity : lo, hi >= window ? double.PositiveInfinity : hi);
+        }
+        return n;
+    }
+
+    /// <summary>261204Cl 追加: 方位角が azimuth で、方位の半幅が window 以下の画素が、扇形の外 (0)・中 (1)・境界にかかりうる (−1) のどれかを返す
+    /// (window は上限なので、−1 でも実際には境界にかからないことがある)</summary>
+    internal static int ClassifyBySector(in SectorRegion sector, double azimuth, double window)
+    {
+        if (!sector.Active) return 1;
+        if (!(sector.Width > 0)) return 0;
+        Span<(double Lo, double Hi)> intervals = stackalloc (double Lo, double Hi)[2];
+        int n = SectorIntervals(sector, azimuth, Math.Min(window, Math.PI), intervals);
+        if (n == 0) return 0;
+        if (n == 1 && double.IsNegativeInfinity(intervals[0].Lo) && double.IsPositiveInfinity(intervals[0].Hi)) return 1;
+        return -1;
+    }
+
+    /// <summary>261204Cl 追加: 凸多角形 src を半平面 a x + b y ≥ c で切り、残りの頂点を dst に書いて、その数を返す (Sutherland–Hodgman)。src と dst は重ねない</summary>
+    internal static int ClipPolygonByHalfPlane(ReadOnlySpan<(double X, double Y)> src, double a, double b, double c, Span<(double X, double Y)> dst)
+    {
+        int n = 0;
+        for (int m = 0; m < src.Length; m++)
+        {
+            var p1 = src[m];
+            var p2 = src[m == src.Length - 1 ? 0 : m + 1];
+            double f1 = a * p1.X + b * p1.Y - c, f2 = a * p2.X + b * p2.Y - c;
+            if (f1 >= 0)
+                dst[n++] = p1;
+            if ((f1 >= 0) != (f2 >= 0))
+            {
+                double t = f1 / (f1 - f2);
+                dst[n++] = (p1.X + t * (p2.X - p1.X), p1.Y + t * (p2.Y - p1.Y));
+            }
+        }
+        return n;
+    }
+
+    /// <summary>261204Cl 追加: 扇形を、原点から伸びる 2 本の半直線に挟まれた幅 π 以下の部分 (高々 2 個) に分け、凸多角形 src をそれぞれで切る。
+    /// 部分 k の頂点を dst[k] に書き、その数を count[k] に入れる。戻り値は部分の数。平面の方位角は atan2(Y, X)</summary>
+    static int clipPolygonBySector(in SectorRegion sector, ReadOnlySpan<(double X, double Y)> src, Span<(double X, double Y)> dst0, Span<(double X, double Y)> dst1, Span<int> count)
+    {
+        Span<(double X, double Y)> temp = stackalloc (double X, double Y)[src.Length + 2];
+        int pieces = sector.Width > Math.PI ? 2 : 1; // 幅が π を超える扇形は、2 つの半平面の共通部分で表せないので 2 つに分ける
+        double w = sector.Width / pieces;
+        for (int k = 0; k < pieces; k++)
+        {
+            double a0 = sector.Start + k * w, a1 = a0 + w;
+            var (s0, c0) = Math.SinCos(a0);
+            var (s1, c1) = Math.SinCos(a1);
+            int n = ClipPolygonByHalfPlane(src, -s0, c0, 0, temp); // 半直線 a0 から方位角の増える側 (外積 ≥ 0)
+            count[k] = ClipPolygonByHalfPlane(temp[..n], s1, -c1, 0, k == 0 ? dst0 : dst1); // 半直線 a1 から方位角の減る側
+        }
+        return pieces;
+    }
+
+    /// <summary>261204Cl 追加: 方位角が atan2(Y, X) の平面にある凸多角形 quad (画素) のうち、扇形に入る面積の割合 (0〜1)。
+    /// 扇形の境界から十分に離れた画素は、境界で切らずに 0 か 1 を返す</summary>
+    internal static double SectorAreaFraction(in SectorRegion sector, ReadOnlySpan<(double X, double Y)> quad)
+    {
+        if (!sector.Active) return 1;
+        if (!(sector.Width > 0) || quad.Length < 3) return 0;
+        double ox = 0, oy = 0;
+        foreach (var p in quad) { ox += p.X; oy += p.Y; }
+        (ox, oy) = (ox / quad.Length, oy / quad.Length);
+        double q = Math.Sqrt(ox * ox + oy * oy), rMax = 0;
+        foreach (var p in quad) rMax = Math.Max(rMax, Math.Sqrt((p.X - ox) * (p.X - ox) + (p.Y - oy) * (p.Y - oy)));
+        if (!double.IsFinite(q) || !double.IsFinite(rMax)) return 0;
+        if (q > 2 * rMax) // 方位の半幅は asin(rMax / q) ≤ 2 rMax / q
+        {
+            int c = ClassifyBySector(sector, Math.Atan2(oy, ox), 2 * rMax / q);
+            if (c >= 0) return c;
+        }
+        double total = getArea(quad.Length, quad, ox); // 桁落ちを抑えるため、重心からの相対座標で求める
+        if (!(total > 0)) return 0;
+        Span<(double X, double Y)> piece0 = stackalloc (double X, double Y)[quad.Length + 4], piece1 = stackalloc (double X, double Y)[quad.Length + 4];
+        Span<int> count = stackalloc int[2];
+        int pieces = clipPolygonBySector(sector, quad, piece0, piece1, count);
+        double inside = getArea(count[0], piece0, ox) + (pieces > 1 ? getArea(count[1], piece1, ox) : 0);
+        return Math.Clamp(inside / total, 0, 1);
+    }
+
+    /// <summary>261204Cl 追加: SetInsideArea が積分領域 (IsOutsideOfIntegralRegion) を作ったときの扇形。積分の核 (GetProfileThreadWithTiltCorrectionNew・
+    /// GetProfileThreadWithTiltCorrection・GetRadialProfile) は、渡された IntegralProperty の扇形の欄ではなく、これで画素を切る (kernelSector)。
+    /// 領域を作った扇形と核が切る扇形を、必ずそろえるため (Find Parameter は、扇形の欄が既定値のままの自分の IntegralProperty で積分する)。
+    /// 矩形・全周の領域と、SetInsideArea を呼ぶ前は Active = false (切らない)。領域の配列を SetInsideArea を通さずに書き換えたときは、default に戻すこと</summary>
+    public static SectorRegion RegionSector;
+
+    /// <summary>261204Cl 追加: SetInsideArea が領域を作ったときの検出器の幾何 (static の IP の写し。領域の画素は、この幾何で求めた四隅で決まる)。
+    /// null は不明 (RegionSector だけを直接設定したとき) で、核は RegionSector をそのまま使う</summary>
+    public static IntegralProperty RegionGeometry;
+
+    /// <summary>261204Cl 追加: 積分の核が画素を切る扇形。核の幾何 (static の IP) が、領域を作ったときの幾何 (RegionGeometry) と、画素の方位角を決める欄
+    /// (中心・画素の大きさ・ξ・τ・φ・球面補正・検出器の形、円筒ならその半径) で一致するときは RegionSector を返す。違うときは default を返して切らず、
+    /// 核は領域の画素をそのまま使う (この修正の前と同じ)。幾何が違うと、画素の方位角が領域を作ったときとずれ、領域と食い違う割合になるため。
+    /// Find Parameter の Find Tilt は、本体の幾何で作った扇形の領域を、精密化の途中の傾き・画素の幾何で積分する (τ が 20° 違うと方位角は最大 1.8° ずれ、
+    /// その幾何で切ると 1° の扇形は空になりうる)。カメラ長と波長は、画素の方位角に効かないので比べない</summary>
+    static SectorRegion kernelSector()
+    {
+        var g = RegionGeometry;
+        if (!RegionSector.Active || g == null || IP == null) return RegionSector;
+        bool same = g.CenterX == IP.CenterX && g.CenterY == IP.CenterY && g.PixSizeX == IP.PixSizeX && g.PixSizeY == IP.PixSizeY && g.ksi == IP.ksi
+            && g.tau == IP.tau && g.phi == IP.phi && g.SpericalRadiusInverse == IP.SpericalRadiusInverse && g.Camera == IP.Camera
+            && (IP.Camera != IntegralProperty.CameraEnum.Gandolfi || g.GandolfiRadius == IP.GandolfiRadius);
+        return same ? RegionSector : default;
+    }
+
+    /// <summary>261204Cl 追加: 画素 (i, j) のうち扇形に入る面積の割合 (0〜1)。SetInsideArea の領域と同じく、ConvertCoordinateFromDetectorToRealSpace の四隅を結ぶ
+    /// 四角形で求める (球面補正・傾き・円筒も、領域と同じ形で効く)。事前に SetTiltParameter が必要。
+    /// h は画素の中心から四隅までの距離の上限、(sinA, cosA)・(sinB, cosB) は扇形の両端 (Start と Start + Width) の方位の sin・cos。
+    /// どちらの境界の半直線からも中心が h より遠い画素は、四隅を求めずに中心の側で 0 か 1 を返す (光軸を含む画素は、必ず四隅で調べる側に入る)</summary>
+    static double pixelSectorFraction(in SectorRegion sector, int i, int j, double h, double sinA, double cosA, double sinB, double cosB, Span<(double X, double Y)> quad)
+    {
+        if (!sector.Active) return 1;
+        if (!(sector.Width > 0)) return 0;
+        var (X, Y, _) = ConvertCoordinateFromDetectorToRealSpace(i, j);
+        // 半直線の向きとの外積 (正なら方位角の大きい側) と内積。|外積| ≤ h かつ 内積 ≥ −h でなければ、中心から h 以内の画素はその半直線に触れない
+        double crossA = cosA * Y - sinA * X, crossB = cosB * Y - sinB * X;
+        bool nearA = Math.Abs(crossA) <= h && cosA * X + sinA * Y >= -h, nearB = Math.Abs(crossB) <= h && cosB * X + sinB * Y >= -h;
+        if (!nearA && !nearB) // 幅 π 以下の扇形は 2 つの半平面の共通部分、π を超える扇形は和集合 (座標が NaN の画素は 0)
+            return (sector.Width <= Math.PI ? crossA >= 0 && crossB <= 0 : crossA >= 0 || crossB <= 0) ? 1 : 0;
+        for (int k = 0; k < 4; k++) // 四隅 (i ∓ 0.5, j ∓ 0.5) を、左上・右上・右下・左下の順に
+        {
+            var (x, y, _) = ConvertCoordinateFromDetectorToRealSpace(i + (k is 1 or 2 ? 0.5 : -0.5), j + (k >= 2 ? 0.5 : -0.5));
+            quad[k] = (x, y);
+        }
+        return SectorAreaFraction(sector, quad[..4]);
+    }
+    #endregion
+
     public static int xMax, xMin;
     public static int[] yThreadMin;
     public static int[] yThreadMax;
@@ -474,8 +642,13 @@ public static class Ring
         for (i = 0; i < rMax; i++)
             if (ContributedPixels[i] < 2.0)
             {
-                OverLimit[i] = 0;
-                UnderLimit[i] = 0;
+                //OverLimit[i] = 0; // 261204Cl 変更前 (2 行。画素が 2 個未満の輪では、強度が正の画素をすべてスポットにしていた)
+                //UnderLimit[i] = 0;
+                // 261204Cl 変更: 画素が 2 個未満の輪は標準偏差が求まらないので、スポットを探さない。扇形の領域は少しでも重なる画素を含むようになり、
+                //   細い扇形では輪ごとに画素が 1 個のことが多い。以前の扱いでは、その画素がすべてスポットになり (周りもマスク)、プロファイルがまた全部 0 になった。
+                //   画素が 2〜10 個ほどの輪でも、平均 + DeviationFactor σ を超える画素は数学的にほとんど出ないので、これで振る舞いがそろう
+                OverLimit[i] = double.PositiveInfinity;
+                UnderLimit[i] = double.NegativeInfinity;
             }
             else
             {
@@ -835,6 +1008,8 @@ public static class Ring
         var thread = Environment.ProcessorCount;
         if (calcRegion)
         {
+            RegionSector = GetSectorRegion(IP); // 261204Cl 追加: 領域を作る扇形を覚え、積分の核はこれで画素を切る (矩形・全周なら切らない)
+            RegionGeometry = Ring.IP?.Clone(); // 261204Cl 追加: 扇形の画素は、static の IP の幾何で決める (下の SetTiltParameter と ConvertCoordinateFromDetectorToRealSpace)
             //IsOutsideOfIntegralRegion.Clear();
             if (IP.IsRectangle && IP.IsFull)
                 IsOutsideOfIntegralRegion=new bool[IP.SrcWidth * IP.SrcHeight];
@@ -988,51 +1163,74 @@ public static class Ring
                 #region Sectorモードのとき
 
                 {
-                    //カイ角を考慮して、StartAngle, EndAngleを設定
-                    double startAngle = ChiRotation == Rotation.Clockwise ? IP.SectorStartAngle : -IP.SectorEndAngle;
-                    double endAngle = ChiRotation == Rotation.Clockwise ? IP.SectorEndAngle : -IP.SectorStartAngle;
-                    if (ChiDirection == Direction.Bottom)
-                    {
-                        startAngle += Math.PI / 2;
-                        endAngle += Math.PI / 2;
-                    }
-                    else if (ChiDirection == Direction.Left)
-                    {
-                        startAngle += Math.PI;
-                        endAngle += Math.PI;
-                    }
-                    else if (ChiDirection == Direction.Top)
-                    {
-                        startAngle += Math.PI * 3d / 2d;
-                        endAngle += Math.PI * 3d / 2d;
-                    }
+                    #region 261204Cl 変更前 (画素の中心が扇形に入るかどうかだけで決めていた。弧の幅が画素 1 個に届かない細い扇形では、画素が 1 つも入らずプロファイルが全部 0 になった)
+                    ////カイ角を考慮して、StartAngle, EndAngleを設定
+                    //double startAngle = ChiRotation == Rotation.Clockwise ? IP.SectorStartAngle : -IP.SectorEndAngle;
+                    //double endAngle = ChiRotation == Rotation.Clockwise ? IP.SectorEndAngle : -IP.SectorStartAngle;
+                    //if (ChiDirection == Direction.Bottom)
+                    //{
+                    //    startAngle += Math.PI / 2;
+                    //    endAngle += Math.PI / 2;
+                    //}
+                    //else if (ChiDirection == Direction.Left)
+                    //{
+                    //    startAngle += Math.PI;
+                    //    endAngle += Math.PI;
+                    //}
+                    //else if (ChiDirection == Direction.Top)
+                    //{
+                    //    startAngle += Math.PI * 3d / 2d;
+                    //    endAngle += Math.PI * 3d / 2d;
+                    //}
 
-                    //startAngle, endAngleを -piからpiの範囲に変換する
-                    while (startAngle > Math.PI) startAngle -= 2 * Math.PI;
-                    while (startAngle < -Math.PI) startAngle += 2 * Math.PI;
-                    while (endAngle > Math.PI) endAngle -= 2 * Math.PI;
-                    while (endAngle < -Math.PI || endAngle < startAngle) endAngle += 2 * Math.PI;
+                    ////startAngle, endAngleを -piからpiの範囲に変換する
+                    //while (startAngle > Math.PI) startAngle -= 2 * Math.PI;
+                    //while (startAngle < -Math.PI) startAngle += 2 * Math.PI;
+                    //while (endAngle > Math.PI) endAngle -= 2 * Math.PI;
+                    //while (endAngle < -Math.PI || endAngle < startAngle) endAngle += 2 * Math.PI;
 
-                    //ピクセル座標x,yを 球面座標に変換するFuncを定義
-                    var (sinStartAngle, cosStartAngle) = Math.SinCos(startAngle);
-                    var (sinEndAngle, cosEndAngle) = Math.SinCos(endAngle);
-                    double X1 = cosStartAngle, Y1 = sinStartAngle;
-                    double X2 = cosEndAngle, Y2 = sinEndAngle;
-                    //260712Cl 条件式の両腕に紛れ込んでいた冗長な自己代入 (func = ...) を削除 (意味は同一)
-                    Func<double, double, bool> func = endAngle - startAngle < Math.PI ?
-                        (x, y) => x * Y1 - y * X1 < 0 && x * Y2 - y * X2 > 0 :
-                        (x, y) => x * Y1 - y * X1 < 0 || x * Y2 - y * X2 > 0;
+                    ////ピクセル座標x,yを 球面座標に変換するFuncを定義
+                    //var (sinStartAngle, cosStartAngle) = Math.SinCos(startAngle);
+                    //var (sinEndAngle, cosEndAngle) = Math.SinCos(endAngle);
+                    //double X1 = cosStartAngle, Y1 = sinStartAngle;
+                    //double X2 = cosEndAngle, Y2 = sinEndAngle;
+                    ////260712Cl 条件式の両腕に紛れ込んでいた冗長な自己代入 (func = ...) を削除 (意味は同一)
+                    //Func<double, double, bool> func = endAngle - startAngle < Math.PI ?
+                    //    (x, y) => x * Y1 - y * X1 < 0 && x * Y2 - y * X2 > 0 :
+                    //    (x, y) => x * Y1 - y * X1 < 0 || x * Y2 - y * X2 > 0;
 
+                    //SetTiltParameter();
+                    //Parallel.For(0, Height, j =>
+                    //{
+                    //    for (int i = 0; i < Width; i++)
+                    //    {
+                    //        var (X, Y, Z) = ConvertCoordinateFromDetectorToRealSpace(i, j);
+                    //        if (func(X, Y))
+                    //            IsOutsideOfIntegralRegion[i + j * Width] = false;
+                    //    }
+                    //});
+                    #endregion
+                    // 261204Cl 変更: 画素 (四隅を結ぶ四角形) が扇形に少しでも重なれば領域に入れる。扇形に入る割合は、積分の側で画素を扇形の境界で切って数える
+                    //   (GetProfileThreadWithTiltCorrectionNew・GetProfileThreadWithTiltCorrection・GetRadialProfile)。画面の表示 (Filter4) も、この画素を領域の中として描く
+                    var sector = RegionSector; // = GetSectorRegion(IP)
                     SetTiltParameter();
-                    Parallel.For(0, Height, j =>
+                    if (!sector.Active)
+                        Array.Clear(IsOutsideOfIntegralRegion); // 全周 (上で済んでいるはずだが念のため)
+                    else if (sector.Width > 0) // 幅 0 (開始 = 終了) は領域が空のまま
                     {
-                        for (int i = 0; i < Width; i++)
+                        // 画素の中心から四隅までの距離の上限 (mm)。境界の半直線から中心がこれより遠い画素は、中心だけで決まる (pixelSectorFraction)。
+                        // 四隅を求める幾何 (static の IP。引数の IP と同じものが渡される) の画素で求める
+                        double h = 0.5 * Math.Sqrt(Math.Pow(Ring.IP.PixSizeX + Ring.IP.PixSizeY * Math.Abs(TanKsi), 2) + Ring.IP.PixSizeY * Ring.IP.PixSizeY);
+                        var (sinA, cosA) = Math.SinCos(sector.Start);
+                        var (sinB, cosB) = Math.SinCos(sector.Start + sector.Width);
+                        Parallel.For(0, Height, j =>
                         {
-                            var (X, Y, Z) = ConvertCoordinateFromDetectorToRealSpace(i, j);
-                            if (func(X, Y))
-                                IsOutsideOfIntegralRegion[i + j * Width] = false;
-                        }
-                    });
+                            Span<(double X, double Y)> quad = stackalloc (double X, double Y)[4];
+                            for (int i = 0; i < Width; i++)
+                                if (pixelSectorFraction(sector, i, j, h, sinA, cosA, sinB, cosB, quad) > 0)
+                                    IsOutsideOfIntegralRegion[i + j * Width] = false;
+                        });
+                    }
                 }
 
                 #endregion Sectorモードのとき
@@ -1269,7 +1467,9 @@ public static class Ring
     /// 261130Cl 追加: 円筒の 1 画素を 64×64 に分け、1 点ずつ 2θ と χ のビンに配る。接平面で切る方法が使えない画素のため
     /// (光軸を含む・光軸に近い画素と、画素の中で 2θ が極大・極小になる折り返しの画素)。分母は検出器の面積
     /// </summary>
-    private static void distributeGandolfiPixel(int i, int j, double intensity, double[][] profile, double[][] pixels, double chiOrigin, bool clipLower)
+    /// <param name="sector">261204Cl 追加: 扇形の積分領域。Active なら、扇形に入る点だけを配る</param>
+    //private static void distributeGandolfiPixel(int i, int j, double intensity, double[][] profile, double[][] pixels, double chiOrigin, bool clipLower) // 261204Cl 変更前
+    private static void distributeGandolfiPixel(int i, int j, double intensity, double[][] profile, double[][] pixels, double chiOrigin, bool clipLower, SectorRegion sector = default)
     {
         const int n = 64;
         int division = profile.Length;
@@ -1278,6 +1478,12 @@ public static class Ring
             for (int a = 0; a < n; a++)
             {
                 var (x, y, z) = convertGandolfi(i - 0.5 + (a + 0.5) / n, j - 0.5 + (b + 0.5) / n);
+                if (sector.Active) // 261204Cl 追加
+                {
+                    var rel = Math.Atan2(y, x) - sector.Start;
+                    rel -= Math.Floor(rel / (2 * Math.PI)) * 2 * Math.PI;
+                    if (!(rel < sector.Width)) continue;
+                }
                 var bin = Math.Floor((Math.Atan2(Math.Sqrt(x * x + y * y), z) - IP.StartAngle) / IP.StepAngle + 0.5);
                 if (bin < 0 && !clipLower) bin = 0;
                 if (!(bin >= 0 && bin < R2.Length)) continue;
@@ -2001,6 +2207,15 @@ public static class Ring
         PointD[] pixelVertex = new PointD[4];
         Span<double> angles = stackalloc double[4];
 
+        // 261204Cl 追加: 扇形の積分領域。境界にかかる画素は、扇形で切った部分だけを配る。扇形は領域を作ったときのもの (渡された IP の扇形の欄は使わない。
+        //   幾何が領域を作ったときと違えば切らない: kernelSector)
+        var sector = kernelSector();
+        double sectorH = 0.5 * Math.Sqrt(Math.Pow(IP.PixSizeX + IP.PixSizeY * Math.Abs(TanKsi), 2) + IP.PixSizeY * IP.PixSizeY); // 画素の中心から四隅までの距離の上限
+        var (sectorSinA, sectorCosA) = Math.SinCos(sector.Start);
+        var (sectorSinB, sectorCosB) = Math.SinCos(sector.Start + sector.Width);
+        Span<(double X, double Y)> quad = stackalloc (double X, double Y)[4], clip0 = stackalloc (double X, double Y)[8], clip1 = stackalloc (double X, double Y)[8];
+        Span<int> clipCount = stackalloc int[2];
+
         for (int j = 0; j < IP.SrcHeight; j++)
         {
             for (int i = 0; i < IP.SrcWidth; i++)
@@ -2055,6 +2270,38 @@ public static class Ring
                     int endIndex = (int)endPos;
                     if (length < 8) // 261130Cl 追加: 粗い刻みでは、同じ扇形を二度数えないように一周分で止める
                         endIndex = Math.Min(endIndex, startIndex + length - 1);
+
+                    // 261204Cl 追加: 扇形の積分領域の境界にかかる画素は、扇形で切った部分 (幅が π を超える扇形は 2 つに分けた部分) だけを配る
+                    PointD[] piece0 = pixelVertex, piece1 = null;
+                    if (sector.Active)
+                    {
+                        // 扇形に掛かるかどうかは、SetInsideArea の領域と同じ形 (ConvertCoordinateFromDetectorToRealSpace の四隅: 平面は球面補正をした四隅、円筒は円筒の四隅) で決める
+                        var fraction = pixelSectorFraction(sector, i, j, sectorH, sectorSinA, sectorCosA, sectorSinB, sectorCosB, quad);
+                        if (!(fraction > 0)) continue; //画素全体が扇形の外
+                        if (fraction < 1)
+                        {
+                            // この関数の画素 (pixelVertex) は、球面補正をしない平面の式で投影した形 (円筒の検出器でも平面の式で、ξ もこの式にだけ入る) なので、
+                            // 領域の形とは方位が δ だけずれる (平面では傾きと球面補正があるとき、円筒では常に)。δ は画素の中心での方位のずれで、画素の中では一定とみなす。
+                            // 扇形を画素ごとに −δ だけ回して切る (隣り合う扇形も同じ δ で回すので、和は全周のまま)
+                            var (X, Y, _) = ConvertCoordinateFromDetectorToRealSpace(i, j);
+                            double tY = (j - IP.CenterY) * IP.PixSizeY, tX = (i - IP.CenterX) * IP.PixSizeX + tY * TanKsi;
+                            double delta = Math.Atan2(Y, X) - Math.Atan2(tX * Numer1 + tY * Numer3, tY * Numer1 + tX * Numer2);
+                            for (int k = 0; k < 4; k++)
+                                quad[k] = (pixelVertex[k].X, pixelVertex[k].Y);
+                            int pieces = clipPolygonBySector(sector with { Start = sector.Start - delta }, quad, clip0, clip1, clipCount);
+                            piece0 = new PointD[clipCount[0]];
+                            for (int k = 0; k < piece0.Length; k++) piece0[k] = new PointD(clip0[k].X, clip0[k].Y);
+                            if (pieces > 1)
+                            {
+                                piece1 = new PointD[clipCount[1]];
+                                for (int k = 0; k < piece1.Length; k++) piece1[k] = new PointD(clip1[k].X, clip1[k].Y);
+                            }
+                        }
+                    }
+                    for (int pieceIndex = 0; pieceIndex < 2; pieceIndex++) // 261204Cl 追加: 扇形で切った部分ごと (下のループは字下げを変えずに、この中に入れた)
+                    {
+                    var piece = pieceIndex == 0 ? piece0 : piece1;
+                    if (piece == null || piece.Length < 3) continue;
                     for (int index = startIndex; index <= endIndex; index++)
                     {
                         PointD[] tempPixelVertex;
@@ -2065,10 +2312,12 @@ public static class Ring
                         var (sinUpper, cosUpper) = Math.SinCos(upperAngle);
                         double a1 = -sinLower, b1 = cosLower;
                         double a2 = sinUpper, b2 = -cosUpper;
-                        tempPixelVertex = pixelVertex; // 261130Cl 変更: 刻みが全周 (扇形 1 個) のときは方位で切らない (上下の境界が同じ直線になり、何も残らない)
+                        //tempPixelVertex = pixelVertex; // 261130Cl 変更: 刻みが全周 (扇形 1 個) のときは方位で切らない (上下の境界が同じ直線になり、何も残らない) // 261204Cl 変更前
+                        tempPixelVertex = piece; // 261204Cl 変更: 扇形で切った部分を配る
                         if (length > 1)
                         {
-                        tempPixelVertex = Geometry.GetPolygonDividedByLine(pixelVertex, a1, b1, 0);
+                        //tempPixelVertex = Geometry.GetPolygonDividedByLine(pixelVertex, a1, b1, 0); // 261204Cl 変更前
+                        tempPixelVertex = Geometry.GetPolygonDividedByLine(piece, a1, b1, 0); // 261204Cl 変更
                         tempPixelVertex = Geometry.GetPolygonDividedByLine(tempPixelVertex, a2, b2, 0);
                         }
 
@@ -2087,6 +2336,7 @@ public static class Ring
                         //tempProfileIntensity[index] += ratio * intensity; // 261130Cl 変更前 (刻みが 90° 以上のとき、配列の外に書いて例外になった)
                         tempProfileIntensity[index < tempProfileIntensity.Length ? index : index % length] += ratio * intensity;
                     }
+                    } // 261204Cl 追加: 扇形で切った部分のループの終わり
                 }
         }
 
@@ -2946,6 +3196,16 @@ public static class Ring
         double tempY2;
         int j1width1;
 
+        // 261204Cl 追加: 扇形の積分領域。境界にかかる画素は、扇形に入る面積の割合を強度と分母の両方に掛ける
+        //   (この核は画素を同心円で切る式が四角形専用なので、境界で切った形ではなく割合で扱う。扇形に入る部分の 2θ の分布は画素全体と同じとみなす)。
+        //   割合は、SetInsideArea の領域と同じ形 (ConvertCoordinateFromDetectorToRealSpace の四隅) で求める。下の交点 (IntersectionPoint) の形は球面補正を
+        //   半径の向きにしか掛けないので、それで求めると、傾きと球面補正があるときに方位が領域とずれ、細い扇形では割合が 0 になる画素が出るため
+        var sector = kernelSector(); // 領域を作った扇形 (渡された IP の扇形の欄は使わない。Find Tilt のように幾何が領域を作ったときと違えば切らない)
+        double sectorH = 0.5 * Math.Sqrt(Math.Pow(IP.PixSizeX + IP.PixSizeY * Math.Abs(TanKsi), 2) + IP.PixSizeY * IP.PixSizeY); // 画素の中心から四隅までの距離の上限
+        var (sectorSinA, sectorCosA) = Math.SinCos(sector.Start);
+        var (sectorSinB, sectorCosB) = Math.SinCos(sector.Start + sector.Width);
+        Span<(double X, double Y)> quad = stackalloc (double X, double Y)[4];
+
         Func<double, int> getIndex;
         if (IP.Mode == HorizontalAxis.Angle)
             getIndex = r => (int)((Math.Atan(Math.Sqrt(r) / FD) - IP.StartAngle) / IP.StepAngle);
@@ -3021,6 +3281,13 @@ public static class Ring
                 if (IsValid[i + jWidth])//マスクされていないとき
                 {
                     I = Intensity[i + jWidth];
+
+                    double sectorFraction = 1; // 261204Cl 追加: 画素のうち扇形に入る面積の割合
+                    if (sector.Active)
+                    {
+                        sectorFraction = pixelSectorFraction(sector, i, j, sectorH, sectorSinA, sectorCosA, sectorSinB, sectorCosB, quad);
+                        if (!(sectorFraction > 0)) continue;
+                    }
 
                     //第一象限に持ってくる
                     if (IntersectionPointX[i] + IntersectionPointX[i + 1] + IntersectionPointX[i + width1] + IntersectionPointX[i + width2] > 0)
@@ -3180,8 +3447,10 @@ public static class Ring
 
                                 area1 = Area - 0.5 * (x24 * y4 - x24 * y34 + x4 * y34 - x4 * y24 + x34 * y24 - x34 * y4);
                             }
-                            profile[k] += (area1 - area2) / Area * I;
-                            pixels[k] += (area1 - area2) / Area;
+                            //profile[k] += (area1 - area2) / Area * I; // 261204Cl 変更前
+                            //pixels[k] += (area1 - area2) / Area;
+                            profile[k] += (area1 - area2) / Area * I * sectorFraction; // 261204Cl 変更: 扇形に入る割合を掛ける
+                            pixels[k] += (area1 - area2) / Area * sectorFraction;
                             if (area1 >= Area) break;
                             area2 = area1;
                         }
@@ -3256,6 +3525,14 @@ public static class Ring
         Span<(double X, double Y)> pt3 = stackalloc (double X, double Y)[16];
         Span<(double X, double Y)> pt4 = stackalloc (double X, double Y)[16];
 
+        // 261204Cl 追加: 扇形の積分領域。境界にかかる画素は、境界で切った部分だけを配る (ptBase は切る前の画素、ptClip は作業用、bands は扇形に入る方位のずれの区間)。
+        //   扇形は領域を作ったときのもの (kernelSector。渡された IP の扇形の欄は使わない: Find Parameter などは、扇形の欄が既定値 (開始 = 終了 = 0、
+        //   IsRectangle = false) のままの自分の IntegralProperty で呼ぶ。幾何が領域を作ったときと違えば切らない)
+        var sector = kernelSector();
+        Span<(double X, double Y)> ptBase = stackalloc (double X, double Y)[16];
+        Span<(double X, double Y)> ptClip = stackalloc (double X, double Y)[16];
+        Span<(double Lo, double Hi)> bands = stackalloc (double Lo, double Hi)[2];
+
         // 261111Cl d 値モードの startIndex を二分探索で求めるための準備。R2[1..] の先頭から、狭義単調増加で NaN を含まない区間の長さ r2Increasing を求める
         //          (d 値モードでは λ/2d > 1 の上端が NaN になりうる)。この区間を越える分は旧来どおり線形探索で続ける。
         int r2Increasing = 0;
@@ -3314,7 +3591,8 @@ public static class Ring
                     if (!(q > 0))
                     {
                         if (gandolfi) // 261130Cl 追加: 円筒では、以前の Gandolfi の 1D と同じく中心の画素も積分する
-                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower);
+                            //distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower); // 261204Cl 変更前
+                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower, sector); // 261204Cl 変更: 扇形の領域も細かく分けた点ごとに判定する
                         continue;
                     }
 
@@ -3360,7 +3638,8 @@ public static class Ring
                             || (pt0[0].X >= 0 && pt0[1].X >= 0 && pt0[2].X >= 0 && pt0[3].X >= 0)
                             || (pt0[0].X <= 0 && pt0[1].X <= 0 && pt0[2].X <= 0 && pt0[3].X <= 0))
                         {
-                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower);
+                            //distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower); // 261204Cl 変更前
+                            distributeGandolfiPixel(i, j, Intensity[i + jWidth], profile, pixels, chiOrigin, clipLower, sector); // 261204Cl 変更: 扇形の領域も点ごとに判定する
                             continue;
                         }
                     }
@@ -3382,16 +3661,31 @@ public static class Ring
                         // 261111Cl 旧来の線形探索 (R2[s+1] > twoTheta となる最初の s。無ければ R2.Length-1) と同じ値を二分探索で求める。
                         //          単調区間 R2[1..1+r2Increasing) の中で twoTheta 以下の個数 = startIndex。区間を使い切ったら残りを線形探索で続ける。
                         //          twoTheta が NaN のときは比較がすべて false なので、区間を飛ばして線形探索 (結果は R2.Length-1) に回す。区間が空 (R2.Length<=1 など) も線形探索。
-                        if (double.IsNaN(twoTheta) || r2Increasing == 0)
+                        //if (double.IsNaN(twoTheta) || r2Increasing == 0) // 261204Cl 変更前 (画素の中心の 2θ から探していた)
+                        //    startIndex = r2Increasing;
+                        //else
+                        //{
+                        //    int bs = R2.AsSpan(1, r2Increasing).BinarySearch(twoTheta);
+                        //    startIndex = bs >= 0 ? bs + 1 : ~bs;
+                        //}
+                        //if (startIndex >= r2Increasing)
+                        //    for (startIndex = r2Increasing; startIndex < R2.Length - 1; startIndex++)
+                        //        if (R2[startIndex + 1] > twoTheta)
+                        //            break;
+                        // 261204Cl 修正: 角度モードと同じく、画素の 2θ の下端 (中心 − 画素の中での 2θ の変動幅) から探す。以前は中心の 2θ から探したので、
+                        //   中心のビンより 2 つ以上低いビンにかかる部分が、開始のビンにまとめて入っていた (画素の幅よりビンが細い大きい d で起きる)。
+                        //   全周ではほかの画素が埋めるので少しぼやけるだけだが、細い扇形ではそのビンが空になり、強度が 0 になった
+                        var twoThetaLow = twoTheta - Math.Atan(maxX / fd);
+                        if (double.IsNaN(twoThetaLow) || r2Increasing == 0)
                             startIndex = r2Increasing;
                         else
                         {
-                            int bs = R2.AsSpan(1, r2Increasing).BinarySearch(twoTheta);
+                            int bs = R2.AsSpan(1, r2Increasing).BinarySearch(twoThetaLow);
                             startIndex = bs >= 0 ? bs + 1 : ~bs;
                         }
                         if (startIndex >= r2Increasing)
                             for (startIndex = r2Increasing; startIndex < R2.Length - 1; startIndex++)
-                                if (R2[startIndex + 1] > twoTheta)
+                                if (R2[startIndex + 1] > twoThetaLow)
                                     break;
                     }
                     //var intensityPerArea = Intensity[i + jWidth] / getArea(4, pt0); // 261130Cl 変更前
@@ -3435,6 +3729,67 @@ public static class Ring
                     // 261130Cl 修正 (IPAnalyzer issue #11): 開始の扇形は負の番号も許し、配列に足すときだけ剰余をとる。
                     //   以前は 0 で止めていたので、χ = 0 をまたぐ画素の負側の部分が最後の扇形でなく扇形 0 に入っていた
                     var startChiIndex = (int)Math.Floor((chiAngle - devChiAngle) / 2 / Math.PI * chiDivision - 0.5);
+
+                    #region 261204Cl 追加: 扇形の積分領域の境界にかかる画素は、境界で切って扇形に入る部分だけを配る
+                    //   pt0 の平面は、画素中心の散乱方向に垂直で原点から fd の面 (X は 2θ、Y は方位角の増える向き。平面の pt0 は上で X・Y とも符号を反転して入れてあるが、
+                    //   平行四辺形は点対称なので、集合としてはこの向きの画素と同じ)。この面の点 (X, Y) の方位角の中心からのずれ δ は
+                    //   tan δ = Y / R、R = (fd q + X z) / l なので、「方位角が lo 以上」は −sin(lo) z/l X + cos(lo) Y ≥ sin(lo) fd q/l、「hi 以下」は符号を逆にした半平面になる
+                    //   (方位角で分ける下の Y = d の線は、この式で X の項を落とした近似)
+                    int nBands = 1, nBase = 0; // 区間の数。扇形で切らないときは 1 回だけ回す
+                    bool clipBySector = false;
+                    if (sector.Active)
+                    {
+                        double az = chiAngle + chiOrigin; // 画素中心の生の方位角 (2π の整数倍の差は問わない)
+                        double rMin = (fd * q - maxX * Math.Abs(z)) / l; // 画素の中の R の下限
+                        if (!(sector.Width > 0))
+                            nBands = 0;
+                        else if (rMin > 0)
+                        {
+                            // 画素の方位のずれは atan(maxY / rMin) ≤ maxY / rMin 以下。窓を π/2 以下にすると、片側が ±∞ の区間は片側の半平面だけで正しく切れる
+                            nBands = SectorIntervals(sector, az, Math.Min(Math.PI / 2, maxY / rMin * (1 + 1e-9) + 1e-12), bands);
+                            clipBySector = !(nBands == 1 && double.IsNegativeInfinity(bands[0].Lo) && double.IsPositiveInfinity(bands[0].Hi));
+                        }
+                        else
+                        {
+                            // 光軸を含む・光軸に近い画素: 扇形を幅 π 以下の部分 (高々 2 個) に分け、それぞれ両側の境界の半平面で切る (どの向きのずれでも正しい)
+                            double d = sector.Start - az;
+                            d -= Math.Round(d / (2 * Math.PI)) * 2 * Math.PI;
+                            nBands = sector.Width > Math.PI ? 2 : 1;
+                            for (int b = 0; b < nBands; b++)
+                                bands[b] = (d + b * sector.Width / nBands, d + (b + 1) * sector.Width / nBands);
+                            clipBySector = true;
+                        }
+                        if (nBands == 0) continue; //画素全体が扇形の外
+                        if (clipBySector)
+                        {
+                            pt0[..n0].CopyTo(ptBase);
+                            nBase = n0;
+                        }
+                    }
+                    for (int band = 0; band < nBands; band++) // 261204Cl 追加: 扇形の区間ごと (下の 2θ のループは字下げを変えずに、この中に入れた)
+                    {
+                    if (clipBySector)
+                    {
+                        var (lo, hi) = bands[band];
+                        ReadOnlySpan<(double X, double Y)> src = ptBase[..nBase];
+                        int n = nBase;
+                        if (!double.IsNegativeInfinity(lo))
+                        {
+                            var (sinLo, cosLo) = Math.SinCos(lo);
+                            n = ClipPolygonByHalfPlane(src, -sinLo * z / l, cosLo, sinLo * fd * q / l, ptClip);
+                            src = ptClip[..n];
+                        }
+                        if (!double.IsPositiveInfinity(hi))
+                        {
+                            var (sinHi, cosHi) = Math.SinCos(hi);
+                            n = ClipPolygonByHalfPlane(src, sinHi * z / l, -cosHi, -sinHi * fd * q / l, pt0);
+                        }
+                        else
+                            src.CopyTo(pt0);
+                        n0 = n;
+                        if (n0 < 3) continue; //この区間には画素が掛からない
+                    }
+                    #endregion
 
                     //矩形を x = c の直線(2シータの分割線) と y = d の直線(セクターの分割線)で切り取り、面積比を計算するループ
                     for (int k1 = startIndex; k1 < R2.Length; k1++)
@@ -3557,6 +3912,7 @@ public static class Ring
 							*/
                         #endregion
                     }
+                    } // 261204Cl 追加: 扇形の区間のループの終わり
                 }
             }
         }
@@ -3581,13 +3937,18 @@ public static class Ring
     /// <summary>ポリゴンの面積を求める</summary>
     /// <param name="n"></param>
     /// <param name="pt"></param>
+    /// <param name="ox">261204Cl 追加: X の原点をずらす量。原点から遠い小さな多角形の桁落ちを抑える (面積は ox によらない。既定の 0 なら以前とビット一致)</param>
     /// <returns></returns>
-    private static double getArea(int n, Span<(double X, double Y)> pt)
+    //private static double getArea(int n, Span<(double X, double Y)> pt) // 261204Cl 変更前
+    private static double getArea(int n, ReadOnlySpan<(double X, double Y)> pt, double ox = 0)
     {
         if (n < 3) return 0;
-        var result = pt[0].X * (pt[1].Y - pt[n - 1].Y) + pt[n - 1].X * (pt[0].Y - pt[n - 2].Y);
+        //var result = pt[0].X * (pt[1].Y - pt[n - 1].Y) + pt[n - 1].X * (pt[0].Y - pt[n - 2].Y); // 261204Cl 変更前 (3 行)
+        //for (int i = 1; i < n - 1; i++)
+        //    result += pt[i].X * (pt[i + 1].Y - pt[i - 1].Y);
+        var result = (pt[0].X - ox) * (pt[1].Y - pt[n - 1].Y) + (pt[n - 1].X - ox) * (pt[0].Y - pt[n - 2].Y); // 261204Cl 変更: X を ox からの相対にする
         for (int i = 1; i < n - 1; i++)
-            result += pt[i].X * (pt[i + 1].Y - pt[i - 1].Y);
+            result += (pt[i].X - ox) * (pt[i + 1].Y - pt[i - 1].Y);
         return Math.Abs(result) * 0.5;
     }
     #endregion

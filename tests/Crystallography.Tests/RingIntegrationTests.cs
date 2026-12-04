@@ -10,8 +10,21 @@ namespace Crystallography.Tests;
 /// <summary>261124Cl 追加 (IPAnalyzer の codex2 査読の所見 1〜5 の検証、作者決定 11-24): Ring の同心円・放射・扇形の積分を、
 /// 合成した平面検出器の画像で確かめる。Ring は static の状態を持つので、このクラスの試験は並列に走らせない (Collection)</summary>
 [Collection("Ring static state")]
-public class RingIntegrationTests(ITestOutputHelper output)
+//public class RingIntegrationTests(ITestOutputHelper output) // 261204Cl 変更前
+// 261204Cl 変更: 試験の前後で Ring.RegionSector (積分の核が画素を切る扇形) と Ring.RegionGeometry (領域を作った幾何) を外す。
+//   SetInsideArea を呼ばずに核を呼ぶ試験が、前の試験の扇形で切られたり、前の試験の幾何と比べられたりしないように
+public class RingIntegrationTests : IDisposable
 {
+    readonly ITestOutputHelper output; // 261204Cl 追加
+
+    public RingIntegrationTests(ITestOutputHelper output) // 261204Cl 追加
+    {
+        this.output = output;
+        (Ring.RegionSector, Ring.RegionGeometry) = (default, null);
+    }
+
+    public void Dispose() => (Ring.RegionSector, Ring.RegionGeometry) = (default, null); // 261204Cl 追加
+
     const int N = 201;                 // 画像の一辺 (画素)
     const double Lambda = 0.1;          // 波長 (nm)
     const double FD = 100.0;            // カメラ長 (mm)
@@ -257,6 +270,8 @@ public class RingIntegrationTests(ITestOutputHelper output)
         (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (start, start + step * (bins - 1), step);
         Ring.IP = ip;
         Ring.SetTiltParameter();
+        // 261204Cl 追加: 核は領域を作ったときの扇形で切るので、ip の扇形 (矩形なら切らない) を、ip の幾何で作った領域の扇形として渡す
+        (Ring.RegionSector, Ring.RegionGeometry) = (Ring.GetSectorRegion(ip), ip.Clone());
         Ring.R2 = Enumerable.Range(0, bins).Select(i => start + (i + 0.5) * step).ToArray();
         var valid = new bool[ip.SrcWidth * ip.SrcHeight];
         Array.Fill(valid, true);
@@ -368,29 +383,31 @@ public class RingIntegrationTests(ITestOutputHelper output)
         var ip = OnePixel(detX, detY, px, py, tau, phi, ksiDeg * rad, gandolfi);
         Ring.Intensity = [1.0];
 
-        // 独立の写像: 検出器の点 (中心からの画素数 u, v) → 散乱方向 (2θ, 方位角)。X 右、Y 下、Z 光軸
-        (double Theta, double Azimuth) ray(double u, double v)
-        {
-            double X = u * px + v * py * tan, Y = v * py, Z = 0;
-            if (gandolfi)
-            {
-                (X, Z) = (Math.Sin(u * px / 80) * 80, (Math.Cos(u * px / 80) - 1) * 80);
-                // 縦軸まわりに τ、次に横軸まわりに φ
-                (X, Z) = (X * Math.Cos(tau) - Z * Math.Sin(tau), X * Math.Sin(tau) + Z * Math.Cos(tau));
-                (Y, Z) = (Y * Math.Cos(phi) - Z * Math.Sin(phi), Y * Math.Sin(phi) + Z * Math.Cos(phi));
-            }
-            else
-            {
-                // 検出器面内の φ 方向の軸まわりに τ: Rz(φ) Rx(τ) Rz(−φ)
-                (X, Y) = (X * Math.Cos(phi) + Y * Math.Sin(phi), -X * Math.Sin(phi) + Y * Math.Cos(phi));
-                (Y, Z) = (Y * Math.Cos(tau), Y * Math.Sin(tau));
-                (X, Y) = (X * Math.Cos(phi) - Y * Math.Sin(phi), X * Math.Sin(phi) + Y * Math.Cos(phi));
-            }
-            Z += FD;
-            return (Math.Atan2(Math.Sqrt(X * X + Y * Y), Z), Math.Atan2(Y, X));
-        }
-
-        var (theta0, azimuth0) = ray(detX, detY);
+        #region 261204Cl 変更前 (独立の写像をこの試験の中に持っていた。同じ写像を扇形の試験と共有するため、Ray (下の 261204Cl の領域) へ移した)
+        //// 独立の写像: 検出器の点 (中心からの画素数 u, v) → 散乱方向 (2θ, 方位角)。X 右、Y 下、Z 光軸
+        //(double Theta, double Azimuth) ray(double u, double v)
+        //{
+        //    double X = u * px + v * py * tan, Y = v * py, Z = 0;
+        //    if (gandolfi)
+        //    {
+        //        (X, Z) = (Math.Sin(u * px / 80) * 80, (Math.Cos(u * px / 80) - 1) * 80);
+        //        // 縦軸まわりに τ、次に横軸まわりに φ
+        //        (X, Z) = (X * Math.Cos(tau) - Z * Math.Sin(tau), X * Math.Sin(tau) + Z * Math.Cos(tau));
+        //        (Y, Z) = (Y * Math.Cos(phi) - Z * Math.Sin(phi), Y * Math.Sin(phi) + Z * Math.Cos(phi));
+        //    }
+        //    else
+        //    {
+        //        // 検出器面内の φ 方向の軸まわりに τ: Rz(φ) Rx(τ) Rz(−φ)
+        //        (X, Y) = (X * Math.Cos(phi) + Y * Math.Sin(phi), -X * Math.Sin(phi) + Y * Math.Cos(phi));
+        //        (Y, Z) = (Y * Math.Cos(tau), Y * Math.Sin(tau));
+        //        (X, Y) = (X * Math.Cos(phi) - Y * Math.Sin(phi), X * Math.Sin(phi) + Y * Math.Cos(phi));
+        //    }
+        //    Z += FD;
+        //    return (Math.Atan2(Math.Sqrt(X * X + Y * Y), Z), Math.Atan2(Y, X));
+        //}
+        //var (theta0, azimuth0) = ray(detX, detY);
+        #endregion
+        var (theta0, azimuth0) = Ray(detX, detY, px, py, tau, phi, tan, gandolfi); // 261204Cl 変更
         // 2θ の境界の 1 つが画素の中心を通るようにする
         const int bins = 4, division = 360, sub = 800;
         double step = 0.4 * Math.Min(px, py) / FD, start = theta0 - 1.5 * step, outside = 0, maxDiff = 0;
@@ -399,7 +416,8 @@ public class RingIntegrationTests(ITestOutputHelper output)
         for (int a = 0; a < sub; a++)
             for (int b = 0; b < sub; b++)
             {
-                var (t, azimuth) = ray(detX - 0.5 + (a + 0.5) / sub, detY - 0.5 + (b + 0.5) / sub);
+                //var (t, azimuth) = ray(detX - 0.5 + (a + 0.5) / sub, detY - 0.5 + (b + 0.5) / sub); // 261204Cl 変更前
+                var (t, azimuth) = Ray(detX - 0.5 + (a + 0.5) / sub, detY - 0.5 + (b + 0.5) / sub, px, py, tau, phi, tan, gandolfi); // 261204Cl 変更
                 int k = (int)Math.Floor((t - start) / step + 0.5), h = (int)Math.Floor(Ring.AzimuthToChi(azimuth) / (2 * Math.PI) * division + 0.5) % division;
                 if (k < 0 || k >= bins) outside += 1.0 / sub / sub;
                 else reference[h, k] += 1.0 / sub / sub;
@@ -646,6 +664,751 @@ public class RingIntegrationTests(ITestOutputHelper output)
             Assert.Equal(1, p.Pt.Sum(q => q.Y), 6);
         }
     }
+
+    #endregion
+
+    #region 261204Cl 追加: 扇形の積分領域を画素の面積の割合で扱う (細い扇形でプロファイルが全部 0 になった不具合。作者の決定 2026-12-04: 画素を扇形の境界で切る)
+
+    /// <summary>生の方位角 (右から時計回り、°) で [start, start + width] の扇形を、今の χ の設定での開始角度・終了角度にして ip に入れる</summary>
+    static void SetSectorByAzimuth(IntegralProperty ip, double startDeg, double widthDeg)
+    {
+        double rad = Math.PI / 180;
+        double startChi = Ring.ChiRotation == Ring.Rotation.Clockwise ? Ring.AzimuthToChi(startDeg * rad) : Ring.AzimuthToChi((startDeg + widthDeg) * rad);
+        (ip.IsRectangle, ip.SectorStartAngle, ip.SectorEndAngle) = (false, startChi, startChi + widthDeg * rad);
+    }
+
+    /// <summary>独立の写像: 検出器の点 (中心からの画素数 u, v) → 散乱方向 (2θ, 方位角)。X 右、Y 下、Z 光軸 (球面補正は無し。PixelIsDistributedAsTheSubsampledReference から移した)</summary>
+    static (double Theta, double Azimuth) Ray(double u, double v, double px, double py, double tau, double phi, double tan, bool gandolfi)
+    {
+        double X = u * px + v * py * tan, Y = v * py, Z = 0;
+        if (gandolfi)
+        {
+            (X, Z) = (Math.Sin(u * px / 80) * 80, (Math.Cos(u * px / 80) - 1) * 80);
+            (X, Z) = (X * Math.Cos(tau) - Z * Math.Sin(tau), X * Math.Sin(tau) + Z * Math.Cos(tau));
+            (Y, Z) = (Y * Math.Cos(phi) - Z * Math.Sin(phi), Y * Math.Sin(phi) + Z * Math.Cos(phi));
+        }
+        else
+        {
+            (X, Y) = (X * Math.Cos(phi) + Y * Math.Sin(phi), -X * Math.Sin(phi) + Y * Math.Cos(phi));
+            (Y, Z) = (Y * Math.Cos(tau), Y * Math.Sin(tau));
+            (X, Y) = (X * Math.Cos(phi) - Y * Math.Sin(phi), X * Math.Sin(phi) + Y * Math.Cos(phi));
+        }
+        Z += FD;
+        return (Math.Atan2(Math.Sqrt(X * X + Y * Y), Z), Math.Atan2(Y, X));
+    }
+
+    /// <summary>一様な画像では、0.01° の細い扇形でも領域に画素が入り、プロファイルのどのビンも全周のプロファイルとほぼ同じ値になる (以前は画素の中心で決めていたので、
+    /// 画素の並びに揃った向きでは画素が 1 つも入らず全部 0、他の向きでも多くのビンが 0 だった)。2θ・d・Length・円筒のどれも同じ。
+    /// 平面の 2θ・d は分母が投影した面積なので、一様な画像でも値は 5 でなく 2θ とともに増える (約 1/cos³2θ)。細い扇形はビンごとに 1〜2 個の画素の平均なので、
+    /// 全周 (多数の画素の平均) とは画素の中の 2θ の幅の分だけ違う (2θ = 40° で 1 % ほど)。円筒は分母が検出器の面積なので、ちょうど 5 になる。
+    /// 両端のビンは比べない: 2θ の範囲は画素の中心で選ぶ (既存の仕組み) ので、中心が範囲の外にある画素は扇形の幅によらず入らず、細い扇形では端のビンが空になりうる</summary>
+    [Theory]
+    [InlineData(100.3, 99.8)]
+    [InlineData(100.0, 100.0)]
+    [InlineData(100.5, 100.5)]
+    public void NarrowSectorsAreNotEmpty(double cx, double cy)
+    {
+        double rad = Math.PI / 180;
+        var ip = Setup(cx, cy, (dx, dy) => 5);
+        var modes = new[] { "angle", "d", "length", "gandolfi" };
+        void setMode(string mode)
+        {
+            (ip.Camera, ip.GandolfiRadius) = mode == "gandolfi" ? (IntegralProperty.CameraEnum.Gandolfi, FD) : (IntegralProperty.CameraEnum.FlatPanel, 0);
+            (ip.Mode, ip.StartAngle, ip.EndAngle, ip.StepAngle) = (mode == "d" ? HorizontalAxis.d : mode == "length" ? HorizontalAxis.Length : HorizontalAxis.Angle, 5 * rad, 40 * rad, 0.25 * rad);
+            (ip.StartDspacing, ip.EndDspacing, ip.StepDspacing) = (0.15, 1.0, 0.005); // 2θ では約 5.7°〜38.9°
+            (ip.StartLength, ip.EndLength, ip.StepLength) = (10, 80, 0.5); // 2θ では約 5.7°〜38.7°
+        }
+        var full = modes.ToDictionary(m => m, m =>
+        {
+            setMode(m);
+            ip.IsRectangle = true;
+            Ring.SetInsideArea(ip);
+            Ring.SetMask(false, false, false);
+            return Ring.GetProfile(ip);
+        });
+        double worst = 0;
+        ForEachChiSetting(() =>
+        {
+            foreach (var (s, w) in new[] { (0.0, 0.01), (45, 0.01), (90, 0.01), (13.7, 0.01), (359.995, 0.01), (200, 0.05), (10, 359.99) })
+                foreach (var mode in modes)
+                {
+                    setMode(mode);
+                    (ip.IsRectangle, ip.SectorStartAngle, ip.SectorEndAngle) = (false, s * rad, (s + w) * rad);
+                    Ring.SetInsideArea(ip);
+                    Ring.SetMask(false, false, false);
+                    int inside = Ring.IsOutsideOfIntegralRegion.Count(b => !b);
+                    Assert.True(inside > 50, $"{Ring.ChiRotation} {Ring.ChiDirection} χ={s}+{w}: 領域の画素 {inside}");
+                    var p = Ring.GetProfile(ip);
+                    Assert.Equal(full[mode].Pt.Count, p.Pt.Count);
+                    // ビンの中心の 2θ (°)。X は 2θ (°)、d (Å)、Length (mm)
+                    var angles = p.Pt.Select(q => mode == "d" ? 2 * Math.Asin(Lambda / 2 / (q.X / 10)) / rad : mode == "length" ? Math.Atan(q.X / FD) / rad : q.X).ToArray();
+                    double lo = angles.Min() + 0.7, hi = angles.Max() - 0.7; // 画素の 2θ の幅 (0.6° 以下) より内側
+                    int compared = 0;
+                    for (int k = 0; k < p.Pt.Count; k++)
+                    {
+                        if (angles[k] < lo || angles[k] > hi) continue;
+                        compared++;
+                        double y = p.Pt[k].Y, yFull = full[mode].Pt[k].Y;
+                        worst = Math.Max(worst, Math.Abs(y / yFull - 1));
+                        Assert.True(Math.Abs(y / yFull - 1) < 0.03, $"{mode} {Ring.ChiRotation} {Ring.ChiDirection} χ={s}+{w}: 2θ={angles[k]:f3}° の値 {y} (全周 {yFull})");
+                        if (mode == "gandolfi")
+                            Assert.True(Math.Abs(y - 5) < 1e-9, $"{mode} {Ring.ChiRotation} {Ring.ChiDirection} χ={s}+{w}: 2θ={angles[k]:f3}° の値 {y} が 5 でない");
+                    }
+                    Assert.True(compared > 100, $"{mode}: 比べたビン {compared}");
+                }
+        });
+        output.WriteLine($"全周との比の最大のずれ {worst:g3}");
+    }
+
+    /// <summary>扇形の境界がかかる画素の配分を、画素を細かく分けて 1 点ずつ判定した独立の参照と比べる (画素の中に収まる細い扇形、片側の境界、
+    /// 幅が π を超える扇形の継ぎ目の細い隙間、光軸を含む画素、円筒、背面)。χ の設定によらず同じ値になる。
+    /// 光軸から画素 1.5 個以内の画素は、扇形に入る割合 (ビンの合計) だけを比べる: 2θ の境界を直線で近似する既存の核は、扇形が無くてもビンごとの配分が
+    /// 参照と 0.06〜0.18 ずれる (2θ の等高線が画素の中で大きく曲がるため)。扇形の境界は投影した面でも直線なので、扇形で切った割合は近くでも正確</summary>
+    [Theory]
+    [InlineData(25, 45.5, 1, 1, 0, 0, 0, false, -0.3, 0.5)]
+    [InlineData(25, 45.5, 1, 1, 0, 0, 0, false, -0.005, 0.01)]
+    [InlineData(25, 120, 3, 1, 17, -23, 0, false, -0.4, 90)]
+    [InlineData(25, 120, 3, 1, 17, -23, 0, false, 0.3, 359.5)]
+    [InlineData(40, 250, 1, 3, -17, 23, 5, false, -1, 1.5)]
+    [InlineData(40, 0, 1, 1, 0, 0, 0, false, -0.2, 0.01)]
+    [InlineData(0.3, 30, 1, 1, 0, 0, 0, false, 20, 100)]
+    [InlineData(0.3, 30, 1, 1, 0, 0, 0, false, 20, 250)]
+    [InlineData(0.6, 200, 1, 1, 5, 10, 0, false, -40, 30)]
+    [InlineData(60, 30, 2, 0.5, 17, -23, 0, true, -0.3, 0.4)]
+    [InlineData(60, 200, 0.5, 2, -17, 23, 0, true, 0.1, 300)]
+    [InlineData(190, 358, 1, 1, -17, 23, 0, true, -0.2, 0.3)]
+    public void SectorBoundaryPixelIsDistributedAsTheSubsampledReference(double mm, double az, double px, double py, double tauDeg, double phiDeg, double ksiDeg, bool gandolfi, double offsetDeg, double widthDeg)
+    {
+        double rad = Math.PI / 180, tau = tauDeg * rad, phi = phiDeg * rad, tan = Math.Tan(ksiDeg * rad);
+        var (sin, cos) = Math.SinCos(az * rad);
+        double detY = mm * sin / py, detX = (mm * cos - mm * sin * tan) / px;
+        var ip = OnePixel(detX, detY, px, py, tau, phi, ksiDeg * rad, gandolfi);
+        Ring.Intensity = [1.0];
+        var (theta0, azimuth0) = Ray(detX, detY, px, py, tau, phi, tan, gandolfi);
+        double start = azimuth0 / rad + offsetDeg; // 扇形の開始 (生の方位角、°)
+        const int bins = 4, sub = 800;
+        double step = 0.4 * Math.Min(px, py) / FD, binStart = theta0 - 1.5 * step;
+        var reference = new double[bins];
+        double insideAll = 0;
+        for (int a = 0; a < sub; a++)
+            for (int b = 0; b < sub; b++)
+            {
+                var (t, azimuth) = Ray(detX - 0.5 + (a + 0.5) / sub, detY - 0.5 + (b + 0.5) / sub, px, py, tau, phi, tan, gandolfi);
+                var rel = (azimuth / rad - start) % 360;
+                if (rel < 0) rel += 360;
+                if (!(rel < widthDeg)) continue;
+                insideAll += 1.0 / sub / sub;
+                int k = (int)Math.Floor((t - binStart) / step + 0.5);
+                if (k >= 0 && k < bins) reference[k] += 1.0 / sub / sub;
+            }
+        bool nearAxis = mm < 1.5 * Math.Max(px, py);
+        double[] first = null;
+        ForEachChiSetting(() =>
+        {
+            SetSectorByAzimuth(ip, start, widthDeg);
+            var (P, W) = Kernel(ip, binStart, step, bins, 1);
+            double maxDiff = Enumerable.Range(0, bins).Max(k => Math.Abs(P[0][k] - reference[k]));
+            double sumP = P[0].Sum(), sumRef = reference.Sum();
+            output.WriteLine($"{Ring.ChiRotation} {Ring.ChiDirection}: 2θ={theta0 / rad:f3}° az={azimuth0 / rad:f3}° inside={insideAll:f5} sum P={sumP:f5} ref={sumRef:f5} max diff={maxDiff:g3}");
+            if (nearAxis)
+                Assert.True(Math.Abs(sumP - sumRef) < 5e-4 && Math.Abs(sumRef - insideAll) < 1e-9, $"合計 {sumP} と参照 {sumRef} (扇形に入る割合 {insideAll})");
+            else
+            {
+                Assert.True(maxDiff < 0.015 * Math.Max(insideAll, 0.002) + 2e-4, $"最大の差 {maxDiff} (扇形に入る割合 {insideAll})");
+                Assert.True(Math.Abs(sumP - sumRef) < 0.02 * sumRef + 1e-4, $"合計 {sumP} と参照 {sumRef}");
+            }
+            if (first == null) first = P[0];
+            else
+                for (int k = 0; k < bins; k++)
+                    Assert.Equal(first[k], P[0][k], 9); // χ の設定によらず同じ扇形
+        });
+    }
+
+    /// <summary>円を任意の扇形 (0.01° の細いもの、継ぎ目をまたぐもの、π を超えるものを含む) に分けて積分すると、2θ ごとの強度と分母の合計は分けないときと同じ
+    /// (境界にかかる画素は、隣り合う扇形にちょうど分けられる)。光軸の近くの画素も含む</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SectorsPartitionTheCircle(bool gandolfi)
+    {
+        const int n = 41, bins = 60;
+        var rnd = new Random(7);
+        var ip = new IntegralProperty
+        {
+            WaveLength = Lambda, FilmDistance = FD, GandolfiRadius = 80, Camera = gandolfi ? IntegralProperty.CameraEnum.Gandolfi : IntegralProperty.CameraEnum.FlatPanel,
+            SrcWidth = n, SrcHeight = n, CenterX = 20.3, CenterY = 19.8, PixSizeX = 1, PixSizeY = 1.1, tau = 0.1, phi = 0.4, ksi = 0.02,
+            IsFull = true, IsRectangle = true, ConcentricMode = true, Mode = HorizontalAxis.Angle,
+        };
+        Ring.Intensity = [.. Enumerable.Range(0, n * n).Select(_ => rnd.NextDouble())];
+        var full = Kernel(ip, 0, 0.005, bins, 1);
+        ForEachChiSetting(() =>
+        {
+            foreach (var cuts in new[] { new[] { 0.0, 0.01, 123.4 }, new[] { 10.0, 200.0, 200.01 }, new[] { 45.0, 45.01, 45.02 }, new[] { 359.995, 90, 180 } })
+            {
+                var (sumP, sumW) = (new double[bins], new double[bins]);
+                for (int c = 0; c < cuts.Length; c++)
+                {
+                    double from = cuts[c], to = cuts[(c + 1) % cuts.Length], width = ((to - from) % 360 + 360) % 360;
+                    SetSectorByAzimuth(ip, from, width);
+                    var (P, W) = Kernel(ip, 0, 0.005, bins, 1);
+                    for (int k = 0; k < bins; k++) { sumP[k] += P[0][k]; sumW[k] += W[0][k]; }
+                }
+                for (int k = 0; k < bins; k++)
+                {
+                    Assert.True(Math.Abs(sumP[k] - full.P[0][k]) < 1e-9 * (1 + full.P[0][k]), $"{Ring.ChiRotation} {Ring.ChiDirection} [{string.Join(",", cuts)}] bin {k}: P {sumP[k]} ≠ {full.P[0][k]}");
+                    Assert.True(Math.Abs(sumW[k] - full.W[0][k]) < 1e-9 * (1 + full.W[0][k]), $"{Ring.ChiRotation} {Ring.ChiDirection} [{string.Join(",", cuts)}] bin {k}: W {sumW[k]} ≠ {full.W[0][k]}");
+                }
+            }
+        });
+    }
+
+    /// <summary>扇形の領域 (SetInsideArea) には、積分で強度が入る画素がすべて含まれる (境界にかかる画素を落とさない)。
+    /// 領域の外の画素だけを有効にして積分すると、どの核でもプロファイルが 0 になることで確かめる: 2θ (新しい核)・長さ (古い核)・放射 (χ) と円筒、
+    /// 平面は傾き・ξ に加えて球面補正もかける (長さ・放射の核は、扇形に入る割合を自分の画素の形ではなく領域と同じ形で求める。違う形で求めると、
+    /// 傾きと球面補正があるときに方位が領域とずれ、領域の外に強度が出たり、領域の画素の割合が 0 になったりする)</summary>
+    [Fact]
+    public void RegionContainsEveryContributingPixel()
+    {
+        const int n = 41;
+        foreach (var (gandolfi, spherical) in new[] { (false, 0.0), (false, 0.004), (true, 0.0) })
+        {
+            var ip = new IntegralProperty
+            {
+                WaveLength = Lambda, FilmDistance = FD, GandolfiRadius = 80, Camera = gandolfi ? IntegralProperty.CameraEnum.Gandolfi : IntegralProperty.CameraEnum.FlatPanel,
+                SrcWidth = n, SrcHeight = n, CenterX = 20.3, CenterY = 19.8, PixSizeX = 1, PixSizeY = 1.1, tau = 0.1, phi = 0.4, ksi = 0.02, SpericalRadiusInverse = spherical,
+                IsFull = true, IsRectangle = true, ConcentricMode = true, Mode = HorizontalAxis.Angle, StartAngle = 0, EndAngle = 0.295, StepAngle = 0.005,
+                StartLength = 0, EndLength = 35, StepLength = 0.5, RadialRadiusAngle = Math.Atan(0.15), RadialRadiusAngleRange = 0.1, RadialSectorAngle = 1,
+            };
+            SetState(ip, [.. Enumerable.Repeat(1.0, n * n)]);
+            foreach (var (s, w) in new[] { (30.0, 0.01), (0, 0.01), (100, 40), (200, 300), (359.995, 0.01) })
+            {
+                Ring.IP = ip;
+                (ip.Mode, ip.ConcentricMode) = (HorizontalAxis.Angle, true);
+                SetSectorByAzimuth(ip, s, w);
+                Ring.SetInsideArea(ip, true, false, false);
+                Assert.Contains(false, Ring.IsOutsideOfIntegralRegion);
+                foreach (var (mode, concentric) in gandolfi ? new[] { (HorizontalAxis.Angle, true) } : new[] { (HorizontalAxis.Angle, true), (HorizontalAxis.Length, true), (HorizontalAxis.Angle, false) })
+                {
+                    (ip.Mode, ip.ConcentricMode) = (mode, concentric);
+                    Ring.IsValid = [.. Ring.IsOutsideOfIntegralRegion]; // 領域の外の画素だけ
+                    var outside = Ring.GetProfile(ip);
+                    Assert.All(outside.Pt, q => Assert.True(q.Y == 0, $"gandolfi={gandolfi} 球面補正 {spherical} {mode} concentric={concentric} 扇形 {s}+{w}: X={q.X} に領域の外から {q.Y}"));
+                    Ring.IsValid = [.. Ring.IsOutsideOfIntegralRegion.Select(b => !b)]; // 領域の画素だけ (強度は入る)
+                    Assert.True(Ring.GetProfile(ip).Pt.Sum(q => q.Y) > 0, $"gandolfi={gandolfi} 球面補正 {spherical} {mode} concentric={concentric} 扇形 {s}+{w}: プロファイルが 0");
+                }
+            }
+        }
+    }
+
+    /// <summary>放射積分 (χ のプロファイル): 扇形の外の χ のビンには強度が入らず、扇形で円を分けた合計は分けないときと同じ</summary>
+    [Fact]
+    public void RadialProfileStaysInsideTheSector()
+    {
+        double rad = Math.PI / 180;
+        var ip = Setup(100.3, 99.8, (dx, dy) => 5 + 0.01 * dx);
+        (ip.ConcentricMode, ip.Mode, ip.RadialRadiusAngle, ip.RadialRadiusAngleRange, ip.RadialSectorAngle) = (false, HorizontalAxis.Angle, Math.Atan(0.5), 2 * rad, 1);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        var full = Ring.GetProfile(ip).Pt.Select(q => q.Y).ToArray();
+        // 扇形 [13.7°, 14.2°] は χ のビン 14 (13.5°〜14.5°) だけに入る (以前は境界の画素が隣のビンにもはみ出した)
+        SetSectorByAzimuth(ip, 13.7, 0.5);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        var one = Ring.GetProfile(ip);
+        Assert.True(one.Pt.Single(q => Math.Abs(q.X - 14) < 1e-9).Y > 0);
+        Assert.All(one.Pt.Where(q => Math.Abs(q.X - 14) > 1e-9), q => Assert.Equal(0, q.Y));
+        // 円を分けた合計
+        var sum = new double[full.Length];
+        foreach (var (s, w) in new[] { (0.0, 0.01), (0.01, 123.39), (123.4, 236.6) })
+        {
+            SetSectorByAzimuth(ip, s, w);
+            Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+            var p = Ring.GetProfile(ip).Pt.Select(q => q.Y).ToArray();
+            for (int k = 0; k < sum.Length; k++) sum[k] += p[k];
+        }
+        for (int k = 0; k < sum.Length; k++)
+            Assert.Equal(full[k], sum[k], 6);
+    }
+
+    /// <summary>開始 = 終了の扇形は空 (領域に画素が無い)。終了 &lt; 開始は 360° を足す (以前と同じ)。
+    /// 終了 = 開始 − 360° も幅はちょうど 0 (画面と同じく 度 * π / 180 で作った角度。丸めで 2π の近くや 0 のすぐ上になっても、どちらかに揺れない)。
+    /// 幅 0 の扇形 (RegionSector) のまま全画素を有効にしても、どの核 (2θ・d・長さ・放射・円筒) のプロファイルも 0 (扇形を外せば 0 でない)</summary>
+    [Fact]
+    public void ZeroWidthSectorIsEmptyAndReversedSectorWraps()
+    {
+        double rad = Math.PI / 180;
+        var ip = Setup(100.3, 99.8, (dx, dy) => 1);
+        (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (5 * rad, 40 * rad, 0.25 * rad); // Setup は 2θ の範囲が 0 のままで、全画素が範囲の外になる
+        (ip.IsRectangle, ip.SectorStartAngle, ip.SectorEndAngle) = (false, 30 * rad, 30 * rad);
+        Ring.SetInsideArea(ip, true, false, false);
+        Assert.DoesNotContain(false, Ring.IsOutsideOfIntegralRegion);
+        var r = Ring.GetSectorRegion(ip);
+        Assert.True(r.Active);
+        Assert.Equal(0, r.Width);
+        (ip.SectorStartAngle, ip.SectorEndAngle) = (30 * rad, 10 * rad);
+        Assert.Equal(340 * rad, Ring.GetSectorRegion(ip).Width, 12);
+        //(ip.SectorStartAngle, ip.SectorEndAngle) = (370 * rad, 10 * rad); // 261204Cl 変更前 (2 行。12 桁の比較で、丸めの残りを見逃していた)
+        //Assert.Equal(0, Ring.GetSectorRegion(ip).Width, 12);
+        // 261204Cl 変更: 幅がちょうど 0 で、領域が空であること
+        foreach (var (s, e) in new[] { (370.0, 10.0), (360.5, 0.5), (360.02, 0.02), (0.01, -359.99), (719.99, 359.99) })
+        {
+            (ip.SectorStartAngle, ip.SectorEndAngle) = (s * Math.PI / 180.0, e * Math.PI / 180.0);
+            Assert.Equal(0.0, Ring.GetSectorRegion(ip).Width);
+            Ring.SetInsideArea(ip, true, false, false);
+            Assert.DoesNotContain(false, Ring.IsOutsideOfIntegralRegion);
+        }
+        // 幅 0 の扇形で切る核: 領域を無視して全画素を有効にしても、プロファイルは 0。扇形を外すと 0 でない (範囲と条件は正しく、0 は扇形による)
+        (ip.SectorStartAngle, ip.SectorEndAngle) = (360.02 * Math.PI / 180.0, 0.02 * Math.PI / 180.0);
+        foreach (var (mode, concentric, gandolfi) in new[] { (HorizontalAxis.Angle, true, false), (HorizontalAxis.d, true, false), (HorizontalAxis.Length, true, false), (HorizontalAxis.Angle, false, false), (HorizontalAxis.Angle, true, true) })
+        {
+            Ring.IP = ip;
+            (ip.Camera, ip.GandolfiRadius) = gandolfi ? (IntegralProperty.CameraEnum.Gandolfi, FD) : (IntegralProperty.CameraEnum.FlatPanel, 0);
+            (ip.Mode, ip.ConcentricMode) = (mode, concentric);
+            (ip.StartDspacing, ip.EndDspacing, ip.StepDspacing) = (0.15, 1.0, 0.005);
+            (ip.StartLength, ip.EndLength, ip.StepLength) = (10, 80, 0.5);
+            (ip.RadialRadiusAngle, ip.RadialRadiusAngleRange, ip.RadialSectorAngle) = (Math.Atan(0.5), 2 * rad, 1);
+            Ring.SetInsideArea(ip); // 検出器の形を変えたので、領域 (と領域を作った幾何) を作り直す
+            Assert.True(Ring.RegionSector.Active && Ring.RegionSector.Width == 0);
+            Array.Fill(Ring.IsValid, true);
+            var p = Ring.GetProfile(ip);
+            Assert.True(p.Pt.Count > 10, $"{mode} concentric={concentric} gandolfi={gandolfi}: 点 {p.Pt.Count}");
+            Assert.All(p.Pt, q => Assert.True(q.Y == 0, $"{mode} concentric={concentric} gandolfi={gandolfi}: X={q.X} に {q.Y}"));
+            var sector = Ring.RegionSector;
+            Ring.RegionSector = default;
+            Assert.True(Ring.GetProfile(ip).Pt.Sum(q => q.Y) > 0, $"{mode} concentric={concentric} gandolfi={gandolfi}: 扇形を外しても 0");
+            Ring.RegionSector = sector;
+        }
+    }
+
+    #region 261204Cl 追加: 積分の核が切る扇形を、領域を作ったときの扇形 (Ring.RegionSector) にした (codex2・ワークフローの査読の所見)
+
+    /// <summary>積分の核は、領域を作ったときの扇形 (Ring.RegionSector) で画素を切り、渡した IntegralProperty の扇形の欄は読まない。
+    /// Find Parameter は、扇形の欄が既定値 (開始 = 終了 = 0) のままの自分の IntegralProperty で積分するので、それでも主画面の扇形と同じプロファイルになること
+    /// (渡された条件の扇形で切ると、幅 0 の扇形として全部 0 になった)。2θ・d・長さ・放射・円筒</summary>
+    [Fact]
+    public void ProfileUsesTheSectorOfTheRegion()
+    {
+        double rad = Math.PI / 180;
+        var ip = Setup(100.3, 99.8, (dx, dy) => 5 + 0.01 * dx);
+        foreach (var (mode, concentric, gandolfi) in new[] { (HorizontalAxis.Angle, true, false), (HorizontalAxis.d, true, false), (HorizontalAxis.Length, true, false), (HorizontalAxis.Angle, false, false), (HorizontalAxis.Angle, true, true) })
+        {
+            Ring.IP = ip;
+            (ip.Camera, ip.GandolfiRadius) = gandolfi ? (IntegralProperty.CameraEnum.Gandolfi, FD) : (IntegralProperty.CameraEnum.FlatPanel, 0);
+            (ip.Mode, ip.ConcentricMode) = (mode, concentric);
+            (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (5 * rad, 40 * rad, 0.25 * rad);
+            (ip.StartDspacing, ip.EndDspacing, ip.StepDspacing) = (0.15, 1.0, 0.005);
+            (ip.StartLength, ip.EndLength, ip.StepLength) = (10, 80, 0.5);
+            (ip.RadialRadiusAngle, ip.RadialRadiusAngleRange, ip.RadialSectorAngle) = (Math.Atan(0.5), 2 * rad, 1);
+            SetSectorByAzimuth(ip, 13.7, 0.5);
+            Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+            var expected = Ring.GetProfile(ip).Pt.ToArray();
+            Assert.True(expected.Sum(q => q.Y) > 0, $"{mode} concentric={concentric} gandolfi={gandolfi}: プロファイルが 0");
+            var findParameter = ip.Clone(); // Find Parameter の条件: 幾何と横軸は同じで、扇形の欄は既定値
+            (findParameter.SectorStartAngle, findParameter.SectorEndAngle) = (0, 0);
+            Assert.Equal(expected, Ring.GetProfile(findParameter).Pt.ToArray());
+        }
+    }
+
+    /// <summary>長さ (Length) の核 (GetProfileThreadWithTiltCorrection。境界の画素には扇形に入る面積の割合を掛ける) でも、円を扇形に分けた強度と分母の合計は、
+    /// 分けないときと同じ (傾き・ξ・球面補正あり。0.01° の細い扇形、継ぎ目をまたぐ扇形、π を超える扇形を含む)</summary>
+    [Fact]
+    public void LengthKernelSectorsPartitionTheCircle()
+    {
+        const int n = 41;
+        var rnd = new Random(8);
+        var ip = new IntegralProperty
+        {
+            WaveLength = Lambda, FilmDistance = FD, Camera = IntegralProperty.CameraEnum.FlatPanel, SrcWidth = n, SrcHeight = n, CenterX = 20.3, CenterY = 19.8,
+            PixSizeX = 1, PixSizeY = 1.1, tau = 0.1, phi = 0.4, ksi = 0.02, SpericalRadiusInverse = 0.004,
+            IsFull = true, IsRectangle = true, ConcentricMode = true, Mode = HorizontalAxis.Length, StartLength = 0, EndLength = 35, StepLength = 0.5,
+        };
+        SetState(ip, [.. Enumerable.Range(0, n * n).Select(_ => rnd.NextDouble())]);
+        Ring.GetProfile(ip); // ビンの境界 (R2) と、交点を求める位置 (全画素が有効) を作る
+        (double[] P, double[] W) kernel()
+        {
+            var (p, w) = (new double[Ring.R2.Length], new double[Ring.R2.Length]);
+            Ring.GetProfileThreadWithTiltCorrection(0, n, 0, n, ref p, ref w);
+            return (p, w);
+        }
+        var full = kernel();
+        Assert.True(full.P.Sum() > 0);
+        ForEachChiSetting(() =>
+        {
+            foreach (var cuts in new[] { new[] { 0.0, 0.01, 123.4 }, new[] { 10.0, 200.0, 200.01 }, new[] { 45.0, 45.01, 45.02 }, new[] { 359.995, 90, 180 } })
+            {
+                var (sumP, sumW) = (new double[full.P.Length], new double[full.P.Length]);
+                for (int c = 0; c < cuts.Length; c++)
+                {
+                    double from = cuts[c], to = cuts[(c + 1) % cuts.Length], width = ((to - from) % 360 + 360) % 360;
+                    SetSectorByAzimuth(ip, from, width);
+                    Ring.RegionSector = Ring.GetSectorRegion(ip);
+                    var (P, W) = kernel();
+                    for (int k = 0; k < P.Length; k++) { sumP[k] += P[k]; sumW[k] += W[k]; }
+                }
+                for (int k = 0; k < sumP.Length; k++)
+                {
+                    Assert.True(Math.Abs(sumP[k] - full.P[k]) < 1e-9 * (1 + full.P[k]), $"{Ring.ChiRotation} {Ring.ChiDirection} [{string.Join(",", cuts)}] bin {k}: P {sumP[k]} ≠ {full.P[k]}");
+                    Assert.True(Math.Abs(sumW[k] - full.W[k]) < 1e-9 * (1 + full.W[k]), $"{Ring.ChiRotation} {Ring.ChiDirection} [{string.Join(",", cuts)}] bin {k}: W {sumW[k]} ≠ {full.W[k]}");
+                }
+            }
+        });
+    }
+
+    /// <summary>傾きと球面補正があっても、0.01° の細い扇形のプロファイルは空にならない (2θ・d・長さは、内側のビンがすべて正)。
+    /// 放射 (χ のビン 5°) は、細い扇形の強度の合計が、全周のプロファイルの同じビンの値の (扇形の幅 / ビンの幅) 倍になる (一様な画像。5 % 以内:
+    /// 放射の 2θ の範囲の両端の画素は中心で選ぶ (既存の仕組み) ので、細い扇形では端の画素 1 個の有無で ±3 % ほど揺れる。傾き・球面補正の無いときも同じ)。
+    /// 長さ・放射の核が扇形に入る割合を、自分の画素の形 (球面補正を半径の向きにだけ掛けた交点、補正をしない投影) でなく、領域と同じ形 (球面補正をした四隅) で
+    /// 求めるのは、自分の形では方位が領域と最大で画素 1 個ほどずれ、割合が 0 になる画素が多く出るため (開発中の版で、傾き 8° と球面補正 0.004/mm のとき、
+    /// 長さの内側のビンの 6 割が 0、放射の合計が 0〜4 割になった)</summary>
+    [Theory]
+    [InlineData(8, 0.004)]
+    [InlineData(8, 0)]
+    [InlineData(0, 0.004)]
+    public void NarrowSectorsWithTiltAndSphericalCorrectionAreNotEmpty(double tauDeg, double spherical)
+    {
+        double rad = Math.PI / 180;
+        var ip = Setup(100.3, 99.8, (dx, dy) => 5);
+        (ip.tau, ip.phi, ip.ksi, ip.SpericalRadiusInverse) = (tauDeg * rad, 30 * rad, 0.5 * rad, spherical);
+        (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (5 * rad, 33 * rad, 0.25 * rad);
+        (ip.StartDspacing, ip.EndDspacing, ip.StepDspacing) = (0.18, 1.0, 0.005); // 2θ では約 5.7°〜32.1°
+        (ip.StartLength, ip.EndLength, ip.StepLength) = (10, 60, 0.5);
+        (ip.RadialRadiusAngle, ip.RadialRadiusAngleRange, ip.RadialSectorAngle) = (Math.Atan(0.5), 2 * rad, 5);
+        // 放射の全周のプロファイル (χ のビンごとの強度の合計)
+        (ip.Mode, ip.ConcentricMode, ip.IsRectangle) = (HorizontalAxis.Angle, false, true);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        var radialFull = Ring.GetProfile(ip).Pt.ToArray();
+        var failures = new System.Collections.Generic.List<string>(); // どの横軸で落ちたかを、まとめて示す
+        foreach (var s in new[] { 0.0, 45, 90, 13.7, 200, 359.995 })
+            foreach (var (mode, concentric) in new[] { (HorizontalAxis.Angle, true), (HorizontalAxis.d, true), (HorizontalAxis.Length, true), (HorizontalAxis.Angle, false) })
+            {
+                Ring.IP = ip;
+                (ip.Mode, ip.ConcentricMode) = (mode, concentric);
+                SetSectorByAzimuth(ip, s, 0.01);
+                Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+                var p = Ring.GetProfile(ip);
+                if (!concentric)
+                {
+                    // 扇形 [s, s + 0.01°] は、χ のビン round((s + 0.005) / 5) (中心 ±2.5°) の中にある
+                    double expected = radialFull[(int)Math.Round((s + 0.005) / 5) % radialFull.Length].Y * 0.01 / 5, total = p.Pt.Sum(q => q.Y);
+                    output.WriteLine($"放射 χ={s}: 合計 {total:g5} / 全周のビンから {expected:g5} = {total / expected:f4}");
+                    if (!(Math.Abs(total / expected - 1) < 0.05))
+                        failures.Add($"放射 χ={s}: 細い扇形の合計 {total} が、全周のビンの値の幅の比の倍 {expected} と合わない");
+                    continue;
+                }
+                // ビンの中心の 2θ (°)。X は 2θ (°)、d (Å)、Length (mm)。両端から画素 1 個分 (0.8°) より内側のビンを見る
+                var angles = p.Pt.Select(q => mode == HorizontalAxis.d ? 2 * Math.Asin(Lambda / 2 / (q.X / 10)) / rad : mode == HorizontalAxis.Length ? Math.Atan(q.X / FD) / rad : q.X).ToArray();
+                double lo = angles.Min() + 0.8, hi = angles.Max() - 0.8;
+                int compared = 0, zero = 0;
+                for (int k = 0; k < p.Pt.Count; k++)
+                    if (angles[k] >= lo && angles[k] <= hi)
+                    {
+                        compared++;
+                        if (!(p.Pt[k].Y > 0)) zero++;
+                    }
+                if (zero > 0 || compared <= 50)
+                    failures.Add($"{mode} χ={s}: 内側のビン {compared} 個のうち {zero} 個が 0");
+            }
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    /// <summary>d 値モードで、ビンが画素の 2θ の幅より細いとき (大きい d)、画素の強度が、画素を細かく分けた参照と同じ d のビンに配られる
+    /// (以前は画素の中心の 2θ のビンから切り始めたので、それより低角の部分が開始のビンにまとめて入っていた。細い扇形では、低角側のビンが空になった)</summary>
+    [Theory]
+    [InlineData(25, 45.5, 1, 1, 0, 0, 0)]
+    [InlineData(12, 200, 1, 1.2, 10, -30, 3)]
+    [InlineData(40, 300, 0.5, 0.5, -5, 60, 0)]
+    public void DspacingPixelIsDistributedAsTheSubsampledReference(double mm, double az, double px, double py, double tauDeg, double phiDeg, double ksiDeg)
+    {
+        double rad = Math.PI / 180, tau = tauDeg * rad, phi = phiDeg * rad, tan = Math.Tan(ksiDeg * rad);
+        var (sin, cos) = Math.SinCos(az * rad);
+        double detY = mm * sin / py, detX = (mm * cos - mm * sin * tan) / px;
+        var ip = OnePixel(detX, detY, px, py, tau, phi, ksiDeg * rad);
+        Ring.Intensity = [1.0];
+        var (theta0, _) = Ray(detX, detY, px, py, tau, phi, tan, false);
+        double d0 = Lambda / 2 / Math.Sin(theta0 / 2);
+        // ビンの幅は、画素の 2θ の幅の約 1/6 (|dd/d2θ| = d / tanθ / 2)
+        const int bins = 81, sub = 800;
+        double step = d0 / Math.Tan(theta0 / 2) / 2 * Math.Min(px, py) / FD / 6, startD = d0 - 40 * step;
+        (ip.Mode, ip.StartDspacing, ip.EndDspacing, ip.StepDspacing) = (HorizontalAxis.d, startD, startD + (bins - 1) * step, step);
+        Ring.IP = ip;
+        Ring.SetTiltParameter();
+        // GetProfile と同じ境界: R2[m] は 2θ のビン m の上側の境界、2θ のビン m は d のビン bins − 1 − m
+        Ring.R2 = new double[bins];
+        for (int i = 0; i < bins; i++)
+            Ring.R2[bins - 1 - i] = 2 * Math.Asin(Lambda / 2 / (startD + (i - 0.5) * step));
+        var (P, _) = Ring.GetProfileThreadWithTiltCorrectionNew(0, 1, 0, 1, 1, [true]);
+        var reference = new double[bins];
+        double outside = 0;
+        for (int a = 0; a < sub; a++)
+            for (int b = 0; b < sub; b++)
+            {
+                var (t, _) = Ray(detX - 0.5 + (a + 0.5) / sub, detY - 0.5 + (b + 0.5) / sub, px, py, tau, phi, tan, false);
+                int i = (int)Math.Floor((Lambda / 2 / Math.Sin(t / 2) - startD) / step + 0.5);
+                if (i < 0 || i >= bins) outside += 1.0 / sub / sub;
+                else reference[bins - 1 - i] += 1.0 / sub / sub;
+            }
+        double maxDiff = Enumerable.Range(0, bins).Max(m => Math.Abs(P[0][m] - reference[m]));
+        int spanned = reference.Count(v => v > 0);
+        output.WriteLine($"2θ={theta0 / rad:f3}° d={d0:f4} nm step={step:g3} 画素がかかるビン {spanned} outside={outside:g3} sum P={P[0].Sum():f5} max diff={maxDiff:g3}");
+        Assert.True(spanned >= 5, $"画素がかかるビン {spanned}");
+        Assert.True(outside == 0, $"範囲の外 {outside}");
+        Assert.True(maxDiff < 0.015, $"最大の差 {maxDiff}");
+        Assert.Equal(1, P[0].Sum(), 6);
+    }
+
+    /// <summary>凸四角形のうち扇形に入る面積の割合 (SectorAreaFraction) を、四角形を細かく分けて数えた参照と比べる
+    /// (細い扇形、π を超える扇形、原点を含む四角形・原点に近い四角形・遠い四角形、境界が四角形にかかる扇形・かからない扇形)</summary>
+    [Fact]
+    public void SectorAreaFractionMatchesTheSubsampledReference()
+    {
+        var rnd = new Random(9);
+        const int sub = 400;
+        double worst = 0;
+        for (int trial = 0; trial < 400; trial++)
+        {
+            // 平行四辺形: 中心 c、辺 u, v
+            double r = trial % 3 == 0 ? rnd.NextDouble() * 0.8 : trial % 3 == 1 ? 1 + rnd.NextDouble() * 3 : 10 + rnd.NextDouble() * 100, a = rnd.NextDouble() * 2 * Math.PI;
+            (double X, double Y) c = (r * Math.Cos(a), r * Math.Sin(a)), u = (0.5 + rnd.NextDouble(), rnd.NextDouble() - 0.5), v = (rnd.NextDouble() - 0.5, 0.5 + rnd.NextDouble());
+            (double X, double Y)[] quad = [(c.X - u.X / 2 - v.X / 2, c.Y - u.Y / 2 - v.Y / 2), (c.X + u.X / 2 - v.X / 2, c.Y + u.Y / 2 - v.Y / 2),
+                (c.X + u.X / 2 + v.X / 2, c.Y + u.Y / 2 + v.Y / 2), (c.X - u.X / 2 + v.X / 2, c.Y - u.Y / 2 + v.Y / 2)];
+            if (trial % 2 == 0) Array.Reverse(quad); // 頂点の向きによらない
+            // 扇形: 半分は境界の 1 本を四角形の中心の近くに置く
+            double width = trial % 5 == 0 ? 2e-4 : trial % 5 == 1 ? Math.PI + rnd.NextDouble() * 3 : rnd.NextDouble() * Math.PI;
+            double start = trial % 4 < 2 ? a - (trial % 4 == 0 ? 0 : width) + (rnd.NextDouble() - 0.5) * 2 / Math.Max(r, 0.5) : rnd.NextDouble() * 2 * Math.PI;
+            start -= Math.Floor(start / (2 * Math.PI)) * 2 * Math.PI;
+            var sector = new Ring.SectorRegion(true, start, width);
+            double reference = 0;
+            for (int i = 0; i < sub; i++)
+                for (int j = 0; j < sub; j++)
+                {
+                    double s = (i + 0.5) / sub - 0.5, t = (j + 0.5) / sub - 0.5, x = c.X + s * u.X + t * v.X, y = c.Y + s * u.Y + t * v.Y;
+                    double rel = Math.Atan2(y, x) - start;
+                    rel -= Math.Floor(rel / (2 * Math.PI)) * 2 * Math.PI;
+                    if (rel <= width) reference += 1.0 / sub / sub;
+                }
+            double f = Ring.SectorAreaFraction(sector, quad);
+            worst = Math.Max(worst, Math.Abs(f - reference));
+            Assert.True(Math.Abs(f - reference) < 0.006, $"trial {trial}: r={r:g3} 扇形 {start:g6}+{width:g6}: 割合 {f} / 参照 {reference}");
+            Assert.InRange(f, 0, 1);
+        }
+        output.WriteLine($"参照との最大の差 {worst:g3}");
+    }
+
+    #endregion
+
+    #region 261204Cl 追加: 最終の査読の所見 (Find Tilt の幾何・FindSpots・χ の分割・領域の正確さ)
+
+    /// <summary>Find Parameter の Find Tilt のように、領域を作ったときと違う幾何 (精密化の途中の傾き) で積分するときは、扇形で画素を切らずに領域の画素を
+    /// そのまま使う (扇形を外したときと同じプロファイル。この修正の前と同じ扱い)。その幾何で切ると、方位角 45° の付近では τ = 20° で方位角が約 1.8° ずれ、
+    /// 1° の扇形の領域の画素は (半径 110 画素より外では) すべて扇形の外に落ちて、プロファイルが全部 0 になった。
+    /// 幾何が同じなら、カメラ長が違っても (方位角に効かない) 境界の画素は切る (扇形を外したときと違う)。長さの核 (Find Tilt) と 2θ の核 (GetProfile)</summary>
+    [Fact]
+    public void KernelsUseTheRegionPixelsWholeWhenTheGeometryDiffers()
+    {
+        double rad = Math.PI / 180;
+        // 主画面: 傾き 0 で、半径 125 画素の輪と、方位角 44.5°〜45.5° の扇形の領域
+        var ip = Setup(100.3, 99.8, (dx, dy) => 5 + 1000 * Math.Exp(-Math.Pow(Math.Sqrt(dx * dx + dy * dy) - 125, 2) / (2 * 0.8 * 0.8)));
+        (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (5 * rad, 60 * rad, 0.25 * rad);
+        SetSectorByAzimuth(ip, 44.5, 1);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        var valid = Ring.IsValid.ToArray(); // SetFindTiltParameter が書き換えるので、毎回戻す
+        // Find Parameter の IntegralProperty: 扇形の欄は既定値、横軸は長さ (FormFindParameter.CollectEllipses と同じ条件)
+        IntegralProperty findParameter(double tauDeg, double fd) => new()
+        {
+            WaveLength = Lambda, FilmDistance = fd, SrcWidth = N, SrcHeight = N, CenterX = ip.CenterX, CenterY = ip.CenterY, PixSizeX = Pix, PixSizeY = Pix,
+            tau = tauDeg * rad, IsFull = true, ConcentricMode = true, Mode = HorizontalAxis.Length, StartLength = 1, StepLength = 0.25, EndLength = 150,
+        };
+        double[] findTilt(IntegralProperty f, double peak, bool cut)
+        {
+            var sector = Ring.RegionSector;
+            if (!cut) Ring.RegionSector = default;
+            Ring.IsValid = [.. valid];
+            Ring.SetFindTiltParameter(f, [peak], 4); // 投影した半径が peak ± 8 mm の画素だけを積分する
+            var y = Ring.GetProfileForFindTiltCorrection(f).Pt.Select(q => q.Y).ToArray();
+            Ring.RegionSector = sector;
+            return y;
+        }
+        // 幾何が違う (τ = 20°、φ = 0): 切らない。方位角 45° の半径 125 画素は、投影した半径が約 93 mm (画素の半径 111〜139 を積分する)
+        var tilted = findParameter(20, FD);
+        var profile = findTilt(tilted, 93, true);
+        output.WriteLine($"τ = 20°: 合計 {profile.Sum():g5}、0 でない点 {profile.Count(v => v != 0)}");
+        Assert.True(profile.Sum() > 0, "τ = 20° の Find Tilt のプロファイルが 0");
+        Assert.Equal(findTilt(tilted, 93, false), profile);
+        // 幾何が同じ (τ = 0。カメラ長だけ違う): 境界の画素を切る
+        var same = findParameter(0, FD + 3);
+        var cutProfile = findTilt(same, 125, true);
+        output.WriteLine($"τ = 0: 合計 {cutProfile.Sum():g5}、0 でない点 {cutProfile.Count(v => v != 0)}");
+        Assert.True(cutProfile.Sum() > 0, "τ = 0 の Find Tilt のプロファイルが 0");
+        Assert.NotEqual(findTilt(same, 125, false), cutProfile);
+        // 2θ の核も、幾何が違えば切らない
+        var tiltedAngle = ip.Clone();
+        tiltedAngle.tau = 20 * rad;
+        Ring.IsValid = [.. valid];
+        var angle = Ring.GetProfile(tiltedAngle).Pt.ToArray();
+        Assert.True(angle.Sum(q => q.Y) > 0, "τ = 20° の 2θ のプロファイルが 0");
+        var sector = Ring.RegionSector;
+        Ring.RegionSector = default;
+        Assert.Equal(Ring.GetProfile(tiltedAngle).Pt.ToArray(), angle);
+        Ring.RegionSector = sector;
+    }
+
+    /// <summary>FindSpots は、領域の画素が 2 個未満の輪 (標準偏差が求まらない) ではスポットを探さない。細い扇形では輪ごとの画素が 1〜2 個なので、
+    /// その画素をスポットにすると (周りもマスク)、プロファイルがまた全部 0 になる。全面の領域では、輪の中の明るい画素は今までどおりスポットになり (周りの 25 画素)、
+    /// 光軸の画素 (画素 1 個の輪) はスポットにならない (以前は、強度が正なら必ずスポットになった)</summary>
+    [Fact]
+    public void FindSpotsSkipsRingsWithFewerThanTwoPixels()
+    {
+        double rad = Math.PI / 180;
+        var rnd = new Random(11);
+        var ip = Setup(100.3, 99.8, (dx, dy) => 100);
+        // 一様な雑音 (幅 10、σ = 2.9)。平均からのずれは 1.7σ 以下なので、3σ を超える画素は無い
+        Ring.Intensity = [.. Ring.Intensity.Select(v => v + rnd.NextDouble() * 10)];
+        (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (5 * rad, 40 * rad, 0.25 * rad);
+        // 細い扇形: スポットは 0 個で、プロファイルの内側のビンはすべて正
+        SetSectorByAzimuth(ip, 13.7, 0.01);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        Ring.FindSpots(ip, 3);
+        int region = Ring.IsOutsideOfIntegralRegion.Count(b => !b), spots = Ring.IsSpots.Count(b => b);
+        output.WriteLine($"細い扇形: 領域の画素 {region}、スポット {spots}");
+        Assert.True(region > 50);
+        Assert.Equal(0, spots);
+        Ring.SetMask(true, false, false);
+        var p = Ring.GetProfile(ip);
+        var inner = p.Pt.Where(q => q.X > 6 && q.X < 39).ToArray();
+        Assert.True(inner.Length > 100 && inner.All(q => q.Y > 0), $"内側のビン {inner.Length} 個のうち 0 が {inner.Count(q => !(q.Y > 0))} 個");
+        // 全面: 中心から右へ約 50 画素の明るい画素 1 つ
+        Array.Clear(Ring.IsSpots);
+        int bright = 150 + 100 * N, center = 100 + 100 * N;
+        Ring.Intensity[bright] = 1000;
+        ip.IsRectangle = true;
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        Ring.FindSpots(ip, 3);
+        output.WriteLine($"全面: スポット {Ring.IsSpots.Count(b => b)}");
+        Assert.True(Ring.IsSpots[bright]);
+        Assert.False(Ring.IsSpots[center]); // 光軸の画素 (中心から 0.36 画素。輪 0 の画素はこれだけ)
+        Assert.Equal(25, Ring.IsSpots.Count(b => b)); // 明るい画素と、そのまわりの半径 3 未満の 24 画素だけ
+    }
+
+    /// <summary>扇形の領域と χ の分割 (切り開き・扇形ごとのプロファイル) を組み合わせても、扇形から遠い χ の行 (行の中心が扇形の中心から 1.5 行より遠い) には
+    /// 強度も分母も入らず、χ の行を足すと分けないとき (χ の分割 1) と同じ (平面と円筒、χ の 8 通りの設定)。主画面の経路 (SetInsideArea のあとの
+    /// GetConcenrticProfilesBySector・GetUnrolledImageArray) でも、扇形から遠い χ の扇形・行は 0。2θ の範囲は光軸から画素 5 個ほどより外にする
+    /// (光軸の近くの画素は χ の幅が広く、χ の行の境界の線は近似なので、隣の行に少しはみ出すことがある)</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SectorRegionWithChiDivision(bool gandolfi)
+    {
+        const int n = 41, bins = 50, division = 72; // χ の行は 5°
+        double rad = Math.PI / 180, start = 0.05, step = 0.005;
+        var rnd = new Random(10);
+        var ip = new IntegralProperty
+        {
+            WaveLength = Lambda, FilmDistance = FD, GandolfiRadius = 80, Camera = gandolfi ? IntegralProperty.CameraEnum.Gandolfi : IntegralProperty.CameraEnum.FlatPanel,
+            SrcWidth = n, SrcHeight = n, CenterX = 20.3, CenterY = 19.8, PixSizeX = 1, PixSizeY = 1.1, tau = 0.1, phi = 0.4, ksi = 0.02,
+            IsFull = true, IsRectangle = true, ConcentricMode = true, Mode = HorizontalAxis.Angle,
+        };
+        var img = Enumerable.Range(0, n * n).Select(_ => rnd.NextDouble()).ToArray();
+        Ring.Intensity = img;
+        // 行 h の中心 (h × 5°) が、扇形の中心の χ から 7.5° より遠いか
+        bool far(int h) { double d = Math.Abs(h * 360.0 / division - Ring.AzimuthToChi(13.95 * rad) / rad) % 360; return Math.Min(d, 360 - d) > 7.5; }
+        double[] first = null;
+        ForEachChiSetting(() =>
+        {
+            SetSectorByAzimuth(ip, 13.7, 0.5);
+            var one = Kernel(ip, start, step, bins, 1);
+            var (P, W) = Kernel(ip, start, step, bins, division);
+            Assert.True(one.P[0].Sum() > 0);
+            for (int k = 0; k < bins; k++)
+            {
+                double sumP = Enumerable.Range(0, division).Sum(h => P[h][k]), sumW = Enumerable.Range(0, division).Sum(h => W[h][k]);
+                Assert.True(Math.Abs(sumP - one.P[0][k]) < 1e-9 * (1 + one.P[0][k]), $"{Ring.ChiRotation} {Ring.ChiDirection} bin {k}: χ の行の合計 P {sumP} ≠ {one.P[0][k]}");
+                Assert.True(Math.Abs(sumW - one.W[0][k]) < 1e-9 * (1 + one.W[0][k]), $"{Ring.ChiRotation} {Ring.ChiDirection} bin {k}: χ の行の合計 W {sumW} ≠ {one.W[0][k]}");
+            }
+            for (int h = 0; h < division; h++)
+                if (far(h))
+                    Assert.True(P[h].All(v => v == 0) && W[h].All(v => v == 0), $"{Ring.ChiRotation} {Ring.ChiDirection}: 扇形から遠い χ の行 {h} に P {P[h].Sum()}, W {W[h].Sum()}");
+            if (first == null) first = one.P[0];
+            else
+                for (int k = 0; k < bins; k++)
+                    Assert.Equal(first[k], one.P[0][k], 9); // χ の設定によらず同じ扇形
+        });
+        // 主画面の経路: 扇形の領域を作ってから、扇形ごとのプロファイルと切り開き画像
+        SetState(ip, img);
+        (ip.StartAngle, ip.EndAngle, ip.StepAngle) = (start, start + step * (bins - 1), step);
+        SetSectorByAzimuth(ip, 13.7, 0.5);
+        Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+        var profiles = Ring.GetConcenrticProfilesBySector(ip, division);
+        var unrolled = Ring.GetUnrolledImageArray(ip, division, ip.StartAngle, ip.EndAngle, ip.StepAngle);
+        Assert.Equal(division * bins, unrolled.Length);
+        Assert.True(profiles.Sum(pr => pr.Pt.Sum(q => q.Y)) > 0 && unrolled.Sum() > 0);
+        for (int h = 0; h < division; h++)
+            if (far(h))
+            {
+                Assert.True(profiles[h].Pt.All(q => q.Y == 0), $"扇形ごとのプロファイル: 扇形から遠い χ の扇形 {h} が 0 でない");
+                Assert.True(Enumerable.Range(0, bins).All(k => unrolled[h * bins + k] == 0), $"切り開き画像: 扇形から遠い χ の行 {h} が 0 でない");
+            }
+    }
+
+    /// <summary>扇形の領域 (SetInsideArea) は、画素の四隅 (ConvertCoordinateFromDetectorToRealSpace) を結ぶ四角形が扇形に少しでも重なる画素と、ちょうど同じ
+    /// (広すぎも狭すぎもしない)。重なりは、四隅のどれかが扇形の中にあるか、扇形の境界の半直線が四角形の辺と交わるかで、面積を使わずに独立に判定する。
+    /// 平面 (傾き・ξ・縦横の違う画素・球面補正) と円筒、0.01° の細い扇形、π を超える扇形、0° をまたぐ扇形 (どの扇形も光軸を含む画素に重なる)</summary>
+    [Fact]
+    public void SectorRegionIsExactlyThePixelsTouchingTheSector()
+    {
+        double rad = Math.PI / 180;
+        static bool overlaps(ReadOnlySpan<(double X, double Y)> q, double start, double width)
+        {
+            for (int k = 0; k < q.Length; k++)
+            {
+                double rel = Math.Atan2(q[k].Y, q[k].X) - start;
+                rel -= Math.Floor(rel / (2 * Math.PI)) * 2 * Math.PI;
+                if (rel < width) return true; // 四隅が扇形の中
+            }
+            for (int b = 0; b < 2; b++)
+            {
+                var (dy, dx) = Math.SinCos(start + b * width);
+                for (int k = 0; k < q.Length; k++)
+                {
+                    var (p1, p2) = (q[k], q[(k + 1) % q.Length]);
+                    double ex = p2.X - p1.X, ey = p2.Y - p1.Y, den = dx * ey - dy * ex;
+                    if (den == 0) continue;
+                    double t = (p1.X * ey - p1.Y * ex) / den, u = (p1.X * dy - p1.Y * dx) / den;
+                    if (t > 0 && u > 0 && u < 1) return true; // 境界の半直線 (原点から距離 t) が辺と交わる
+                }
+            }
+            return false;
+        }
+        var ip = Setup(100.3, 99.8, (dx, dy) => 1);
+        Span<(double X, double Y)> quad = stackalloc (double X, double Y)[4];
+        foreach (var (gandolfi, tauDeg, phiDeg, ksiDeg, py, spherical) in new[] { (false, 0.0, 0.0, 0.0, 1.0, 0.0), (false, 15, 40, 3, 1.3, 0.004), (true, 10, 20, 0, 1.0, 0) })
+        {
+            (ip.Camera, ip.GandolfiRadius) = gandolfi ? (IntegralProperty.CameraEnum.Gandolfi, 80) : (IntegralProperty.CameraEnum.FlatPanel, 0);
+            (ip.tau, ip.phi, ip.ksi, ip.PixSizeY, ip.SpericalRadiusInverse) = (tauDeg * rad, phiDeg * rad, ksiDeg * rad, py, spherical);
+            Ring.IP = ip;
+            foreach (var (s, w) in new[] { (13.7, 0.01), (45.2, 0.01), (13.7, 0.5), (100.3, 90.0), (200.3, 250.0), (359.99, 0.03) })
+            {
+                SetSectorByAzimuth(ip, s, w);
+                Ring.SetInsideArea(ip, true, false, false);
+                var sector = Ring.RegionSector;
+                int inside = 0, mismatch = 0;
+                string example = "";
+                for (int j = 0; j < N; j++)
+                    for (int i = 0; i < N; i++)
+                    {
+                        for (int k = 0; k < 4; k++) // 左上・右上・右下・左下
+                        {
+                            var (x, y, _) = Ring.ConvertCoordinateFromDetectorToRealSpace(i + (k is 1 or 2 ? 0.5 : -0.5), j + (k >= 2 ? 0.5 : -0.5));
+                            quad[k] = (x, y);
+                        }
+                        bool expected = overlaps(quad, sector.Start, sector.Width), actual = !Ring.IsOutsideOfIntegralRegion[i + j * N];
+                        if (actual) inside++;
+                        if (expected != actual && mismatch++ == 0) example = $"画素 ({i}, {j}): 重なり {expected}、領域 {actual}";
+                    }
+                output.WriteLine($"gandolfi={gandolfi} τ={tauDeg}° 球面補正 {spherical} 扇形 {s}+{w}: 領域の画素 {inside}、食い違い {mismatch}");
+                Assert.True(inside > 0 && mismatch == 0, $"gandolfi={gandolfi} τ={tauDeg}° 扇形 {s}+{w}: 食い違い {mismatch} 個 ({example})");
+            }
+        }
+    }
+
+    #endregion
 
     #endregion
 }
