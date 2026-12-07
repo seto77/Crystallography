@@ -231,6 +231,17 @@ public static class KikuchiProfileCalculator
         public const int MaxRowOrder = 15;
 
         /// <summary>
+        /// 261208Cl 追加 (研究用): 系統列に足す列の外の反射 (HKL、結晶の指数)。null か空 (既定) なら従来どおりで、数値は変わらない。
+        /// 与えると {n·g : |n| ≤ max(1, RowOrder)} にこの反射を足した一般の基底で解く (規約は系統列の経路と同じ。直進チャネルは 1 本)。
+        /// 帯ごとの指定なので <see cref="ComputeProfile"/> だけで使える (<see cref="ComputeProfiles"/> に渡すと例外)。
+        /// どれかのビームが掠め角 (P_i ≤ 10⁻³ P_0) になる点は、系統列の経路と同じく寄与 0 (守り) になる
+        /// </summary>
+        public IReadOnlyList<(int H, int K, int L)> ExtraBeams { get; init; }
+
+        /// <summary>261208Cl 追加 (試験専用): ExtraBeams が空でも一般の基底の経路で解く (系統列の経路と丸めの範囲で合うことの確かめ)</summary>
+        internal bool ForceGeneralBasis { get; init; }
+
+        /// <summary>
         /// 260805Cl 追加: プロファイル代表点の視軸からの最小サンプル角 [rad]。
         /// 最近接点をそのまま使うと視軸をかすめるバンドで q_0 → 0 (TDS 源消失) となり
         /// c = I/I_ref が発散して帯全長を飽和させる (Si [111] 実写で確認)。代表点をバンドに沿って
@@ -273,15 +284,27 @@ public static class KikuchiProfileCalculator
         var irefArr = new double[n];
         var rawI = new double[n]; var rawIRef = new double[n]; // 261118Cl 追加 (codex2 第 7 回・実験 (b)): 正規化の前の生値
         var guardedP = new bool[n]; var guardedM = new bool[n]; // 261118Cl 追加 (菊池の実験 (b) の批判の段): 守りが返した 0 は評価から外す
-        var rawIMinus = opt.RowOrder > 0 ? null : new double[n]; // 261118Cl 追加 (codex2 第 8 回): 2 ビームは ±g を足す前に別々に観測する (片方の負を他方の正が隠さない)
+        // var rawIMinus = opt.RowOrder > 0 ? null : new double[n]; // 261118Cl 追加 (codex2 第 8 回): 2 ビームは ±g を足す前に別々に観測する (片方の負を他方の正が隠さない) // 261208Cl 変更前
+        bool general = opt.ExtraBeams is { Count: > 0 } || opt.ForceGeneralBasis; // 261208Cl 追加: 研究用の一般の基底
+        var rawIMinus = opt.RowOrder > 0 || general ? null : new double[n]; // 261208Cl 変更: 一般の基底も ±g が同じ基底
         double maxIref = 0;
         //260807Cl: row 経路は ±g が同じ基底に入るので直進チャネルが 1 本。2 ビーム経路は
         //±g 2 メンバーの和なので 2 本。差し引く参照強度の本数がここで決まる
-        int refCount = opt.RowOrder > 0 ? 1 : 2;
-        var row = opt.RowOrder > 0 ? new RowPotential(snap, geo, opt.RowOrder) : null;
+        // int refCount = opt.RowOrder > 0 ? 1 : 2; // 261208Cl 変更前
+        // var row = opt.RowOrder > 0 ? new RowPotential(snap, geo, opt.RowOrder) : null;
+        int refCount = opt.RowOrder > 0 || general ? 1 : 2; // 261208Cl 変更
+        var row = opt.RowOrder > 0 && !general ? new RowPotential(snap, geo, opt.RowOrder) : null;
+        var gen = general ? new GeneralPotential(snap, geo, rotation, opt.RowOrder, opt.ExtraBeams) : null; // 261208Cl 追加
         for (int i = 0; i < n; i++)
         {
-            if (row != null)
+            if (gen != null) // 261208Cl 追加
+            {
+                var d = ComputeGeneralPoint(snap, geo, gen, xs[i], thickness, opt);
+                iArr[i] = d.I;
+                irefArr[i] = d.IRef;
+                rawI[i] = d.RawI; rawIRef[i] = d.RawIRef; guardedP[i] = d.Guarded;
+            }
+            else if (row != null) // 261208Cl 変更 (旧 if)
             {
                 var d = ComputeRowPoint(snap, geo, row, xs[i], thickness, opt);
                 iArr[i] = d.I;
@@ -338,8 +361,10 @@ public static class KikuchiProfileCalculator
             C = cs,
             DynamicalRank = Math.Sqrt(sumSq / n),
             Valid = true,
-            RawAccumulator = rawAcc, RawBackend = row != null ? "managed-row" : "managed-2beam", // 261118Cl 追加
-            RawEvdBackend = row == null ? "managed-closed-form" : NativeWrapper.Enabled ? "native-legacy-unchecked" : "managed-MathNet", // 261118Cl 追加 (第 8 回。系統列の EVD の分岐は ComputeRowPoint と同じ判定)
+            // RawAccumulator = rawAcc, RawBackend = row != null ? "managed-row" : "managed-2beam", // 261118Cl 追加 // 261208Cl 変更前
+            // RawEvdBackend = row == null ? "managed-closed-form" : NativeWrapper.Enabled ? "native-legacy-unchecked" : "managed-MathNet", // 261118Cl 追加 (第 8 回。系統列の EVD の分岐は ComputeRowPoint と同じ判定)
+            RawAccumulator = rawAcc, RawBackend = gen != null ? "managed-general" : row != null ? "managed-row" : "managed-2beam", // 261208Cl 変更: 一般の基底
+            RawEvdBackend = row == null && gen == null ? "managed-closed-form" : NativeWrapper.Enabled ? "native-legacy-unchecked" : "managed-MathNet",
         };
     }
 
@@ -363,6 +388,8 @@ public static class KikuchiProfileCalculator
         Matrix3D rotation, double thickness, int topN, Options opt = null, ISet<(int, int, int)> previousSelection = null)
     {
         opt ??= new Options();
+        if (opt.ExtraBeams is { Count: > 0 } || opt.ForceGeneralBasis) // 261208Cl 追加: 列の外の反射は帯ごとの指定
+            throw new ArgumentException("ExtraBeams is a per-band research option; use ComputeProfile for each band", nameof(opt));
         //260807Cl (設計 Phase 2.5): row 計算を使うときは候補を row の生成元へ畳む。
         //畳まないと {020} の row が beam として含む {040} を族としても足してしまい二重計上になる
         //(MgO 比較で corr 0.914 → 0.898 と悪化するのを実測済み)。忘れると静かに悪化するので自動適用する
@@ -968,6 +995,169 @@ public static class KikuchiProfileCalculator
         //         double.IsFinite(iRef) ? Math.Max(0, iRef) : 0);
         return (double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0,
                 double.IsFinite(iRef) ? Math.Max(0, iRef) : 0, intensity.Real, iRef, false); // 261118Cl 変更: 生値も返す
+    }
+
+    /// <summary>
+    /// 261208Cl 追加 (研究用): 系統列 {n·g : |n| ≤ N} (N = max(1, RowOrder)) に列の外の反射を足した一般の基底の x 非依存な前計算。
+    /// 規約は <see cref="RowPotential"/> と同じ: U(h_j − h_i)、位相 e^{−2πi (h_j − h_i)·r_a}、s_ij² = |h_j − h_i|²/4。
+    /// 系統列のビームの実験室のベクトルは m·g (系統列の経路と同じ)、足す反射は回転 × 逆格子の行列 × HKL
+    /// </summary>
+    private sealed class GeneralPotential
+    {
+        public readonly int BeamCount, Center;
+        public readonly Vector3DBase[] H;
+        private readonly Complex[] _u;      // _u[i + j·nb] = U(h_j − h_i) (対角は 0。U'(0)+Q で別に入る)
+        private readonly Complex[] _phase;  // _phase[(i + j·nb)·nSite + a] = e^{−2πi (h_j − h_i)·r_a}
+        private readonly double[] _s2;      // _s2[i + j·nb] = |h_j − h_i|²/4
+        private readonly int _nSite;
+
+        public GeneralPotential(KikuchiPotentialSnapshot snap, in BandGeometry geo, Matrix3D rotation, int order, IReadOnlyList<(int H, int K, int L)> extra)
+        {
+            var (gh, gk, gl) = geo.Family.Index;
+            int n = Math.Clamp(order, 1, Options.MaxRowOrder);
+            var idx = new List<(int H, int K, int L)>();
+            var vec = new List<Vector3DBase>();
+            for (int m = -n; m <= n; m++) { idx.Add((m * gh, m * gk, m * gl)); vec.Add(m * geo.GLab); }
+            var mit = rotation * snap.Crystal.MatrixInverseTransposed;
+            foreach (var e in extra ?? [])
+                if (!idx.Contains(e)) { idx.Add(e); vec.Add(mit * new Vector3DBase(e.H, e.K, e.L)); }
+            int nb = BeamCount = idx.Count;
+            Center = n;
+            H = [.. vec];
+            _nSite = snap.Sites.Length;
+            _u = new Complex[nb * nb];
+            _phase = new Complex[nb * nb * _nSite];
+            _s2 = new double[nb * nb];
+            for (int j = 0; j < nb; j++)
+                for (int i = 0; i < nb; i++)
+                {
+                    int ij = i + j * nb;
+                    var d = (idx[j].H - idx[i].H, idx[j].K - idx[i].K, idx[j].L - idx[i].L);
+                    var dv = H[j] - H[i];
+                    _s2[ij] = dv.Length2 / 4;
+                    if (i != j)
+                    {
+                        var u = snap.GetU(d, dv);
+                        _u[ij] = u.Real + Complex.ImaginaryOne * u.Imag;
+                    }
+                    for (int a = 0; a < _nSite; a++)
+                    {
+                        var st = snap.Sites[a];
+                        var (sin, cos) = Math.SinCos(2 * Math.PI * (d.Item1 * st.X + d.Item2 * st.Y + d.Item3 * st.Z));
+                        _phase[ij * _nSite + a] = new Complex(cos, -sin);
+                    }
+                }
+        }
+
+        /// <summary>U(h_j − h_i)</summary>
+        public Complex U(int i, int j) => _u[i + j * BeamCount];
+
+        /// <summary>e^{−2πi (h_j − h_i)·r_a}</summary>
+        public Complex Phase(int i, int j, int site) => _phase[(i + j * BeamCount) * _nSite + site];
+
+        /// <summary>|h_j − h_i|²/4</summary>
+        public double S2(int i, int j) => _s2[i + j * BeamCount];
+    }
+
+    /// <summary>261208Cl 追加 (研究用): 一般の基底の 1 点計算。式・守り・EVD の分岐は <see cref="ComputeRowPoint"/> と同じで、ビームの組だけが一般</summary>
+    private static (double I, double IRef, double RawI, double RawIRef, bool Guarded) ComputeGeneralPoint(KikuchiPotentialSnapshot snap, in BandGeometry geo,
+        GeneralPotential gen, double x, double thickness, Options opt)
+    {
+        var kVac = snap.KVac;
+        var dHat = geo.Direction(x, opt.SampleAngle);
+        var bHat = new Vector3DBase(0, 0, -1);
+        int c0 = gen.Center, nb = gen.BeamCount;
+        var nHat = -dHat;
+        var k0 = -Math.Sqrt(kVac * kVac + snap.U0) * dHat;
+        double k0Len2 = k0.Length2;
+        var p = new double[nb];
+        var bigQ = new double[nb];
+        for (int i = 0; i < nb; i++)
+        {
+            var kh = k0 + gen.H[i];
+            p[i] = 2 * (nHat * kh);
+            bigQ[i] = k0Len2 - kh.Length2;
+        }
+        if (p[c0] <= 0)
+            return (0, 0, 0, 0, true);
+        for (int i = 0; i < nb; i++)
+            if (p[i] <= 1e-3 * p[c0])
+                return (0, 0, 0, 0, true);
+
+        var a = new Complex[nb * nb];
+        var diagU = Complex.ImaginaryOne * snap.UPrime0;
+        var invP = new double[nb];
+        for (int i = 0; i < nb; i++)
+            invP[i] = 1.0 / p[i];
+        for (int col = 0; col < nb; col++)
+            for (int r = 0; r < nb; r++)
+                a[r + col * nb] = r == col
+                    ? (diagU + bigQ[col]) * invP[col]
+                    : opt.DisableBraggCoupling ? Complex.Zero : gen.U(r, col) * invP[r];
+
+        Complex[] eigVal, eigVec, eigInv;
+        if (NativeWrapper.Enabled)
+        {
+            (eigVal, eigVec) = NativeWrapper.EigenSolver(nb, a);
+            eigInv = NativeWrapper.Inverse(nb, eigVec);
+        }
+        else
+        {
+            var evd = new MathNet.Numerics.LinearAlgebra.Complex.DenseMatrix(nb, nb, a)
+                .Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Asymmetric);
+            eigVal = ((MathNet.Numerics.LinearAlgebra.Complex.DenseVector)evd.EigenValues).Values;
+            eigVec = ((MathNet.Numerics.LinearAlgebra.Complex.DenseMatrix)evd.EigenVectors).Values;
+            eigInv = ((MathNet.Numerics.LinearAlgebra.Complex.DenseMatrix)evd.EigenVectors.Inverse()).Values;
+        }
+        var alpha = new Complex[nb];
+        for (int j = 0; j < nb; j++)
+            alpha[j] = eigInv[j + c0 * nb];
+
+        var q0 = kVac * (dHat - bHat);
+        var s2 = new double[nb];
+        for (int i = 0; i < nb; i++)
+            s2[i] = (q0 - gen.H[i]).Length2 / 4;
+        int nSpec = snap.SpeciesCount;
+        var coh = new double[nSpec];
+        var qMat = new Complex[nb * nb];
+        for (int i = 0; i < nb; i++)
+            for (int j = 0; j < nb; j++)
+            {
+                if (opt.DiagonalSourceOnly && i != j)
+                    continue;
+                for (int sp = 0; sp < nSpec; sp++)
+                    coh[sp] = snap.Kernel.SourceCoherence(sp, s2[i], s2[j], gen.S2(i, j));
+                Complex acc = Complex.Zero;
+                for (int site = 0; site < snap.Sites.Length; site++)
+                {
+                    var st = snap.Sites[site];
+                    acc += st.Occ * coh[st.AtomsIndex] * gen.Phase(i, j, site);
+                }
+                qMat[i + j * nb] = acc;
+            }
+
+        var t1 = new Complex[nb * nb];
+        for (int jp = 0; jp < nb; jp++)
+            for (int i = 0; i < nb; i++)
+            {
+                Complex s = Complex.Zero;
+                for (int ip = 0; ip < nb; ip++)
+                    s += qMat[i + ip * nb] * Complex.Conjugate(eigVec[ip + jp * nb]);
+                t1[i + jp * nb] = s;
+            }
+        Complex intensity = Complex.Zero;
+        for (int j = 0; j < nb; j++)
+            for (int jp = 0; jp < nb; jp++)
+            {
+                Complex w = Complex.Zero;
+                for (int i = 0; i < nb; i++)
+                    w += eigVec[i + j * nb] * t1[i + jp * nb];
+                intensity += alpha[j] * Complex.Conjugate(alpha[jp]) * w * Fjj(eigVal[j], eigVal[jp], thickness);
+            }
+        var gRef = diagU / p[c0];
+        var iRef = (Fjj(gRef, gRef, thickness) * qMat[c0 + c0 * nb].Real).Real;
+        return (double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0,
+                double.IsFinite(iRef) ? Math.Max(0, iRef) : 0, intensity.Real, iRef, false);
     }
 
     /// <summary>F_{jj'}(t) = [e^{λt}−1]/λ, λ = 2πi(γ_j − γ_j'*)。λ≈0 は t (EBSDSolverManaged と同一)</summary>
