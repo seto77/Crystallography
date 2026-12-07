@@ -3997,7 +3997,16 @@ public partial class BetheMethod
     /// 非弾性の段の後に <see cref="StemDepthResearchData"/> を渡して呼ぶ (結果は変えない)</summary>
     public static Action<StemDepthResearchData> StemDepthResearchHook { get; set; }
 
-    public unsafe void StemDoWork(object sender, DoWorkEventArgs e)
+    // public unsafe void StemDoWork(object sender, DoWorkEventArgs e) // 261207Cl 変更前: 本体をそのまま入口にしていた
+    /// <summary>261207Cl 追加 (codex2 第 49 回): bwSTEM の DoWork の入口。本体 (<see cref="StemDoWorkCore"/>) を RunSTEM が作った実行専用の複製で走らせる。
+    /// 本体はラムダが捕まえる変数の入れ物をメソッドの入口で作るので、以前のように本体の中で複製へ転送すると、使わない入れ物 (約 0.7 KB) を毎回 1 個余分に作っていた</summary>
+    public void StemDoWork(object sender, DoWorkEventArgs e)
+    {
+        var stem = (((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument).Item17;
+        stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
+    }
+
+    private unsafe void StemDoWorkCore(object sender, DoWorkEventArgs e) // 261207Cl 変更: 本体 (旧 StemDoWork)
     {
         //MathNetの行列の内部は、1列目の要素、2列目の要素、という順番で格納されている
 
@@ -4009,11 +4018,11 @@ public partial class BetheMethod
             = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument; // 261105Cl stem を追加
         // 261105Cl 追加: 本体は RunSTEM が作ったこの実行専用の複製で走らせる (共有のインスタンスの状態を読み書きしない。RunSTEM の説明を参照)。
         //  複製の中では this == stem。e (取り消しの e.Cancel) と sender はそのまま渡す。
-        if (!ReferenceEquals(stem, this))
-        {
-            stem.StemDoWork(sender, e); // 261105Cl 追加
-            return; // 261105Cl 追加
-        }
+        // if (!ReferenceEquals(stem, this)) // 261207Cl 変更前 (5 行): 転送は入口 (StemDoWork) へ移した
+        // {
+        //     stem.StemDoWork(sender, e); // 261105Cl 追加
+        //     return; // 261105Cl 追加
+        // }
 
         var diameterPix = (int)Math.Sqrt(BeamDirections.Length);
         var radiusPix = diameterPix / 2.0;
