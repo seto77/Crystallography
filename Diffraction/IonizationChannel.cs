@@ -192,6 +192,9 @@ public sealed class StemSimulationResult
     /// O(h²) の数値誤差にすぎない。**大きいほど角度分解能 (probe division) が粗い**ことを意味する。
     /// EDX と違い run は止めない (欠陥ではなくユーザーの設定なので、報告して判断に委ねる)。</summary>
     public StemReferenceQuality ReferenceQuality { get; init; }
+
+    /// <summary>261207Cl 追加 (B1 の STEM): プローブの伝播に使った吸収の形の説明。空 = 従来の吸収 (異方性の原子が無いか、Tensor を選んでいない)</summary>
+    public string AbsorptionDetail { get; init; } = "";
 }
 
 /// <summary>260802Cl 追加: 参照像の数値品質診断 (値そのものには影響しない観測量)。</summary>

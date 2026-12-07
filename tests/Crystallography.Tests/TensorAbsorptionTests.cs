@@ -320,7 +320,8 @@ public class TensorAbsorptionTests
         var pedL = With(AnisotropicAbsorptionModel.DirectionalB, () => new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4)).ToDictionary(x => x.Index, x => x.Psi); Assert.True(ped.Max(x => (x.Psi - pedL[x.Index]).Magnitude) > 1e-4, "PED: 従来と違う");
     }
 
-    /// <summary>Tensor に設定しても (同じ個体で Tensor の SAED を計算した後も)、平行ビームと PED の外の経路は変わらない: CBED・STEM・EBSD・公開の getU・平均吸収長。
+    // /// <summary>Tensor に設定しても (同じ個体で Tensor の SAED を計算した後も)、平行ビームと PED の外の経路は変わらない: CBED・STEM・EBSD・公開の getU・平均吸収長。 // 261207Cl 変更前
+    /// <summary>Tensor に設定しても (同じ個体で Tensor の SAED を計算した後も)、Tensor を使わない経路は変わらない: EBSD・公開の getU・平均吸収長 (261207Cl: CBED と STEM は Tensor を使うので外した。Cbed_UsesTensor・Stem_UsesTensor)。
     /// 比べる線は、同じ設定の 2 回の間の揺れの線 (CBED 1e-12、STEM 1e-9、EBSD 1e-10 × 最大)。物理の 1 % の線は、意図しない変更を見逃すので使わない</summary>
     [Fact]
     public void OtherPaths_AreUnchanged()
@@ -334,7 +335,8 @@ public class TensorAbsorptionTests
         }
         // var (h0, d0) = Run(AnisotropicAbsorptionModel.DirectionalB, b => DynamicalRuns.Cbed(b, rot, KV)); var (h1, d1) = Run(AnisotropicAbsorptionModel.Tensor, b => DynamicalRuns.Cbed(b, rot, KV)); // 261202Cl 変更前 (2 行): CBED も Tensor を使うようになった (Cbed_UsesTensor)
         // Assert.Equal(h0, h1); Assert.True(d0.Any(x => x.Magnitude > 0.1) && d0.Zip(d1).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "CBED");
-        Same(b => DynamicalRuns.Stem(b, rot, KV), 1e-9, "STEM"); Same(b => DynamicalRuns.Ebsd(b, KV), 1e-10, "EBSD");
+        // Same(b => DynamicalRuns.Stem(b, rot, KV), 1e-9, "STEM"); Same(b => DynamicalRuns.Ebsd(b, KV), 1e-10, "EBSD"); // 261207Cl 変更前: STEM も Tensor を使うようになった (Stem_UsesTensor)
+        Same(b => DynamicalRuns.Ebsd(b, KV), 1e-10, "EBSD"); // 261207Cl 変更
         (Complex, Complex)[] U(AnisotropicAbsorptionModel m) => With(m, () => { var b = new BetheMethod(c); return new[] { (1, 0, 0), (0, 1, 1), (2, -1, 1) }.Select(i => { var r = b.getU(200, new BetheMethod.Beam(i, c.MatrixInverseTransposed * i)); return (r.Real, r.Imag); }).ToArray(); });
         Assert.Equal(U(AnisotropicAbsorptionModel.DirectionalB), U(AnisotropicAbsorptionModel.Tensor));
         // 同じ個体で SAED(Tensor) の後に公開の getU を呼んでも、新しい個体の値と同じ (記憶に混ざらない)
@@ -414,6 +416,46 @@ public class TensorAbsorptionTests
             Assert.True(d0.Zip(dd).Max(q => (q.First - q.Second).Magnitude) <= 1e-4 * scale, "直接 = 補間 (補間の誤差の範囲)");
         }
         finally { BetheMethod.CbedAbsorptionNodes.NodeByteLimit = saved; }
+    }
+
+    /// <summary>261207Cl 追加 (B1 の STEM、設計書 §9): STEM のプローブの伝播も Tensor を使う。既定 (何も設定しない) は Tensor で、従来 (DirectionalB) と違い、結果に使った形が残る。
+    /// 同じ個体で Tensor の後に DirectionalB に戻すと、新しい個体の従来の値と同じ (線は同じ設定の 2 回の揺れ 1e-9 × 最大、OtherPaths と同じ)。
+    /// 節点の表の予算を超えたとき (全方向で直接) は補間と、補間の誤差の範囲で一致する (同じ式、補間の重み・向きの取り違えを捕まえる)</summary>
+    [Fact]
+    public void Stem_UsesTensor()
+    {
+        var c = MakeAniso(); var rot = RotA;
+        static double MaxAbsDiff(double[] a, double[] b) => a.Zip(b).Max(x => Math.Abs(x.First - x.Second));
+        var bT = new BetheMethod(c); var iT = DynamicalRuns.Stem(bT, rot, KV); var detailT = bT.ResultStem.AbsorptionDetail;
+        var bL = new BetheMethod(c); var iL = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Stem(bL, rot, KV));
+        double scale = iL.Max(Math.Abs);
+        Assert.True(scale > 0 && iT.All(double.IsFinite) && iT.Length == iL.Length, "STEM の像");
+        Assert.StartsWith("tensor absorption", detailT); Assert.Equal("", bL.ResultStem.AbsorptionDetail);
+        Assert.True(MaxAbsDiff(iT, iL) > 1e-4 * scale, $"STEM: 従来と違う ({MaxAbsDiff(iT, iL) / scale:e2})");
+        var iL2 = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Stem(bT, rot, KV));
+        Assert.True(MaxAbsDiff(iL, iL2) <= 1e-9 * scale, "Tensor の後の DirectionalB"); Assert.Equal("", bT.ResultStem.AbsorptionDetail);
+        var saved = BetheMethod.CbedAbsorptionNodes.NodeByteLimit;
+        try
+        {
+            BetheMethod.CbedAbsorptionNodes.NodeByteLimit = 1;
+            var bd = new BetheMethod(c); var id = DynamicalRuns.Stem(bd, rot, KV);
+            Assert.Contains("every direction is computed directly", bd.ResultStem.AbsorptionDetail);
+            Assert.True(MaxAbsDiff(iT, id) <= 1e-4 * scale, $"直接 = 補間 ({MaxAbsDiff(iT, id) / scale:e2})");
+            Assert.True(MaxAbsDiff(iT, id) < 0.1 * MaxAbsDiff(iT, iL), "補間の誤差は Tensor と従来の差より十分小さい");
+        }
+        finally { BetheMethod.CbedAbsorptionNodes.NodeByteLimit = saved; }
+    }
+
+    /// <summary>261207Cl 追加 (B1 の STEM): 等方の結晶の STEM は Tensor でも従来と同じ (節点の表を作らない。線は同じ設定の 2 回の揺れ 1e-9 × 最大)・結果の形は ""</summary>
+    [Fact]
+    public void Stem_IsotropicUnchanged()
+    {
+        var c = MakeIso(); var rot = RotA;
+        var bT = new BetheMethod(c); var iT = DynamicalRuns.Stem(bT, rot, KV);
+        var bL = new BetheMethod(c); var iL = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Stem(bL, rot, KV));
+        double scale = iL.Max(Math.Abs);
+        Assert.True(scale > 0 && iT.Length == iL.Length && iT.Zip(iL).Max(x => Math.Abs(x.First - x.Second)) <= 1e-9 * scale, "等方");
+        Assert.Equal("", bT.ResultStem.AbsorptionDetail);
     }
 
     /// <summary>回転 A → B → A・厚さだけ・電圧・本数・設定の切り替え: 使い回した個体と新しい個体が一致 (向きや設定の値が混ざらない)</summary>

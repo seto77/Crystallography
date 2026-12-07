@@ -3962,6 +3962,7 @@ public partial class BetheMethod
         stem.Surface = new Vector3D(Surface); // 261105Cl 追加 (Surface は可変のオブジェクト)
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
+        stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
@@ -3973,6 +3974,9 @@ public partial class BetheMethod
 
     /// <summary>261105Cl 追加: 直近の RunSTEM が作った専用の複製 (完了時に StemBeams を受け取るため)。それ以外は null</summary>
     private BetheMethod lastStemRun;
+
+    /// <summary>261207Cl 追加 (B1 の STEM): STEM 専用の複製が使う異方性の吸収の形 (RunSTEM が受理のときに <see cref="AnisotropicAbsorption"/> を写す)</summary>
+    private AnisotropicAbsorptionModel stemAnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
 
     /// <summary>261105Cl 追加: 直近に成功した STEM の計算で使ったビームの一覧 (計算は専用の複製で走るので、このインスタンスの Beams とは別)。
     /// STEM をまだ計算していなければ null</summary>
@@ -4089,7 +4093,27 @@ public partial class BetheMethod
         var psi0 = Enumerable.Range(0, Beams.Length).Select(g => g == 0 ? -One : 0).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
         //ポテンシャルマトリックスを初期化
         uDictionary.Clear();
-        var potentialMatrix = getPotentialMatrix(Beams);
+        // var potentialMatrix = getPotentialMatrix(Beams); // 261207Cl 変更前
+        // 261207Cl 追加 (B1 の STEM、設計書 §9、codex2 第 47 回): Tensor のとき、異方性の原子があれば、プローブの伝播の吸収を
+        //  CBED と同じ節点の表 (8 mrad、双線形) から収束の方向ごとに補間する (弾性の部分は従来と同じ)。環状の検出器の TDS の核と EDX の電離の核は従来のまま。
+        //  中心は公称の入射 (0, 0, −1) を画素と同じ関数で内部入射方向へ写す
+        Complex[] potentialMatrix = null;
+        CbedAbsorptionNodes absorptionNodes = null;
+        var stemAbsorptionDetail = "";
+        var toCrystalDir = BaseRotation.Inverse();
+        if (stemAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(AccVoltage, _elasticIonModel, AbsorptionElasticModel) is { } stemTensor)
+        {
+            absorptionNodes = new CbedAbsorptionNodes(this, Beams, stemTensor, toCrystalDir * getVecK0(kvac, u0, new Vector3DBase(0, 0, -1)),
+                [.. Enumerable.Range(0, BeamDirections.Length).Where(inside).Select(i => toCrystalDir * getVecK0(kvac, u0, BeamDirections[i]))], () => bwSTEM.CancellationPending);
+            if (bwSTEM.CancellationPending) { e.Cancel = true; return; } // 未完成の表は使わない
+            stemAbsorptionDetail = $"tensor absorption (probe propagation): {absorptionNodes.NodeCount} nodes ({CbedAbsorptionNodes.Step * 1e3:g3} mrad)"
+                + (absorptionNodes.Direct ? $"; the node table exceeds {CbedAbsorptionNodes.NodeByteLimit >> 20} MiB, so every direction is computed directly"
+                : absorptionNodes.DirectDirections > 0 ? $"; {absorptionNodes.DirectDirections} directions more than 60 degrees from the probe center are computed directly" : "")
+                + "; the annular-detector TDS and EDX kernels keep the previous absorption";
+        }
+        else
+            potentialMatrix = getPotentialMatrix(Beams);
+        var directionPotential = absorptionNodes == null ? null : new ThreadLocal<Complex[]>(() => new Complex[bLen * bLen]); // 方向ごとの V (長さちょうど N²)
 
         #region solver, thread の設定
         bool stemEigenEnabled = EigenEnabled; // 261118Cl 追加 (codex2 第 9 回): native の使用は 1 度だけ読み、solver の選択・useNativeSolver・nativeHelpersEnabled に同じ値を使う
@@ -4238,7 +4262,15 @@ public partial class BetheMethod
             try
             {
                 reset_gVectors(bLen, Beams, BaseRotation, vecK0, ref beams);
-                getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);
+                // getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix); // 261207Cl 変更前
+                if (absorptionNodes == null)
+                    getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);
+                else
+                {   // 261207Cl 追加 (B1 の STEM): この方向の内部入射方向で、節点の表から吸収を補間した V
+                    var v = directionPotential.Value;
+                    absorptionNodes.Fill(toCrystalDir * vecK0, v);
+                    getEigenMatrix(bLen, beams, ref eigenMatrix, v);
+                }
 
                 //ポテンシャル行列の固有値、固有ベクトルを取得し、resultに格納
                 Complex[] result;
@@ -5350,7 +5382,9 @@ public partial class BetheMethod
             //260802Cl 追加: 参照像の数値品質 (角度分解能が粗いほど残差が大きい)
             ReferenceQuality = new StemReferenceQuality(elaHerm, elaQ0, tdsHerm, tdsQ0, minPixEla, minPixTds,
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
+            AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
         });
+        directionPotential?.Dispose(); // 261207Cl 追加
 
         return;
     }
