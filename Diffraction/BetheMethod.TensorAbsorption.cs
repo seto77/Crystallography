@@ -361,7 +361,8 @@ public partial class BetheMethod
         }
 
         /// <summary>等価位置の変位テンソル (結晶のデカルト、nm²)。対称操作の線形部を、位置の側 (ApplyMatrix) から取る</summary>
-        private static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom)
+        // private static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom) // 261208Cl 変更前
+        internal static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom) // 261208Cl 変更: STEM の方向別の核 (StemDetectorIsotropicU) も等方の判定に使う
         {
             double f = 1 / (2 * Math.PI * Math.PI);
             double[,] s = { { d.B11 * f, d.B12 * f, d.B31 * f }, { d.B12 * f, d.B22 * f, d.B23 * f }, { d.B31 * f, d.B23 * f, d.B33 * f } };

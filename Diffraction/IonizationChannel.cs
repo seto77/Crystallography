@@ -195,6 +195,15 @@ public sealed class StemSimulationResult
 
     /// <summary>261207Cl 追加 (B1 の STEM): プローブの伝播に使った吸収の形の説明。空 = 従来の吸収 (異方性の原子が無いか、Tensor を選んでいない)</summary>
     public string AbsorptionDetail { get; init; } = "";
+
+    /// <summary>261208Cl 追加: 環状検出器の TDS に使った核の形 (受理のときに解決した値)</summary>
+    public StemTdsDetectorModel StemTdsDetectorUsed { get; init; }
+    /// <summary>261208Cl 追加: 方向別の核 (DirectionQuadratic) の作業領域の同時の合計 [byte] (基底 + worker ごとの領域。他の形では 0)</summary>
+    public long StemDetectorWorkspaceBytes { get; init; }
+    /// <summary>261208Cl 追加 (試験専用): StemDetectorQ0Observer を設定した DirectionQuadratic の走行だけ、焦点 0 の TDS の像のクリップ前の値 [厚さ][行優先の画素]。通常は null</summary>
+    public double[][] StemDetectorRawTds { get; init; }
+    /// <summary>261208Cl 追加: 方向別の核の記録 (求積・補間した Q と直接の Q の数・節点の数・作業領域)。他の形では空</summary>
+    public string StemDetectorDetail { get; init; } = "";
 }
 
 /// <summary>260802Cl 追加: 参照像の数値品質診断 (値そのものには影響しない観測量)。</summary>

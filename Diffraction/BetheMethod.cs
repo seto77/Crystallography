@@ -407,6 +407,8 @@ public partial class BetheMethod
         // public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261118Cl 変更前
         // public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut); // 261128Cl 変更前
         public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut, ElasticFactorTable);
+        /// <summary>261208Cl 追加: STEM の環状検出器の TDS の核の形 (RunSTEM の受理のときに解決した値。STEM 以外では使わない)</summary>
+        public StemTdsDetectorModel StemDetectorUsed { get; init; }
     }
     /// <summary>261118Cl 追加: この BetheMethod が run の開始時に固定した設定 (<see cref="RunSettings"/>)。null = 全体の設定を読む</summary>
     private RunSettings pinnedRunSettings;
@@ -3931,6 +3933,11 @@ public partial class BetheMethod
         var ionData = new IonizationData[requests.Length];
         for (int i = 0; i < requests.Length; i++)
             ionData[i] = IonizationDataProvider.Resolve(requests[i].Channel, voltage);
+        // 261208Cl 追加: 環状検出器の TDS の核の形を受理のときに 1 度だけ解決する (環境変数の研究用の口もここで読む)。DirectionQuadratic は、
+        //  受け付けない組合せ (異方性の ADP・native が無い・研究用のフックや旧式の経路の強制) なら worker を起動せずに理由を返す
+        var stemDetector = ResolveStemDetector(StemTdsDetector);
+        if (stemDetector == StemTdsDetectorModel.DirectionQuadratic && StemDetectorUnsupportedReason() is { } detectorReason)
+            throw new NotSupportedException(detectorReason);
         var runId = Interlocked.Increment(ref _stemRunCounter);
         //MaxNumOfBloch = maxNumOfBloch; // 261105Cl 変更前 (6 行): 共有のインスタンスの状態を書き換えて worker に渡していた
         //
@@ -3963,7 +3970,8 @@ public partial class BetheMethod
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
         stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
-        stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ)
+        // stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ) // 261208Cl 変更前
+        stem.pinnedRunSettings = RunSettings.Capture() with { StemDetectorUsed = stemDetector }; // 261208Cl 変更: 検出器の核の形も固定する (前回の核を持ち越さない)
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
@@ -4172,7 +4180,11 @@ public partial class BetheMethod
         //  スライスの中点で標本を取る (sinc はスライスの中の q の位相の積分。G_n の符号は getU の exp(+2πiG·r_a) と fillUq の共役の規約による)。
         //  環境変数 RECIPRO_STEM_TDS_ZPHASE=0 で旧式 (搬送波込み・q の位相なし・右端の和。比べ用)。弾性の像は出口の面の干渉なので変えない
         var depthPhase = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_ZPHASE") != "0";
-        var stemTdsNonLocal = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1";//261111Cl 追加 (研究用): TDS の検出器の核を非局所の形に (fillUq)
+        // var stemTdsNonLocal = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1";//261111Cl 追加 (研究用): TDS の検出器の核を非局所の形に (fillUq) // 261208Cl 変更前
+        // 261208Cl 変更: 核の形は受理のときに解決した値 (RunSettings.StemDetectorUsed) を使う。環境変数の研究用の口は RunSTEM の受理で読む
+        var stemDetector = pinnedRunSettings?.StemDetectorUsed ?? ResolveStemDetector(StemTdsDetectorModel.Local);
+        var stemTdsNonLocal = stemDetector == StemTdsDetectorModel.ResearchMidpoint;
+        var stemDetectorDirectional = stemDetector == StemTdsDetectorModel.DirectionQuadratic; // 261208Cl 追加: 方向別の核 (候補は別のメソッドに閉じる)
 
         //厚みを sliceThickness 程度で切り分ける (旧: 非弾性フェーズ冒頭で構築していたものを EVD 前へ移動。全-slice 物化経路では EVD 直後に使うため)
         var _thick = new double[Thicknesses.Length][];
@@ -4216,12 +4228,25 @@ public partial class BetheMethod
         var insideCount = 0;
         for (int i = 0; i < BeamDirections.Length; i++) if (inside(i)) insideCount++;
         var allSliceEnv = Environment.GetEnvironmentVariable("RECIPRO_STEM_ALLSLICE");
+        //var useAllSliceTc = useNativeSolver && allSliceEnv != "0" &&
+        //    (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen); // 261208Cl 変更前
+        // 261208Cl 変更: DirectionQuadratic は節点ごとに全スライスを縮約するので、全スライスの透過係数の物化と q-major の経路に限る
+        //  (自動の選択が物化を見送る条件でも物化する。上限を超えるなら伝播の前に理由を返す。Local・ResearchMidpoint の選択は従来どおり)
+        if (stemDetectorDirectional)
+        {
+            if (!useNativeSolver || !nativeHelpersEnabled)
+                throw new NotSupportedException("STEM DirectionQuadratic detector kernel: requires the native Eigen solver and helpers");
+            var tcSliceBytes = checked((long)sliceTotal * BeamDirections.Length * bLen * 16);
+            if (tcSliceBytes > StemDetectorTcSliceByteLimit)
+                throw new NotSupportedException($"STEM DirectionQuadratic detector kernel: the all-slice transmission coefficients need {tcSliceBytes >> 20} MiB (limit {StemDetectorTcSliceByteLimit >> 20} MiB); use thicker slices or fewer beams");
+        }
         var useAllSliceTc = useNativeSolver && allSliceEnv != "0" &&
-            (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen);
+            (allSliceEnv == "1" || stemDetectorDirectional || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen);
         //260711Cl 追加 (Phase4 q-major U streaming, codex 設計): U[Q×N²] を全 q 分保持せず、q ごとに Uq[N²] を rent して
         //全 segment×slice を処理してから返す (保持量 Q×N² → 同時 worker 数×N²)。全-slice 物化 (tcSlice) が前提。
         //slice の加算順・segment 累積順は旧経路と同一なので q ごとに数値等価。RECIPRO_STEM_USTREAM=0 で旧経路 (一括 U 構築) へ強制
-        var useUStream = useAllSliceTc && Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0";
+        // var useUStream = useAllSliceTc && Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0"; // 261208Cl 変更前
+        var useUStream = useAllSliceTc && (stemDetectorDirectional || Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0"); // 261208Cl 変更: DirectionQuadratic は q-major (旧 U の一括の確保と fillUq を作らない)
         //260801Cl 追加: STEM-EDX (v0a) は全-slice 物化 + q-major streaming 経路限定 (設計書 §5.7-5)。
         //EVD より前に hard error で拒否する (Stage4 後の警告スキップは計算時間を浪費するため禁止。codex 16巡)。
         //旧経路 (MKL bLen≥500 / managed) fallback は v1 出荷ゲート。
@@ -4574,6 +4599,7 @@ public partial class BetheMethod
 
         #region 非弾性散乱を計算する場合
         var I_Inel = new Complex[qList.Count, tLen, dLen];
+        StemDetectorStats stemDetectorStats = null; // 261208Cl 追加: 方向別の核の走行の記録 (Local・ResearchMidpoint では null)
 
         if (!useUStream) report(StemStage.PotentialMatrix, 0);//状況を報告 //260802Cl 型付き進捗へ //260711Cl 変更: q-major streaming 時は一括構築フェーズが無い (Uq は非弾性フェーズ内で生成)
         var bLen2 = bLen * bLen;
@@ -4768,7 +4794,11 @@ public partial class BetheMethod
                 //Uq[N²] を rent → 全 segment×slice を消費 → 返却、で U の全 q 保持 (Q×N²) が同時 worker 数×N² に減る。
                 //sumD の slice 加算順・segment 累積順 (I_Inel[t] = sumD*coeff + I_Inel[t-1]) は旧経路と同一なので q ごとに数値等価。
                 //active q (qEntryK 非 null) のみ処理するため、旧経路で発生していた inactive q の U 生成も消える
-                if (useUStream)
+                if (stemDetectorDirectional) // 261208Cl 追加: 方向別の核 (別のメソッド。Local・ResearchMidpoint では候補の構造を何も作らない)
+                    stemDetectorStats = AccumulateStemDetectorDirectional(Beams, qList, k_xy, qEntryK, qEntryN4, qEntryR4, qEntryLenz,
+                        tcSlice, sliceOffset, _thick, tStep, qN, DepthWeight, dLen, kvac, detAngleInner, detAngleOuter, thread, I_Inel,
+                        f => report(StemStage.InelasticQ, f));
+                else if (useUStream) // 261208Cl 変更: else を足した
                     //260802Cl 変更: 中身は AccumulateInelasticQ へ移した (EDX 側と逐語一致していたため)
                     AccumulateInelasticQ((qIndex, Uq) => fillUq(qIndex, Uq, 0), I_Inel, StemStage.InelasticQ);
                 else
@@ -5141,6 +5171,8 @@ public partial class BetheMethod
                     ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2); // 261105Cl
                 }
 
+        // 261208Cl 追加 (試験専用): 方向別の核の診断の走行 (StemDetectorQ0Observer あり) だけ、焦点 0 の TDS の像をクリップの直前に複製する (厚さ × 行優先の画素)
+        var stemDetectorRawTds = stemDetectorDirectional && StemDetectorQ0Observer != null ? image_tds.Select(t => (double[])t[0].Clone()).ToArray() : null;
         //260802Cl 追加: 弾性・TDS は非負量なので、丸め/有限 q 打切り由来の小負値だけ 0 へ寄せる。
         //旧 .Magnitude は絶対値なので負値そのものが存在せず、異常の証拠も同時に消していた。量は MinPixel* で可視化する
         for (int t = 0; t < Thicknesses.Length; t++)
@@ -5396,6 +5428,10 @@ public partial class BetheMethod
             ReferenceQuality = new StemReferenceQuality(elaHerm, elaQ0, tdsHerm, tdsQ0, minPixEla, minPixTds,
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
             AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
+            StemTdsDetectorUsed = stemDetector, // 261208Cl 追加
+            StemDetectorWorkspaceBytes = stemDetectorStats?.WorkspaceBytes ?? 0, // 261208Cl 追加
+            StemDetectorRawTds = stemDetectorRawTds, // 261208Cl 追加
+            StemDetectorDetail = stemDetectorStats?.Detail(StemDetectorThetaNodes, StemDetectorPhiNodes) ?? "", // 261208Cl 追加
         });
 
         return;
