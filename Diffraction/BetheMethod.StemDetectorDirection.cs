@@ -5,6 +5,8 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics; // 261208Cl 追加
+using System.Runtime.Intrinsics.X86; // 261208Cl 追加
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -44,6 +46,9 @@ public partial class BetheMethod
 
     /// <summary>261208Cl 追加: DirectionQuadratic は全スライスの透過係数を物化する経路で縮約する。その量の上限 [byte]</summary>
     internal const long StemDetectorTcSliceByteLimit = 2L << 30;
+
+    /// <summary>261208Cl 追加 (試験専用): true なら脚の評価に AVX2 の道を使わずスカラーの道だけを使う</summary>
+    internal static bool StemDetectorLegScalarForTests { get; set; }
 
     /// <summary>261208Cl 追加: 受理のときの核の形の解決 (Local で研究用の環境変数があれば ResearchMidpoint)</summary>
     private static StemTdsDetectorModel ResolveStemDetector(StemTdsDetectorModel requested)
@@ -327,6 +332,7 @@ public partial class BetheMethod
         // private void FillLeg(AtomStatic.ES es, double px, double py, double pz, double[] leg, double[] rr)
         private void FillLeg(FactorTable table, double px, double py, double pz, double[] leg, double[] rr)
         {
+            if (Avx2.IsSupported && !StemDetectorLegScalarForTests) { FillLegAvx2(table, px, py, pz, leg, rr); return; } // 261208Cl 追加
             ref double t0 = ref MemoryMarshal.GetArrayDataReference(table.Tab);
             double e1 = table.Edge1, i0 = table.Inv0;
             int n0 = table.Count0;
@@ -356,6 +362,62 @@ public partial class BetheMethod
             }
         }
 
+        /// <summary>261208Cl 追加: <see cref="FillLeg"/> の AVX2 の道。終状態 4 方向ずつ、区画は継ぎ目との比較で選び、Hermite の 4 つの値 (節点 k・k+1 の値と傾き) を gather で読む。
+        /// 演算の順はスカラーの道と同じ (FMA にしない)。表の範囲の外 (s ≥ SMax) を含む 4 方向はスカラーの道で引く</summary>
+        private unsafe void FillLegAvx2(FactorTable table, double px, double py, double pz, double[] leg, double[] rr)
+        {
+            int np = table.PieceCount, l4 = L & ~3;
+            var half = Vector256.Create(0.05); var one = Vector256.Create(1.0); var two = Vector256.Create(2.0); var three = Vector256.Create(3.0);
+            var e1 = Vector256.Create(table.Edge1); var sMax = Vector256.Create(table.SMax);
+            fixed (double* tab = table.Tab, pfx = fx, pfy = fy, pfz = fz, psw = sw, pleg = leg, prr = rr)
+                for (int i = 0; i < N; i++)
+                {
+                    double ax = px + gx[i], ay = py + gy[i], az = pz + gz[i];
+                    var vax = Vector256.Create(ax); var vay = Vector256.Create(ay); var vaz = Vector256.Create(az);
+                    int o = i * LPad, l = 0;
+                    for (; l < l4; l += 4)
+                    {
+                        var dx = Avx.LoadVector256(pfx + l) - vax; var dy = Avx.LoadVector256(pfy + l) - vay; var dz = Avx.LoadVector256(pfz + l) - vaz;
+                        var r = dx * dx + dy * dy + dz * dz;
+                        Avx.Store(prr + o + l, r);
+                        var sv = Avx.Sqrt(r) * half;
+                        if (Avx.MoveMask(Avx.And(Avx.CompareGreaterThan(sv, e1), Avx.CompareGreaterThanOrEqual(sv, sMax))) != 0)
+                        {
+                            for (int j = l; j < l + 4; j++) prr[o + j] = LegScalar(table, ax, ay, az, j, out pleg[o + j]);
+                            continue;
+                        }
+                        Vector256<double> start = Vector256<double>.Zero, inv = Vector256.Create(table.Inv[0]), off = Vector256.Create((double)table.Off[0]), last = Vector256.Create((double)(table.Count[0] - 1));
+                        for (int p = 1; p < np; p++) // 継ぎ目を越えた方向は右の区画 (継ぎ目ちょうどは左。スカラーの道と同じ)
+                        {
+                            var m = Avx.CompareGreaterThan(sv, Vector256.Create(table.Edge[p]));
+                            start = Avx.BlendVariable(start, Vector256.Create(table.Edge[p]), m);
+                            inv = Avx.BlendVariable(inv, Vector256.Create(table.Inv[p]), m);
+                            off = Avx.BlendVariable(off, Vector256.Create((double)table.Off[p]), m);
+                            last = Avx.BlendVariable(last, Vector256.Create((double)(table.Count[p] - 1)), m);
+                        }
+                        var x = (sv - start) * inv;
+                        var k = Avx.Min(Avx.RoundToZero(x), last);
+                        var t = x - k; var u = one - t;
+                        var idx = Avx.ConvertToVector128Int32WithTruncation((off + k) * two);
+                        var q0 = Avx2.GatherVector256(tab, idx, 8); var q1 = Avx2.GatherVector256(tab + 1, idx, 8);
+                        var q2 = Avx2.GatherVector256(tab + 2, idx, 8); var q3 = Avx2.GatherVector256(tab + 3, idx, 8);
+                        var f = (one + two * t) * u * u * q0 + t * u * u * q1 + t * t * (three - two * t) * q2 - t * t * u * q3;
+                        Avx.Store(pleg + o + l, Avx.LoadVector256(psw + l) * f);
+                    }
+                    for (; l < L; l++) prr[o + l] = LegScalar(table, ax, ay, az, l, out pleg[o + l]);
+                    for (; l < LPad; l++) (prr[o + l], pleg[o + l]) = (0, 0);
+                }
+        }
+
+        /// <summary>261208Cl 追加: 脚の一つの値 (<see cref="FillLeg"/> のスカラーの道と同じ式)。|k_f − p|² を返し、√w f を leg に</summary>
+        private double LegScalar(FactorTable table, double ax, double ay, double az, int l, out double leg)
+        {
+            double dx = fx[l] - ax, dy = fy[l] - ay, dz = fz[l] - az, r = dx * dx + dy * dy + dz * dz;
+            double sv = Math.Sqrt(r) * 0.05;
+            leg = sw[l] * table.Eval(sv);
+            return r;
+        }
+
         /// <summary>261208Cl 追加: 弾性散乱因子 f(s) [Å] (s [Å⁻¹]、getU と同じ ElasticFactorWithTail) の表。継ぎ目 (テールの接続・TemariHybrid の切替・クランプ) で区画に分け、
         /// 区画ごとに等間隔の値と傾き (区画の内側の差分) で三次 Hermite 補間する。継ぎ目の s は左の区画 (getU の s² ≤ 境の判定と同じ側)。表の範囲の外は直接評価</summary>
         internal sealed class FactorTable
@@ -368,6 +430,12 @@ public partial class BetheMethod
             public readonly double Edge1, Inv0; // 最初の区画 [0, Edge1] の速い道 (呼び手がインラインで引く)
             public readonly int Count0;
             public readonly double SMax;
+            // 261208Cl 追加: AVX2 の道の読み口 (区画 p の左端・刻みの逆数・最初の節点・刻みの数)
+            public int PieceCount => inv.Length;
+            public double[] Edge => edge;
+            public double[] Inv => inv;
+            public int[] Off => off;
+            public int[] Count => count;
             public long Bytes => 8L * (Tab.Length + 4 * edge.Length);
 
             public FactorTable(AtomStatic.ES es, AbsorptionElasticModel model, double sMax, double h = 1e-3)

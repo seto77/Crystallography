@@ -99,6 +99,32 @@ public class StemDetectorDirectionTests
         Assert.True(err < 1e-8, $"Z={z} {model}: 表と直接評価の差 {err:e2} (f(0) 比)");
     }
 
+    /// <summary>261208Cl 追加: 脚の AVX2 の道とスカラーの道が丸めの範囲で合う (外角を 0.3 rad に広げて f(s) の継ぎ目の右の区画も通す)</summary>
+    [Fact]
+    public void Kernel_Avx2LegMatchesScalar()
+    {
+        var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
+        var rot = Matrix3D.Rot(new Vector3DBase(1, -1, 0), 0.3) * Matrix3D.Rot(new Vector3DBase(0, 0, 1), 0.2);
+        crystal.RotationMatrix = rot;
+        var bethe = new BetheMethod(crystal);
+        var mat = rot * crystal.MatrixInverseTransposed;
+        (int, int, int)[] idx = [(0, 0, 0), (1, 1, 1), (-1, -1, 1), (2, 2, 0), (0, 0, 4), (-1, 1, 1), (3, 1, 1), (4, 4, 0), (-3, -3, 3)];
+        var beams = idx.Select(h => new BetheMethod.Beam(h, mat * h)).ToArray();
+        var q = new BetheMethod.Beam((1, -1, 1), mat * (1, -1, 1));
+        Complex[] vec, scalar;
+        try
+        {
+            BetheMethod.StemDetectorLegScalarForTests = false;
+            vec = bethe.StemDetectorKernelForTests(KV, beams, q, 0.8, -0.5, Inner, 0.3, 7, 13); // L = 91 (4 の倍数でない残りも通す)
+            BetheMethod.StemDetectorLegScalarForTests = true;
+            scalar = bethe.StemDetectorKernelForTests(KV, beams, q, 0.8, -0.5, Inner, 0.3, 7, 13);
+        }
+        finally { BetheMethod.StemDetectorLegScalarForTests = false; }
+        double diff = vec.Zip(scalar, (a, b) => (a - b).Magnitude).Max(), scale = scalar.Max(z => z.Magnitude);
+        Assert.True(scale > 0);
+        Assert.True(diff <= 1e-13 * scale, $"AVX2 とスカラーの脚の核の差 {diff / scale:e2}");
+    }
+
     private sealed record Run(StemSimulationResult Result, Dictionary<(int, bool), Complex[]> Q0);
 
     private static Run RunStem(Crystal crystal, StemTdsDetectorModel model, bool edx = false, bool observe = false, BetheMethod bethe = null, double[] defocus = null, double tilt = 2e-3)
