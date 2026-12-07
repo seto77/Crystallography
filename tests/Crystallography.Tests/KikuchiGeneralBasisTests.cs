@@ -68,6 +68,75 @@ public class KikuchiGeneralBasisTests
         Assert.True(RelDiff(gen.C, row.C) > 1e-6);
     }
 
+    // 261208Cl 追加 (r6 の 2 次元の図の確かめ): 帯の幾何は private なので、輪郭の点の方向は反射で取る
+    private static Vector3DBase BandDirection(KikuchiPotentialSnapshot snap, KikuchiBandFamily f, Matrix3D rot, double x)
+    {
+        var gt = typeof(KikuchiProfileCalculator).GetNestedType("BandGeometry", System.Reflection.BindingFlags.NonPublic)!;
+        var geo = Activator.CreateInstance(gt, [snap, f, rot])!;
+        return (Vector3DBase)gt.GetMethod("Direction")!.Invoke(geo, [x, new KikuchiProfileCalculator.Options().SampleAngle])!;
+    }
+
+    private static double[] ContrastFrom(double[] i, double[] iRef, int refCount)
+    {
+        var floor = 1e-3 * iRef.Max();
+        return [.. i.Select((v, k) => (v - refCount * iRef[k]) / Math.Max(iRef[k], floor))];
+    }
+
+    /// <summary>261208Cl 追加: 方向を直接受ける 1 点の計算は、帯の輪郭の一般の基底 (同じビームの組) と丸めの範囲で合う</summary>
+    [Fact]
+    public void GeneralDirection_MatchesProfileGeneral()
+    {
+        var (snap, crystal, rot) = Setup();
+        var f = KikuchiRawStatsTests.Family(crystal, 2, 2, 0);
+        var opt = new KikuchiProfileCalculator.Options { RowOrder = 2, ForceGeneralBasis = true, SampleCount = 33 };
+        var prof = KikuchiProfileCalculator.ComputeProfile(snap, f, rot, 30, opt);
+        var gen = new KikuchiProfileCalculator.GeneralPotential(snap, rot, [.. Enumerable.Range(-2, 5).Select(m => (2 * m, 2 * m, 0))]);
+        var r = prof.X.Select(x => KikuchiProfileCalculator.ComputeGeneralDirection(snap, gen, BandDirection(snap, f, rot, x), [30.0], opt)).ToArray();
+        Assert.DoesNotContain(r, q => q.Guarded);
+        var c = ContrastFrom([.. r.Select(q => q.I[0])], [.. r.Select(q => q.IRef[0])], 1);
+        Assert.True(RelDiff(c, prof.C) < 1e-9, $"方向の 1 点と帯の輪郭の差 {RelDiff(c, prof.C):e2}");
+    }
+
+    /// <summary>261208Cl 追加: {0, +g} と {0, −g} の二波を方向の 1 点で解いた和は、製品の二波の輪郭 (閉じた式) と丸めの範囲で合う</summary>
+    [Fact]
+    public void GeneralDirection_TwoBeamMatchesProduct()
+    {
+        var (snap, crystal, rot) = Setup();
+        var f = KikuchiRawStatsTests.Family(crystal, 2, 2, 0);
+        var opt = new KikuchiProfileCalculator.Options { SampleCount = 33 };
+        var prof = KikuchiProfileCalculator.ComputeProfile(snap, f, rot, 30, opt);
+        var gp = new KikuchiProfileCalculator.GeneralPotential(snap, rot, [(0, 0, 0), (2, 2, 0)]);
+        var gm = new KikuchiProfileCalculator.GeneralPotential(snap, rot, [(0, 0, 0), (-2, -2, 0)]);
+        var i = new double[prof.X.Length]; var iRef = new double[prof.X.Length];
+        for (int k = 0; k < prof.X.Length; k++)
+        {
+            var d = BandDirection(snap, f, rot, prof.X[k]);
+            var p = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gp, d, [30.0], opt);
+            var m = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gm, d, [30.0], opt);
+            Assert.False(p.Guarded || m.Guarded);
+            i[k] = p.I[0] + m.I[0]; iRef[k] = p.IRef[0];
+        }
+        var c = ContrastFrom(i, iRef, 2);
+        Assert.True(RelDiff(c, prof.C) < 1e-9, $"二波の和と製品の二波の差 {RelDiff(c, prof.C):e2}");
+    }
+
+    /// <summary>261208Cl 追加: 厚さをまとめて解いた値は 1 厚さずつの値と同じ</summary>
+    [Fact]
+    public void GeneralDirection_BatchThicknessesMatchSingle()
+    {
+        var (snap, crystal, rot) = Setup();
+        var f = KikuchiRawStatsTests.Family(crystal, 2, 2, 0);
+        var gen = new KikuchiProfileCalculator.GeneralPotential(snap, rot, [(0, 0, 0), (2, 2, 0), (-2, -2, 0), (1, 1, 1), (-1, -1, -1)]);
+        var d = BandDirection(snap, f, rot, 0.7);
+        double[] ts = [10, 30, 50];
+        var all = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gen, d, ts);
+        for (int k = 0; k < ts.Length; k++)
+        {
+            var one = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gen, d, [ts[k]]);
+            Assert.True(Math.Abs(all.I[k] - one.I[0]) <= 1e-12 * Math.Abs(one.I[0]) && Math.Abs(all.IRef[k] - one.IRef[0]) <= 1e-12 * Math.Abs(one.IRef[0]));
+        }
+    }
+
     /// <summary>ExtraBeams は帯ごとの指定なので、まとめての計算には渡せない</summary>
     [Fact]
     public void ComputeProfiles_RejectsExtraBeams()

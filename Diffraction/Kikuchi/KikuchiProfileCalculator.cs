@@ -294,7 +294,8 @@ public static class KikuchiProfileCalculator
         // var row = opt.RowOrder > 0 ? new RowPotential(snap, geo, opt.RowOrder) : null;
         int refCount = opt.RowOrder > 0 || general ? 1 : 2; // 261208Cl 変更
         var row = opt.RowOrder > 0 && !general ? new RowPotential(snap, geo, opt.RowOrder) : null;
-        var gen = general ? new GeneralPotential(snap, geo, rotation, opt.RowOrder, opt.ExtraBeams) : null; // 261208Cl 追加
+        // var gen = general ? new GeneralPotential(snap, geo, rotation, opt.RowOrder, opt.ExtraBeams) : null; // 261208Cl 追加 (変更前)
+        var gen = general ? new GeneralPotential(snap, geo.Family.Index, geo.GLab, rotation, opt.RowOrder, opt.ExtraBeams) : null; // 261208Cl 変更: 帯の幾何でなく指数と g を渡す
         for (int i = 0; i < n; i++)
         {
             if (gen != null) // 261208Cl 追加
@@ -1002,7 +1003,8 @@ public static class KikuchiProfileCalculator
     /// 規約は <see cref="RowPotential"/> と同じ: U(h_j − h_i)、位相 e^{−2πi (h_j − h_i)·r_a}、s_ij² = |h_j − h_i|²/4。
     /// 系統列のビームの実験室のベクトルは m·g (系統列の経路と同じ)、足す反射は回転 × 逆格子の行列 × HKL
     /// </summary>
-    private sealed class GeneralPotential
+    // private sealed class GeneralPotential // 261208Cl 変更前
+    public sealed class GeneralPotential // 261208Cl 変更: 2 次元の図の研究 (r6) で外の道具から基底を作り、画素ごとに使い回す
     {
         public readonly int BeamCount, Center;
         public readonly Vector3DBase[] H;
@@ -1011,18 +1013,61 @@ public static class KikuchiProfileCalculator
         private readonly double[] _s2;      // _s2[i + j·nb] = |h_j − h_i|²/4
         private readonly int _nSite;
 
-        public GeneralPotential(KikuchiPotentialSnapshot snap, in BandGeometry geo, Matrix3D rotation, int order, IReadOnlyList<(int H, int K, int L)> extra)
+        //public GeneralPotential(KikuchiPotentialSnapshot snap, in BandGeometry geo, Matrix3D rotation, int order, IReadOnlyList<(int H, int K, int L)> extra) // 261208Cl 変更前 (系統列 + 足す反射だけ)
+        //{
+        //    var (gh, gk, gl) = geo.Family.Index;
+        //    int n = Math.Clamp(order, 1, Options.MaxRowOrder);
+        //    var idx = new List<(int H, int K, int L)>();
+        //    var vec = new List<Vector3DBase>();
+        //    for (int m = -n; m <= n; m++) { idx.Add((m * gh, m * gk, m * gl)); vec.Add(m * geo.GLab); }
+        //    var mit = rotation * snap.Crystal.MatrixInverseTransposed;
+        //    foreach (var e in extra ?? [])
+        //        if (!idx.Contains(e)) { idx.Add(e); vec.Add(mit * new Vector3DBase(e.H, e.K, e.L)); }
+        //    int nb = BeamCount = idx.Count;
+        //    Center = n;
+        //    H = [.. vec];
+
+        /// <summary>261208Cl 変更: 系統列 {n·g} + 足す反射 (帯の輪郭の経路)。組の作り方は従来のまま、行列の前計算は共通の ctor へ</summary>
+        internal GeneralPotential(KikuchiPotentialSnapshot snap, (int H, int K, int L) family, Vector3DBase gLab, Matrix3D rotation, int order, IReadOnlyList<(int H, int K, int L)> extra)
+            : this(snap, RowWithExtra(snap, family, gLab, rotation, order, extra)) { } // 帯の幾何 (private の型) の代わりに指数と実験室の g を受ける
+
+        /// <summary>
+        /// 261208Cl 追加 (研究用): ビームの組を直接与える (000 を含むこと)。実験室のベクトルは回転 × 逆格子の行列 × HKL。
+        /// 2 次元の図 (<see cref="ComputeGeneralDirection"/>) で、画素ごとに同じ基底を使い回す
+        /// </summary>
+        public GeneralPotential(KikuchiPotentialSnapshot snap, Matrix3D rotation, IReadOnlyList<(int H, int K, int L)> beams)
+            : this(snap, FromList(snap, rotation, beams)) { }
+
+        private static (List<(int H, int K, int L)> Idx, List<Vector3DBase> Vec, int Center) RowWithExtra(KikuchiPotentialSnapshot snap, (int H, int K, int L) family,
+            Vector3DBase gLab, Matrix3D rotation, int order, IReadOnlyList<(int H, int K, int L)> extra)
         {
-            var (gh, gk, gl) = geo.Family.Index;
+            var (gh, gk, gl) = family;
             int n = Math.Clamp(order, 1, Options.MaxRowOrder);
             var idx = new List<(int H, int K, int L)>();
             var vec = new List<Vector3DBase>();
-            for (int m = -n; m <= n; m++) { idx.Add((m * gh, m * gk, m * gl)); vec.Add(m * geo.GLab); }
+            for (int m = -n; m <= n; m++) { idx.Add((m * gh, m * gk, m * gl)); vec.Add(m * gLab); }
             var mit = rotation * snap.Crystal.MatrixInverseTransposed;
             foreach (var e in extra ?? [])
                 if (!idx.Contains(e)) { idx.Add(e); vec.Add(mit * new Vector3DBase(e.H, e.K, e.L)); }
+            return (idx, vec, n);
+        }
+
+        private static (List<(int H, int K, int L)> Idx, List<Vector3DBase> Vec, int Center) FromList(KikuchiPotentialSnapshot snap, Matrix3D rotation,
+            IReadOnlyList<(int H, int K, int L)> beams)
+        {
+            var idx = beams.Distinct().ToList();
+            int center = idx.IndexOf((0, 0, 0));
+            if (center < 0)
+                throw new ArgumentException("beams must contain (0,0,0)", nameof(beams));
+            var mit = rotation * snap.Crystal.MatrixInverseTransposed;
+            return (idx, idx.Select(e => mit * new Vector3DBase(e.H, e.K, e.L)).ToList(), center);
+        }
+
+        private GeneralPotential(KikuchiPotentialSnapshot snap, (List<(int H, int K, int L)> Idx, List<Vector3DBase> Vec, int Center) b)
+        {
+            var (idx, vec, center) = b;
             int nb = BeamCount = idx.Count;
-            Center = n;
+            Center = center;
             H = [.. vec];
             _nSite = snap.Sites.Length;
             _u = new Complex[nb * nb];
@@ -1063,8 +1108,23 @@ public static class KikuchiProfileCalculator
     private static (double I, double IRef, double RawI, double RawIRef, bool Guarded) ComputeGeneralPoint(KikuchiPotentialSnapshot snap, in BandGeometry geo,
         GeneralPotential gen, double x, double thickness, Options opt)
     {
+        // 261208Cl 変更: 本体は方向を直接受ける ComputeGeneralDirection へ移した (帯の輪郭の点は帯の幾何で方向を決めて渡す)
+        var r = ComputeGeneralDirection(snap, gen, geo.Direction(x, opt.SampleAngle), [thickness], opt);
+        return r.Guarded ? (0, 0, 0, 0, true) : (r.I[0], r.IRef[0], r.RawI[0], r.RawIRef[0], false);
+    }
+
+    /// <summary>
+    /// 261208Cl 追加 (研究用): 出射方向 d̂ を直接受ける一般の基底の 1 点計算。式・守り・EVD は <see cref="ComputeGeneralPoint"/> の従来の本体と同じで、
+    /// 厚さに依らない部分 (EVD・Q・W_jj') を 1 度だけ作り、厚さごとに I = Σ α_j α_j'* W_jj' F_jj'(t) と I_ref を返す。
+    /// 守り (p_i ≤ 1e−3 p_0) に掛かった方向は Guarded = true (値は 0)
+    /// </summary>
+    public static (double[] I, double[] IRef, double[] RawI, double[] RawIRef, bool Guarded) ComputeGeneralDirection(KikuchiPotentialSnapshot snap,
+        GeneralPotential gen, Vector3DBase dHat, IReadOnlyList<double> thicknesses, Options opt = null)
+    {
+        opt ??= new Options();
+        int nt = thicknesses.Count;
         var kVac = snap.KVac;
-        var dHat = geo.Direction(x, opt.SampleAngle);
+        // var dHat = geo.Direction(x, opt.SampleAngle); // 261208Cl 変更前 (方向は呼び出し側が渡す)
         var bHat = new Vector3DBase(0, 0, -1);
         int c0 = gen.Center, nb = gen.BeamCount;
         var nHat = -dHat;
@@ -1078,11 +1138,16 @@ public static class KikuchiProfileCalculator
             p[i] = 2 * (nHat * kh);
             bigQ[i] = k0Len2 - kh.Length2;
         }
-        if (p[c0] <= 0)
-            return (0, 0, 0, 0, true);
-        for (int i = 0; i < nb; i++)
-            if (p[i] <= 1e-3 * p[c0])
-                return (0, 0, 0, 0, true);
+        // if (p[c0] <= 0) // 261208Cl 変更前 (1 厚さ)
+        //     return (0, 0, 0, 0, true);
+        // for (int i = 0; i < nb; i++)
+        //     if (p[i] <= 1e-3 * p[c0])
+        //         return (0, 0, 0, 0, true);
+        bool guarded = p[c0] <= 0; // 261208Cl 変更: 厚さごとの配列で返す
+        for (int i = 0; i < nb && !guarded; i++)
+            guarded = p[i] <= 1e-3 * p[c0];
+        if (guarded)
+            return (new double[nt], new double[nt], new double[nt], new double[nt], true);
 
         var a = new Complex[nb * nb];
         var diagU = Complex.ImaginaryOne * snap.UPrime0;
@@ -1145,19 +1210,44 @@ public static class KikuchiProfileCalculator
                     s += qMat[i + ip * nb] * Complex.Conjugate(eigVec[ip + jp * nb]);
                 t1[i + jp * nb] = s;
             }
-        Complex intensity = Complex.Zero;
+        // Complex intensity = Complex.Zero; // 261208Cl 変更前 (1 厚さ)
+        // for (int j = 0; j < nb; j++)
+        //     for (int jp = 0; jp < nb; jp++)
+        //     {
+        //         Complex w = Complex.Zero;
+        //         for (int i = 0; i < nb; i++)
+        //             w += eigVec[i + j * nb] * t1[i + jp * nb];
+        //         intensity += alpha[j] * Complex.Conjugate(alpha[jp]) * w * Fjj(eigVal[j], eigVal[jp], thickness);
+        //     }
+        // var gRef = diagU / p[c0];
+        // var iRef = (Fjj(gRef, gRef, thickness) * qMat[c0 + c0 * nb].Real).Real;
+        // return (double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0,
+        //         double.IsFinite(iRef) ? Math.Max(0, iRef) : 0, intensity.Real, iRef, false);
+        // 261208Cl 変更: α_j α_j'* W_jj' は厚さに依らないので 1 度だけ作り、厚さごとに F_jj'(t) を掛けて足す (足す順は従来と同じ j → j')
+        var aw = new Complex[nb * nb];
         for (int j = 0; j < nb; j++)
             for (int jp = 0; jp < nb; jp++)
             {
                 Complex w = Complex.Zero;
                 for (int i = 0; i < nb; i++)
                     w += eigVec[i + j * nb] * t1[i + jp * nb];
-                intensity += alpha[j] * Complex.Conjugate(alpha[jp]) * w * Fjj(eigVal[j], eigVal[jp], thickness);
+                aw[j + jp * nb] = alpha[j] * Complex.Conjugate(alpha[jp]) * w;
             }
         var gRef = diagU / p[c0];
-        var iRef = (Fjj(gRef, gRef, thickness) * qMat[c0 + c0 * nb].Real).Real;
-        return (double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0,
-                double.IsFinite(iRef) ? Math.Max(0, iRef) : 0, intensity.Real, iRef, false);
+        double[] outI = new double[nt], outRef = new double[nt], rawOutI = new double[nt], rawOutRef = new double[nt];
+        for (int it = 0; it < nt; it++)
+        {
+            double thickness = thicknesses[it];
+            Complex intensity = Complex.Zero;
+            for (int j = 0; j < nb; j++)
+                for (int jp = 0; jp < nb; jp++)
+                    intensity += aw[j + jp * nb] * Fjj(eigVal[j], eigVal[jp], thickness);
+            var iRef = (Fjj(gRef, gRef, thickness) * qMat[c0 + c0 * nb].Real).Real;
+            outI[it] = double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0;
+            outRef[it] = double.IsFinite(iRef) ? Math.Max(0, iRef) : 0;
+            rawOutI[it] = intensity.Real; rawOutRef[it] = iRef;
+        }
+        return (outI, outRef, rawOutI, rawOutRef, false);
     }
 
     /// <summary>F_{jj'}(t) = [e^{λt}−1]/λ, λ = 2πi(γ_j − γ_j'*)。λ≈0 は t (EBSDSolverManaged と同一)</summary>
