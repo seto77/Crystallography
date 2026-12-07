@@ -3963,6 +3963,7 @@ public partial class BetheMethod
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
         stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
+        stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ)
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
@@ -4100,9 +4101,11 @@ public partial class BetheMethod
         Complex[] potentialMatrix = null;
         CbedAbsorptionNodes absorptionNodes = null;
         var stemAbsorptionDetail = "";
-        var toCrystalDir = BaseRotation.Inverse();
-        if (stemAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(AccVoltage, _elasticIonModel, AbsorptionElasticModel) is { } stemTensor)
+        Matrix3D toCrystalDir = null;
+        if (stemAnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor
+            && GetTensorAbsorption(AccVoltage, pinnedRunSettings?.Ion ?? _elasticIonModel, pinnedRunSettings?.Absorption ?? AbsorptionElasticModel) is { } stemTensor) // 261207Cl (codex2 第 48 回): 受理のときに固定した模型
         {
+            toCrystalDir = BaseRotation.Inverse(); // 内部入射方向を結晶のデカルトへ戻す (Tensor のときだけ)
             absorptionNodes = new CbedAbsorptionNodes(this, Beams, stemTensor, toCrystalDir * getVecK0(kvac, u0, new Vector3DBase(0, 0, -1)),
                 [.. Enumerable.Range(0, BeamDirections.Length).Where(inside).Select(i => toCrystalDir * getVecK0(kvac, u0, BeamDirections[i]))], () => bwSTEM.CancellationPending);
             if (bwSTEM.CancellationPending) { e.Cancel = true; return; } // 未完成の表は使わない
@@ -4381,6 +4384,7 @@ public partial class BetheMethod
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
             throw;
         }
+        finally { directionPotential?.Dispose(); } // 261207Cl 追加 (codex2 第 48 回): 方向ごとの V は伝播の後に要らない (取消・例外でも後始末する)
         #endregion
 
         var k_xy = k_vec.Select(e => e.ToPointD).ToArray();
@@ -5384,7 +5388,6 @@ public partial class BetheMethod
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
             AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
         });
-        directionPotential?.Dispose(); // 261207Cl 追加
 
         return;
     }
