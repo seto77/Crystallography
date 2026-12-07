@@ -62,6 +62,43 @@ public class StemDetectorDirectionTests
         Assert.True(diff / scale < 2e-3, $"方向別の核と 2 ベクトルの getU の差 {diff / scale:e2}");
     }
 
+    /// <summary>261208Cl 追加: −Q の核は Q の核の共役転置 (U(−Q, K + Q⊥)ᵢⱼ = conj U(Q, K)ⱼᵢ)。±Q の対で節点の核を使い回す根拠</summary>
+    [Fact]
+    public void Kernel_MinusQ_IsConjugateTranspose()
+    {
+        var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
+        var rot = Matrix3D.Rot(new Vector3DBase(1, -1, 0), 0.3) * Matrix3D.Rot(new Vector3DBase(0, 0, 1), 0.2);
+        crystal.RotationMatrix = rot;
+        var bethe = new BetheMethod(crystal);
+        var mat = rot * crystal.MatrixInverseTransposed;
+        (int, int, int)[] idx = [(0, 0, 0), (1, 1, 1), (-1, -1, 1), (2, 2, 0), (0, 0, 4), (-1, 1, 1), (3, 1, 1)];
+        var beams = idx.Select(h => new BetheMethod.Beam(h, mat * h)).ToArray();
+        var q = new BetheMethod.Beam((1, -1, 1), mat * (1, -1, 1));
+        var qm = new BetheMethod.Beam((-1, 1, -1), mat * (-1, 1, -1));
+        double kx = 0.8, ky = -0.5;
+        var u = bethe.StemDetectorKernelForTests(KV, beams, q, kx, ky, Inner, Outer);
+        var um = bethe.StemDetectorKernelForTests(KV, beams, qm, kx + q.Vec.X, ky + q.Vec.Y, Inner, Outer);
+        int n = beams.Length;
+        double diff = 0, scale = u.Max(z => z.Magnitude);
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) diff = Math.Max(diff, (um[i + j * n] - Complex.Conjugate(u[j + i * n])).Magnitude);
+        Assert.True(diff <= 1e-12 * scale, $"−Q の核と Q の核の共役転置の差 {diff / scale:e2}");
+    }
+
+    /// <summary>261208Cl 追加: 脚の f(s) の表が直接評価と合う (継ぎ目の両側・表の範囲の外も。両方の吸収の模型、軽い元素から重い元素まで)</summary>
+    [Theory]
+    [InlineData(8, AbsorptionElasticModel.PengTail)]
+    [InlineData(14, AbsorptionElasticModel.PengTail)]
+    [InlineData(79, AbsorptionElasticModel.PengTail)]
+    [InlineData(8, AbsorptionElasticModel.TemariHybrid)]
+    [InlineData(14, AbsorptionElasticModel.TemariHybrid)]
+    [InlineData(82, AbsorptionElasticModel.TemariHybrid)]
+    public void FactorTable_MatchesDirect(int z, AbsorptionElasticModel model)
+    {
+        var err = BetheMethod.StemDetectorFactorTableMaxError(z, model, 8.0);
+        Assert.True(err < 1e-8, $"Z={z} {model}: 表と直接評価の差 {err:e2} (f(0) 比)");
+    }
+
     private sealed record Run(StemSimulationResult Result, Dictionary<(int, bool), Complex[]> Q0);
 
     private static Run RunStem(Crystal crystal, StemTdsDetectorModel model, bool edx = false, bool observe = false, BetheMethod bethe = null, double[] defocus = null, double tilt = 2e-3)

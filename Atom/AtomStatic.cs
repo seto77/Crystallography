@@ -2996,6 +2996,9 @@ new(4.86738014,0.319974401,4.58872425,
         /// (EBSD 見直し G6: 区切らないと 10 keV・30 keV の後方の積分が θ 30 点で最大 4e-5 しか収束しなかった)</summary>
         private double[] KinkS => kinkS ??= FindKinkS();
         private double[] kinkS;
+
+        /// <summary>261208Cl 追加: <see cref="KinkS"/> の読み口 (STEM の方向別の核が f(s) の表を継ぎ目で区切るのに使う)</summary>
+        internal double[] KinkPoints => KinkS;
         private double[] FindKinkS()
         {
             var list = new List<double>();
