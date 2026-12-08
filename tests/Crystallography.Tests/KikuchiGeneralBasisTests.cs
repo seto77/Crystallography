@@ -137,6 +137,32 @@ public class KikuchiGeneralBasisTests
         }
     }
 
+    /// <summary>261208Cl 追加: 大きい基底 (nb ≥ 32) の W を行列積で作る道は、managed のループの道と丸めの範囲で合う</summary>
+    [Fact]
+    public void GeneralDirection_GemmMatchesManagedLoop()
+    {
+        var (snap, crystal, rot) = Setup();
+        var f = KikuchiRawStatsTests.Family(crystal, 2, 2, 0);
+        var beams = new List<(int, int, int)>();
+        for (int h = -3; h <= 3; h++) for (int k = -3; k <= 3; k++) for (int l = -1; l <= 1; l++) beams.Add((h, k, l));
+        var gen = new KikuchiProfileCalculator.GeneralPotential(snap, rot, beams);
+        Assert.True(gen.BeamCount >= 32);
+        if (!NativeWrapper.ComplexGemmAvailable)
+            return; // 入口が無い環境 (試験の古いネイティブ) では両方とも managed の道になるので確かめにならない。研究の道具 (r6) の check で確かめる
+        var d = BandDirection(snap, f, rot, 0.4);
+        double[] ts = [10, 30, 50];
+        var viaGemm = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gen, d, ts);
+        try
+        {
+            KikuchiProfileCalculator.GeneralDirectionManagedForTests = true;
+            var managed = KikuchiProfileCalculator.ComputeGeneralDirection(snap, gen, d, ts);
+            Assert.False(viaGemm.Guarded || managed.Guarded);
+            Assert.True(RelDiff(viaGemm.RawI, managed.RawI) < 1e-10, $"行列積と managed の差 {RelDiff(viaGemm.RawI, managed.RawI):e2}");
+            Assert.True(RelDiff(viaGemm.RawIRef, managed.RawIRef) < 1e-12);
+        }
+        finally { KikuchiProfileCalculator.GeneralDirectionManagedForTests = false; }
+    }
+
     /// <summary>ExtraBeams は帯ごとの指定なので、まとめての計算には渡せない</summary>
     [Fact]
     public void ComputeProfiles_RejectsExtraBeams()

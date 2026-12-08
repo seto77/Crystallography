@@ -1118,6 +1118,9 @@ public static class KikuchiProfileCalculator
     /// 厚さに依らない部分 (EVD・Q・W_jj') を 1 度だけ作り、厚さごとに I = Σ α_j α_j'* W_jj' F_jj'(t) と I_ref を返す。
     /// 守り (p_i ≤ 1e−3 p_0) に掛かった方向は Guarded = true (値は 0)
     /// </summary>
+    /// <summary>261208Cl 追加 (試験専用): true なら W を行列積でなく managed のループで作る (2 つの道が丸めの範囲で合うことの確かめ)</summary>
+    internal static bool GeneralDirectionManagedForTests { get; set; }
+
     public static (double[] I, double[] IRef, double[] RawI, double[] RawIRef, bool Guarded) ComputeGeneralDirection(KikuchiPotentialSnapshot snap,
         GeneralPotential gen, Vector3DBase dHat, IReadOnlyList<double> thicknesses, Options opt = null)
     {
@@ -1201,15 +1204,47 @@ public static class KikuchiProfileCalculator
                 qMat[i + j * nb] = acc;
             }
 
-        var t1 = new Complex[nb * nb];
-        for (int jp = 0; jp < nb; jp++)
-            for (int i = 0; i < nb; i++)
-            {
-                Complex s = Complex.Zero;
-                for (int ip = 0; ip < nb; ip++)
-                    s += qMat[i + ip * nb] * Complex.Conjugate(eigVec[ip + jp * nb]);
-                t1[i + jp * nb] = s;
-            }
+        // var t1 = new Complex[nb * nb]; // 261208Cl 変更前 (managed の三重ループ。下の行列積が使えないときの道として残す)
+        // for (int jp = 0; jp < nb; jp++)
+        //     for (int i = 0; i < nb; i++)
+        //     {
+        //         Complex s = Complex.Zero;
+        //         for (int ip = 0; ip < nb; ip++)
+        //             s += qMat[i + ip * nb] * Complex.Conjugate(eigVec[ip + jp * nb]);
+        //         t1[i + jp * nb] = s;
+        //     }
+        // 261208Cl 変更: W_jj' = Σ_i C_ij (Q C*)_ij' = (Cᵀ Q C*)_jj'。大きい基底では managed の三重ループ 2 本が支配だった (nb = 245 で 1 点 0.14 秒) ので、
+        //  ネイティブの行列積 2 回で作る: t1ᵀ = Cᴴ Qᵀ (= (Q C*)ᵀ)、W = Cᵀ (t1ᵀ)ᵀ。足す順だけが違う (丸めの範囲)。小さい基底と入口が無いときは従来のループ
+        var wMat = new Complex[nb * nb];
+        bool viaGemm = false;
+        if (nb >= 32 && !GeneralDirectionManagedForTests && NativeWrapper.ComplexGemmAvailable)
+        {
+            var t1T = new Complex[nb * nb];
+            viaGemm = NativeWrapper.TryGemm64(NativeWrapper.GemmOperation.ConjugateTranspose, NativeWrapper.GemmOperation.Transpose, nb, nb, nb,
+                          Complex.One, eigVec, nb, qMat, nb, Complex.Zero, t1T, nb, out var st1) && st1 == NativeWrapper.NativeSolveStatus.Ok
+                   && NativeWrapper.TryGemm64(NativeWrapper.GemmOperation.Transpose, NativeWrapper.GemmOperation.Transpose, nb, nb, nb,
+                          Complex.One, eigVec, nb, t1T, nb, Complex.Zero, wMat, nb, out var st2) && st2 == NativeWrapper.NativeSolveStatus.Ok;
+        }
+        if (!viaGemm)
+        {
+            var t1 = new Complex[nb * nb];
+            for (int jp = 0; jp < nb; jp++)
+                for (int i = 0; i < nb; i++)
+                {
+                    Complex s = Complex.Zero;
+                    for (int ip = 0; ip < nb; ip++)
+                        s += qMat[i + ip * nb] * Complex.Conjugate(eigVec[ip + jp * nb]);
+                    t1[i + jp * nb] = s;
+                }
+            for (int j = 0; j < nb; j++)
+                for (int jp = 0; jp < nb; jp++)
+                {
+                    Complex w = Complex.Zero;
+                    for (int i = 0; i < nb; i++)
+                        w += eigVec[i + j * nb] * t1[i + jp * nb];
+                    wMat[j + jp * nb] = w;
+                }
+        }
         // Complex intensity = Complex.Zero; // 261208Cl 変更前 (1 厚さ)
         // for (int j = 0; j < nb; j++)
         //     for (int jp = 0; jp < nb; jp++)
@@ -1224,15 +1259,19 @@ public static class KikuchiProfileCalculator
         // return (double.IsFinite(intensity.Real) ? Math.Max(0, intensity.Real) : 0,
         //         double.IsFinite(iRef) ? Math.Max(0, iRef) : 0, intensity.Real, iRef, false);
         // 261208Cl 変更: α_j α_j'* W_jj' は厚さに依らないので 1 度だけ作り、厚さごとに F_jj'(t) を掛けて足す (足す順は従来と同じ j → j')
-        var aw = new Complex[nb * nb];
+        // var aw = new Complex[nb * nb]; // 261208Cl 変更前 (W をここで三重ループで作っていた)
+        // for (int j = 0; j < nb; j++)
+        //     for (int jp = 0; jp < nb; jp++)
+        //     {
+        //         Complex w = Complex.Zero;
+        //         for (int i = 0; i < nb; i++)
+        //             w += eigVec[i + j * nb] * t1[i + jp * nb];
+        //         aw[j + jp * nb] = alpha[j] * Complex.Conjugate(alpha[jp]) * w;
+        //     }
+        var aw = new Complex[nb * nb]; // 261208Cl 変更: W は上で作った wMat
         for (int j = 0; j < nb; j++)
             for (int jp = 0; jp < nb; jp++)
-            {
-                Complex w = Complex.Zero;
-                for (int i = 0; i < nb; i++)
-                    w += eigVec[i + j * nb] * t1[i + jp * nb];
-                aw[j + jp * nb] = alpha[j] * Complex.Conjugate(alpha[jp]) * w;
-            }
+                aw[j + jp * nb] = alpha[j] * Complex.Conjugate(alpha[jp]) * wMat[j + jp * nb];
         var gRef = diagU / p[c0];
         double[] outI = new double[nt], outRef = new double[nt], rawOutI = new double[nt], rawOutRef = new double[nt];
         for (int it = 0; it < nt; it++)
