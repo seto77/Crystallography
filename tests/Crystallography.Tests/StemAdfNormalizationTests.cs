@@ -4,8 +4,8 @@ using Xunit.Abstractions;
 namespace Crystallography.Tests;
 
 /// <summary>261209Cl 新規 (Q2、作者回答 §8): STEM の ADF 像 (弾性・TDS・合成) の規格化と検出器の環。
-/// 像は絞り内の入射方向数 N₀ (q=(0,0,0) のエントリ数、EDX の像の除数と同じ量) で割る = 入射電子 1 個あたりの検出確率。
-/// 以前は方向格子に内接する円の半径² ((div/2)²) で割っており、値は div ごとに N₀/(div/2)² 倍だけ小さかった
+/// 像は N₀ (q=(0,0,0) の有効なエントリの数 = 4 近傍の補間がそろう絞り内の入射方向の数、EDX の像の除数と同じ量) で割る = 入射電子 1 個あたりの検出確率。
+/// 以前は方向格子に内接する円の半径² ((div/2)² &lt; N₀) で割っており、値は div ごとに N₀/(div/2)² 倍だけ大きかった
 /// (旧版の TIFF とは一律の倍率では比べられない)。検出器の環は半開区間 [inner, outer) (隣り合う環を足すと 1 本の環と同じ)。</summary>
 [Collection("Bethe global settings")]
 public class StemAdfNormalizationTests(ITestOutputHelper output)
@@ -102,6 +102,22 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         Assert.True(Plane(a.ImageEla, 0).Average() > 0 && Plane(b.ImageEla, 0).Average() > 0, "どちらかの環に弾性のビームが無い (和の試験が自明になる)");
         Assert.True(relEla < 1e-10, $"弾性の環の和 {relEla:e2}");
         Assert.True(relTds < 1e-6, $"TDS の環の和 {relTds:e2}");
+    }
+
+    /// <summary>環の端の規約 [inner, outer) を、強度のある境界で確かめる (codex2 A 第 4 回の案)。div 9・正入射・厚さ 0 では、
+    /// 中心の入射方向の直進波だけが |k|² = 0 ちょうどにある (隣の方向は約 2.6 mrad 離れている)。
+    /// 検出器 [0, 0) は空 (外角を含まない) → 弾性 0。[0, 0.1 mrad) は中心の波だけを含む (内角を含む) → 弾性 = 1/N₀。
+    /// 旧の閉区間 [0, 0] では前者にも中心の波が入り 1/N₀ になる</summary>
+    [Fact]
+    public void RingEdges_AreHalfOpen_AtAnIntenseBoundary()
+    {
+        var empty = Run(9, 0, 0, [0.0]);
+        var center = Run(9, 0, 1e-4, [0.0]);
+        double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = 1.0 / center.IncidentDirectionCount;
+        double centerDev = Plane(center.ImageEla, 0).Max(v => Math.Abs(v - expected)) / expected;
+        output.WriteLine($"[0, 0): max|ela| = {emptyMax:e2}; [0, 0.1 mrad): 1/N₀ = {expected:e4} (N₀ {center.IncidentDirectionCount}), 相対のずれ {centerDev:e2}");
+        Assert.True(emptyMax < 1e-15, $"[0, 0) の検出器に直進波が入った ({emptyMax:e2}) — 外角が閉じている");
+        Assert.True(centerDev < 1e-9, $"[0, 0.1 mrad) の弾性が 1/N₀ でない (相対 {centerDev:e2}) — 内角が開いているか、中心の波が数えられていない");
     }
 
     /// <summary>ADF の除数は EDX の像の除数 (q=0 のエントリ数) と同じ数で、EDX を同時に取っても ADF の像は変わらない</summary>

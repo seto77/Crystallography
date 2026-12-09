@@ -5042,9 +5042,9 @@ public partial class BetheMethod
         //double cX = width / 2.0, cY = height / 2.0, radiusPix2 = radiusPix * radiusPix; // 261209Cl 変更前
         double cX = width / 2.0, cY = height / 2.0; // 261209Cl 変更
         //261209Cl 追加 (Q2、作者回答 §8): ADF (ela/tds/both) の規格化除数を、方向格子に内接する円の半径² (= div²/4) から
-        //  絞り内の入射方向数 N₀ (= q=(0,0,0) のエントリ数。EDX の edxImageNorm と同じ量) へ改めた。
+        //  N₀ = q=(0,0,0) の有効なエントリの数 (絞りの中で 4 近傍の補間がそろう入射方向の数。EDX の edxImageNorm と同じ量) へ改めた。
         //  これで像は「入射電子 1 個あたりの検出確率」になり、全面の検出器・厚さ 0 で 1 になる。
-        //  旧値との比 N₀/radiusPix² は div に依存する (div32: 688/256、div48: 1568/576、div64: 2828/1024) ので、
+        //  旧値は新値の N₀/radiusPix² 倍 (radiusPix² < N₀。div32: 688/256、div48: 1568/576、div64: 2828/1024) で div に依存するので、
         //  旧版の TIFF とは一律の倍率では比べられない。qEntryK は native の経路でしか作らないので、list から数える。
         var qZeroAdf = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
         int incidentDirectionCount = 0;
