@@ -195,6 +195,11 @@ public sealed class StemSimulationResult
 
     /// <summary>261207Cl 追加 (B1 の STEM): プローブの伝播に使った吸収の形の説明。空 = 従来の吸収 (異方性の原子が無いか、Tensor を選んでいない)</summary>
     public string AbsorptionDetail { get; init; } = "";
+
+    /// <summary>261209Cl 追加 (Q2): 像の規格化に使った絞り内の入射方向数 N₀ (q=(0,0,0) のエントリ数)。
+    /// ImageEla・ImageTDS・ImageBoth は Σ / N₀ = 入射電子 1 個あたりの検出確率 (全面の検出器・厚さ 0 で 1)。
+    /// 261209 より前の版は N₀ でなく (div/2)² で割っていたので、旧版の値は div ごとに N₀/(div/2)² 倍だけ小さい。</summary>
+    public int IncidentDirectionCount { get; init; }
 }
 
 /// <summary>260802Cl 追加: 参照像の数値品質診断 (値そのものには影響しない観測量)。</summary>

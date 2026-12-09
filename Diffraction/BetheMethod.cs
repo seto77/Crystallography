@@ -4425,7 +4425,8 @@ public partial class BetheMethod
 
         // 検出器関数 D
         double inner = Math.Sin(detAngleInner) / lambda, inner2 = inner * inner, outer = Math.Sin(detAngleOuter) / lambda, outer2 = outer * outer;
-        bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 <= outer2;
+        //bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 <= outer2; // 261209Cl 変更前: 両端を含む閉区間 (隣り合う環を足すと境界に乗ったビームを 2 度数えた)
+        bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 < outer2; // 261209Cl 変更 (Q2): 半開区間 [inner, outer) — 環を分けて足しても重複も欠けも無い
 
         #endregion
 
@@ -5038,7 +5039,22 @@ public partial class BetheMethod
         var image_ela = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
         var image_tds = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
 
-        double cX = width / 2.0, cY = height / 2.0, radiusPix2 = radiusPix * radiusPix;
+        //double cX = width / 2.0, cY = height / 2.0, radiusPix2 = radiusPix * radiusPix; // 261209Cl 変更前
+        double cX = width / 2.0, cY = height / 2.0; // 261209Cl 変更
+        //261209Cl 追加 (Q2、作者回答 §8): ADF (ela/tds/both) の規格化除数を、方向格子に内接する円の半径² (= div²/4) から
+        //  絞り内の入射方向数 N₀ (= q=(0,0,0) のエントリ数。EDX の edxImageNorm と同じ量) へ改めた。
+        //  これで像は「入射電子 1 個あたりの検出確率」になり、全面の検出器・厚さ 0 で 1 になる。
+        //  旧値との比 N₀/radiusPix² は div に依存する (div32: 688/256、div48: 1568/576、div64: 2828/1024) ので、
+        //  旧版の TIFF とは一律の倍率では比べられない。qEntryK は native の経路でしか作らないので、list から数える。
+        var qZeroAdf = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
+        int incidentDirectionCount = 0;
+        if (qZeroAdf >= 0)
+            foreach (var kIndex in tcPArray)
+                foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
+                    if (qIndex == qZeroAdf) incidentDirectionCount++;
+        if (incidentDirectionCount == 0)
+            throw new InvalidOperationException("STEM: q=(0,0,0) のエントリが無い — 像を入射電子 1 個あたりへ規格化できない");
+        double adfNorm = incidentDirectionCount;
         //var shift = (Crystal.RotationMatrix * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更前: 実行中に結晶を回すと途中の向きを読んだ
         var shift = ((CrystalRotation ?? Crystal.RotationMatrix) * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更: RunSTEM の時点の向き
         // 260610Cl 変更: (1) q·r は t,d 非依存なので位相計算を t,d ループの外 (画素×q 単位) へ。
@@ -5100,8 +5116,10 @@ public partial class BetheMethod
                             //   ④ 絶対値なので、ビーム数不足・q 集合切り詰めの証拠である負値を消してしまう
                             //  という 4 点で誤り (設計書 §3.4 が EDX について書いているのと同じ理由)。
                             //  なお q 集合が ±完備なら「I(q) を対称化してから合成」と .Real は数学的に同一。
-                            double vEla = elasAcc[j].Real / radiusPix2, vTds = tdsAcc[j].Real / radiusPix2;
-                            double iEla = Math.Abs(elasAcc[j].Imaginary) / radiusPix2, iTds = Math.Abs(tdsAcc[j].Imaginary) / radiusPix2;
+                            //double vEla = elasAcc[j].Real / radiusPix2, vTds = tdsAcc[j].Real / radiusPix2; // 261209Cl 変更前
+                            //double iEla = Math.Abs(elasAcc[j].Imaginary) / radiusPix2, iTds = Math.Abs(tdsAcc[j].Imaginary) / radiusPix2; // 261209Cl 変更前
+                            double vEla = elasAcc[j].Real / adfNorm, vTds = tdsAcc[j].Real / adfNorm; // 261209Cl 変更 (Q2): 入射方向数 N₀ で割る
+                            double iEla = Math.Abs(elasAcc[j].Imaginary) / adfNorm, iTds = Math.Abs(tdsAcc[j].Imaginary) / adfNorm; // 261209Cl 変更
                             if (iEla > lImEla) lImEla = iEla;
                             if (Math.Abs(vEla) > lReEla) lReEla = Math.Abs(vEla);
                             if (iTds > lImTds) lImTds = iTds;
@@ -5175,6 +5193,7 @@ public partial class BetheMethod
         //実測 (SrTiO₃ [001] 200 kV, t=0.3905 nm, O-K): div 24/32/48/64 で像平均/(σtN/V) = 2.59/2.70/2.74/2.78 と
         //div とともに動いたのに対し、I(q=0)/entries/(σtN/V) は全 div で 1.00586 一定 = 生の q 空間量は正しかった。
         //ADF (ela/tds/both) 側の radiusPix² は**変更しない** — 相対強度表示の既存規約であり、§6.2 の byte-exact 回帰対象。
+        //  → 261209Cl: ADF 側も同じ N₀ で割るよう改めた (Q2、作者回答 §8)。上の incidentDirectionCount と edxImageNorm は同じ数になる
         var qZeroIndex = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
         if (requests.Length > 0 && (qZeroIndex < 0 || edxQEntryCounts[qZeroIndex] == 0))
             throw new InvalidOperationException("STEM-EDX: q=(0,0,0) が qList に無い、またはエントリ数 0 — 像の絶対規格化ができない");
@@ -5396,6 +5415,7 @@ public partial class BetheMethod
             ReferenceQuality = new StemReferenceQuality(elaHerm, elaQ0, tdsHerm, tdsQ0, minPixEla, minPixTds,
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
             AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
+            IncidentDirectionCount = incidentDirectionCount, // 261209Cl 追加 (Q2)
         });
 
         return;

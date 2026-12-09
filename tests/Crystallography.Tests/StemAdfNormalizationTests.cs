@@ -1,0 +1,165 @@
+﻿using Xunit;
+using Xunit.Abstractions;
+
+namespace Crystallography.Tests;
+
+/// <summary>261209Cl 新規 (Q2、作者回答 §8): STEM の ADF 像 (弾性・TDS・合成) の規格化と検出器の環。
+/// 像は絞り内の入射方向数 N₀ (q=(0,0,0) のエントリ数、EDX の像の除数と同じ量) で割る = 入射電子 1 個あたりの検出確率。
+/// 以前は方向格子に内接する円の半径² ((div/2)²) で割っており、値は div ごとに N₀/(div/2)² 倍だけ小さかった
+/// (旧版の TIFF とは一律の倍率では比べられない)。検出器の環は半開区間 [inner, outer) (隣り合う環を足すと 1 本の環と同じ)。</summary>
+[Collection("Bethe global settings")]
+public class StemAdfNormalizationTests(ITestOutputHelper output)
+{
+    private const double KV = 200, Conv = 0.010;
+
+    /// <summary>BetheBench と同じ形の入射方向 (収束角の 1.05 倍の正方格子)</summary>
+    private static Vector3DBase[] Directions(int div)
+    {
+        var sin = Math.Sin(Conv * 1.05);
+        var dirs = new Vector3DBase[div * div];
+        for (int h = 0; h < div; h++)
+            for (int w = 0; w < div; w++)
+            {
+                double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
+                dirs[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
+            }
+        return dirs;
+    }
+
+    /// <summary>Si [001]、200 kV、4×4 画素の STEM (スライス 2 nm、デフォーカス 0)</summary>
+    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null)
+    {
+        var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
+        var rot = new Matrix3D();
+        crystal.RotationMatrix = rot;
+        var bethe = new BetheMethod(crystal);
+        using var done = new ManualResetEventSlim();
+        Exception error = null;
+        bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ
+        try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, 0, rot, thicknesses, [0.0], Directions(div), Conv, inner, outer, ionizations: edx); }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
+        Assert.True(error is null, error?.ToString());
+        return bethe.ResultStem;
+    }
+
+    private static double[] Plane(StemImageStack s, int t) => s.Planes[t][0];
+
+    /// <summary>max|a−b| / max(|a|, |b|)</summary>
+    private static double MaxRelDiff(double[] a, double[] b)
+    {
+        double diff = 0, scale = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            diff = Math.Max(diff, Math.Abs(a[i] - b[i]));
+            scale = Math.Max(scale, Math.Max(Math.Abs(a[i]), Math.Abs(b[i])));
+        }
+        return scale > 0 ? diff / scale : diff;
+    }
+
+    /// <summary>全面の検出器 (0〜1 rad) と厚さ 0 では、入射電子はすべて検出されるので弾性の像はどの画素でも 1、TDS は 0。
+    /// div が違っても 1 (旧の除数では N₀/(div/2)² になり、div とともに動いた)</summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(9)]
+    public void FullDetector_AtZeroThickness_IsOnePerIncidentElectron(int div)
+    {
+        var r = Run(div, 0, 1.0, [0.0]);
+        Assert.True(r.IncidentDirectionCount > 0);
+        double maxDevEla = Plane(r.ImageEla, 0).Max(v => Math.Abs(v - 1)), maxTds = Plane(r.ImageTDS, 0).Max(Math.Abs);
+        output.WriteLine($"div {div}: N₀ = {r.IncidentDirectionCount}, 旧の除数 (div/2)² = {div * div / 4.0} (旧の値 = {r.IncidentDirectionCount / (div * div / 4.0):f4}), max|ela−1| = {maxDevEla:e2}, max|tds| = {maxTds:e2}");
+        Assert.True(maxDevEla < 1e-9, $"全面の検出器・厚さ 0 の弾性 {maxDevEla:e2} が 1 からずれる");
+        Assert.True(maxTds < 1e-12, $"厚さ 0 の TDS {maxTds:e2} が 0 でない");
+    }
+
+    /// <summary>環状の検出器 (40〜150 mrad) で厚さ 0 なら、弾性 (直進のビームは絞りの中) も TDS も 0。厚さ 20 nm では TDS が出る (陽性対照)</summary>
+    [Fact]
+    public void AnnularDetector_AtZeroThickness_IsZero()
+    {
+        var r = Run(6, 0.040, 0.150, [0.0, 20.0]);
+        double ela0 = Plane(r.ImageEla, 0).Max(Math.Abs), tds0 = Plane(r.ImageTDS, 0).Max(Math.Abs), tds20 = Plane(r.ImageTDS, 1).Average();
+        output.WriteLine($"厚さ 0: max|ela| = {ela0:e2}, max|tds| = {tds0:e2}; 厚さ 20 nm: mean tds = {tds20:e4}");
+        Assert.True(ela0 < 1e-12 && tds0 < 1e-12, $"厚さ 0 で信号がある (ela {ela0:e2}, tds {tds0:e2})");
+        Assert.True(tds20 > 1e-4, $"厚さ 20 nm の TDS {tds20:e2} が出ない (陽性対照)");
+    }
+
+    /// <summary>15〜30 mrad と 30〜80 mrad の像の和は 15〜80 mrad の像と同じ (環の境界で重複も欠けも無い)。N100 のビームは 30 mrad の両側にある。
+    /// 弾性はビームの和なので丸め誤差まで、TDS は検出器の角度の積分なので積分の精度まで</summary>
+    [Fact]
+    public void Rings_AddUp_WithoutOverlapOrGap()
+    {
+        double[] t = [20.0];
+        var a = Run(6, 0.015, 0.030, t, 100);
+        var b = Run(6, 0.030, 0.080, t, 100);
+        var c = Run(6, 0.015, 0.080, t, 100);
+        double[] Sum(double[] x, double[] y) => [.. x.Zip(y, (p, q) => p + q)];
+        double relEla = MaxRelDiff(Sum(Plane(a.ImageEla, 0), Plane(b.ImageEla, 0)), Plane(c.ImageEla, 0));
+        double relTds = MaxRelDiff(Sum(Plane(a.ImageTDS, 0), Plane(b.ImageTDS, 0)), Plane(c.ImageTDS, 0));
+        output.WriteLine($"ela: 15-30 {Plane(a.ImageEla, 0).Average():e4} + 30-80 {Plane(b.ImageEla, 0).Average():e4} vs 15-80 {Plane(c.ImageEla, 0).Average():e4}, rel {relEla:e2}");
+        output.WriteLine($"tds: 15-30 {Plane(a.ImageTDS, 0).Average():e4} + 30-80 {Plane(b.ImageTDS, 0).Average():e4} vs 15-80 {Plane(c.ImageTDS, 0).Average():e4}, rel {relTds:e2}");
+        Assert.True(Plane(a.ImageEla, 0).Average() > 0 && Plane(b.ImageEla, 0).Average() > 0, "どちらかの環に弾性のビームが無い (和の試験が自明になる)");
+        Assert.True(relEla < 1e-10, $"弾性の環の和 {relEla:e2}");
+        Assert.True(relTds < 1e-6, $"TDS の環の和 {relTds:e2}");
+    }
+
+    /// <summary>ADF の除数は EDX の像の除数 (q=0 のエントリ数) と同じ数で、EDX を同時に取っても ADF の像は変わらない</summary>
+    [Fact]
+    public void Normalization_EqualsEdxNormalization_AndEdxLeavesAdfUnchanged()
+    {
+        double[] t = [10.0];
+        // EDX は非 Hermitian の残差が許容値 (上限 0.01) を超えると走行を止めるので、方向は 32 分割 (残差 ≈ 0.009)
+        var off = Run(32, 0.040, 0.150, t);
+        var on = Run(32, 0.040, 0.150, t, edx: [new StemIonizationRequest(new IonizationChannelSpec(14, IonizationShell.K))]);
+        int q0 = Array.IndexOf(on.QIndices, (0, 0, 0));
+        Assert.True(q0 >= 0);
+        output.WriteLine($"N₀: EDX off {off.IncidentDirectionCount}, EDX on {on.IncidentDirectionCount}, EDX の q=0 のエントリ数 {on.QEntryCounts[q0]}");
+        Assert.Equal(on.QEntryCounts[q0], on.IncidentDirectionCount);
+        Assert.Equal(off.IncidentDirectionCount, on.IncidentDirectionCount);
+        foreach (var (x, y, name) in new[] { (off.ImageEla, on.ImageEla, "ela"), (off.ImageTDS, on.ImageTDS, "tds"), (off.ImageBoth, on.ImageBoth, "both") })
+        {
+            var rel = MaxRelDiff(Plane(x, 0), Plane(y, 0));
+            output.WriteLine($"{name}: EDX on/off の差 {rel:e2}");
+            Assert.True(rel <= 1e-12, $"{name}: EDX を同時に取ると ADF の像が動く ({rel:e2})");
+        }
+    }
+
+    /// <summary>native の補助 (EigenEnabled) を切っても入れても、同じ N₀ で割った同じ像になる (N₀ は native の経路でしか作らない qEntryK でなく list から数える)</summary>
+    [Fact]
+    public void ManagedAndNative_ShareTheNormalization()
+    {
+        bool saved = BetheMethod.EigenEnabled;
+        try
+        {
+            BetheMethod.EigenEnabled = false;
+            var managed = Run(6, 0.040, 0.150, [20.0]);
+            BetheMethod.EigenEnabled = true;
+            var native = Run(6, 0.040, 0.150, [20.0]);
+            output.WriteLine($"NativeWrapper.Enabled = {NativeWrapper.Enabled}; N₀ managed {managed.IncidentDirectionCount}, native {native.IncidentDirectionCount}");
+            Assert.Equal(managed.IncidentDirectionCount, native.IncidentDirectionCount);
+            foreach (var (x, y, name) in new[] { (managed.ImageEla, native.ImageEla, "ela"), (managed.ImageTDS, native.ImageTDS, "tds") })
+            {
+                var rel = MaxRelDiff(Plane(x, 0), Plane(y, 0));
+                output.WriteLine($"{name}: managed/native の差 {rel:e2}");
+                Assert.True(rel < 1e-8, $"{name}: managed と native の像が違う ({rel:e2})");
+            }
+        }
+        finally { BetheMethod.EigenEnabled = saved; }
+    }
+
+    /// <summary>方向の分割を変えても (div 6 と 12) 像の平均は離散化の誤差の範囲で合う。旧の除数では N₀/(div/2)² の比だけずれた</summary>
+    [Fact]
+    public void ProbeDivision_DoesNotRescaleTheImage()
+    {
+        double[] t = [20.0];
+        var coarse = Run(6, 0.040, 0.150, t);
+        var fine = Run(12, 0.040, 0.150, t);
+        double Mean(StemSimulationResult r) => Plane(r.ImageBoth, 0).Average();
+        double ratioNew = Mean(coarse) / Mean(fine);
+        double ratioOld = ratioNew * (coarse.IncidentDirectionCount / 9.0) / (fine.IncidentDirectionCount / 36.0); // 旧の像 = 新の像 × N₀/(div/2)²
+        output.WriteLine($"N₀: div6 {coarse.IncidentDirectionCount}, div12 {fine.IncidentDirectionCount}; 平均の比 (div6/div12): 新 {ratioNew:f4}, 旧の除数なら {ratioOld:f4}");
+        Assert.True(Math.Abs(ratioNew - 1) < Math.Abs(ratioOld - 1), $"新の比 {ratioNew:f4} が旧の比 {ratioOld:f4} より 1 から遠い");
+        Assert.True(Math.Abs(ratioNew - 1) < 0.1, $"div 6 と 12 の平均の比 {ratioNew:f4}");
+    }
+}
