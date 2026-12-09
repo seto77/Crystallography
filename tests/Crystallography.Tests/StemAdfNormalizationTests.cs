@@ -3,6 +3,17 @@ using Xunit.Abstractions;
 
 namespace Crystallography.Tests;
 
+/// <summary>261209Cl 追加: native (Crystallography.Native) が読めないと走らない STEM の試験 (EDX の伝播・managed と native の比較)。
+/// CI は native を組まずに managed で試験するので、読めなければ明示的に Skip する。CRYSTALLOGRAPHY_REQUIRE_NUMERIC_CHECKS=1 なら走らせて落とす (ほかの native の試験と同じ)</summary>
+public sealed class NativeStemFactAttribute : FactAttribute
+{
+    public NativeStemFactAttribute()
+    {
+        if (!NativeWrapper.Enabled && Environment.GetEnvironmentVariable("CRYSTALLOGRAPHY_REQUIRE_NUMERIC_CHECKS") != "1")
+            Skip = "Crystallography.Native is required (STEM-EDX and the managed/native comparison): " + NativeWrapper.LastLoadError;
+    }
+}
+
 /// <summary>261209Cl 新規 (Q2、作者回答 §8): STEM の ADF 像 (弾性・TDS・合成) の規格化と検出器の環。
 /// 像は N₀ (q=(0,0,0) の有効なエントリの数 = 4 近傍の補間がそろう絞り内の入射方向の数、EDX の像の除数と同じ量) で割る = 入射電子 1 個あたりの検出確率。
 /// 以前は方向格子に内接する円の半径² ((div/2)² &lt; N₀) で割っており、値は div ごとに N₀/(div/2)² 倍だけ大きかった
@@ -121,7 +132,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     }
 
     /// <summary>ADF の除数は EDX の像の除数 (q=0 のエントリ数) と同じ数で、EDX を同時に取っても ADF の像は変わらない</summary>
-    [Fact]
+    //[Fact] // 261209Cl 変更前: CI (native 無し) で STEM-EDX が NotSupportedException になった
+    [NativeStemFact] // 261209Cl 変更
     public void Normalization_EqualsEdxNormalization_AndEdxLeavesAdfUnchanged()
     {
         double[] t = [10.0];
@@ -142,7 +154,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     }
 
     /// <summary>native の補助 (EigenEnabled) を切っても入れても、同じ N₀ で割った同じ像になる (N₀ は native の経路でしか作らない qEntryK でなく list から数える)</summary>
-    [Fact]
+    //[Fact] // 261209Cl 変更前: CI (native 無し) で EigenEnabled = true の側が DllNotFoundException になった
+    [NativeStemFact] // 261209Cl 変更
     public void ManagedAndNative_ShareTheNormalization()
     {
         bool saved = BetheMethod.EigenEnabled;
