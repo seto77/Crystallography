@@ -111,7 +111,9 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.Equal(ring, s.RingBeams);
         Assert.Equal(0, s.RingHolzBeams);
         // Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount})", s.ShortText); // 261211Cl 変更前
-        Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount}), HOLZ one side", s.ShortText); // 261211Cl 変更: 既定が両側になり、片側 (この試験は明示) に句が付く
+        // Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount}), HOLZ one side", s.ShortText); // 261211Cl 変更: 既定が両側になり、片側 (この試験は明示) に句が付く // 261211Cl 変更前 (HOLZ の環の句を足す前)
+        Assert.True(s.HolzRingUndercovered); // 261211Cl 追加: 85–120 mrad には FOLZ の環 (96 mrad) があり、N80 (ZOLZ だけ) は帯を 1 本も含まない
+        Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount}), HOLZ one side, {s.HolzRingText}", s.ShortText); // 261211Cl 変更
     }
 
     /// <summary>261211Cl 追加 (作者の判断 12-11): RunSTEM の既定 (holzBothSides = null) は規則つき両側。要約の短い句には既定の基底の句を足さない</summary>
@@ -126,7 +128,8 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.True(s.HolzBothSides && s.HolzTotalRule);
         var have = beams.Select(b => b.Index).ToHashSet();
         Assert.All(beams, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), have)); // 閉じている
-        Assert.DoesNotContain("HOLZ", s.ShortText);
+        // Assert.DoesNotContain("HOLZ", s.ShortText); // 261211Cl 変更前
+        Assert.Equal($"Beams: {s.BeamCount} ({s.LayerText})" + (s.HolzRingUndercovered ? ", " + s.HolzRingText : ""), s.ShortText); // 261211Cl 変更: 基底の句は無く、HOLZ の環の句だけが付きうる
     }
 
     /// <summary>晶帯軸から約 2.9° 傾けると (許容 (≤ 1°) の中に指数 5 までの軸が無い) 層の内訳は出さない</summary>
@@ -142,6 +145,140 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.Equal(beams.Length, s.BeamCount);
         // Assert.Equal($"Beams: {s.BeamCount} (off zone axis)", s.ShortText); // 261211Cl 変更前
         Assert.Equal($"Beams: {s.BeamCount} (off zone axis), HOLZ one side", s.ShortText); // 261211Cl 変更: 既定が両側になり、片側 (この試験は明示) に句が付く
+        Assert.Null(s.HolzRing); // 261211Cl 追加: 晶帯軸が無ければ HOLZ の環は調べない
+        Assert.True(double.IsNaN(s.Convergence));
+        Assert.DoesNotContain("HOLZ ring", s.DetailText);
+    }
+
+    /// <summary>261211Cl 追加: Si の l=1 の層 (面心で h, k が奇数。ダイヤモンドでも消えない) の帯を数え直す。g = rot·(h, k, 1)/a、入射は k0 = (0, 0, −k) (真空の k)、
+    /// 帯は |Q| ≤ 2|g_xy| k sin α (Q = k² − |k0 + g|²)。真空の k で数えるので、境の近くは幅の 0.1 % の余裕で挟む (戻り値は下限と上限)</summary>
+    private static (int Low, int High) CountSiLayer1Band(double a, Matrix3D rot)
+    {
+        double k = 1 / UniversalConstants.Convert.EnergyToElectronWaveLength(KV);
+        int Count(double scale)
+        {
+            int n = 0;
+            for (int h = -61; h <= 61; h += 2)
+                for (int kk = -61; kk <= 61; kk += 2)
+                {
+                    var g = rot * new Vector3DBase(h / a, kk / a, 1 / a);
+                    double gxy = Math.Sqrt(g.X * g.X + g.Y * g.Y), q = k * k - (g.X * g.X + g.Y * g.Y + (g.Z - k) * (g.Z - k));
+                    if (Math.Abs(q) <= scale * 2 * gxy * k * Math.Sin(Conv)) n++;
+                }
+            return n;
+        }
+        return (Count(1 - 1e-3), Count(1 + 1e-3));
+    }
+
+    /// <summary>261211Cl 追加 (作者の判断 12-11「開示を先に」): Si [001]・200 kV・85–120 mrad の検出器に届く FOLZ の環 (l=1)。
+    /// 環の角は円錐の中心で √(2kH − H²)、端で √(2kH − H² + (k sin α)²) (H = 1/a)。帯の数は数え直した数、基底に入る数は使ったビームから数え直した数と同じ。
+    /// N80 は 0 本 (ZOLZ だけ)、N600 は帯の一部が入る</summary>
+    [Theory]
+    [InlineData(80)]
+    [InlineData(600)]
+    public void HolzRing_InTheDetector_CountsTheBandAndTheBeamsInTheBasis(int n)
+    {
+        double inner = 0.085, outer = 0.120;
+        var (r, beams) = Run(n, [0.0], inner, outer);
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        var ring = Assert.IsType<StemHolzRing>(s.HolzRing);
+        Assert.Equal(Conv, s.Convergence);
+        Assert.Equal(1, ring.L);
+        Assert.False(ring.Estimated);
+        double lam = UniversalConstants.Convert.EnergyToElectronWaveLength(KV), k = 1 / lam, a = Math.Sqrt(8) / beams.Single(b => b.Index == (2, 2, 0)).Vec.Length; // 格子定数 (220 から)
+        double hgt = 1 / a, rad = Math.Sqrt(2 * k * hgt - hgt * hgt);
+        Assert.Equal(Math.Asin(rad * lam), ring.Angle, 3); // 屈折 (U0) の分だけ違う (1e-5 の桁)
+        Assert.Equal(Math.Asin(Math.Sqrt(rad * rad + Math.Pow(k * Math.Sin(Conv), 2)) * lam), ring.AngleMax, 3);
+        Assert.InRange(ring.Angle, 0.094, 0.098);
+        var (low, high) = CountSiLayer1Band(a, new Matrix3D());
+        Assert.InRange(ring.BandBeams, low, high);
+        Assert.True(ring.BandBeams > 50, $"帯が小さすぎる ({ring.BandBeams})");
+        // 基底に入る数: 使ったビームのうち l=1 で帯の条件を満たすもの (ビームの Q は製品と同じ式)
+        int inBasis = beams.Count(b => b.Index.L == 1 && Math.Abs(b.Q) <= 2 * Math.Sqrt(b.Vec.X * b.Vec.X + b.Vec.Y * b.Vec.Y) * k * Math.Sin(Conv) * (1 + 1e-6)
+            && b.Ureal.Magnitude > 0);
+        Assert.Equal(inBasis, ring.InBasis);
+        if (n == 80) Assert.Equal(0, ring.InBasis);
+        else Assert.InRange(ring.InBasis, 1, ring.BandBeams - 1);
+        Assert.Contains(FormattableString.Invariant($"HOLZ ring reaching the detector: l=1 at {s.HolzRingAngleText} (on the zone axis, center to edge of the probe cone), {ring.InBasis} of its {ring.BandBeams} band beams"), s.DetailText);
+        Assert.Equal(ring.InBasis < StemBasisSummary.HolzRingCoveredFraction * ring.BandBeams, s.HolzRingUndercovered);
+        Assert.Equal(s.HolzRingUndercovered, s.ShortText.Contains(s.HolzRingText));
+    }
+
+    /// <summary>261211Cl 追加 (codex2 の査読 12-11 の 1・7): 晶帯軸から 0.9° 傾けると、エワルド球の環の中心が k sin δ ≈ 6 nm⁻¹ ずれ、帯の格子点の |g| が正対より大きくなる
+    /// (旧の上界 r + k sin α + H + 2 では h = ±27 などを取りこぼした)。軸のずれを含む上界で、数え直した数と同じになる</summary>
+    [Fact]
+    public void HolzRing_NearTheAxis_CountsTheWholeBand()
+    {
+        var rot = Matrix3D.Rot(new Vector3DBase(0, 1, 0), 0.9 * Math.PI / 180);
+        var (r, beams) = Run(80, [0.0], 0.085, 0.120, rot);
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        Assert.Equal<(int, int, int)?>((0, 0, 1), s.ZoneAxis);
+        var ring = Assert.IsType<StemHolzRing>(s.HolzRing);
+        Assert.Equal(1, ring.L);
+        double a = Math.Sqrt(8) / (Matrix3D.Transpose(rot) * beams.Single(b => b.Index == (2, 2, 0)).Vec).Length;
+        var b220 = beams.Single(b => b.Index == (2, 2, 0)).Vec; // 試験の座標の取り方 (g = rot·hkl/a) がビームと同じか
+        var g220 = rot * new Vector3DBase(2 / a, 2 / a, 0);
+        Assert.True((b220 - g220).Length < 1e-9 * g220.Length, $"ビームの g {b220} と試験の g {g220} が違う");
+        var (low, high) = CountSiLayer1Band(a, rot);
+        Assert.InRange(ring.BandBeams, low, high);
+    }
+
+    /// <summary>261211Cl 追加 (codex2 の査読 12-11 の 2): 公称の角 (円錐の中心、約 96.1 mrad) が検出器の内角の外でも、円錐の端の入射で共鳴したビーム (約 96.6 mrad、10 mrad の収束) が
+    /// 検出器に入るなら環を出す (旧は "none")</summary>
+    [Fact]
+    public void HolzRing_AtTheInnerEdge_IsReportedWhenTheConeEdgeReachesTheDetector()
+    {
+        var (r, _) = Run(80, [0.0], 0.0963, 0.100);
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        var ring = Assert.IsType<StemHolzRing>(s.HolzRing);
+        Assert.Equal(1, ring.L);
+        Assert.True(ring.Angle < 0.0963 && ring.AngleMax >= 0.0963, $"{ring.Angle * 1e3:f2}–{ring.AngleMax * 1e3:f2} mrad");
+    }
+
+    /// <summary>261211Cl 追加 (codex2 の査読 12-11 の 7): 閾は帯の半分。49/100 は不足、50/100 は足りる。短い句は不足のときだけ、見積もりの帯は「~」を付ける</summary>
+    [Fact]
+    public void HolzRing_Threshold_IsHalfOfTheBand()
+    {
+        StemBasisSummary Make(int inBasis, bool estimated = false) => new(80, 81, (0, 0, 1), [new StemBasisLayer(0, 81, 0, 20)], 0.085, 0.120, 0, 0, true, StemTdsKernel.Local,
+            UniversalConstants.Convert.EnergyToElectronWaveLength(KV), 0, true, Conv, new StemHolzRing(1, 0.0961, 0.0966, 100, inBasis, estimated));
+        Assert.True(Make(49).HolzRingUndercovered);
+        Assert.False(Make(50).HolzRingUndercovered);
+        Assert.Equal("HOLZ ring 96-97 mrad: 49/100 band beams", Make(49).HolzRingText);
+        Assert.EndsWith(", HOLZ ring 96-97 mrad: 49/100 band beams", Make(49).ShortText);
+        Assert.DoesNotContain("HOLZ ring", Make(50).ShortText);
+        Assert.Equal("HOLZ ring 96-97 mrad: 49/~100 band beams", Make(49, true).HolzRingText);
+        Assert.Contains("49 of its about 100 band beams", Make(49, true).DetailText);
+    }
+
+    /// <summary>261211Cl 追加: Si [111]・80–200 mrad。l=1 の環 (約 73〜74 mrad) は検出器に届かず、l=2 の環 (約 103 mrad) はダイヤモンド構造で構造因子がすべて 0
+    /// (h + k + l = 2 は面心で全偶数、4n + 2 なので F = 0)。開示する環は次の l=3 (約 126 mrad)</summary>
+    [Fact]
+    public void HolzRing_SkipsALayerThatVanishes()
+    {
+        var (r, _) = Run(80, [0.0], 0.080, 0.200, Matrix3D.Rot(new Vector3DBase(1, -1, 0), Math.Acos(1 / Math.Sqrt(3))));
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        var ring = Assert.IsType<StemHolzRing>(s.HolzRing);
+        Assert.Equal(3, ring.L);
+        Assert.InRange(ring.Angle, 0.122, 0.130);
+        Assert.True(ring.BandBeams > 0);
+    }
+
+    /// <summary>261211Cl 追加: 環が検出器に届かない (Si [001]・20–40 mrad。FOLZ の環は約 96〜97 mrad) なら、調べた上で "none" と書き、短い句は足さない</summary>
+    [Fact]
+    public void HolzRing_OutsideTheDetector_IsReportedAsNone()
+    {
+        var (r, _) = Run(80, [0.0], 0.020, 0.040);
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        Assert.Null(s.HolzRing);
+        Assert.Equal(Conv, s.Convergence);
+        Assert.Contains("HOLZ ring reaching the detector: none", s.DetailText);
+        Assert.False(s.HolzRingUndercovered);
+        Assert.DoesNotContain("HOLZ ring", s.ShortText);
     }
 
     /// <summary>261210Cl 追加 (査読 12-10): [001] から 4〜15° 傾けた「軸から外した」向きを、高指数の軸 (旧は 4° で [0 1 12]、5° で [0 1 10]) と取り違えない。

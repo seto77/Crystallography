@@ -4239,7 +4239,10 @@ public partial class BetheMethod
         // 261210Cl 追加 (作者の判断 (1)): 使った基底の要約 (結果・状態の欄・マクロに出す)
         var stemBasis = StemBasisSummary.Create(Beams, BaseRotation * Crystal.MatrixInverseTransposed, vecK0, UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage),
             // detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel); // 261210Cl 変更前
-            detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule); // 261210Cl 変更: 本数の規則も
+            // detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule); // 261210Cl 変更: 本数の規則も // 261211Cl 変更前
+            //261211Cl 変更 (作者の判断 12-11「開示を先に」): 検出器の中の HOLZ の環の帯が基底に入っているかも調べる (弾性の U だけを、キャッシュを使わずに評価する。値と時間は変えない)
+            detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule, convergenceAngle,
+            (idx, vec) => GetUCore(AccVoltage, new Beam(idx, vec), null, double.NaN, double.NaN, 60, 20, cache: false, fixedOrientation: false, elasticOnly: true).Real.Magnitude);
 
         int dLen = defocusses.Length, tLen = thicknesses.Length, bLen = Beams.Length;
 

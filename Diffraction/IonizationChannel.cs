@@ -244,6 +244,18 @@ public enum StemTdsKernel { Local, Midpoint }
 /// MinInPlane・MaxInPlane = 入射に垂直な成分 |g_xy| の範囲 (nm⁻¹)</summary>
 public sealed record StemBasisLayer(int L, int Count, double MinInPlane, double MaxInPlane);
 
+/// <summary>261211Cl 追加 (作者の判断 12-11「開示を先に、規則は研究」、decision_holz_ring_261211.md): 検出器の環 [inner, outer) にビームが届きうる最も低い HOLZ の環 (エワルド球の側)。
+/// <para>L = 層の番号 (<see cref="StemBasisLayer.L"/> と同じ)。Angle〜AngleMax = 共鳴したビームの出口の角の範囲 (rad、晶帯軸に厳密に沿うとして求める):
+/// 傾き K (|K| ≤ k sin α) の入射で共鳴したビームの出口の面内の運動量は √(r² + K²) (r = √(2kH − H²)、H = L/|t|) なので、円錐の中心の r から端の √(r² + (k sin α)²) まで
+/// (Si [001]・200 kV・25 mrad で 96〜99 mrad)。この範囲が検出器と重なる最も低い層を出す (公称の角 r が検出器の内角の外でも、端が入れば出す。codex2 の査読 12-11 の 2)。</para>
+/// <para>BandBeams = 環の帯のビームの数 = 層 L の格子点のうち、収束角の中のどこかの入射で厳密に励起されるもの (|Q| ≤ 2|g_xy|·k·sin α、近軸の見積もり) で、
+/// 弾性の |U| が 0 でないもの。反射の構造因子がすべて 0 の層 (面心の [110] の奇数の層、ダイヤモンド構造の [111] の l=2 など) は飛ばして次の層を見る
+/// (運動学的に禁制の反射も多重散乱で強度を持ちうるので、飛ばした層の環が全く出ないとは限らない)。InBasis = そのうち基底に入っている数 (常に正確)。
+/// Estimated = 帯の基底の外の格子点が多く (<c>HolzRingUCheckLimit</c> 超)、U を抜き取りで調べて BandBeams を見積もった (表示に「~」)。</para>
+/// <para>帯が基底に入っていないと、検出器に入る環の弾性 (と環へ移る分の吸収) を欠く。研究 (results_261209.md (aq)(ar)) で、Si [001]・200 kV・25 mrad・80–200 mrad の規則つき両側は
+/// N300〜600 (帯の 0〜7 %) で全体が 3.7〜4.7 % 低く、Au [001] N300 (0 %) は TDS が 2.6〜3.2 % 高かった。帯を基底に入れると 2〜3 倍小さくなる (同じ時間で比べて)</para></summary>
+public sealed record StemHolzRing(int L, double Angle, double AngleMax, int BandBeams, int InBasis, bool Estimated);
+
 /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): STEM の計算で使ったビームの基底の要約。
 /// <para>層の番号 l は、入射に最も近い指数の小さい晶帯軸 [uvw] (指数 5 以下) に対する hu + kv + lw で、エワルド球の側 (FOLZ の環が出る側) を正にとる。
 /// 晶帯軸と認める入射とのずれの角は、軸の周期 |t| と基底の面内の最大 |g_xy| から決める: ずれ × |g_xy|max &lt; 1/(2|t|) (= 基底の端でも層の高さのずれが
@@ -255,10 +267,27 @@ public sealed record StemBasisLayer(int L, int Count, double MinInPlane, double 
 /// <para>ZoneAxisDeviation = 入射と晶帯軸のずれの角 (rad、軸が無ければ NaN)</para></summary>
 // 261210Cl 旧シグネチャ: StemBasisSummary(..., bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength, double ZoneAxisDeviation = double.NaN)
 //  261210Cl 追加: HolzTotalRule = 両側の本数の規則 (閉じた後の総数を N+1 本に、研究 RECIPRO_STEM_HOLZ_TOTAL=1) で選んだか。false の両側は公称の N 本の選びを閉じたもの
+// 261211Cl 追加: Convergence = 収束の半角 (rad、NaN なら HOLZ の環を調べていない)、HolzRing = 検出器の中の最も低い HOLZ の環 (無ければ null。<see cref="StemHolzRing"/>)
 public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U, int V, int W)? ZoneAxis, StemBasisLayer[] Layers,
     double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
-    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false)
+    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing HolzRing = null)
 {
+    /// <summary>261211Cl 追加: 帯の大半が基底に入っていないか (帯のビームのうち基底に入る割合が <see cref="HolzRingCoveredFraction"/> 未満)。状態の欄と画面の句はこのときだけ出す</summary>
+    public bool HolzRingUndercovered => HolzRing is { } h && h.InBasis < HolzRingCoveredFraction * h.BandBeams;
+
+    /// <summary>261211Cl 追加: 帯が「入っている」とみなす割合 (<see cref="HolzRingUndercovered"/>)。既定の基底 (規則つき両側、|g| の順) は帯を内側 (|g_xy| の小さい側) から採るので、
+    /// 割合は N とともに単調に増える。200 kV・25 mrad・80–200 mrad・厚さ 20–80 nm の較正 (results_261209.md (ar)、物差しは旧の両側 N1000): Si [001] (帯 352 本) は帯の 0〜7 % (N300〜600) で
+    /// 全体が 3.7〜4.7 % 低く、26 % (N800) で 1.9 %、52 % (N976) で 0.3〜0.5 %。Au [001] (帯 228 本) は 0 % (N300) で TDS が 2.6〜3.2 % 高く、30 % (N600) で 0.7〜0.9 %。
+    /// 割合は本数の目安で、全体の誤差の指標ではない (弱い環は帯が 0 % でも外れが小さい: Si [111] の l=3 は N300 で 0.7 %)</summary>
+    public const double HolzRingCoveredFraction = 0.5;
+
+    /// <summary>261211Cl 追加: HOLZ の環の短い句 (英語)。例: "HOLZ ring 96-99 mrad: 24/352 band beams" (見積もりは "~352")。環が無ければ ""</summary>
+    public string HolzRingText => HolzRing is { } h
+        ? FormattableString.Invariant($"HOLZ ring {HolzRingAngleText}: {h.InBasis}/{(h.Estimated ? "~" : "")}{h.BandBeams} band beams") : "";
+
+    /// <summary>261211Cl 追加: 環の出口の角の範囲 (英語の書式)。例: "96-99 mrad"</summary>
+    public string HolzRingAngleText => HolzRing is { } h ? FormattableString.Invariant($"{h.Angle * 1e3:f0}-{h.AngleMax * 1e3:f0} mrad") : "";
+
     /// <summary>層の内訳の短い形。例: "l=0/1/2: 293/516/192"。晶帯軸が無ければ "off zone axis"。
     /// 数は利用者の言語に依らない書式 (地域の設定によっては負号が U+2212 になるため。査読 12-10)</summary>
     public string LayerText => ZoneAxis is null || Layers.Length == 0 ? "off zone axis"
@@ -267,7 +296,9 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     /// <summary>状態の欄の短い句 (英語)。例: "Beams: 1001 (l=0/1/2: 293/516/192)"
     /// 261211Cl 変更 (作者の判断 12-11): 既定が規則つき両側になったので、既定と違う基底 (片側・旧の両側) のときだけ句を足す</summary>
     // public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (HolzBothSides ? ", HOLZ both sides" : "") + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : ""); // 261211Cl 変更前
+    // 261211Cl 変更: 検出器の中の HOLZ の環の帯の大半が基底に入っていないときは、その句も足す (作者の判断 12-11「開示を先に」)
     public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : "")
+        + (HolzRingUndercovered ? ", " + HolzRingText : "")
         + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
 
     /// <summary>ツールチップとマクロ (STEM.BasisSummary) の詳しい文 (英語、複数行)</summary>
@@ -283,6 +314,12 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
                 sb.AppendLine(FormattableString.Invariant($"  l={x.L}: {x.Count} beams, |g_xy| {x.MinInPlane:f1}-{x.MaxInPlane:f1} nm-1 ({mrad(x.MinInPlane)}-{mrad(x.MaxInPlane)} mrad)"));
             sb.Append(FormattableString.Invariant($"Elastic beams centered in the detector ring ({DetectorInner * 1e3:f0}-{DetectorOuter * 1e3:f0} mrad): {RingBeams}"));
             sb.AppendLine(RingHolzBeams >= 0 ? FormattableString.Invariant($" (HOLZ {RingHolzBeams})") : "");
+            // 261211Cl 追加 (作者の判断 12-11「開示を先に」): 検出器の中の最も低い HOLZ の環と、その帯が基底に入っている数
+            if (ZoneAxis is not null && !double.IsNaN(Convergence))
+                sb.AppendLine(HolzRing is { } h
+                    ? FormattableString.Invariant($"HOLZ ring reaching the detector: l={h.L} at {HolzRingAngleText} (on the zone axis, center to edge of the probe cone), {h.InBasis} of its {(h.Estimated ? "about " : "")}{h.BandBeams} band beams (|Q| <= 2|g_xy| k sin(alpha)) in the basis")
+                        + (HolzRingUndercovered ? " (less than half: few beams of this ring are in the basis; check the result by raising the number of beams)" : "")
+                    : "HOLZ ring reaching the detector: none");
             // sb.AppendLine(HolzBothSides // 261210Cl 変更前 (3 行)
             //     ? "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g"
             //     : "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)");
@@ -299,8 +336,12 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
 
     /// <summary>ビームの一覧から要約を作る。matB = BaseRotation × Crystal.MatrixInverseTransposed (hkl → 回した直交座標の g)、vecK0 = 入射の波数ベクトル (結晶の中)</summary>
     // 261210Cl 旧シグネチャ: Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer, int requested, bool holzBothSides, StemTdsKernel kernel)
+    // 261211Cl 旧シグネチャ: Create(..., int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false)
+    /// <param name="convergence">261211Cl 追加: 収束の半角 (rad)。NaN なら HOLZ の環を調べない</param>
+    /// <param name="elasticU">261211Cl 追加: 指数と g のベクトルから弾性の |U_g| を返す (環の層が消えているかを見る。null なら環を調べない)</param>
     internal static StemBasisSummary Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer,
-        int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false)
+        int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false,
+        double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double> elasticU = null)
     {
         var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
         double kLen = vecK0.Length, nX = vecK0.X / kLen, nY = vecK0.Y / kLen, nZ = vecK0.Z / kLen;
@@ -316,7 +357,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
             gxyMax = Math.Max(gxyMax, Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn)));
         }
         (int U, int V, int W)? zone = null;
-        double zoneDev = double.NaN;
+        double zoneDev = double.NaN, zonePeriod = double.NaN; // 261211Cl 追加: zonePeriod = 軸の周期 |t| (HOLZ の環の層の高さ L/|t|)
         for (int m = 1; m <= 5 && zone is null && umax > 0; m++) // 指数 5 まで (型の説明を参照)
         {
             int cu = (int)Math.Round(m * u / umax), cv = (int)Math.Round(m * v / umax), cw = (int)Math.Round(m * w / umax);
@@ -328,6 +369,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
             if (!(dev < (gxyMax > 0 ? Math.Min(Math.PI / 180, 1 / (2 * period * gxyMax)) : Math.PI / 180))) continue; // 許容 = min(1°, 1/(2|t|·|g_xy|max)) (型の説明を参照)
             zone = (cu / gcd, cv / gcd, cw / gcd);
             zoneDev = dev;
+            zonePeriod = period; // 261211Cl 追加
         }
         double gIn = Math.Sin(inner) / waveLength, gOut = Math.Sin(outer) / waveLength;
         var layers = new SortedDictionary<int, (int Count, double Min, double Max)>();
@@ -345,8 +387,88 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
                 if (l != 0) ringHolz++;
             }
         }
+        // 261211Cl 追加 (作者の判断 12-11「開示を先に」): 検出器の中の最も低い HOLZ の環と、その帯が基底に入っている数
+        bool checkRing = zone is not null && convergence > 0 && elasticU != null;
+        var holzRing = checkRing ? FindHolzRing(beams, matB, vecK0, zone.Value, zonePeriod, zoneDev, gIn, gOut, waveLength, convergence, elasticU) : null;
+        // return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))], // 261211Cl 変更前 (2 行)
+        //     inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule); // 261210Cl 変更: holzTotalRule を足した
         return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))],
-            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule); // 261210Cl 変更: holzTotalRule を足した
+            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule, checkRing ? convergence : double.NaN, holzRing);
+    }
+
+    /// <summary>261211Cl 追加: 1 つの層で、帯の格子点のうち基底の外のものの U を調べる数の上限 (超える大きな単位胞では、指数の決まった撹拌で抜き取って 0 でない割合から数を見積もる)</summary>
+    const int HolzRingUCheckLimit = 4000;
+
+    /// <summary>261211Cl 追加 (作者の判断 12-11「開示を先に」): 共鳴したビームの出口の角の範囲 (<see cref="StemHolzRing"/>) が検出器の環 [gIn, gOut) (面内の |g_xy|、nm⁻¹) と重なる
+    /// 最も低い HOLZ の環 (エワルド球の側、層 L ≥ 1) を探し、その帯 (|Q| ≤ 2|g_xy|·k·sin α、弾性の U が 0 でない格子点) の数と、基底に入っている数を返す。
+    /// 層の格子点は、晶帯軸の成分の絶対値が最大の指数を層の式 hu + kv + lw = L から解いて、残りの 2 つの指数を回して並べる (大きな単位胞でも 2 重の回しで済む)。
+    /// 帯の格子点は貯めない: 1 回目の走査で数え、2 回目で U を調べる (基底に入る点はすべて、基底の外は上限までの抜き取り)。codex2 の査読 12-11 の 1・3・4</summary>
+    static StemHolzRing FindHolzRing(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, (int U, int V, int W) zone, double period, double zoneDev,
+        double gIn, double gOut, double waveLength, double convergence, Func<(int H, int K, int L), Vector3DBase, double> elasticU)
+    {
+        var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
+        var (i11, i12, i13, i21, i22, i23, i31, i32, i33) = matB.Inverse().Tuple;
+        double kX = vecK0.X, kY = vecK0.Y, kZ = vecK0.Z, k2 = kX * kX + kY * kY + kZ * kZ, kLen = Math.Sqrt(k2), nX = kX / kLen, nY = kY / kLen, nZ = kZ / kLen;
+        double convR = kLen * Math.Sin(convergence); // 入射の傾きの面内の最大 k sin α (nm⁻¹)
+        // 帯の格子点の |g| の上界: |Q| ≤ 2|g_xy| k sin α ≤ 2|g| k sin α と、入射の逆向きへの成分 ≤ H + |g| sin δ (δ = 晶帯軸のずれ) から |g|² ≤ 2kH + 2|g|·C、C = k(sin α + sin δ)
+        double cBound = kLen * (Math.Sin(convergence) + Math.Sin(double.IsNaN(zoneDev) ? 0 : zoneDev));
+        double thr = 1e-8 * Math.Abs(elasticU((0, 0, 0), new Vector3DBase(0, 0, 0))); // U が 0 とみなす閾 (U0 に対して。消滅則の打ち消しは丸めの桁)
+        int[] z = [zone.U, zone.V, zone.W];
+        int s = Math.Abs(z[0]) >= Math.Abs(z[1]) && Math.Abs(z[0]) >= Math.Abs(z[2]) ? 0 : Math.Abs(z[1]) >= Math.Abs(z[2]) ? 1 : 2, a = (s + 1) % 3, c = (s + 2) % 3;
+        double[] rowNorm = [Math.Sqrt(i11 * i11 + i12 * i12 + i13 * i13), Math.Sqrt(i21 * i21 + i22 * i22 + i23 * i23), Math.Sqrt(i31 * i31 + i32 * i32 + i33 * i33)];
+        var basisSet = new HashSet<(int H, int K, int L)>(beams.Select(b => b.Index));
+        // 最初に見る層: 出口の角の上端 √(r² + (k sin α)²) が gIn に届く層 (r² = 2kH − H² ≥ gIn² − (k sin α)²)
+        double r2Min = gIn * gIn - convR * convR;
+        int lStart = r2Min <= 0 ? 1 : Math.Max(1, (int)Math.Floor((kLen - Math.Sqrt(Math.Max(0, k2 - r2Min))) * period));
+        for (int l = lStart; ; l++)
+        {
+            double hgt = l / period; // 層の高さ (nm⁻¹)
+            if (hgt >= kLen) break;
+            double r = Math.Sqrt(hgt * (2 * kLen - hgt)), rMax = Math.Sqrt(r * r + convR * convR); // 出口の面内の運動量: 円錐の中心 r 〜 端 rMax
+            if (r >= gOut) break;
+            if (rMax < gIn) continue;
+            double gMax = cBound + Math.Sqrt(cBound * cBound + 2 * kLen * hgt) + 1; // 上の上界 (+1 nm⁻¹ の余裕)
+            int ma = (int)Math.Ceiling(gMax * rowNorm[a]), mc = (int)Math.Ceiling(gMax * rowNorm[c]);
+            var idx = new int[3];
+            // 層 l の帯の格子点を順に渡す (貯めない)
+            void Scan(Action<(int H, int K, int L), Vector3DBase> onBand)
+            {
+                for (int ia = -ma; ia <= ma; ia++)
+                    for (int ic = -mc; ic <= mc; ic++)
+                    {
+                        int num = l - ia * z[a] - ic * z[c];
+                        if (num % z[s] != 0) continue;
+                        idx[a] = ia; idx[c] = ic; idx[s] = num / z[s];
+                        double gX = b11 * idx[0] + b12 * idx[1] + b13 * idx[2], gY = b21 * idx[0] + b22 * idx[1] + b23 * idx[2], gZ = b31 * idx[0] + b32 * idx[1] + b33 * idx[2];
+                        double gn = gX * nX + gY * nY + gZ * nZ, gxy = Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn));
+                        double vX = gX + kX, vY = gY + kY, vZ = gZ + kZ, q = k2 - (vX * vX + vY * vY + vZ * vZ); // Find_gVectors と同じ Q
+                        if (Math.Abs(q) <= 2 * gxy * convR)
+                            onBand((idx[0], idx[1], idx[2]), new Vector3DBase(gX, gY, gZ));
+                    }
+            }
+            int outside = 0; // 帯のうち基底の外の格子点の数
+            Scan((i, g) => { if (!basisSet.Contains(i)) outside++; });
+            // 基底の外を抜き取る間隔 (指数の撹拌の剰余で選ぶ。列挙の順の規則性 (面心の偶奇など) と揃わないように)
+            int every = Math.Max(1, (outside + HolzRingUCheckLimit - 1) / HolzRingUCheckLimit);
+            int inBasis = 0, sampled = 0, sampledNonzero = 0;
+            Scan((i, g) =>
+            {
+                if (basisSet.Contains(i))
+                {
+                    if (elasticU(i, g) > thr) inBasis++;
+                }
+                else if (every == 1 || (uint)(i.H * 73856093 ^ i.K * 19349663 ^ i.L * 83492791) % (uint)every == 0)
+                {
+                    sampled++;
+                    if (elasticU(i, g) > thr) sampledNonzero++;
+                }
+            });
+            bool estimated = every > 1 && sampled < outside;
+            int bandBeams = inBasis + (estimated ? (sampled > 0 ? (int)Math.Round((double)outside * sampledNonzero / sampled) : 0) : sampledNonzero);
+            if (bandBeams == 0) continue; // 構造因子がすべて 0 の層 (見積もりなら抜き取りに 0 でない点が無かった)。次の層を見る
+            return new StemHolzRing(l, Math.Asin(Math.Min(1, r * waveLength)), Math.Asin(Math.Min(1, rMax * waveLength)), bandBeams, inBasis, estimated);
+        }
+        return null;
     }
 }
 
