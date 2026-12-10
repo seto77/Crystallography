@@ -258,6 +258,10 @@ public static partial class NativeWrapper
     public static bool Enabled { get; }
     public static string? LastLoadError { get; private set; }
 
+    /// <summary>261211Cl 追加: CRYSTALLOGRAPHY_NATIVE_FLAVOR=none で native を切ったとき true (読み込みの失敗と区別する)</summary>
+    public static bool DisabledByRequest { get; private set; }
+    private const string NativeDisabledByRequestMessage = "The native library is disabled by CRYSTALLOGRAPHY_NATIVE_FLAVOR=none.";
+
     /// <summary>260611Cl 追加: 実際にロードされた native DLL のファイル名 (generic/avx2/avx512 のどの flavor が選ばれたかの確認用)。未ロードなら null</summary>
     public static string? LoadedNativeLibrary { get; private set; }
     /// <summary>261110Cl 追加: ロードした native DLL の手綱 (未ロードなら 0)。入口の有無の確認 (<see cref="NativeLibrary.TryGetExport"/>) に使う</summary>
@@ -282,6 +286,7 @@ public static partial class NativeWrapper
         (NativeLibraryCandidates, flavorError) = GetNativeLibraryCandidates();
         if (flavorError != null)
         {
+            DisabledByRequest = ReferenceEquals(flavorError, NativeDisabledByRequestMessage); // 261211Cl 追加
             LastLoadError = flavorError;
             Enabled = false;
             return;
@@ -372,6 +377,7 @@ public static partial class NativeWrapper
                 "generic" => ([NativeLibraryFileName], null),
                 "avx2" when haswell => (["Crystallography.Native.avx2.dll"], null),
                 "avx512" when avx512Parent => (["Crystallography.Native.avx512.dll"], null),
+                "none" => ([], NativeDisabledByRequestMessage), // 261211Cl 追加: native を切る正式な値 (試験・診断・MCP の manifest が managed を記録する)。以前は「不正値」の分岐で同じく切れていた
                 _ => ([], $"CRYSTALLOGRAPHY_NATIVE_FLAVOR='{flavor}' is invalid or not supported by this CPU."),
             };
 
