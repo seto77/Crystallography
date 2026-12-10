@@ -80,11 +80,14 @@ public static class ImageProcess
     /// <param name="pixels">画像データの一次元配列</param>
     /// <param name="width">画像の幅</param>
     /// <param name="hwhm">ピクセル単位でのフィルムにじみ半値半幅</param>
+    /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU</param>
     /// <returns></returns>
-    static public double[] GaussianBlurFast(double[] pixels, int width, double hwhm)
+    //static public double[] GaussianBlurFast(double[] pixels, int width, double hwhm) // 261210Cl 旧シグネチャ
+    static public double[] GaussianBlurFast(double[] pixels, int width, double hwhm, int thread = 0)
     {
         var results = GC.AllocateUninitializedArray<double>(pixels.Length);
-        GaussianBlurFast(pixels, width, hwhm, results);
+        //GaussianBlurFast(pixels, width, hwhm, results); // 261210Cl 変更前
+        GaussianBlurFast(pixels, width, hwhm, results, thread);
         return results;
     }
 
@@ -92,19 +95,25 @@ public static class ImageProcess
     /// <param name="pixels">画像データの一次元配列</param>
     /// <param name="width">画像の幅</param>
     /// <param name="hwhm">ピクセル単位でのフィルムにじみ半値半幅</param>
-    static public void GaussianBlurFast(ref double[] pixels, int width, double hwhm)
+    /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU</param>
+    //static public void GaussianBlurFast(ref double[] pixels, int width, double hwhm) // 261210Cl 旧シグネチャ
+    static public void GaussianBlurFast(ref double[] pixels, int width, double hwhm, int thread = 0)
     {
-        GaussianBlurFast(pixels, width, hwhm, pixels);
+        //GaussianBlurFast(pixels, width, hwhm, pixels); // 261210Cl 変更前
+        GaussianBlurFast(pixels, width, hwhm, pixels, thread);
     }
 
     /// <summary>GaussianBlurを施す。横方向と縦方向を分離するため、高速。</summary>
     /// <param name="pixels">画像データの一次元配列</param>
     /// <param name="width">画像の幅</param>
     /// <param name="radius">ピクセル単位でのフィルムにじみ半値半幅　</param>
+    /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU (STEM は RunSTEM の thread を渡す)</param>
     /// <returns></returns>
-    static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results)
+    //static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results) // 261210Cl 旧シグネチャ
+    static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results, int thread = 0)
     {
         int height = pixels.Length / width;
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = thread > 0 ? thread : -1 }; // 261210Cl 追加: 下の 4 つの Parallel.For の本数の上限
 
         int limit = (int)(hwhm * 3) * 2 + 1;
         int center = limit / 2;
@@ -129,7 +138,8 @@ public static class ImageProcess
             //  (FWHM が画像に比べて大きいと、一様な画像でも中央が暗くなる)。分母は下の畳み込みと同じ範囲 lo..hi の和にする。
             //  はみ出さない画素は従来どおり 1 (内部の値はビット単位で不変)
             //旧: if (h < center) blurSumH[h] = blur[(center - h)..].Sum(); else if (h >= height - center) blurSumH[h] = blur[..(height - h + center)].Sum(); else blurSumH[h] = 1;
-            Parallel.For(0, height, h =>
+            //Parallel.For(0, height, h => // 261210Cl 変更前
+            Parallel.For(0, height, parallel, h =>
             {
                 int lo = Math.Max(0, center - h), hi = Math.Min(limit, height - h + center);
                 blurSumH[h] = lo == 0 && hi == limit ? 1 : blur[lo..hi].Sum();
@@ -147,7 +157,8 @@ public static class ImageProcess
             #endregion
             //261111Cl 変更: 出力の行ごとに、係数 c = blur[n] / blurSumH[h] を n の昇順に作り、入力の行全体へ dst += c * src を掛ける (行は連続アクセス・Vector<double>)。
             //  各画素で見ると 0 から始めて n の昇順に (c × 画素) を足す、という旧式と同じ演算・同じ順序 (FMA なし) なので結果はビット一致する。
-            Parallel.For(0, height, h =>
+            //Parallel.For(0, height, h => // 261210Cl 変更前
+            Parallel.For(0, height, parallel, h =>
             {
                 var dst = tmpPixels.AsSpan(h * width, width);
                 dst.Clear();
@@ -157,7 +168,8 @@ public static class ImageProcess
 
             //260921Cl 変更: 上の blurSumH と同じ理由で、分母は畳み込みと同じ範囲の和にする
             //旧: if (w < center) blurSumW[w] = blur[(center - w)..].Sum(); else if (w >= width - center) blurSumW[w] = blur[..(width - w + center)].Sum(); else blurSumW[w] = 1;
-            Parallel.For(0, width, w =>
+            //Parallel.For(0, width, w => // 261210Cl 変更前
+            Parallel.For(0, width, parallel, w =>
             {
                 int lo = Math.Max(0, center - w), hi = Math.Min(limit, width - w + center);
                 blurSumW[w] = lo == 0 && hi == limit ? 1 : blur[lo..hi].Sum();
@@ -178,7 +190,8 @@ public static class ImageProcess
             //  どちらも各画素で 0 から n の昇順に足す旧式と同じ演算・順序で、結果はビット一致する。
             //  results が pixels と同じ配列でも、ここで読むのは tmpPixels だけなので問題ない。
             int inBeg = Math.Min(center, width), inEnd = Math.Max(inBeg, width - center);
-            Parallel.For(0, height, h =>
+            //Parallel.For(0, height, h => // 261210Cl 変更前
+            Parallel.For(0, height, parallel, h =>
             {
                 var src = tmpPixels.AsSpan(h * width, width);
                 var dst = results.AsSpan(h * width, width);
@@ -221,7 +234,7 @@ public static class ImageProcess
     }
 
     /// <summary>260920Cl 追加: 画像から、その Gaussian ぼかし (半値全幅 fwhm [px]) を差し引き、緩やかに変わる明るさ分布を取り除く (ハイパスフィルタ)。
-    /// ぼかしは <see cref="GaussianBlurFast(double[], int, double)"/> (可分・端は有効画素の重みで正規化するので縁が暗くならない)。
+    /// ぼかしは <see cref="GaussianBlurFast(double[], int, double, int)"/> (可分・端は有効画素の重みで正規化するので縁が暗くならない)。
     /// 元画像は書き換えない。results を渡すと再利用する (pixels と同じ配列でもよい)。fwhm が 1 px 未満なら ぼかし = 原画像 なので全て 0。</summary>
     /// <param name="pixels">画像データの一次元配列</param>
     /// <param name="width">画像の幅</param>

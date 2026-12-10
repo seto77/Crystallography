@@ -114,53 +114,94 @@ public class DiffractionBoundaryAlphaTests
         finally { BetheMethod.EigenEnabled = previous; }
     }
 
-    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 互換の getter EigenVectorsInverse・EigenVectorsInversePED は V⁻¹ を返し
-    /// (V·V⁻¹ = I)、その第一列は計算が使った境界解 α と一致する。読むたびに作り直すので、計算の後で読んでも振幅は変わらない。</summary>
+    // 261210Cl 削除: 旧名の getter (EigenVectorsInverse・EigenVectorsInversePED) を消したので、この試験は下の BoundaryAlphaSolvesTheEigenvectorSystem に置き換え
+//    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 互換の getter EigenVectorsInverse・EigenVectorsInversePED は V⁻¹ を返し
+//    /// (V·V⁻¹ = I)、その第一列は計算が使った境界解 α と一致する。読むたびに作り直すので、計算の後で読んでも振幅は変わらない。</summary>
+//    [Theory]
+//    [InlineData(false)]
+//    [InlineData(true)]
+//    public void ObsoleteInverseGettersRebuildTheInverse(bool ped)
+//    {
+//        var (si, rot) = BetheEigenReuseTests.TiltedSi();
+//        var b = new BetheMethod(si);
+//        var cache = typeof(BetheMethod).GetField(ped ? "pedBoundaryAlpha" : "saedBoundaryAlpha", BindingFlags.Instance | BindingFlags.NonPublic);
+//        Assert.NotNull(cache);
+//        static void Check(DenseMatrix v, DenseMatrix inverse, Complex[] alpha, string where)
+//        {
+//            double residual = (v * inverse - DenseMatrix.CreateIdentity(v.RowCount)).InfinityNorm();
+//            Assert.True(residual < 1e-10, $"{where}: |V·V⁻¹ − I|∞ = {residual:e3}");
+//            double scale = 1 + alpha.Max(Complex.Abs);
+//            for (int i = 0; i < alpha.Length; i++)
+//                Assert.True(Complex.Abs(inverse[i, 0] - alpha[i]) < 1e-10 * scale, $"{where}: row {i} of the first column = {inverse[i, 0]}, alpha = {alpha[i]}");
+//        }
+//#pragma warning disable CS0618 // 261203Cl: 1 版だけ残す旧名を試す
+//        if (ped)
+//        {
+//            var before = b.GetPrecessionElectronDiffraction(32, 200, rot, 30, .015, 4).ToDictionary(x => x.Index, x => x.Psi);
+//            var alpha = Assert.IsType<Complex[][]>(cache.GetValue(b));
+//            var inverse = b.EigenVectorsInversePED;
+//            Assert.Equal(b.EigenVectorsPED.Length, inverse.Length);
+//            for (int k = 0; k < inverse.Length; k++)
+//            {
+//                if (b.EigenVectorsPED[k] == null) { Assert.Null(inverse[k]); continue; }
+//                Check(b.EigenVectorsPED[k], inverse[k], alpha[k], $"PED direction {k}");
+//            }
+//            Assert.NotSame(inverse[0], b.EigenVectorsInversePED[0]);
+//            foreach (var beam in b.GetPrecessionElectronDiffraction(32, 200, rot, 30, .015, 4))
+//                Assert.True(Complex.Abs(beam.Psi - before[beam.Index]) < 1e-12, $"{beam.Index}: {beam.Psi} vs {before[beam.Index]}");
+//        }
+//        else
+//        {
+//            Assert.Null(b.EigenVectorsInverse);
+//            var before = b.GetDifractedBeamAmpriltudes(32, 200, rot, 30).ToDictionary(x => x.Index, x => x.Psi);
+//            int n = b.EigenValues.Length;
+//            var inverse = b.EigenVectorsInverse;
+//            Assert.Equal(n * n, inverse.Length);
+//            Check(new DenseMatrix(n, n, b.EigenVectors), new DenseMatrix(n, n, inverse), Assert.IsType<Complex[]>(cache.GetValue(b)), "SAED");
+//            Assert.NotSame(inverse, b.EigenVectorsInverse);
+//            foreach (var beam in b.GetDifractedBeamAmpriltudes(32, 200, rot, 30))
+//                Assert.True(Complex.Abs(beam.Psi - before[beam.Index]) < 1e-12, $"{beam.Index}: {beam.Psi} vs {before[beam.Index]}");
+//        }
+//#pragma warning restore CS0618
+//    }
+
+    /// <summary>261210Cl 追加 (旧名の getter を消したので、上の試験のうち getter に依らない部分を残す): SAED・PED の計算が実際に使った境界解 α は
+    /// V·α = e₀ (入射波だけが 1) を満たす。V は計算が残した固有ベクトル (EigenVectors・EigenVectorsPED)。</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ObsoleteInverseGettersRebuildTheInverse(bool ped)
+    public void BoundaryAlphaSolvesTheEigenvectorSystem(bool ped)
     {
         var (si, rot) = BetheEigenReuseTests.TiltedSi();
         var b = new BetheMethod(si);
         var cache = typeof(BetheMethod).GetField(ped ? "pedBoundaryAlpha" : "saedBoundaryAlpha", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(cache);
-        static void Check(DenseMatrix v, DenseMatrix inverse, Complex[] alpha, string where)
+        static void Check(DenseMatrix v, Complex[] alpha, string where)
         {
-            double residual = (v * inverse - DenseMatrix.CreateIdentity(v.RowCount)).InfinityNorm();
-            Assert.True(residual < 1e-10, $"{where}: |V·V⁻¹ − I|∞ = {residual:e3}");
+            Assert.Equal(v.RowCount, alpha.Length);
+            var e0 = v * new DenseVector(alpha);
             double scale = 1 + alpha.Max(Complex.Abs);
-            for (int i = 0; i < alpha.Length; i++)
-                Assert.True(Complex.Abs(inverse[i, 0] - alpha[i]) < 1e-10 * scale, $"{where}: row {i} of the first column = {inverse[i, 0]}, alpha = {alpha[i]}");
+            for (int i = 0; i < e0.Count; i++)
+                Assert.True(Complex.Abs(e0[i] - (i == 0 ? 1 : 0)) < 1e-10 * scale, $"{where}: row {i} of V·alpha = {e0[i]}");
         }
-#pragma warning disable CS0618 // 261203Cl: 1 版だけ残す旧名を試す
         if (ped)
         {
-            var before = b.GetPrecessionElectronDiffraction(32, 200, rot, 30, .015, 4).ToDictionary(x => x.Index, x => x.Psi);
+            b.GetPrecessionElectronDiffraction(32, 200, rot, 30, .015, 4);
             var alpha = Assert.IsType<Complex[][]>(cache.GetValue(b));
-            var inverse = b.EigenVectorsInversePED;
-            Assert.Equal(b.EigenVectorsPED.Length, inverse.Length);
-            for (int k = 0; k < inverse.Length; k++)
+            int checkedDirections = 0;
+            for (int k = 0; k < b.EigenVectorsPED.Length; k++)
             {
-                if (b.EigenVectorsPED[k] == null) { Assert.Null(inverse[k]); continue; }
-                Check(b.EigenVectorsPED[k], inverse[k], alpha[k], $"PED direction {k}");
+                if (b.EigenVectorsPED[k] == null) continue;
+                Check(b.EigenVectorsPED[k], alpha[k], $"PED direction {k}");
+                checkedDirections++;
             }
-            Assert.NotSame(inverse[0], b.EigenVectorsInversePED[0]);
-            foreach (var beam in b.GetPrecessionElectronDiffraction(32, 200, rot, 30, .015, 4))
-                Assert.True(Complex.Abs(beam.Psi - before[beam.Index]) < 1e-12, $"{beam.Index}: {beam.Psi} vs {before[beam.Index]}");
+            Assert.True(checkedDirections > 0);
         }
         else
         {
-            Assert.Null(b.EigenVectorsInverse);
-            var before = b.GetDifractedBeamAmpriltudes(32, 200, rot, 30).ToDictionary(x => x.Index, x => x.Psi);
+            b.GetDifractedBeamAmpriltudes(32, 200, rot, 30);
             int n = b.EigenValues.Length;
-            var inverse = b.EigenVectorsInverse;
-            Assert.Equal(n * n, inverse.Length);
-            Check(new DenseMatrix(n, n, b.EigenVectors), new DenseMatrix(n, n, inverse), Assert.IsType<Complex[]>(cache.GetValue(b)), "SAED");
-            Assert.NotSame(inverse, b.EigenVectorsInverse);
-            foreach (var beam in b.GetDifractedBeamAmpriltudes(32, 200, rot, 30))
-                Assert.True(Complex.Abs(beam.Psi - before[beam.Index]) < 1e-12, $"{beam.Index}: {beam.Psi} vs {before[beam.Index]}");
+            Check(new DenseMatrix(n, n, b.EigenVectors), Assert.IsType<Complex[]>(cache.GetValue(b)), "SAED");
         }
-#pragma warning restore CS0618
     }
 }

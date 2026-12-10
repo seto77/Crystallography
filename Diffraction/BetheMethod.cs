@@ -508,13 +508,14 @@ public partial class BetheMethod
     public Complex[] EigenValues { get; set; }
     public Complex[] EigenVectors { get; set; }
     // public Complex[] EigenVectorsInverse { get; set; } // 261203Cl 変更前
-    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。計算はもう V⁻¹ 全体を作らず、境界解 α = V⁻¹e₀ だけを LU で解く。
-    /// そこで読んだときにだけ <see cref="EigenVectors"/> から V⁻¹ (column-major、N² 個) を MathNet で作って返す (読むたびに作り直す。N が大きいと時間がかかる)。
-    /// 固有解が無いときは null、反射の無い結果では空。代入は計算に効かないので set は無い。次の版で消す</summary>
-    [System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
-    [Obsolete("The calculation no longer forms the inverse of EigenVectors. This getter builds it from EigenVectors on each read and will be removed in the next version.")]
-    public Complex[] EigenVectorsInverse => EigenValues == null || EigenVectors == null ? null
-        : EigenValues.Length == 0 ? [] : ((DMat)new DMat(EigenValues.Length, EigenValues.Length, EigenVectors).Inverse()).Values;
+    // 261210Cl 削除 (作者の回答 12-03「旧名を 1 版残す」の約束どおり、v.4.956 で 1 版残したので消す。4 アプリ・tools に使用なし)。V⁻¹ が要るときは EigenVectors から作る
+    ///// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。計算はもう V⁻¹ 全体を作らず、境界解 α = V⁻¹e₀ だけを LU で解く。
+    ///// そこで読んだときにだけ <see cref="EigenVectors"/> から V⁻¹ (column-major、N² 個) を MathNet で作って返す (読むたびに作り直す。N が大きいと時間がかかる)。
+    ///// 固有解が無いときは null、反射の無い結果では空。代入は計算に効かないので set は無い。次の版で消す</summary>
+    //[System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
+    //[Obsolete("The calculation no longer forms the inverse of EigenVectors. This getter builds it from EigenVectors on each read and will be removed in the next version.")]
+    //public Complex[] EigenVectorsInverse => EigenValues == null || EigenVectors == null ? null
+    //    : EigenValues.Length == 0 ? [] : ((DMat)new DMat(EigenValues.Length, EigenValues.Length, EigenVectors).Inverse()).Values;
     /// <summary>261203Cl 追加: SAED・HRTEM の境界解 Vα=e₀。固有対と同じ方位・ビーム順で再利用する。</summary>
     [NonSerialized] private Complex[] saedBoundaryAlpha;
     /// <summary>261105Cl 追加: <see cref="EigenValues"/>/<see cref="EigenVectors"/>/<see cref="saedBoundaryAlpha"/> を求めたときの <see cref="Beams"/> 配列 (参照で比べる)。
@@ -687,11 +688,12 @@ public partial class BetheMethod
     public DVec[] EigenValuesPED { get; set; }
     public DMat[] EigenVectorsPED { get; set; }
     // public DMat[] EigenVectorsInversePED { get; set; } // 261203Cl 変更前
-    /// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。読んだときにだけ <see cref="EigenVectorsPED"/> の各方位の逆行列を MathNet で作って返す
-    /// (読むたびに作り直す。反射の無い方位は null)。代入は計算に効かないので set は無い。次の版で消す</summary>
-    [System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
-    [Obsolete("The calculation no longer forms the inverses of EigenVectorsPED. This getter builds them on each read and will be removed in the next version.")]
-    public DMat[] EigenVectorsInversePED => EigenVectorsPED?.Select(v => v == null ? null : (DMat)v.Inverse()).ToArray();
+    // 261210Cl 削除 (EigenVectorsInverse と同じく、約束どおり 1 版残したので消す)
+    ///// <summary>261203Cl 追加 (作者の回答 12-03 23:4x「旧名を 1 版残す」): 旧い公開名の互換。読んだときにだけ <see cref="EigenVectorsPED"/> の各方位の逆行列を MathNet で作って返す
+    ///// (読むたびに作り直す。反射の無い方位は null)。代入は計算に効かないので set は無い。次の版で消す</summary>
+    //[System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)] // 261204Cl 追加 (査読 wf_1ce256a1): 値の窓が読むと N² の逆行列を毎回作る
+    //[Obsolete("The calculation no longer forms the inverses of EigenVectorsPED. This getter builds them on each read and will be removed in the next version.")]
+    //public DMat[] EigenVectorsInversePED => EigenVectorsPED?.Select(v => v == null ? null : (DMat)v.Inverse()).ToArray();
     /// <summary>261203Cl 追加: PED の方位ごとの境界解 Vα=e₀。反射のない方位には解がない。</summary>
     [NonSerialized] private Complex[][] pedBoundaryAlpha;
 
@@ -5783,8 +5785,10 @@ public partial class BetheMethod
                 {
                     //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution); // 261105Cl 変更前
                     //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution); // 261105Cl 変更前
-                    ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2); // 261105Cl
-                    ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2); // 261105Cl
+                    //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
+                    //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
+                    ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
+                    ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更
                 }
 
         //260802Cl 追加: 弾性・TDS は非負量なので、丸め/有限 q 打切り由来の小負値だけ 0 へ寄せる。
@@ -5975,7 +5979,8 @@ public partial class BetheMethod
                 for (int t = 0; t < Thicknesses.Length; t++)
                     for (int d = 0; d < dLen; d++)
                         //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution); // 261105Cl 変更前
-                        ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2); // 261105Cl 修正: sourceSize は FWHM、引数は HWHM (弾性・TDS 像と同じ)
+                        //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2); // 261105Cl 修正: sourceSize は FWHM、引数は HWHM (弾性・TDS 像と同じ) // 261210Cl 変更前
+                        ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
 
             //丸め/有限 q 打切り由来の小負値のみ clamp (量は MinPixelBeforeClamp で診断可視化)
             for (int t = 0; t < Thicknesses.Length; t++)
