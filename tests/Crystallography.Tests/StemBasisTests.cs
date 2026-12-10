@@ -51,13 +51,15 @@ C2 C 0.333333 0.666667 0.4375 0.5
 
     /// <summary>Si (既定) または <paramref name="cif"/> の結晶、200 kV、2×2 画素の STEM。結果と、計算に使ったビーム (<see cref="BetheMethod.StemBeams"/>) を返す</summary>
     // 261210Cl 旧シグネチャ: Run(int n, double[] thicknesses, double inner, double outer, Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local)
+    // 261210Cl 旧シグネチャ: Run(int n, double[] thicknesses, double inner, double outer, Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null)
+    //  261210Cl 変更: holzTotal = 両側の本数の規則 (StemHolzTotalForTest。既定 false = 公称の N 本を閉じる旧の両側。環境変数に左右されないよう明示する)
     private static (StemSimulationResult Result, BetheMethod.Beam[] Beams) Run(int n, double[] thicknesses, double inner, double outer,
-        Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null)
+        Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null, bool? holzTotal = false)
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
         crystal.RotationMatrix = rot;
-        var bethe = new BetheMethod(crystal);
+        var bethe = new BetheMethod(crystal) { StemHolzTotalForTest = holzTotal }; // 261210Cl 変更: 本数の規則
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -108,7 +110,23 @@ C2 C 0.333333 0.666667 0.4375 0.5
         int ring = beams.Count(b => Math.Sqrt(b.Vec.X * b.Vec.X + b.Vec.Y * b.Vec.Y) is var g && g >= gIn && g < gOut);
         Assert.Equal(ring, s.RingBeams);
         Assert.Equal(0, s.RingHolzBeams);
-        Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount})", s.ShortText);
+        // Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount})", s.ShortText); // 261211Cl 変更前
+        Assert.Equal($"Beams: {s.BeamCount} (l=0: {s.BeamCount}), HOLZ one side", s.ShortText); // 261211Cl 変更: 既定が両側になり、片側 (この試験は明示) に句が付く
+    }
+
+    /// <summary>261211Cl 追加 (作者の判断 12-11): RunSTEM の既定 (holzBothSides = null) は規則つき両側。要約の短い句には既定の基底の句を足さない</summary>
+    [Fact]
+    public void DefaultBasis_IsBothSidesWithTheTotalRule()
+    {
+        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") is not null || Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") is not null)
+            return; // 研究用の環境変数があるときは既定を確かめられない
+        var (r, beams) = Run(300, [0.0], 0.085, 0.120, holzBothSides: null, holzTotal: null);
+        var s = r.Basis;
+        output.WriteLine(s.DetailText);
+        Assert.True(s.HolzBothSides && s.HolzTotalRule);
+        var have = beams.Select(b => b.Index).ToHashSet();
+        Assert.All(beams, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), have)); // 閉じている
+        Assert.DoesNotContain("HOLZ", s.ShortText);
     }
 
     /// <summary>晶帯軸から約 2.9° 傾けると (許容 (≤ 1°) の中に指数 5 までの軸が無い) 層の内訳は出さない</summary>
@@ -122,7 +140,8 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.Empty(s.Layers);
         Assert.Equal(-1, s.RingHolzBeams);
         Assert.Equal(beams.Length, s.BeamCount);
-        Assert.Equal($"Beams: {s.BeamCount} (off zone axis)", s.ShortText);
+        // Assert.Equal($"Beams: {s.BeamCount} (off zone axis)", s.ShortText); // 261211Cl 変更前
+        Assert.Equal($"Beams: {s.BeamCount} (off zone axis), HOLZ one side", s.ShortText); // 261211Cl 変更: 既定が両側になり、片側 (この試験は明示) に句が付く
     }
 
     /// <summary>261210Cl 追加 (査読 12-10): [001] から 4〜15° 傾けた「軸から外した」向きを、高指数の軸 (旧は 4° で [0 1 12]、5° で [0 1 10]) と取り違えない。
@@ -235,6 +254,57 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.True(setDef.IsSubsetOf(setBoth), $"既定で選ばれたビームが両側の基底から落ちた ({setDef.Except(setBoth).Count()} 本)");
         Assert.All(beamsBoth, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), setBoth));
         Assert.Equal(rDef.Basis.Layers.Max(x => x.MaxInPlane), rBoth.Basis.Layers.Max(x => x.MaxInPlane), 9); // 面内の範囲は縮まない (−g は同じ |g_xy|)
+    }
+
+    /// <summary>261210Cl 追加 (研究 results_261209.md (an)、codex2 第 19 回 (a)): 両側の本数の規則 (閉じた後の総数を N+1 本に)。
+    /// Si [001] N300 で、基底は g → −g で閉じ、000 が先頭、N+1 本を超えるのは境の殻 (同じ |g|) を丸ごと採った分だけ。
+    /// 候補は同じ N の既定の選びと同じなので、公称の N 本を閉じた旧の両側の部分集合 (総数が少ない = 切る殻が内側)。層は ±l で対称。
+    /// 境の規則を DropGroup にすると N+1 本以下で、やはり閉じている</summary>
+    [Fact]
+    public void HolzBothSides_TotalRule_KeepsTheRequestedCountAndStaysClosed()
+    {
+        const int n = 300;
+        var (rOld, beamsOld) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: false);
+        var (rTot, beamsTot) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true);
+        output.WriteLine("旧の両側:\n" + rOld.Basis.DetailText + "\n本数の規則:\n" + rTot.Basis.DetailText);
+        void AssertClosed(BetheMethod.Beam[] beams)
+        {
+            var set = beams.Select(b => b.Index).ToHashSet();
+            Assert.Equal(beams.Length, set.Count); // 重複が無い
+            Assert.All(beams, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), set));
+            Assert.Equal((0, 0, 0), beams[0].Index); // 直進のビームが先頭
+        }
+        AssertClosed(beamsTot);
+        Assert.True(rTot.Basis.HolzBothSides && rTot.Basis.HolzTotalRule && !rOld.Basis.HolzTotalRule);
+        Assert.Contains("up to the requested count", rTot.Basis.DetailText);
+        Assert.Equal(n, rTot.Basis.RequestedBeams);
+        Assert.Equal(beamsTot.Length, rTot.Basis.BeamCount);
+        Assert.Contains(rTot.Basis.Layers, x => x.L < 0); // 規則でも HOLZ は両側に入る (この試験が自明にならないことの確認)
+        foreach (var layer in rTot.Basis.Layers)
+            Assert.Equal(layer.Count, Assert.Single(rTot.Basis.Layers, x => x.L == -layer.L).Count);
+        // N+1 本を超える分は境の殻だけ (IncludeGroup)
+        Assert.True(beamsTot.Length >= n + 1);
+        double edge = beamsTot[n].Vec.Length2;
+        Assert.All(beamsTot.Skip(n), b => Assert.True(Math.Abs(b.Vec.Length2 - edge) <= 1e-9 * edge, "境の殻より外のビームが入った"));
+        Assert.True(beamsTot[n - 1].Vec.Length2 <= edge * (1 + 1e-9));
+        // 旧の両側 (公称の N 本を閉じる) の部分集合で、本数は少ない
+        Assert.True(beamsTot.Length < beamsOld.Length, $"本数の規則 {beamsTot.Length} が旧の両側 {beamsOld.Length} より少なくない");
+        Assert.True(beamsTot.Select(b => b.Index).ToHashSet().IsSubsetOf(beamsOld.Select(b => b.Index).ToHashSet()), "旧の両側に無いビームが入った");
+        // 負の側の U は採った後に計算する: 同じ指数のビームの U は旧の両側 (閉じるときに計算) と同じ
+        var uOld = beamsOld.ToDictionary(b => b.Index, b => (b.Ureal, b.Uimag));
+        double uScale = beamsOld.Max(b => Math.Max(b.Ureal.Magnitude, b.Uimag.Magnitude));
+        Assert.All(beamsTot, b => Assert.True((b.Ureal - uOld[b.Index].Ureal).Magnitude <= 1e-12 * uScale && (b.Uimag - uOld[b.Index].Uimag).Magnitude <= 1e-12 * uScale, $"U が違う {b.Index}"));
+        // 境の殻を丸ごと捨てる規則でも閉じていて、N+1 本以下
+        var tie = BetheMethod.BeamBoundaryTieMode;
+        try
+        {
+            BetheMethod.BeamBoundaryTieMode = BeamBoundaryTieMode.DropGroup;
+            var (rDrop, beamsDrop) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true);
+            output.WriteLine($"DropGroup: {beamsDrop.Length} 本 ({rDrop.Basis.LayerText})、IncludeGroup: {beamsTot.Length} 本 ({rTot.Basis.LayerText})、旧の両側: {beamsOld.Length} 本");
+            AssertClosed(beamsDrop);
+            Assert.True(beamsDrop.Length <= n + 1, $"DropGroup で {beamsDrop.Length} 本");
+        }
+        finally { BetheMethod.BeamBoundaryTieMode = tie; }
     }
 
     /// <summary>TDS の核を中点 (非局所) にしても、ビームの選び方と弾性の像は変わらず、TDS の像だけが変わる</summary>

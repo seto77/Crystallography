@@ -3917,6 +3917,7 @@ public partial class BetheMethod
     //261210Cl 旧シグネチャ3: public void RunSTEM(..., Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null)
     //261210Cl 追加 (作者の判断 (2)・(3)、12-10): holzBothSides = HOLZ を両側に入れる基底 (実験的)、tdsKernel = TDS の検出器の核 (実験的)。
     //  null なら研究用の環境変数 (RECIPRO_STEM_HOLZ_BOTHSIDES=1・RECIPRO_STEM_TDS_NONLOCAL=1) を読み、どちらも無ければ既定 (片側・局所)。値は受理のときに固定する
+    //  261211Cl 変更: holzBothSides の既定 (null) は両側 (規則つき) になった。片側は false か環境変数 RECIPRO_STEM_HOLZ_BOTHSIDES=0
     //261210Cl 旧シグネチャ4: public void RunSTEM(..., Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null, bool? holzBothSides = null, StemTdsKernel? tdsKernel = null)
     //261210Cl 変更 (作者の判断 12-10「指定を守る」): thread の既定を 1 → 0。thread = 並列の本数の上限で、0 以下は全 CPU。正の値は solver が Auto でも守る
     //  (以前は Auto のとき thread を CPU 数で上書きしていた。画面・試験は thread を渡さないので、既定 0 で今までどおり全 CPU)
@@ -3973,7 +3974,13 @@ public partial class BetheMethod
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
         stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
         stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ)
-        stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") == "1"; // 261210Cl 追加 (作者の判断 (2))
+        // stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") == "1"; // 261210Cl 追加 (作者の判断 (2)) // 261211Cl 変更前
+        // stem.stemHolzTotal = StemHolzTotalForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") == "1"; // 261210Cl 追加 (codex2 第 19 回 (a)): 両側の本数の規則も受理のときに固定 // 261211Cl 変更前
+        //261211Cl 変更 (作者の判断 12-11、decision_holz_default_261211.md): 既定を「規則つき両側」(候補を g → −g で閉じ、総数 N+1 本) に。
+        //  片側の TDS の偏り (Si −2 %・Au −4〜6 %) は本数を増やしても止まるが、両側の誤差は本数とともに減る。研究用の環境変数で旧の基底に戻せる:
+        //  RECIPRO_STEM_HOLZ_BOTHSIDES=0 = 片側 (旧の既定)、RECIPRO_STEM_HOLZ_TOTAL=0 = 公称の N 本の選びを閉じる旧の両側 (総数 1.4〜1.8 倍)
+        stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") != "0";
+        stem.stemHolzTotal = StemHolzTotalForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") != "0";
         stem.stemTdsKernel = tdsKernel ?? (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
         stem.StemUseSymmetry = StemUseSymmetry && Environment.GetEnvironmentVariable("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
@@ -3992,8 +3999,15 @@ public partial class BetheMethod
     private AnisotropicAbsorptionModel stemAnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
 
     /// <summary>261210Cl 追加 (作者の判断 (2)、12-10): STEM 専用の複製が HOLZ を両側に入れる基底で走るか (RunSTEM が受理のときに固定する。既定 false = 片側)。
-    /// true のとき、|g| の順の選びで面内の投影の重複除去を外し、選んだ集合を g → −g (Friedel の対) で閉じる</summary>
+    /// true のとき、既定の選び (|g| の順、投影の重複除去あり) の集合を g → −g (Friedel の対) で閉じる。
+    /// 261210Cl 変更: 旧文の「投影の重複除去を外し」は査読 (12-10) で取りやめた案だったので直した
+    /// 261211Cl 変更 (作者の判断 12-11): RunSTEM の既定は true (両側)。片側は holzBothSides: false か RECIPRO_STEM_HOLZ_BOTHSIDES=0</summary>
     private bool stemHolzBothSides;
+
+    /// <summary>261210Cl 追加 (研究、results_261209.md (an)): 両側の本数の規則。true = 閉じた後の総数を N+1 本に (候補全体を閉じ、|g| の順に同点の殻ごと採る)、
+    /// false = 公称の N 本の既定の選びを閉じる (総数は 1.4〜1.8 倍)。両側でないときは使わない。RunSTEM が受理のときに固定する
+    /// 261211Cl 変更 (作者の判断 12-11): 既定は true。旧の両側 (false) は研究用の環境変数 RECIPRO_STEM_HOLZ_TOTAL=0 だけ</summary>
+    private bool stemHolzTotal;
 
     /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM 専用の複製が使う TDS の検出器の核 (RunSTEM が受理のときに固定する。既定 = 局所)</summary>
     private StemTdsKernel stemTdsKernel = StemTdsKernel.Local;
@@ -4026,6 +4040,9 @@ public partial class BetheMethod
     /// (StemDoWork の needDir。対称を使うときは使う方向の代表だけを解く)。false なら円の中の方向を全部解く (前後の像を比べるため)。
     /// 研究用: 環境変数 RECIPRO_STEM_SKIP_UNUSED=0 でも全部を解く。深さの検算の口 (StemDepthResearchHook) があるときは使わない</summary>
     internal bool StemSkipUnusedDirectionsForTest { get; set; } = true;
+
+    /// <summary>261210Cl 追加 (試験用): 両側の本数の規則 (<see cref="stemHolzTotal"/>) を環境変数 RECIPRO_STEM_HOLZ_TOTAL に代えて指定する (null = 環境変数)</summary>
+    internal bool? StemHolzTotalForTest { get; set; }
 
     /// <summary>261210Cl 追加 (試験専用、既定 true): STEM の TDS で、行列積の単位の層 q_l のうち、q_l を自分自身へ写し位相 c_l ≠ 1 を掛ける晶帯軸の対称の操作で
     /// エントリの全部が移り U_l も照合に通る層を、単位の和から外す (エントリの和が 0 になる層の対称消滅。StemDoWork の tdsExtinct)。<see cref="StemTdsOrbitsForTest"/> が false なら使わない。
@@ -4107,6 +4124,8 @@ public partial class BetheMethod
         //  Si を 5 mrad 傾けたときと ABF (弾性が主) では同程度)。候補は CBED と同じ選び方の 8 倍の本数から取る (エワルド球の殻の外と後ろ向きは入らない)。
         //  研究用: 環境変数 RECIPRO_STEM_BEAMSEL = legacy (CBED と同じ選び方) / q (|Q| の順) / gxy (面内の |g_xy| の順) / u (CBED と同じ N 本 ∪ |g| の順の N 本)
         var stemBeamSel = Environment.GetEnvironmentVariable("RECIPRO_STEM_BEAMSEL");
+        var stemTieMode = pinnedRunSettings?.TieMode ?? BeamBoundaryTieMode; // 261210Cl 追加 (codex2 第 19 回 (a)): 境の殻の規則は受理のときに固定した値 (Find_gVectors と同じ)
+        List<Beam> stemClosePool = null; // 261210Cl 追加: 両側の本数の規則 (下の閉じの所、RECIPRO_STEM_HOLZ_TOTAL=1) で閉じる元の候補 (|g| の順の既定の選びのときだけ)
         if (stemBeamSel == "legacy")
             Beams = [.. Find_gVectors(BaseRotation, vecK0).OrderBy(e => e.Vec.Length2)];
         else if (stemBeamSel == "u")
@@ -4126,6 +4145,7 @@ public partial class BetheMethod
                 _ => cand.OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index), // 既定 = |g| の小さい順 // 261111Cl 変更 (夕方): 同じ |g| の順を指数で決める (候補の並びに依らない)
             };
             var selList = ordered.ToList();
+            if (stemBeamSel is not ("q" or "gxy" or "gd")) stemClosePool = selList; // 261210Cl 追加
             int take = Math.Min(MaxNumOfBloch + 1, selList.Count);
             // 既定 (|g| の順) は、同じ |g| の殻を途中で切らない (切ると像の対称が崩れる。CBED と同じ選び方も末尾の同点の組は丸ごと落とす)
             // if (stemBeamSel is not ("q" or "gxy") && take < selList.Count) // 261112Cl 変更前
@@ -4137,7 +4157,8 @@ public partial class BetheMethod
             if (stemBeamSel is not ("q" or "gxy") && take < selList.Count)
             {
                 double cut = selList[take].Vec.Length2;
-                if (BeamBoundaryTieMode == BeamBoundaryTieMode.IncludeGroup)
+                // if (BeamBoundaryTieMode == BeamBoundaryTieMode.IncludeGroup) // 261210Cl 変更前 (静的な値を読み直していた)
+                if (stemTieMode == BeamBoundaryTieMode.IncludeGroup)
                     while (take < selList.Count && Math.Abs(selList[take].Vec.Length2 - selList[take - 1].Vec.Length2) <= 1e-9 * cut) take++;
                 else
                     while (take > 1 && Math.Abs(selList[take - 1].Vec.Length2 - cut) <= 1e-9 * cut) take--;
@@ -4165,28 +4186,60 @@ public partial class BetheMethod
         //  窓を広げるだけでは直らない (今度は l=+2 の帯が片側だけ入る)。閉じた集合は晶帯軸に対して l について対称になる (どの向き・格子でも同じ規則)。
         //  閉じるのは既定の選び (投影の重複除去あり) そのもの = 既定の基底の上位集合 (査読 12-10: 重複除去を外す版は、層の間隔が窓より狭い結晶 (4H-SiC [0001] など) で
         //  同じ (h,k) の列の層が枠を食い合い、既定のビームを落として面内の範囲が縮んだ。Si [001] では同じ集合 (N600 → 925 本、N1000 → 1709 本))
+        bool totalRule = stemHolzBothSides && stemClosePool != null && stemHolzTotal; // 261210Cl 追加: 両側の本数の規則を使ったか (下の説明、要約にも渡す)
         if (stemHolzBothSides)
         {
-            var have = new HashSet<(int H, int K, int L)>(Beams.Select(b => b.Index));
-            var closed = new List<Beam>(Beams.Length * 2);
-            closed.AddRange(Beams);
+            //261210Cl 追加 (研究、RECIPRO_STEM_HOLZ_TOTAL=1、results_261209.md (am)): 本数の規則 = 閉じた後の総数を N+1 本に (公称の N 本を閉じると 1.4〜1.8 倍になり、時間が約 2 倍)。
+            //  この N で得た候補全体 (Find_gVectors の 8N 本) を閉じ、|g| の順に N+1 本を同点の殻ごと採る。|−g| = |g| で対は同じ殻に入るので、採った集合は閉じたまま。
+            //  (小さい公称の n で閉じた旧の両側とは、候補の数と投影の重複除去が n で変わるので、一般には同じ集合にならない。codex2 第 19 回 (a))。U は採った負の側だけ計算する
+            IReadOnlyList<Beam> src = totalRule ? stemClosePool : Beams;
+            // var have = new HashSet<(int H, int K, int L)>(Beams.Select(b => b.Index)); // 261210Cl 変更前 (本数の規則を足す前、以下 3 行も)
+            // var closed = new List<Beam>(Beams.Length * 2);
+            // closed.AddRange(Beams);
+            var have = new HashSet<(int H, int K, int L)>(src.Select(b => b.Index));
+            var closed = new List<Beam>(src.Count * 2);
+            closed.AddRange(src);
+            var added = new HashSet<(int H, int K, int L)>(); // 261210Cl 追加: 閉じて足した負の側 (U は採った後に計算する)
             double k0_2f = vecK0.Length2;
             var (kXf, kYf, kZf) = vecK0.Tuple;
             var (sXf, sYf, sZf) = Surface.Tuple;
-            foreach (var b in Beams)
+            //261210Cl 追加 (研究、RECIPRO_STEM_HOLZ_PAIRQ=f、codex2 第 20 回 (b) の D½): 相手 −g を足すのは |Q_g| > f·2k|g_z| の g だけ (g_z = 入射の向きの成分)。
+            //  共鳴に近い HOLZ のビームの相手を省き、同じ総数で l=+1 の共鳴の環に本数を回せるかを見る。変数が無ければすべて閉じる (ZOLZ は g_z = 0 なので常に閉じる)
+            double pairQ = double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_PAIRQ"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pairQv) ? pairQv : 0;
+            double kLenF = Math.Sqrt(k0_2f), nXf = kXf / kLenF, nYf = kYf / kLenF, nZf = kZf / kLenF;
+            // foreach (var b in Beams) // 261210Cl 変更前
+            foreach (var b in src)
             {
                 var idx = (-b.Index.H, -b.Index.K, -b.Index.L);
                 if (!have.Add(idx)) continue;
+                if (pairQ > 0 && Math.Abs(b.Q) <= pairQ * 2 * kLenF * Math.Abs(b.Vec.X * nXf + b.Vec.Y * nYf + b.Vec.Z * nZf)) continue; // 261210Cl 追加 (研究、上の D½)
                 var g = new Vector3DBase(-b.Vec.X, -b.Vec.Y, -b.Vec.Z);
                 double vX = g.X + kXf, vY = g.Y + kYf, vZ = g.Z + kZf;
                 double q = k0_2f - (vX * vX + vY * vY + vZ * vZ), p = 2 * (sXf * vX + sYf * vY + sZf * vZ); // Find_gVectors と同じ式
-                closed.Add(new Beam(idx, g, getU(AccVoltage, idx, g), (q, p)));
+                // closed.Add(new Beam(idx, g, getU(AccVoltage, idx, g), (q, p))); // 261210Cl 変更前
+                closed.Add(new Beam(idx, g, default, (q, p))); // 261210Cl 変更: U は採った後に計算する
+                added.Add(idx);
             }
-            Beams = [.. closed.OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index)];
+            // Beams = [.. closed.OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index)]; // 261210Cl 変更前
+            var sorted = closed.OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index).ToList();
+            if (totalRule && MaxNumOfBloch + 1 < sorted.Count) // 261210Cl 追加: 同点の殻は既定の選びと同じ規則 (受理のときに固定した TieMode)
+            {
+                int take = MaxNumOfBloch + 1;
+                double cut = sorted[take].Vec.Length2;
+                if (stemTieMode == BeamBoundaryTieMode.IncludeGroup)
+                    while (take < sorted.Count && Math.Abs(sorted[take].Vec.Length2 - sorted[take - 1].Vec.Length2) <= 1e-9 * cut) take++;
+                else
+                    while (take > 1 && Math.Abs(sorted[take - 1].Vec.Length2 - cut) <= 1e-9 * cut) take--;
+                sorted.RemoveRange(take, sorted.Count - take);
+            }
+            foreach (var b in sorted) // 261210Cl 追加
+                if (added.Contains(b.Index)) (b.Ureal, b.Uimag) = getU(AccVoltage, b.Index, b.Vec);
+            Beams = [.. sorted];
         }
         // 261210Cl 追加 (作者の判断 (1)): 使った基底の要約 (結果・状態の欄・マクロに出す)
         var stemBasis = StemBasisSummary.Create(Beams, BaseRotation * Crystal.MatrixInverseTransposed, vecK0, UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage),
-            detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel);
+            // detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel); // 261210Cl 変更前
+            detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule); // 261210Cl 変更: 本数の規則も
 
         int dLen = defocusses.Length, tLen = thicknesses.Length, bLen = Beams.Length;
 

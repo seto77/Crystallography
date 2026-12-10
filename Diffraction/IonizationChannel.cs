@@ -253,17 +253,22 @@ public sealed record StemBasisLayer(int L, int Count, double MinInPlane, double 
 /// <para>RingBeams = 中心が検出の環 [inner, outer) に入る弾性のビーム (|g_xy| λ を sin の角に読む)。製品の既定の選び (エワルドの殻の窓と |g| の順) は
 /// HOLZ を主にエワルド球の側に入れる (層の間隔が窓より狭い晶帯軸では反対の側も入る)。研究 (12-10) で、片側の基底は深い層の高角の TDS の生成を約 2〜3 % 下げると分かった</para>
 /// <para>ZoneAxisDeviation = 入射と晶帯軸のずれの角 (rad、軸が無ければ NaN)</para></summary>
+// 261210Cl 旧シグネチャ: StemBasisSummary(..., bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength, double ZoneAxisDeviation = double.NaN)
+//  261210Cl 追加: HolzTotalRule = 両側の本数の規則 (閉じた後の総数を N+1 本に、研究 RECIPRO_STEM_HOLZ_TOTAL=1) で選んだか。false の両側は公称の N 本の選びを閉じたもの
 public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U, int V, int W)? ZoneAxis, StemBasisLayer[] Layers,
     double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
-    double ZoneAxisDeviation = double.NaN)
+    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false)
 {
     /// <summary>層の内訳の短い形。例: "l=0/1/2: 293/516/192"。晶帯軸が無ければ "off zone axis"。
     /// 数は利用者の言語に依らない書式 (地域の設定によっては負号が U+2212 になるため。査読 12-10)</summary>
     public string LayerText => ZoneAxis is null || Layers.Length == 0 ? "off zone axis"
         : $"l={string.Join("/", Layers.Select(x => x.L.ToString(CultureInfo.InvariantCulture)))}: {string.Join("/", Layers.Select(x => x.Count.ToString(CultureInfo.InvariantCulture)))}";
 
-    /// <summary>状態の欄の短い句 (英語)。例: "Beams: 1001 (l=0/1/2: 293/516/192)"</summary>
-    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (HolzBothSides ? ", HOLZ both sides" : "") + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
+    /// <summary>状態の欄の短い句 (英語)。例: "Beams: 1001 (l=0/1/2: 293/516/192)"
+    /// 261211Cl 変更 (作者の判断 12-11): 既定が規則つき両側になったので、既定と違う基底 (片側・旧の両側) のときだけ句を足す</summary>
+    // public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (HolzBothSides ? ", HOLZ both sides" : "") + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : ""); // 261211Cl 変更前
+    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : "")
+        + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
 
     /// <summary>ツールチップとマクロ (STEM.BasisSummary) の詳しい文 (英語、複数行)</summary>
     public string DetailText
@@ -278,17 +283,24 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
                 sb.AppendLine(FormattableString.Invariant($"  l={x.L}: {x.Count} beams, |g_xy| {x.MinInPlane:f1}-{x.MaxInPlane:f1} nm-1 ({mrad(x.MinInPlane)}-{mrad(x.MaxInPlane)} mrad)"));
             sb.Append(FormattableString.Invariant($"Elastic beams centered in the detector ring ({DetectorInner * 1e3:f0}-{DetectorOuter * 1e3:f0} mrad): {RingBeams}"));
             sb.AppendLine(RingHolzBeams >= 0 ? FormattableString.Invariant($" (HOLZ {RingHolzBeams})") : "");
-            sb.AppendLine(HolzBothSides
-                ? "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g"
-                : "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)");
+            // sb.AppendLine(HolzBothSides // 261210Cl 変更前 (3 行)
+            //     ? "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g"
+            //     : "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)");
+            // sb.AppendLine(!HolzBothSides ? "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261210Cl 変更: 両側の本数の規則を区別する // 261211Cl 変更前 (3 行)
+            //     : HolzTotalRule ? "Selection: HOLZ both sides (experimental) = the candidates closed under g -> -g, smallest |g| shells up to the requested count"
+            //     : "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g");
+            sb.AppendLine(!HolzBothSides ? "Selection: HOLZ one side = |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261211Cl 変更: 既定が規則つき両側に
+                : HolzTotalRule ? "Selection: HOLZ both sides = the candidates closed under g -> -g, smallest |g| shells up to the requested count"
+                : "Selection: HOLZ both sides (research) = the default selection of N beams closed under g -> -g");
             sb.Append(TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint, non-local (experimental)" : "TDS kernel: local");
             return sb.ToString();
         }
     }
 
     /// <summary>ビームの一覧から要約を作る。matB = BaseRotation × Crystal.MatrixInverseTransposed (hkl → 回した直交座標の g)、vecK0 = 入射の波数ベクトル (結晶の中)</summary>
+    // 261210Cl 旧シグネチャ: Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer, int requested, bool holzBothSides, StemTdsKernel kernel)
     internal static StemBasisSummary Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer,
-        int requested, bool holzBothSides, StemTdsKernel kernel)
+        int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false)
     {
         var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
         double kLen = vecK0.Length, nX = vecK0.X / kLen, nY = vecK0.Y / kLen, nZ = vecK0.Z / kLen;
@@ -334,7 +346,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
             }
         }
         return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))],
-            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev);
+            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule); // 261210Cl 変更: holzTotalRule を足した
     }
 }
 
