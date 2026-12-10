@@ -3915,10 +3915,13 @@ public partial class BetheMethod
     //261210Cl 旧シグネチャ3: public void RunSTEM(..., Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null)
     //261210Cl 追加 (作者の判断 (2)・(3)、12-10): holzBothSides = HOLZ を両側に入れる基底 (実験的)、tdsKernel = TDS の検出器の核 (実験的)。
     //  null なら研究用の環境変数 (RECIPRO_STEM_HOLZ_BOTHSIDES=1・RECIPRO_STEM_TDS_NONLOCAL=1) を読み、どちらも無ければ既定 (片側・局所)。値は受理のときに固定する
+    //261210Cl 旧シグネチャ4: public void RunSTEM(..., Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null, bool? holzBothSides = null, StemTdsKernel? tdsKernel = null)
+    //261210Cl 変更 (作者の判断 12-10「指定を守る」): thread の既定を 1 → 0。thread = 並列の本数の上限で、0 以下は全 CPU。正の値は solver が Auto でも守る
+    //  (以前は Auto のとき thread を CPU 数で上書きしていた。画面・試験は thread を渡さないので、既定 0 で今までどおり全 CPU)
     public void RunSTEM(int maxNumOfBloch, double voltage, double cs, double delta, double sliceThickness, Size imageSize, double resolution, double sourceSize,
         Matrix3D baseRotation, double[] thicknesses, double[] defocusses,
         Vector3DBase[] beamDirections, double convergenceAngle, double detAngleInner, double detAngleOuter,
-        Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null,//260801Cl 多チャネル配列受理へ変更 (§5.9-1、codex 20巡。オーバーロードでなくデフォルト引数の規約)
+        Solver solver = Solver.Auto, int thread = 0, StemIonizationRequest[] ionizations = null,//260801Cl 多チャネル配列受理へ変更 (§5.9-1、codex 20巡。オーバーロードでなくデフォルト引数の規約) //261210Cl thread の既定 1 → 0 (全 CPU)
         bool? holzBothSides = null, StemTdsKernel? tdsKernel = null) // 261210Cl 追加
     {
         if (bwSTEM.IsBusy) return;//260711Cl 追加: busy 時は instance state を変更せず抜ける (旧: 判定前に Thicknesses 等を代入しており、実行中 worker が参照する state を二重呼び出しが書き換え得た。codex 指摘)
@@ -4203,10 +4206,12 @@ public partial class BetheMethod
                 //260711Cl 変更 (作者仕様): 大 bLen & MKL ダウンロード済み環境では MKL EVD へ自動切替 (実測でクロスオーバー以遠 ~2-3x)。
                 //MKL 内側=1 は MathNetProviderManager がロード時に保証。MKL 経路は eVec 保持の旧構造で走る (メモリ増) 点は作者了承済
                 // (solver, thread) = MklEnabled && bLen >= MklStemBlenThreshold ? (Solver.Eigen_MKL, ProcessorCount) : (Solver.Eigen_Eigen, ProcessorCount); // 261203Cl 変更前
-                (solver, thread) = (Solver.Eigen_Eigen, ProcessorCount); // 261203Cl 変更: 固定核の親で選ぶ
+                // (solver, thread) = (Solver.Eigen_Eigen, ProcessorCount); // 261203Cl 変更: 固定核の親で選ぶ // 261210Cl 変更前
+                solver = Solver.Eigen_Eigen; //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数は下で決める (Auto でも指定を守る)
             else
                 //(solver, thread) = (Solver.Eigen_MKL, MklEnabled ? Math.Max(1, ProcessorCount / 4) : ProcessorCount);//260712Cl 変更前: PC/4 は MKL 内側スレッド無制限時代の名残
-                (solver, thread) = (Solver.Eigen_MKL, ProcessorCount);//260712Cl 変更 (codex 助言): 内側=1 保証後は外側=PC が正 (native 無し環境限定の fallback)
+                // (solver, thread) = (Solver.Eigen_MKL, ProcessorCount);//260712Cl 変更 (codex 助言): 内側=1 保証後は外側=PC が正 (native 無し環境限定の fallback) // 261210Cl 変更前
+                solver = Solver.Eigen_MKL; //261210Cl 変更 (作者の判断 12-10「指定を守る」)
         }
 
         //(solver, thread) = EigenEnabled && bLen < 512 ? (Solver.Eigen_Eigen, ProcessorCount) : (Solver.Eigen_MKL, Math.Max(1, ProcessorCount / 4));//260711Cl 実験時の消し忘れ (solver/thread を無条件上書きし、上の Auto 解決とユーザー指定を無効化していた)。瀬戸さん確認のうえコメントアウト
@@ -4216,6 +4221,10 @@ public partial class BetheMethod
         // if (solver == Solver.MtxExp_Eigen) solver = EigenEnabled ? Solver.Eigen_Eigen : Solver.Eigen_MKL; // 261118Cl 変更前
         if (solver == Solver.MtxExp_Eigen) solver = stemEigenEnabled ? Solver.Eigen_Eigen : Solver.Eigen_MKL; // 261118Cl 変更
         else if (solver == Solver.MtxExp_MKL) solver = Solver.Eigen_MKL;
+        //261210Cl 追加 (作者の判断 12-10「指定を守る」、codex2 第 13・16 回): thread が正なら STEM の本体の並列 (Parallel・PLINQ・native を呼ぶ worker) をその本数までに抑える。
+        //  0 以下 (既定) は全 CPU。以前は solver が Auto のとき thread を CPU 数で上書きしていて、指定が効かなかった (画面は thread を渡さないので全 CPU のまま)
+        if (thread <= 0) thread = ProcessorCount;
+        var stemParallel = new ParallelOptions { MaxDegreeOfParallelism = thread };
 
         var reportString = $"{SolverLabel(solver)}{thread}"; //260611Cl 旧: $"{solver}{thread}" (MKL 不在時の managed 実行を可視化)
 
@@ -4598,7 +4607,8 @@ public partial class BetheMethod
         //qList　計算対象のQを網羅 
         var mat = BaseRotation * Crystal.MatrixInverseTransposed;
         //var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (e1 - e2).Index)).Distinct() // 261124Cl 変更前: B² 個の対ごとに Beam と Vector3DBase を 1 個ずつ作って捨てていた (codex2 第 1 回 C1-25)
-        var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ)
+        // var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) // 261210Cl 変更前
+        var qList = Beams.AsParallel().WithDegreeOfParallelism(thread).SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             .Select(e => new Beam(e, mat * e)).Where(e => k_xy.Any(e2 => A(e2) && A(e2 + e.Vec.ToPointD))).OrderBy(e => e.Vec.Length2).ToList();
         //261111Cl 追加 (研究用、既定 = 未設定): 環境変数 RECIPRO_STEM_QNMAX (nm⁻¹) を指定すると、q の集合をビームの差によらず、
         //  「K と K+q がともに収束絞りの中にある方向がある、|q_n| ≤ 指定値の格子のベクトル全部」にする
@@ -4653,7 +4663,8 @@ public partial class BetheMethod
         //必要な情報だけを追加してParallelにしたtcP
         //260317Cl 変更: tcPArray.Lengthがループ内で毎回列挙されるのを防ぐためToArrayで具体化
         var tcPArray = tc.Select((e, i) => (index: i, result: e, xy: k_xy[i])).Where(e => e.result is not null && A(e.xy)).Select(e => e.index).ToArray();
-        var tcP = tcPArray.AsParallel();
+        // var tcP = tcPArray.AsParallel(); // 261210Cl 変更前
+        var tcP = tcPArray.AsParallel().WithDegreeOfParallelism(thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
 
         #region listを計算
         var list = new List<(int qIndex, int[] N, double[] R, Complex[] Lenz)>[tc.Length];
@@ -4791,7 +4802,8 @@ public partial class BetheMethod
             }
         }
         if (!useUStream)//260711Cl 追加: q-major streaming 時は一括構築しない
-        Parallel.For(0, qList.Count, qIndex =>
+        // Parallel.For(0, qList.Count, qIndex => // 261210Cl 変更前
+        Parallel.For(0, qList.Count, stemParallel, qIndex => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
         {
             fillUq(qIndex, U, qIndex * bLen2);//260711Cl 変更: ループ本体を fillUq へ抽出 (処理は同一)
             if (Interlocked.Increment(ref count) % 10 == 0) report(StemStage.PotentialMatrix, (double)count / qList.Count);//260711Cl 変更: 通知を q 単位へ集約 (数値影響なし) //260802Cl 型付き進捗へ
@@ -4809,7 +4821,8 @@ public partial class BetheMethod
                 var dstU = GC.AllocateUninitializedArray<Complex>(qList.Count * bLen2);
                 var chDataLocal = ionData[ch];
                 var cache = new ConcurrentDictionary<(int H, int K, int L), Complex>();//チャネル内限定 (指示書 §2-3)
-                Parallel.For(0, qList.Count, qIndex =>
+                // Parallel.For(0, qList.Count, qIndex => // 261210Cl 変更前
+                Parallel.For(0, qList.Count, stemParallel, qIndex => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                     FillIonizationUq(Beams, qList[qIndex].Index, mat, chDataLocal, kvac, dstU, qIndex * bLen2, cache));
                 U_ion[ch] = dstU;
                 I_EdxAll[ch] = new Complex[qList.Count, tLen, dLen];
@@ -4875,7 +4888,8 @@ public partial class BetheMethod
             count = 0;
             // Parallel.For(0, qList.Count, qIndex => //261210Cl 変更前
             //261210Cl 変更: 群があれば群ごとに回す (q が 1 つだけの群は従来と同じ処理)。群の作業域はメモリの見積り (tdsLayerGroups) と同じ数の worker で
-            Parallel.For(0, itemCount, new ParallelOptions { MaxDegreeOfParallelism = layerGroups != null ? Environment.ProcessorCount : -1 }, item =>
+            // Parallel.For(0, itemCount, new ParallelOptions { MaxDegreeOfParallelism = layerGroups != null ? Environment.ProcessorCount : -1 }, item => // 261210Cl 変更前
+            Parallel.For(0, itemCount, new ParallelOptions { MaxDegreeOfParallelism = thread }, item => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             {
                 if (layerGroups != null && layerGroups[item].Length > 1) //261210Cl 追加
                 {
@@ -5040,7 +5054,8 @@ public partial class BetheMethod
                 groups.AddRange(sub);
             }
             int groupMax = groups.Count == 0 ? 1 : groups.Max(g => g.Count);
-            if (groupMax > 1 && (long)groupMax * bLen2 * 16 * Environment.ProcessorCount <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8)
+            // if (groupMax > 1 && (long)groupMax * bLen2 * 16 * Environment.ProcessorCount <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8) // 261210Cl 変更前
+            if (groupMax > 1 && (long)groupMax * bLen2 * 16 * thread <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8) //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                 tdsLayerGroups = [.. groups.OrderBy(g => g[0]).Select(g => g.ToArray())]; // 代表の |q| の小さい順 (エントリの多い q から)
         }
 
@@ -5124,7 +5139,8 @@ public partial class BetheMethod
             int nOps = symOps.Length;
             // 幾何の辺: 単位 u を操作 o で写した別の単位 (c がそろい、エントリが移る)。無ければ Img = −1
             var edges = new (int Img, Complex C)[units.Length][];
-            Parallel.For(0, units.Length, u =>
+            // Parallel.For(0, units.Length, u => // 261210Cl 変更前
+            Parallel.For(0, units.Length, stemParallel, u => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             {
                 var row = new (int Img, Complex C)[nOps];
                 for (int o = 0; o < nOps; o++)
@@ -5137,7 +5153,8 @@ public partial class BetheMethod
                 edges[u] = row;
             });
             // 作業域は U を作り直す経路で 1 スレッドあたり 2·N²、物理メモリの 1/8 まで
-            var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, Environment.ProcessorCount);
+            // var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, Environment.ProcessorCount); // 261210Cl 変更前
+            var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             using var b1 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
             using var b2 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
             // (1) 操作の選別
@@ -5206,9 +5223,11 @@ public partial class BetheMethod
             //var validTc = list.Where(e1 => e1 is not null).SelectMany(e2 => e2.SelectMany(e3 => e3.N)).Distinct().ToList().AsParallel();//260711Cl 変更前
             // var validTc = useAllSliceTc ? null : list.Where(e1 => e1 is not null).SelectMany(e2 => e2.SelectMany(e3 => e3.N)).Distinct().ToList().AsParallel();//260711Cl 変更: 旧経路 (GenerateTC 再生成) 専用のため全-slice 物化時は構築しない (codex 指摘) // 261210Cl 変更前
             //261210Cl 変更 (codex2 第 16 回 (a)): native (_STEM_InelasticQ) が読む列は近傍 N4 と入射の列 K (エントリを持つ方向) の和集合。div 132 では K は N4 に含まれていたが一般には保証がない
-            var validTc = useAllSliceTc ? null : list.Select((e1, k) => (e1, k)).Where(p => p.e1 is { Count: > 0 }).SelectMany(p => p.e1.SelectMany(e3 => e3.N).Append(p.k)).Distinct().ToList().AsParallel();
+            // var validTc = useAllSliceTc ? null : list.Select((e1, k) => (e1, k)).Where(p => p.e1 is { Count: > 0 }).SelectMany(p => p.e1.SelectMany(e3 => e3.N).Append(p.k)).Distinct().ToList().AsParallel(); // 261210Cl 変更前 (並列の本数を指定する前)
+            var validTc = useAllSliceTc ? null : list.Select((e1, k) => (e1, k)).Where(p => p.e1 is { Count: > 0 }).SelectMany(p => p.e1.SelectMany(e3 => e3.N).Append(p.k)).Distinct().ToList().AsParallel().WithDegreeOfParallelism(thread); //261210Cl 並列の本数 thread
             //261210Cl 追加 (上の symRegen): 作り直す方向 = 使う方向の代表 (代表が使う方向に入っていなくても作る)、写す方向 = 使う方向のうち代表でないもの
-            var symRegenSet = symRegen ? validTc.Select(k => symRepOf[k]).Distinct().ToArray().AsParallel() : null;
+            // var symRegenSet = symRegen ? validTc.Select(k => symRepOf[k]).Distinct().ToArray().AsParallel() : null; // 261210Cl 変更前
+            var symRegenSet = symRegen ? validTc.Select(k => symRepOf[k]).Distinct().ToArray().AsParallel().WithDegreeOfParallelism(thread) : null; //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             var symRegenMap = symRegen ? validTc.Where(k => symRepOf[k] != k).ToArray() : null;
             // var total = _thick.Sum(e => e.Length) * tcPArray.Length; // 260610Cl 変更前: k 単位の進捗だった
             #endregion
@@ -5291,7 +5310,8 @@ public partial class BetheMethod
                             // 261118Cl 追加 (codex2 第 10 回): 作り直したこのスライスの透過係数 (検査した V·diag(α) から作る値) の有限性を、非弾性の計算に渡す前に確かめる
                             //   (場所 = 方向・厚さの番号。スライスの番号は文に)
                             if (symRegenMap != null) //261210Cl 追加: 代表でない方向へ写す (全スライスの経路の tcSlice の写しと同じ式。方向 i は自分の列だけを書き、代表の列は読むだけ)
-                                Parallel.ForEach(symRegenMap, i =>
+                                // Parallel.ForEach(symRegenMap, i => // 261210Cl 変更前
+                                Parallel.ForEach(symRegenMap, stemParallel, i => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                                 {
                                     int r = symRepOf[i];
                                     var bm = symOps[symOpOf[i]].BeamMap; var ph = symBeamPh[symOpOf[i]];
@@ -5321,7 +5341,8 @@ public partial class BetheMethod
                                 //261210Cl 変更 (層のまとめと q の軌道を slice-major にも。画面の既定の N80 はこの経路): TDS は行列積の単位 (tdsUnits) ごと。
                                 //  写す単位は回さない (厚さのループの後で写す)。まとめた群は worker の作業域に U_eff = Σ_l w_l(t, si)·U_l を作り、代表の sum へ直接積む。
                                 //  EDX は q ごとの下の別のループ
-                                Parallel.For(0, tdsUnits?.Length ?? qList.Count, item =>
+                                // Parallel.For(0, tdsUnits?.Length ?? qList.Count, item => // 261210Cl 変更前
+                                Parallel.For(0, tdsUnits?.Length ?? qList.Count, stemParallel, item => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                                 {
                                     if (tdsUnits != null && tdsUnits[item].Length > 1) //261210Cl 追加
                                     {
@@ -5380,7 +5401,8 @@ public partial class BetheMethod
                                 //違うのは U (U_ion[ch]) と出力先 (sumEdx[ch]) だけ
                                 //261210Cl 変更: TDS のループ (単位ごと) から分けて q ごとに回す
                                 if (U_ion is not null)
-                                    Parallel.For(0, qList.Count, qIndex =>
+                                    // Parallel.For(0, qList.Count, qIndex => // 261210Cl 変更前
+                                    Parallel.For(0, qList.Count, stemParallel, qIndex => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                                     {
                                         var entryCount = qEntryK[qIndex]?.Length ?? 0;
                                         if (entryCount == 0 || bwSTEM.CancellationPending) return;
@@ -5461,7 +5483,8 @@ public partial class BetheMethod
                         }
 
                         var coeff = 2 * Math.PI / kvac * tStep[t];
-                        Parallel.For(0, qList.Count, qIndex =>
+                        // Parallel.For(0, qList.Count, qIndex => // 261210Cl 変更前
+                        Parallel.For(0, qList.Count, stemParallel, qIndex => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
                         {
                             for (int dIndex = 0; dIndex < dLen; dIndex++)
                             {
@@ -5636,7 +5659,8 @@ public partial class BetheMethod
         //旧 .Magnitude 合成が信号へ足し込んでいた量は最輝点で (maxIm/maxRe)²/2、f 倍暗い画素ではその f² 倍になる
         double maxImEla = 0, maxReEla = 0, maxImTds = 0, maxReTds = 0;
         var minPixLockRef = new Lock();
-        Parallel.For(0, height, y =>
+        // Parallel.For(0, height, y => // 261210Cl 変更前
+        Parallel.For(0, height, stemParallel, y => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
         {
             Complex[] phasor = Shared.Rent(qLen), elasAcc = Shared.Rent(tdLen), tdsAcc = Shared.Rent(tdLen);
             double localMinEla = 0, localMinTds = 0, lImEla = 0, lReEla = 0, lImTds = 0, lReTds = 0;
@@ -5861,7 +5885,8 @@ public partial class BetheMethod
             var image_edx = Thicknesses.Select(e1 => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
             var minPix = double.PositiveInfinity;
             var minPixLock = new Lock();
-            Parallel.For(0, height, y =>
+            // Parallel.For(0, height, y => // 261210Cl 変更前
+            Parallel.For(0, height, stemParallel, y => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             {
                 Complex[] phasor = Shared.Rent(qLen), acc = Shared.Rent(tdLen);
                 var localMin = double.PositiveInfinity;

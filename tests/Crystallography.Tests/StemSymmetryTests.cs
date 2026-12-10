@@ -29,11 +29,11 @@ public class StemSymmetryTests(ITestOutputHelper output)
     /// <summary>Si、200 kV、4×4 画素の STEM (4 スレッド)。useSymmetry で <see cref="BetheMethod.StemUseSymmetry"/> を切り替える。
     /// edx は EDX のチャネル、depthPhase は深さの位相をこの走行だけで固定 (null = 既定)、resolution は画素の幅 (nm)、mergeLayers は TDS の層のまとめ、
     /// orbits は TDS の単位を晶帯軸の対称で写すこと、allSlice は全スライスの振幅を作る経路の固定 (false = スライスを作り直す slice-major の経路、null = 自動)、
-    /// defocus は焦点の列 (既定 [0])、cif は結晶 (既定 Si)</summary>
+    /// defocus は焦点の列 (既定 [0])、cif は結晶 (既定 Si)、thread は並列の本数 (既定 4。261210Cl から RunSTEM が守る)</summary>
     private static StemSimulationResult Run(bool useSymmetry, int n, double[] thicknesses, double slice, int div, double inner, double outer,
         Matrix3D rot = null, bool holzBothSides = false, StemTdsKernel tdsKernel = StemTdsKernel.Local,
         StemIonizationRequest[] edx = null, bool? depthPhase = null, double resolution = 0.068, bool mergeLayers = true, bool orbits = true,
-        bool? allSlice = null, double[] defocus = null, string cif = null)
+        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4) //261210Cl thread を追加
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
@@ -47,7 +47,7 @@ public class StemSymmetryTests(ITestOutputHelper output)
         try
         {
             bethe.RunSTEM(n, KV, 5e5, 3, slice, new System.Drawing.Size(4, 4), resolution, 0, rot, thicknesses, defocus ?? [0.0], Directions(div), Conv, inner, outer,
-                thread: 4, ionizations: edx, holzBothSides: holzBothSides, tdsKernel: tdsKernel);
+                thread: thread, ionizations: edx, holzBothSides: holzBothSides, tdsKernel: tdsKernel); //261210Cl 変更 (旧 thread: 4)
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "STEM が終わらない");
@@ -219,7 +219,8 @@ public class StemSymmetryTests(ITestOutputHelper output)
     /// 行列積の単位は q の数より少ない。深さの位相あり (中点の核) となし (局所の核) の両方。
     /// 261210Cl 追加 (codex2 第 14 回の勧め): スライスを作り直す slice-major の経路 (画面の既定の N80 の経路)、刻みの違う 2 つの厚さ、0 でない焦点も。
     /// ±q の残差 (面内の成分 F(q_xy) で測る) もまとめの有無で同じ</summary>
-    [Fact]
+    // [Fact] // 261210Cl 変更前
+    [NativeStemFact] //261210Cl 変更 (CI の managed で落ちた): 層のまとめと軌道の写しは native の経路にだけある (managed では TdsLayerGroups が空で、使われたことを確かめられない)
     public void TdsLayerMerge_MatchesSeparateQ()
     {
         foreach (var (depthPhase, kernel, allSlice, t, defocus) in new (bool?, StemTdsKernel, bool?, double[], double[])[]
@@ -253,7 +254,8 @@ public class StemSymmetryTests(ITestOutputHelper output)
     /// (まとめた群は全員の位相がそろう操作でだけ写す。Si [001] の y 鏡映は z に 1/4 の映進なので、l が 2 違う層で位相が逆)。
     /// 261210Cl 追加 (codex2 第 14 回): HOLZ の無い局所の核では x・y 鏡映と 180° 回転が正確 (90° 回転と対角の鏡映は方位角の求積で正確でない) なので、
     /// それらで写す (円の縁で格子の線の上に乗るエントリの採否が写しで変わる組は写さない)。slice-major の経路 (作った U をそのまま照合する) と、0 でない焦点・刻みの違う厚さも</summary>
-    [Fact]
+    // [Fact] // 261210Cl 変更前
+    [NativeStemFact] //261210Cl 変更 (CI の managed で落ちた): 層のまとめと軌道の写しは native の経路にだけある (managed では TdsLayerGroups が空で、使われたことを確かめられない)
     public void TdsOrbits_MatchComputingEveryUnit()
     {
         // expectSolved: N60 [001] の 9 個の q (0、±220 型 4 つ、±200、±020) は、使える操作 2・m(x)・m(y) で 4 軌道のはずだが、±020 の 2 つはエントリの採否が
@@ -290,7 +292,8 @@ public class StemSymmetryTests(ITestOutputHelper output)
     /// <summary>261210Cl 追加 (codex2 第 15 回 (d) の 1): 中点の核で、層をまとめた群を実際に写す陽性の例。GaAs (F−43m、どの操作にも並進が無いので c = 1) を
     /// z のまわりに 45° 回すと、[001] の対角の鏡映が実験室の y 鏡映になる (中点の核の方位角の GL20 で正確なのは y 鏡映)。HOLZ を両側に入れた N200 で、
     /// まとめた群 (l が 2 違う層を含む) を写し、像と面内の残差は全部を計算したときと丸めの範囲で同じ。刻みの違う厚さ・0 でない焦点・slice-major も</summary>
-    [Fact]
+    // [Fact] // 261210Cl 変更前
+    [NativeStemFact] //261210Cl 変更 (CI の managed で落ちた): 層のまとめと軌道の写しは native の経路にだけある (managed では TdsLayerGroups が空で、使われたことを確かめられない)
     public void TdsOrbits_MidpointKernelMapsMergedGroups()
     {
         var rot = Matrix3D.Rot(new Vector3DBase(0, 0, 1), Math.PI / 4);
@@ -338,5 +341,21 @@ public class StemSymmetryTests(ITestOutputHelper output)
         Assert.True(scale > 0, "I(q) が 0");
         Assert.True(diff / scale <= 1e-11, $"slice-major の EDX の I(q) がずれる ({diff / scale:e2})");
         Assert.True(MaxRelDiff(allSlice, sliceMajor) <= 1e-11);
+    }
+
+    /// <summary>261210Cl 追加 (作者の判断 12-10「指定を守る」): RunSTEM の thread が正なら、solver が Auto でも並列をその本数までにする。
+    /// 1 本と 4 本で、全スライスの経路と slice-major の両方 (層のまとめ・軌道・作り直しの対称を通る) の像が丸めの範囲で同じ</summary>
+    [Fact]
+    public void ExplicitThreadCount_DoesNotChangeTheImage()
+    {
+        double[] t = [1.0, 2.2];
+        foreach (var allSlice in new bool?[] { true, false })
+        {
+            var one = Run(true, 60, t, 0.5, 8, 0.040, 0.150, allSlice: allSlice, thread: 1);
+            var four = Run(true, 60, t, 0.5, 8, 0.040, 0.150, allSlice: allSlice);
+            var rel = MaxRelDiff(one, four);
+            output.WriteLine($"allSlice {allSlice}: 1 本と 4 本の最大の相対差 {rel:e2} ({one.TdsOrbitDetail})");
+            Assert.True(rel <= 1e-12, $"並列の本数で像が変わる (allSlice {allSlice}、{rel:e2})");
+        }
     }
 }
