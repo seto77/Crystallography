@@ -9,37 +9,38 @@ using System.Threading;
 
 namespace Crystallography;
 
-[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-public struct FastSpinLock
-{
-    private const int SYNC_ENTER = 1;
-    private const int SYNC_EXIT = 0;
-    private int _syncFlag;
+// 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+//[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+//public struct FastSpinLock
+//{
+    //private const int SYNC_ENTER = 1;
+    //private const int SYNC_EXIT = 0;
+    //private int _syncFlag;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Enter()
-    {
-        if (Interlocked.CompareExchange(ref _syncFlag, SYNC_ENTER, SYNC_EXIT) == SYNC_ENTER)
-        {
-            Spin();
-        }
-        return;
-    }
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //public void Enter()
+    //{
+        //if (Interlocked.CompareExchange(ref _syncFlag, SYNC_ENTER, SYNC_EXIT) == SYNC_ENTER)
+        //{
+            //Spin();
+        //}
+        //return;
+    //}
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Exit() => Volatile.Write(ref _syncFlag, SYNC_EXIT);
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //public void Exit() => Volatile.Write(ref _syncFlag, SYNC_EXIT);
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Spin()
-    {
-        var spinner = new SpinWait();
-        spinner.SpinOnce();
-        while (Interlocked.CompareExchange(ref _syncFlag, SYNC_ENTER, SYNC_EXIT) == SYNC_ENTER)
-        {
-            spinner.SpinOnce();
-        }
-    }
-}
+    //[MethodImpl(MethodImplOptions.NoInlining)]
+    //private void Spin()
+    //{
+        //var spinner = new SpinWait();
+        //spinner.SpinOnce();
+        //while (Interlocked.CompareExchange(ref _syncFlag, SYNC_ENTER, SYNC_EXIT) == SYNC_ENTER)
+        //{
+            //spinner.SpinOnce();
+        //}
+    //}
+//}
 
 public static class Miscellaneous
 {

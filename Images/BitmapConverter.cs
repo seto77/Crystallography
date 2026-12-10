@@ -58,76 +58,79 @@ public static class BitmapConverter
             return new Bitmap(1, 1);
     }
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static byte[] ToByte(Bitmap Bmp)
-    {
-        var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
-        var rgbValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height);
-        Marshal.Copy(bmpData.Scan0, rgbValues, 0, bmpData.Stride * Bmp.Height);
-        Bmp.UnlockBits(bmpData);
-        return rgbValues;
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static byte[] ToByte(Bitmap Bmp)
+    //{
+        //var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
+        //var rgbValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height);
+        //Marshal.Copy(bmpData.Scan0, rgbValues, 0, bmpData.Stride * Bmp.Height);
+        //Bmp.UnlockBits(bmpData);
+        //return rgbValues;
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static byte[] ToByteWithA(Bitmap Bmp, byte a)
-    {
-        var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
-        byte[] rgbaValues;
-        if (bmpData.Stride == Bmp.Width * 3)
-            rgbaValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride / 3 * 4 * Bmp.Height);
-        else
-            rgbaValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * 4 * Bmp.Height);
-        Marshal.Copy(bmpData.Scan0, rgbaValues, 0, bmpData.Stride * Bmp.Height);
-        Bmp.UnlockBits(bmpData);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static byte[] ToByteWithA(Bitmap Bmp, byte a)
+    //{
+        //var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
+        //byte[] rgbaValues;
+        //if (bmpData.Stride == Bmp.Width * 3)
+            //rgbaValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride / 3 * 4 * Bmp.Height);
+        //else
+            //rgbaValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * 4 * Bmp.Height);
+        //Marshal.Copy(bmpData.Scan0, rgbaValues, 0, bmpData.Stride * Bmp.Height);
+        //Bmp.UnlockBits(bmpData);
 
-        if (bmpData.Stride == Bmp.Width * 3)
-            for (int i = rgbaValues.Length - 1; i >= 0; i -= 4)
-            {
-                rgbaValues[i - 3] = rgbaValues[i / 4 * 3];
-                rgbaValues[i - 2] = rgbaValues[i / 4 * 3 + 1];
-                rgbaValues[i - 1] = rgbaValues[i / 4 * 3 + 2];
-                rgbaValues[i] = a;
-            }
-        else
-            for (int i = rgbaValues.Length - 1; i >= 0; i -= 4)
-            {
-                rgbaValues[i - 3] = rgbaValues[i / 4];
-                rgbaValues[i - 2] = rgbaValues[i / 4];
-                rgbaValues[i - 1] = rgbaValues[i / 4];
-                rgbaValues[i] = a;
-            }
-        return rgbaValues;
-    }
+        //if (bmpData.Stride == Bmp.Width * 3)
+            //for (int i = rgbaValues.Length - 1; i >= 0; i -= 4)
+            //{
+                //rgbaValues[i - 3] = rgbaValues[i / 4 * 3];
+                //rgbaValues[i - 2] = rgbaValues[i / 4 * 3 + 1];
+                //rgbaValues[i - 1] = rgbaValues[i / 4 * 3 + 2];
+                //rgbaValues[i] = a;
+            //}
+        //else
+            //for (int i = rgbaValues.Length - 1; i >= 0; i -= 4)
+            //{
+                //rgbaValues[i - 3] = rgbaValues[i / 4];
+                //rgbaValues[i - 2] = rgbaValues[i / 4];
+                //rgbaValues[i - 1] = rgbaValues[i / 4];
+                //rgbaValues[i] = a;
+            //}
+        //return rgbaValues;
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static Byte[][] ToByteRGB(Bitmap Bmp)
-    {
-        if (Bmp.PixelFormat != PixelFormat.Format24bppRgb)
-            return null;
-        var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
-        var rgbValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height);
-        Marshal.Copy(bmpData.Scan0, rgbValues, 0, bmpData.Stride * Bmp.Height);
-        Bmp.UnlockBits(bmpData);
-        byte[][] values = new byte[3][];
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static Byte[][] ToByteRGB(Bitmap Bmp)
+    //{
+        //if (Bmp.PixelFormat != PixelFormat.Format24bppRgb)
+            //return null;
+        //var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
+        //var rgbValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height);
+        //Marshal.Copy(bmpData.Scan0, rgbValues, 0, bmpData.Stride * Bmp.Height);
+        //Bmp.UnlockBits(bmpData);
+        //byte[][] values = new byte[3][];
 
-        for (int i = 0; i < 3; i++)
-            values[i] = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height / 3);
+        //for (int i = 0; i < 3; i++)
+            //values[i] = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height / 3);
 
-        int n = 0;
-        for (int y = 0; y < Bmp.Height; y++)
-        {
-            int initX = bmpData.Stride * y;
-            for (int x = 0; x < Bmp.Width; x++)
-            {
-                int ix = initX + x * 3;
-                values[0][n] = rgbValues[ix + 2];
-                values[1][n] = rgbValues[ix + 1];
-                values[2][n] = rgbValues[ix + 0];
-                n++;
-            }
-        }
-        return values;
-    }
+        //int n = 0;
+        //for (int y = 0; y < Bmp.Height; y++)
+        //{
+            //int initX = bmpData.Stride * y;
+            //for (int x = 0; x < Bmp.Width; x++)
+            //{
+                //int ix = initX + x * 3;
+                //values[0][n] = rgbValues[ix + 2];
+                //values[1][n] = rgbValues[ix + 1];
+                //values[2][n] = rgbValues[ix + 0];
+                //n++;
+            //}
+        //}
+        //return values;
+    //}
 
     /// <summary>32bitビットマップ画像から、BGRAの順で各ピクセルの情報をもつbyte配列を返す。Lengthは width * height * 4 となる。</summary>
     /// <param name="bmp"></param>
@@ -211,114 +214,119 @@ public static class BitmapConverter
             return null;
     }
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static int[] ToIntGray(Bitmap bmp)
-    {
-        var byteValue = ToByteGray(bmp);
-        var intValue = GC.AllocateUninitializedArray<int>(byteValue.Length);
-        for (int i = 0; i < intValue.Length; i++)
-            intValue[i] = byteValue[i];
-        return intValue;
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static int[] ToIntGray(Bitmap bmp)
+    //{
+        //var byteValue = ToByteGray(bmp);
+        //var intValue = GC.AllocateUninitializedArray<int>(byteValue.Length);
+        //for (int i = 0; i < intValue.Length; i++)
+            //intValue[i] = byteValue[i];
+        //return intValue;
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void FromByte(Bitmap bmp, byte[] values)
-    {
-        var bmpData = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, bmp.PixelFormat);
-        if (bmpData.Stride * bmp.Height == values.Length) //長さが等しいときだけコピー
-            Marshal.Copy(values, 0, bmpData.Scan0, bmpData.Stride * bmp.Height);
-        bmp.UnlockBits(bmpData);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void FromByte(Bitmap bmp, byte[] values)
+    //{
+        //var bmpData = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, bmp.PixelFormat);
+        //if (bmpData.Stride * bmp.Height == values.Length) //長さが等しいときだけコピー
+            //Marshal.Copy(values, 0, bmpData.Scan0, bmpData.Stride * bmp.Height);
+        //bmp.UnlockBits(bmpData);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void FromByte(Bitmap bmp, byte[] rValues, byte[] gValues, byte[] bValues)
-    {
-        if (bmp.PixelFormat == PixelFormat.Format24bppRgb)//24bitカラーモードのときだけ
-        {
-            var rgbValues = GC.AllocateUninitializedArray<byte>(bmp.Width * bmp.Height * 3);
-            int n = 0;
-            for (int y = 0; y < bmp.Height; y++)
-            {
-                int initX = bmp.Width * y * 3;
-                for (int x = 0; x < bmp.Width; x++)
-                {
-                    int ix = initX + x * 3;
-                    rgbValues[ix + 2] = rValues[n];
-                    rgbValues[ix + 1] = gValues[n];
-                    rgbValues[ix + 0] = bValues[n++];
-                }
-            }
-            BitmapConverter.FromByte(bmp, rgbValues);
-        }
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void FromByte(Bitmap bmp, byte[] rValues, byte[] gValues, byte[] bValues)
+    //{
+        //if (bmp.PixelFormat == PixelFormat.Format24bppRgb)//24bitカラーモードのときだけ
+        //{
+            //var rgbValues = GC.AllocateUninitializedArray<byte>(bmp.Width * bmp.Height * 3);
+            //int n = 0;
+            //for (int y = 0; y < bmp.Height; y++)
+            //{
+                //int initX = bmp.Width * y * 3;
+                //for (int x = 0; x < bmp.Width; x++)
+                //{
+                    //int ix = initX + x * 3;
+                    //rgbValues[ix + 2] = rValues[n];
+                    //rgbValues[ix + 1] = gValues[n];
+                    //rgbValues[ix + 0] = bValues[n++];
+                //}
+            //}
+            //BitmapConverter.FromByte(bmp, rgbValues);
+        //}
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void FromByte(Bitmap bmp, byte[] values, bool[] filter, Color fiterColor)
-    {
-        if (bmp.PixelFormat == PixelFormat.Format24bppRgb)//24bitカラーモードのときだけ
-        {
-            if (values.Length / 3 == filter.Length && filter.Length == bmp.Width * bmp.Height)//values長、filter長が適正のとき
-            {
-                int r = fiterColor.R / 2;
-                int g = fiterColor.G / 2;
-                int b = fiterColor.B / 2;
-                for (int y = 0; y < bmp.Height; y++)
-                {
-                    int yWidth = y * bmp.Width;
-                    for (int x = 0; x < bmp.Width; x++)
-                    {
-                        if (filter[yWidth + x])
-                        {
-                            values[yWidth * 3 + x + 0] = (byte)(values[yWidth * 3 + x + 0] / 2 + b);
-                            values[yWidth * 3 + x + 1] = (byte)(values[yWidth * 3 + x + 1] / 2 + g);
-                            values[yWidth * 3 + x + 2] = (byte)(values[yWidth * 3 + x + 2] / 2 + r);
-                        }
-                    }
-                }
-                FromByte(bmp, values);
-            }
-        }
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void FromByte(Bitmap bmp, byte[] values, bool[] filter, Color fiterColor)
+    //{
+        //if (bmp.PixelFormat == PixelFormat.Format24bppRgb)//24bitカラーモードのときだけ
+        //{
+            //if (values.Length / 3 == filter.Length && filter.Length == bmp.Width * bmp.Height)//values長、filter長が適正のとき
+            //{
+                //int r = fiterColor.R / 2;
+                //int g = fiterColor.G / 2;
+                //int b = fiterColor.B / 2;
+                //for (int y = 0; y < bmp.Height; y++)
+                //{
+                    //int yWidth = y * bmp.Width;
+                    //for (int x = 0; x < bmp.Width; x++)
+                    //{
+                        //if (filter[yWidth + x])
+                        //{
+                            //values[yWidth * 3 + x + 0] = (byte)(values[yWidth * 3 + x + 0] / 2 + b);
+                            //values[yWidth * 3 + x + 1] = (byte)(values[yWidth * 3 + x + 1] / 2 + g);
+                            //values[yWidth * 3 + x + 2] = (byte)(values[yWidth * 3 + x + 2] / 2 + r);
+                        //}
+                    //}
+                //}
+                //FromByte(bmp, values);
+            //}
+        //}
+    //}
 
     private static readonly Lock lockObject = new();
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static double detectSkewAngle(Bitmap bmp)
-    {
-        int[] value = BitmapConverter.ToIntGray(bmp);
-        //-3°から+3°の範囲を0.3度刻みでチェックする
-        int width = bmp.Width;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static double detectSkewAngle(Bitmap bmp)
+    //{
+        //int[] value = BitmapConverter.ToIntGray(bmp);
+        ////-3°から+3°の範囲を0.3度刻みでチェックする
+        //int width = bmp.Width;
 
-        double startAngle = -2.0 * Math.PI / 180, endAngle = 2.0 * Math.PI / 180, stepAngle = 0.05 * Math.PI / 180;
-        double bestAngle = 0;
-        int bestR = int.MinValue;
-        // WaitDlg wd = new WaitDlg();
-        // wd.progressBar.Maximum = 1000000;
-        //wd.Show();
+        //double startAngle = -2.0 * Math.PI / 180, endAngle = 2.0 * Math.PI / 180, stepAngle = 0.05 * Math.PI / 180;
+        //double bestAngle = 0;
+        //int bestR = int.MinValue;
+        //// WaitDlg wd = new WaitDlg();
+        //// wd.progressBar.Maximum = 1000000;
+        ////wd.Show();
 
-        for (int refineCount = 0; refineCount < 3; refineCount++)
-        {
-            stepAngle = (endAngle - startAngle) / 50;
-            Parallel.For(0, 51, i =>
-                {
-                    double angle = startAngle + i * stepAngle;
-                    int r = detectSkewAngle(value, width, angle);
-                    if (r > bestR)
-                        lock (lockObject)
-                        {
-                            bestR = r;
-                            bestAngle = angle;
-                        }
-                });
+        //for (int refineCount = 0; refineCount < 3; refineCount++)
+        //{
+            //stepAngle = (endAngle - startAngle) / 50;
+            //Parallel.For(0, 51, i =>
+                //{
+                    //double angle = startAngle + i * stepAngle;
+                    //int r = detectSkewAngle(value, width, angle);
+                    //if (r > bestR)
+                        //lock (lockObject)
+                        //{
+                            //bestR = r;
+                            //bestAngle = angle;
+                        //}
+                //});
 
-            startAngle = bestAngle - stepAngle * 2;
-            endAngle = bestAngle + stepAngle * 2;
-        }
-        // wd.Close();
-        if (bestAngle < -2.0 * Math.PI / 180 || bestAngle > 2.0 * Math.PI / 180)
-            bestAngle = 0;
-        return bestAngle;
-    }
+            //startAngle = bestAngle - stepAngle * 2;
+            //endAngle = bestAngle + stepAngle * 2;
+        //}
+        //// wd.Close();
+        //if (bestAngle < -2.0 * Math.PI / 180 || bestAngle > 2.0 * Math.PI / 180)
+            //bestAngle = 0;
+        //return bestAngle;
+    //}
 
     //指定されたangleでのR値をかえすでりげーと
     private static int detectSkewAngle(int[] value, int width, double angle)
@@ -364,29 +372,30 @@ public static class BitmapConverter
         return R;
     }
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static Bitmap ToGrayScaleBitmap(Bitmap bmp)
-    {
-        var bmpTemp = new Bitmap(bmp.Width, bmp.Height, PixelFormat.Format8bppIndexed);
-        ColorPalette pal = bmpTemp.Palette;
-        for (int i = 0; i < pal.Entries.Length; i++)
-        {
-            int gray = (int)(255.0 * i / (pal.Entries.Length - 1));
-            pal.Entries[i] = Color.FromArgb(gray, gray, gray);
-        }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static Bitmap ToGrayScaleBitmap(Bitmap bmp)
+    //{
+        //var bmpTemp = new Bitmap(bmp.Width, bmp.Height, PixelFormat.Format8bppIndexed);
+        //ColorPalette pal = bmpTemp.Palette;
+        //for (int i = 0; i < pal.Entries.Length; i++)
+        //{
+            //int gray = (int)(255.0 * i / (pal.Entries.Length - 1));
+            //pal.Entries[i] = Color.FromArgb(gray, gray, gray);
+        //}
 
-        if (bmp.PixelFormat == PixelFormat.Format8bppIndexed)
-        {
-            bmpTemp = (Bitmap)bmp.Clone(); ;
-            bmpTemp.Palette = pal;
-            return bmpTemp;
-        }
-        else
-        {
-            byte[] value = ToByteGray(bmp);
-            bmpTemp.Palette = pal;
-            FromByte(bmpTemp, value);
-            return bmpTemp;
-        }
-    }
+        //if (bmp.PixelFormat == PixelFormat.Format8bppIndexed)
+        //{
+            //bmpTemp = (Bitmap)bmp.Clone(); ;
+            //bmpTemp.Palette = pal;
+            //return bmpTemp;
+        //}
+        //else
+        //{
+            //byte[] value = ToByteGray(bmp);
+            //bmpTemp.Palette = pal;
+            //FromByte(bmpTemp, value);
+            //return bmpTemp;
+        //}
+    //}
 }

@@ -10,400 +10,425 @@ using System.Runtime.CompilerServices;
 namespace Crystallography;
 
 
-[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-public readonly struct ItemWithIndex<T>(T item, int index)
-{
-    public readonly T Item = item;
-    public readonly int Index = index;
-}
+// 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+//[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+//public readonly struct ItemWithIndex<T>(T item, int index)
+//{
+    //public readonly T Item = item;
+    //public readonly int Index = index;
+//}
 
-public static class NthItemExtensions
-{
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this IReadOnlyList<T> source, int n) where T : IComparable<T>
-    {
-        return source.NthSmallest(source.Count - 1 - n);
-    }
+//public static class NthItemExtensions // 261210Cl 削除: 中の拡張メソッドをすべて消したので、空のクラスの殻もコメントにする
+//{
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this IReadOnlyList<T> source, int n) where T : IComparable<T>
+    //{
+        //return source.NthSmallest(source.Count - 1 - n);
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this IReadOnlyList<T> source, int n) where T : IComparable<T>
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Count);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this IReadOnlyList<T> source, int n) where T : IComparable<T>
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Count);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Count);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute(source, indices, n);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Count);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute(source, indices, n);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this Span<T> source, int n) where T : IComparable<T>
-    {
-        return source.NthSmallest(source.Length - 1 - n);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this Span<T> source, int n) where T : IComparable<T>
+    //{
+        //return source.NthSmallest(source.Length - 1 - n);
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this Span<T> source, int n) where T : IComparable<T>
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Length);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this Span<T> source, int n) where T : IComparable<T>
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Length);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Length);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute<T>(source, indices, n);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Length);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute<T>(source, indices, n);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this ReadOnlySpan<T> source, int n) where T : IComparable<T>
-    {
-        return source.NthSmallest(source.Length - 1 - n);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this ReadOnlySpan<T> source, int n) where T : IComparable<T>
+    //{
+        //return source.NthSmallest(source.Length - 1 - n);
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this ReadOnlySpan<T> source, int n) where T : IComparable<T>
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Length);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this ReadOnlySpan<T> source, int n) where T : IComparable<T>
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Length);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Length);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute(source, indices, n);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Length);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute(source, indices, n);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this IReadOnlyList<T> source, int n, IComparer<T> comparer)
-    {
-        return source.NthSmallest(source.Count - 1 - n, comparer);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this IReadOnlyList<T> source, int n, IComparer<T> comparer)
+    //{
+        //return source.NthSmallest(source.Count - 1 - n, comparer);
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this IReadOnlyList<T> source, int n, IComparer<T> comparer)
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Count);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this IReadOnlyList<T> source, int n, IComparer<T> comparer)
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Count);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Count);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute(source, indices, n, comparer);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Count);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute(source, indices, n, comparer);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this Span<T> source, int n, IComparer<T> comparer)
-    {
-        return source.NthSmallest(source.Length - 1 - n, comparer);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this Span<T> source, int n, IComparer<T> comparer)
+    //{
+        //return source.NthSmallest(source.Length - 1 - n, comparer);
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this Span<T> source, int n, IComparer<T> comparer)
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Length);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this Span<T> source, int n, IComparer<T> comparer)
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Length);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Length);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute<T>(source, indices, n, comparer);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Length);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute<T>(source, indices, n, comparer);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthLargest<T>(this ReadOnlySpan<T> source, int n, IComparer<T> comparer)
-    {
-        return source.NthSmallest(source.Length - 1 - n, comparer);
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthLargest<T>(this ReadOnlySpan<T> source, int n, IComparer<T> comparer)
+    //{
+        //return source.NthSmallest(source.Length - 1 - n, comparer);
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> NthSmallest<T>(this ReadOnlySpan<T> source, int n, IComparer<T> comparer)
-    {
-        var pool = ArrayPool<int>.Shared.Rent(source.Length);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> NthSmallest<T>(this ReadOnlySpan<T> source, int n, IComparer<T> comparer)
+    //{
+        //var pool = ArrayPool<int>.Shared.Rent(source.Length);
 
-        try
-        {
-            var indices = pool.AsSpan(0, source.Length);
-            QuickSelect.Iota(indices);
-            QuickSelect.Execute(source, indices, n, comparer);
+        //try
+        //{
+            //var indices = pool.AsSpan(0, source.Length);
+            //QuickSelect.Iota(indices);
+            //QuickSelect.Execute(source, indices, n, comparer);
 
-            return new ItemWithIndex<T>(source[indices[n]], indices[n]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(pool);
-        }
-    }
+            //return new ItemWithIndex<T>(source[indices[n]], indices[n]);
+        //}
+        //finally
+        //{
+            //ArrayPool<int>.Shared.Return(pool);
+        //}
+    //}
 
     #region Max
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this IReadOnlyList<T> source) where T : IComparable<T>
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this IReadOnlyList<T> source) where T : IComparable<T>
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Count; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Count; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this Span<T> source) where T : IComparable<T>
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this Span<T> source) where T : IComparable<T>
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this ReadOnlySpan<T> source) where T : IComparable<T>
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this ReadOnlySpan<T> source) where T : IComparable<T>
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this IReadOnlyList<T> source, IComparer<T> comparer)
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this IReadOnlyList<T> source, IComparer<T> comparer)
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Count; i++)
-        {
-            if (comparer.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Count; i++)
+        //{
+            //if (comparer.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this Span<T> source, IComparer<T> comparer)
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this Span<T> source, IComparer<T> comparer)
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (comparer.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (comparer.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MaxWithIndex<T>(this ReadOnlySpan<T> source, IComparer<T> comparer)
-    {
-        T maxValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MaxWithIndex<T>(this ReadOnlySpan<T> source, IComparer<T> comparer)
+    //{
+        //T maxValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (comparer.Compare(source[i], maxValue) > 0)
-            {
-                maxValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (comparer.Compare(source[i], maxValue) > 0)
+            //{
+                //maxValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(maxValue, index);
-    }
+        //return new ItemWithIndex<T>(maxValue, index);
+    //}
 
     #endregion //Max
 
     #region Min
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this IReadOnlyList<T> source) where T : IComparable<T>
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this IReadOnlyList<T> source) where T : IComparable<T>
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Count; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Count; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this Span<T> source) where T : IComparable<T>
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this Span<T> source) where T : IComparable<T>
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this ReadOnlySpan<T> source) where T : IComparable<T>
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this ReadOnlySpan<T> source) where T : IComparable<T>
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (Comparer<T>.Default.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this IReadOnlyList<T> source, IComparer<T> comparer)
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this IReadOnlyList<T> source, IComparer<T> comparer)
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Count; i++)
-        {
-            if (comparer.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Count; i++)
+        //{
+            //if (comparer.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this Span<T> source, IComparer<T> comparer)
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this Span<T> source, IComparer<T> comparer)
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (comparer.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (comparer.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static ItemWithIndex<T> MinWithIndex<T>(this ReadOnlySpan<T> source, IComparer<T> comparer)
-    {
-        T minValue = source[0];
-        int index = 0;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static ItemWithIndex<T> MinWithIndex<T>(this ReadOnlySpan<T> source, IComparer<T> comparer)
+    //{
+        //T minValue = source[0];
+        //int index = 0;
 
-        for (int i = 1; i < source.Length; i++)
-        {
-            if (comparer.Compare(source[i], minValue) < 0)
-            {
-                minValue = source[i];
-                index = i;
-            }
-        }
+        //for (int i = 1; i < source.Length; i++)
+        //{
+            //if (comparer.Compare(source[i], minValue) < 0)
+            //{
+                //minValue = source[i];
+                //index = i;
+            //}
+        //}
 
-        return new ItemWithIndex<T>(minValue, index);
-    }
+        //return new ItemWithIndex<T>(minValue, index);
+    //}
 
     #endregion // Min
-}
+//}
 
 public static class QuickSelect
 {
@@ -636,69 +661,76 @@ public static class QuickSelect
     #endregion
 
     #region Execute
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n) where T : IComparable<T>
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, Comparer<T>.Default); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new ListComparerOrder<T>(source, Comparer<T>.Default)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n) where T : IComparable<T>
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, Comparer<T>.Default); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new ListComparerOrder<T>(source, Comparer<T>.Default)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n, IComparer<T> comparer)
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, comparer); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new ListComparerOrder<T>(source, comparer)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n, IComparer<T> comparer)
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, comparer); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new ListComparerOrder<T>(source, comparer)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
-    /// <param name="n">0 ~ source.Count - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n, Comparison<T> comparison)
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new ListComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Count - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(IReadOnlyList<T> source, Span<int> indices, int n, Comparison<T> comparison)
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new ListComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n) where T : IComparable<T>
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, Comparer<T>.Default); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new SpanComparerOrder<T>(source, Comparer<T>.Default)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n) where T : IComparable<T>
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, Comparer<T>.Default); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new SpanComparerOrder<T>(source, Comparer<T>.Default)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n, IComparer<T> comparer)
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, comparer); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new SpanComparerOrder<T>(source, comparer)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n, IComparer<T> comparer)
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, comparer); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new SpanComparerOrder<T>(source, comparer)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n, Comparison<T> comparison)
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new SpanComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(ReadOnlySpan<T> source, Span<int> indices, int n, Comparison<T> comparison)
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new SpanComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
-    /// <param name="n">0 ~ source.Length - 1</param>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static void Execute<T>(Span<T> source, Span<int> indices, int n, Comparison<T> comparison)
-    {
-        Validation(source, indices, n);
-        //ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
-        SelectCore(indices, n, new SpanComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <param name="n">0 ~ source.Length - 1</param>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static void Execute<T>(Span<T> source, Span<int> indices, int n, Comparison<T> comparison)
+    //{
+        //Validation(source, indices, n);
+        ////ExecuteCore(source, indices, n, 0, indices.Length, comparison); // 261111Cl 変更前 (末尾固定ピボット)
+        //SelectCore(indices, n, new SpanComparisonOrder<T>(source, comparison)); // 261111Cl 変更: 全順序 (値 → 添字) で選ぶ
+    //}
 
     /// <param name="n">0 ~ source.Length - 1</param>
     public static void Execute<T>(Span<T> source, int n, Comparison<T> comparison)

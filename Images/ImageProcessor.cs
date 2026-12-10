@@ -13,68 +13,69 @@ namespace Crystallography;
 public static class ImageProcess
 {
     #region Gaussian Blur
-    /// <summary>GaussianBlurを施す。</summary>
-    /// <param name="pixels">画像データの一次元配列</param>
-    /// <param name="width">画像の幅</param>
-    /// <param name="radius">ピクセル単位でのフィルムにじみ半値幅</param>
-    /// <returns></returns>
-    [Obsolete("261111Cl: 4 アプリで未使用 (GaussianBlurFast を使う)。将来削除予定")] // 261111Cl 追加
-    unsafe static public double[] GaussianBlur(double[] pixels, int width, double radius)
-    {
-        /*  var src = Cv.Mat<double>(width, pixels.Length / width, MatrixType.F64C1, pixels);
-          var dst = src.Clone();
-          src.Smooth(dst, SmoothType.Gaussian, (int)(radius * 3) * 2 + 1, 0, radius, radius);
-          double[] results = new double[pixels.Length];
-          Marshal.Copy(dst.DataArrayDouble.Ptr, results, 0, pixels.Length);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>GaussianBlurを施す。</summary>
+    ///// <param name="pixels">画像データの一次元配列</param>
+    ///// <param name="width">画像の幅</param>
+    ///// <param name="radius">ピクセル単位でのフィルムにじみ半値幅</param>
+    ///// <returns></returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用 (GaussianBlurFast を使う)。将来削除予定")] // 261111Cl 追加
+    //unsafe static public double[] GaussianBlur(double[] pixels, int width, double radius)
+    //{
+        ///*  var src = Cv.Mat<double>(width, pixels.Length / width, MatrixType.F64C1, pixels);
+          //var dst = src.Clone();
+          //src.Smooth(dst, SmoothType.Gaussian, (int)(radius * 3) * 2 + 1, 0, radius, radius);
+          //double[] results = new double[pixels.Length];
+          //Marshal.Copy(dst.DataArrayDouble.Ptr, results, 0, pixels.Length);
 
-          return results;
-          */
-        int limit = (int)(radius * 2) * 2 + 1;
-        int center = limit / 2;
-        int height = pixels.Length / width;
-        if (limit == 1 || width * height != pixels.Length)
-            return pixels.ToArray();
+          //return results;
+          //*/
+        //int limit = (int)(radius * 2) * 2 + 1;
+        //int center = limit / 2;
+        //int height = pixels.Length / width;
+        //if (limit == 1 || width * height != pixels.Length)
+            //return pixels.ToArray();
 
-        Dictionary<int, double> tempDic = new Dictionary<int, double>();
+        //Dictionary<int, double> tempDic = new Dictionary<int, double>();
 
-        for (int h = 0; h < limit; h++)
-            for (int w = 0; w < limit; w++)
-                if ((h - center) * (h - center) + (w - center) * (w - center) <= center * center)
-                    tempDic.Add((h - center) * width + w - center, Math.Exp(-((h - center) * (h - center) + (w - center) * (w - center)) / radius / radius * Math.Log(2)));
-        double sum = tempDic.Values.Sum();
-        var pair = tempDic.OrderBy(d => d.Value).ToArray();
-        pair = pair.Select(d => new KeyValuePair<int, double>(d.Key, d.Value / sum)).ToArray();
+        //for (int h = 0; h < limit; h++)
+            //for (int w = 0; w < limit; w++)
+                //if ((h - center) * (h - center) + (w - center) * (w - center) <= center * center)
+                    //tempDic.Add((h - center) * width + w - center, Math.Exp(-((h - center) * (h - center) + (w - center) * (w - center)) / radius / radius * Math.Log(2)));
+        //double sum = tempDic.Values.Sum();
+        //var pair = tempDic.OrderBy(d => d.Value).ToArray();
+        //pair = pair.Select(d => new KeyValuePair<int, double>(d.Key, d.Value / sum)).ToArray();
 
-        double[] blurredPixels = new double[pixels.Length];
+        //double[] blurredPixels = new double[pixels.Length];
 
-        int thread = Environment.ProcessorCount;
+        //int thread = Environment.ProcessorCount;
 
-        ParallelOptions p = new ParallelOptions { MaxDegreeOfParallelism = thread };
+        //ParallelOptions p = new ParallelOptions { MaxDegreeOfParallelism = thread };
 
-        double[][] blurTemp = new double[thread][];
-        Parallel.For(0, thread, p, i =>
-        {
-            blurTemp[i] = new double[pixels.Length];
-            for (int j = pair.Length / thread * i; j < Math.Min(pair.Length / thread * (i + 1), pair.Length); j++)
-            {
-                double b = pair[j].Value;
-                int shift = pair[j].Key;
-                int start = Math.Max(-shift, 0);
-                int end = Math.Min(pixels.Length - shift, pixels.Length);
-                fixed (double* s = &pixels[start], d = &blurTemp[i][start + shift])
-                {
-                    for (int k = 0; k < end - start; k++)
-                        *(d + k) += b * (*(s + k));
-                }
-            }
-        }
-        );
-        for (int i = 1; i < thread; i++)
-            for (int j = 0; j < pixels.Length; j++)
-                blurTemp[0][j] += blurTemp[i][j];
+        //double[][] blurTemp = new double[thread][];
+        //Parallel.For(0, thread, p, i =>
+        //{
+            //blurTemp[i] = new double[pixels.Length];
+            //for (int j = pair.Length / thread * i; j < Math.Min(pair.Length / thread * (i + 1), pair.Length); j++)
+            //{
+                //double b = pair[j].Value;
+                //int shift = pair[j].Key;
+                //int start = Math.Max(-shift, 0);
+                //int end = Math.Min(pixels.Length - shift, pixels.Length);
+                //fixed (double* s = &pixels[start], d = &blurTemp[i][start + shift])
+                //{
+                    //for (int k = 0; k < end - start; k++)
+                        //*(d + k) += b * (*(s + k));
+                //}
+            //}
+        //}
+        //);
+        //for (int i = 1; i < thread; i++)
+            //for (int j = 0; j < pixels.Length; j++)
+                //blurTemp[0][j] += blurTemp[i][j];
 
-        return blurTemp[0];
-    }
+        //return blurTemp[0];
+    //}
 
     /// <summary>GaussianBlurを施す。横方向と縦方向を分離するため、高速。</summary>
     /// <param name="pixels">画像データの一次元配列</param>

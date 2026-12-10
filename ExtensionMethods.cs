@@ -657,18 +657,20 @@ public static class GraphicsAlpha
 #endregion
 
 #region LINQのDistinct関数の引数にラムダ式を使えるようにする拡張メソッド https://baba-s.hatenablog.com/entry/2016/10/17/100000
-public static class IEnumerableExtensions
-{
-    private sealed class CommonSelector<T, TKey> : IEqualityComparer<T>
-    {
-        private readonly Func<T, TKey> m_selector;
-        public CommonSelector(Func<T, TKey> selector) => m_selector = selector;
-        public bool Equals(T x, T y) => m_selector(x).Equals(m_selector(y));
-        public int GetHashCode(T obj) => m_selector(obj).GetHashCode();
-    }
+// 261210Cl 削除: 中の Distinct (旧い口) を消したので、補助の CommonSelector ごとクラスをコメントにする (名前の参照は 4 アプリに無い)
+//public static class IEnumerableExtensions
+//{
+    //private sealed class CommonSelector<T, TKey> : IEqualityComparer<T>
+    //{
+        //private readonly Func<T, TKey> m_selector;
+        //public CommonSelector(Func<T, TKey> selector) => m_selector = selector;
+        //public bool Equals(T x, T y) => m_selector(x).Equals(m_selector(y));
+        //public int GetHashCode(T obj) => m_selector(obj).GetHashCode();
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用 (標準の DistinctBy で代わりになる)。将来削除予定")] // 261111Cl 追加
-    public static IEnumerable<T> Distinct<T, TKey>(this IEnumerable<T> source, Func<T, TKey> selector)
-        => source.Distinct(new CommonSelector<T, TKey>(selector));
-}
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用 (標準の DistinctBy で代わりになる)。将来削除予定")] // 261111Cl 追加
+    //public static IEnumerable<T> Distinct<T, TKey>(this IEnumerable<T> source, Func<T, TKey> selector)
+        //=> source.Distinct(new CommonSelector<T, TKey>(selector));
+//}
 #endregion

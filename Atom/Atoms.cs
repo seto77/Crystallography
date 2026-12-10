@@ -416,38 +416,39 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         else return d.ToString("g6");
     }
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static double GetDoubleFromString(string s)
-    {
-        if (s == "1/8" || s == "1.0/8.0") return 1.0 / 8.0;
-        else if (s == "3/8" || s == "3.0/8.0") return 3.0 / 8.0;
-        else if (s == "5/8" || s == "5.0/8.0") return 5.0 / 8.0;
-        else if (s == "7/8" || s == "7.0/8.0") return 7.0 / 8.0;
-        else if (s == "1/4" || s == "1.0/4.0") return 1.0 / 4.0;
-        else if (s == "3/4" || s == "3.0/4.0") return 3.0 / 4.0;
-        else if (s == "1/2" || s == "1.0/2.0") return 1.0 / 2.0;
-        else if (s == "1/3" || s == "1.0/3.0") return 1.0 / 3.0;
-        else if (s == "2/3" || s == "2.0/3.0") return 2.0 / 3.0;
-        else if (s == "1/6" || s == "1.0/6.0") return 1.0 / 6.0;
-        else if (s == "5/6" || s == "5.0/6.0") return 5.0 / 6.0;
-        else if (s == "1/12" || s == "1.0/12.0") return 1.0 / 12.0;
-        else if (s == "5/12" || s == "5.0/12.0") return 5.0 / 12.0;
-        else if (s == "7/12" || s == "7.0/12.0") return 7.0 / 12.0;
-        else if (s == "11/12" || s == "11.0/12.0") return 11.0 / 12.0;
-        else if (s == "1/12" || s == "1.0/12.0") return 1.0 / 12.0;
-        else if (s == "5/12" || s == "5.0/12.0") return 5.0 / 12.0;
-        else if (s == "7/12" || s == "7.0/12.0") return 7.0 / 12.0;
-        else if (s == "11/12" || s == "11.0/12.0") return 11.0 / 12.0;
-        else if (s == "13/12" || s == "13.0/12.0") return 13.0 / 12.0;
-        else if (s == "17/12" || s == "17.0/12.0") return 17.0 / 12.0;
-        else if (s == "19/12" || s == "19.0/12.0") return 19.0 / 12.0;
-        else if (s == "23/12" || s == "23.0/12.0") return 23.0 / 12.0;
-        else if (s == "0.3333") return 1.0 / 3.0;
-        else if (s == "0.6667") return 2.0 / 3.0;
-        else
-            try { return Convert.ToDouble(s); }
-            catch { System.Windows.Forms.MessageBox.Show("Please input a valid value"); return 0; }
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static double GetDoubleFromString(string s)
+    //{
+        //if (s == "1/8" || s == "1.0/8.0") return 1.0 / 8.0;
+        //else if (s == "3/8" || s == "3.0/8.0") return 3.0 / 8.0;
+        //else if (s == "5/8" || s == "5.0/8.0") return 5.0 / 8.0;
+        //else if (s == "7/8" || s == "7.0/8.0") return 7.0 / 8.0;
+        //else if (s == "1/4" || s == "1.0/4.0") return 1.0 / 4.0;
+        //else if (s == "3/4" || s == "3.0/4.0") return 3.0 / 4.0;
+        //else if (s == "1/2" || s == "1.0/2.0") return 1.0 / 2.0;
+        //else if (s == "1/3" || s == "1.0/3.0") return 1.0 / 3.0;
+        //else if (s == "2/3" || s == "2.0/3.0") return 2.0 / 3.0;
+        //else if (s == "1/6" || s == "1.0/6.0") return 1.0 / 6.0;
+        //else if (s == "5/6" || s == "5.0/6.0") return 5.0 / 6.0;
+        //else if (s == "1/12" || s == "1.0/12.0") return 1.0 / 12.0;
+        //else if (s == "5/12" || s == "5.0/12.0") return 5.0 / 12.0;
+        //else if (s == "7/12" || s == "7.0/12.0") return 7.0 / 12.0;
+        //else if (s == "11/12" || s == "11.0/12.0") return 11.0 / 12.0;
+        //else if (s == "1/12" || s == "1.0/12.0") return 1.0 / 12.0;
+        //else if (s == "5/12" || s == "5.0/12.0") return 5.0 / 12.0;
+        //else if (s == "7/12" || s == "7.0/12.0") return 7.0 / 12.0;
+        //else if (s == "11/12" || s == "11.0/12.0") return 11.0 / 12.0;
+        //else if (s == "13/12" || s == "13.0/12.0") return 13.0 / 12.0;
+        //else if (s == "17/12" || s == "17.0/12.0") return 17.0 / 12.0;
+        //else if (s == "19/12" || s == "19.0/12.0") return 19.0 / 12.0;
+        //else if (s == "23/12" || s == "23.0/12.0") return 23.0 / 12.0;
+        //else if (s == "0.3333") return 1.0 / 3.0;
+        //else if (s == "0.6667") return 2.0 / 3.0;
+        //else
+            //try { return Convert.ToDouble(s); }
+            //catch { System.Windows.Forms.MessageBox.Show("Please input a valid value"); return 0; }
+    //}
     #endregion
 }
 

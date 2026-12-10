@@ -112,16 +112,17 @@ public class Statistics
         return Covariance / Math.Sqrt(Variance1 * Variance2);
     }
 
-    /// <summary>二変量のx[],y[]の一次関数近似をおこない傾きを返します</summary>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <returns></returns>
-    [Obsolete("261111Cl: 4 アプリで未使用 (条件が逆で常に 0 を返す不具合あり)。将来削除予定")] // 261111Cl 追加
-    public static double Slope(double[] x, double[] y)
-    {
-        if (x.Length != y.Length || x.Length != 0) return 0;
-        return (x.Length * SigmaProduct(x, y) - x.Sum() * y.Sum()) / (x.Length * SigmaSquare(x) - x.Sum() * y.Sum());
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>二変量のx[],y[]の一次関数近似をおこない傾きを返します</summary>
+    ///// <param name="x"></param>
+    ///// <param name="y"></param>
+    ///// <returns></returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用 (条件が逆で常に 0 を返す不具合あり)。将来削除予定")] // 261111Cl 追加
+    //public static double Slope(double[] x, double[] y)
+    //{
+        //if (x.Length != y.Length || x.Length != 0) return 0;
+        //return (x.Length * SigmaProduct(x, y) - x.Sum() * y.Sum()) / (x.Length * SigmaSquare(x) - x.Sum() * y.Sum());
+    //}
 
     /// <summary>二変量のx[],y[]の共分散行列の主成分分析から回帰直線を求めます。返す形は x sin(theta) - y cos(theta) = A ただし0 ＜ theta ＜ PI</summary>
     /// <param name="values1"></param>
@@ -225,48 +226,51 @@ public class Statistics
 
     public static Lock lockObject = new();
 
-    /// <summary>平均mu, 標準偏差sigmaの正規分布乱数を得る。Box-Muller法による。</summary>
-    /// <param name="mu">平均値</param>
-    /// <param name="sigma">標準偏差</param>
-    /// <returns>指定した正規分布に即した乱数</returns>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static double NormalDistribution(double mu, double sigma)
-    {
-        if (Flag)
-        {
-            lock (lockObject)
-            {
-                Alpha = Rn.NextDouble();
-                Beta = Rn.NextDouble() * Math.PI * 2;
-            }
-            BoxMuller1 = Math.Sqrt(-2 * Math.Log(Alpha));
-            BoxMuller2 = Math.Sin(Beta);
-        }
-        else
-            BoxMuller2 = Math.Cos(Beta);
-        Flag = !Flag;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>平均mu, 標準偏差sigmaの正規分布乱数を得る。Box-Muller法による。</summary>
+    ///// <param name="mu">平均値</param>
+    ///// <param name="sigma">標準偏差</param>
+    ///// <returns>指定した正規分布に即した乱数</returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static double NormalDistribution(double mu, double sigma)
+    //{
+        //if (Flag)
+        //{
+            //lock (lockObject)
+            //{
+                //Alpha = Rn.NextDouble();
+                //Beta = Rn.NextDouble() * Math.PI * 2;
+            //}
+            //BoxMuller1 = Math.Sqrt(-2 * Math.Log(Alpha));
+            //BoxMuller2 = Math.Sin(Beta);
+        //}
+        //else
+            //BoxMuller2 = Math.Cos(Beta);
+        //Flag = !Flag;
 
-        return sigma * (BoxMuller1 * BoxMuller2) + mu;
-    }
+        //return sigma * (BoxMuller1 * BoxMuller2) + mu;
+    //}
 
-    private static readonly Random Rn = new(Environment.TickCount);
-    private static double Alpha, Beta, BoxMuller1, BoxMuller2;
-    private static bool Flag = false;
+    // 261210Cl 削除: 上の NormalDistribution (消した) だけが使っていた欄
+    //private static readonly Random Rn = new(Environment.TickCount);
+    //private static double Alpha, Beta, BoxMuller1, BoxMuller2;
+    //private static bool Flag = false;
 
-    /// <summary>平均mu, 標準偏差sigmaの対数正規分布乱数を得る。平均と標準偏差を変換し、Box-Muller法によるNormlDistribution関数を呼び出す。</summary>
-    /// <param name="mu">平均値</param>
-    /// <param name="sigma">標準偏差</param>
-    /// <returns>指定した対数正規分布に即した乱数</returns>
-    [Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
-    public static double LogNormalDistribution(double mu, double sigma)
-    {
-        if (mu <= 0)
-            return double.NaN;
-        else
-#pragma warning disable CS0618 // 261111Cl 追加: Obsolete にした NormalDistribution を呼ぶ (LogNormalDistribution も 4 アプリで未使用)
-            return Math.Exp(NormalDistribution(Math.Log(mu * mu) - Math.Log(mu * mu + sigma * sigma) / 2.0, Math.Sqrt(Math.Log(1 + sigma / mu * sigma / mu))));
-#pragma warning restore CS0618 // 261111Cl 追加
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>平均mu, 標準偏差sigmaの対数正規分布乱数を得る。平均と標準偏差を変換し、Box-Muller法によるNormlDistribution関数を呼び出す。</summary>
+    ///// <param name="mu">平均値</param>
+    ///// <param name="sigma">標準偏差</param>
+    ///// <returns>指定した対数正規分布に即した乱数</returns>
+    //[Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
+    //public static double LogNormalDistribution(double mu, double sigma)
+    //{
+        //if (mu <= 0)
+            //return double.NaN;
+        //else
+//#pragma warning disable CS0618 // 261111Cl 追加: Obsolete にした NormalDistribution を呼ぶ (LogNormalDistribution も 4 アプリで未使用)
+            //return Math.Exp(NormalDistribution(Math.Log(mu * mu) - Math.Log(mu * mu + sigma * sigma) / 2.0, Math.Sqrt(Math.Log(1 + sigma / mu * sigma / mu))));
+//#pragma warning restore CS0618 // 261111Cl 追加
+    //}
 
     /// <summary>数値配列を受け取って頻度分布を返す</summary>
     /// <param name="values"></param>

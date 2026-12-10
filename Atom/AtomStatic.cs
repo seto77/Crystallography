@@ -3703,28 +3703,29 @@ new(4.86738014,0.319974401,4.58872425,
     #endregion
 
     #region 原子名 <=> 原子番号
-    /// <summary>原子名を与えて、原子番号を返す. 文字列textから適宜原子名を抽出する.</summary>
-    /// <param name="text"></param>
-    /// <returns></returns>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
-    public static int AtomicNumber2(string text)
-    {
-        int number = 0;
-        //2文字で検索
-        for (int i = 0; i < text.Length - 1; i++)
-        {
-            number = AtomicNumber(text.Substring(i, 2));
-            if (number != 0)
-                return number;
-        }
-        for (int i = 0; i < text.Length; i++)
-        {
-            number = AtomicNumber(text.Substring(i, 1));
-            if (number != 0)
-                return number;
-        }
-        return number;
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>原子名を与えて、原子番号を返す. 文字列textから適宜原子名を抽出する.</summary>
+    ///// <param name="text"></param>
+    ///// <returns></returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
+    //public static int AtomicNumber2(string text)
+    //{
+        //int number = 0;
+        ////2文字で検索
+        //for (int i = 0; i < text.Length - 1; i++)
+        //{
+            //number = AtomicNumber(text.Substring(i, 2));
+            //if (number != 0)
+                //return number;
+        //}
+        //for (int i = 0; i < text.Length; i++)
+        //{
+            //number = AtomicNumber(text.Substring(i, 1));
+            //if (number != 0)
+                //return number;
+        //}
+        //return number;
+    //}
 
     /// <summary>261111Cl 追加: 元素記号 symbol (文字列を切り出さない span 版) の原子番号 1〜maxZ を返す。見つからなければ 0。
     /// caseSensitive が false のときは ASCII の英字だけ大文字小文字を区別しない (現在のカルチャに依らない。旧来の ToLower() どうしの比較は

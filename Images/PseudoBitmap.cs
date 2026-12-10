@@ -16,9 +16,9 @@ public class PseudoBitmap : IDisposable
 {
     public void Dispose()
     {
-#pragma warning disable CS0618 // 261111Cl 追加: SrcBitmap は [Obsolete] (4 アプリで未使用)。削除までは従来どおり解放する
-        SrcBitmap?.Dispose();
-#pragma warning restore CS0618
+//#pragma warning disable CS0618 // 261111Cl 追加: SrcBitmap は [Obsolete] (4 アプリで未使用)。削除までは従来どおり解放する
+//        SrcBitmap?.Dispose(); // 261210Cl 削除: SrcBitmap を消した (代入する所が無く、常に null だった)
+//#pragma warning restore CS0618
         destBmp?.Dispose();
         destBmp = null; // 261125Cl 追加: 同じ PseudoBitmap を複数の画面が共有し、片方の画面の破棄で Dispose されることがある。次の GetImage は破棄済みの
                         //  キャッシュの Width を読まず、作り直す (codex2 の査読)
@@ -269,18 +269,19 @@ public class PseudoBitmap : IDisposable
 
     #region 初期化関連
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    private static Complex[][] initComplex(int width, int height)
-    {
-        Complex[][] complex = new Complex[height][];
-        for (int i = 0; i < height; i++)
-        {
-            complex[i] = new Complex[width];
-            for (int j = 0; j < width; j++)
-                complex[i][j] = new Complex(0, 0);
-        }
-        return complex;
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //private static Complex[][] initComplex(int width, int height)
+    //{
+        //Complex[][] complex = new Complex[height][];
+        //for (int i = 0; i < height; i++)
+        //{
+            //complex[i] = new Complex[width];
+            //for (int j = 0; j < width; j++)
+                //complex[i][j] = new Complex(0, 0);
+        //}
+        //return complex;
+    //}
 
     public void initFilter()
     {
@@ -381,14 +382,18 @@ public class PseudoBitmap : IDisposable
 
     public int Height { get; set; }//高さ
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Complex[][] ComplexGray;//元画像の複素数;
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Complex[][] ComplexR;//元画像Rの複素数;
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Complex[][] ComplexG;//元画像Gの複素数;
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Complex[][] ComplexB;//元画像Bの複素数;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Complex[][] ComplexGray;//元画像の複素数;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Complex[][] ComplexR;//元画像Rの複素数;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Complex[][] ComplexG;//元画像Gの複素数;
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Complex[][] ComplexB;//元画像Bの複素数;
 
     [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
     public List<float> FFT_Filter = [];
@@ -435,8 +440,9 @@ public class PseudoBitmap : IDisposable
 
     public bool IsNegative = false;
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Bitmap SrcBitmap;//実画像のときの元画像
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Bitmap SrcBitmap;//実画像のときの元画像
 
     /// <summary>画像に関連付けた情報 (なんでも)</summary>
     public object Tag { get; set; }
@@ -495,22 +501,24 @@ public class PseudoBitmap : IDisposable
         }
     }
 
-    /// <summary>指定されたピクセルのカラー値を返す</summary>
-    /// <param name="x">xピクセル値</param>
-    /// <param name="y">yピクセル値</param>
-    /// <returns></returns>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Color GetPixelColor(int x, int y)
-    {
-        if (x < 0 || Width <= x || y < 0 || Height <= y || this.RealImage == false) return Color.FromArgb(0, 0, 0);
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>指定されたピクセルのカラー値を返す</summary>
+    ///// <param name="x">xピクセル値</param>
+    ///// <param name="y">yピクセル値</param>
+    ///// <returns></returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Color GetPixelColor(int x, int y)
+    //{
+        //if (x < 0 || Width <= x || y < 0 || Height <= y || this.RealImage == false) return Color.FromArgb(0, 0, 0);
 
-        var offset = x + (y * Width);
-        var index = Math.Max(Math.Min((int)((double)(SrcValuesR[offset] - MinValue) / (MaxValue - MinValue) * ColorScale.Length + 0.5), ColorScale.Length - 1), 0);
-        return Color.FromArgb(ColorScale[index].R, ColorScale[index].G, ColorScale[index].B);
-    }
+        //var offset = x + (y * Width);
+        //var index = Math.Max(Math.Min((int)((double)(SrcValuesR[offset] - MinValue) / (MaxValue - MinValue) * ColorScale.Length + 0.5), ColorScale.Length - 1), 0);
+        //return Color.FromArgb(ColorScale[index].R, ColorScale[index].G, ColorScale[index].B);
+    //}
 
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public Color GetPixelColor(double x, double y) => GetPixelColor((int)(x + 0.5), (int)(y + 0.5));
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public Color GetPixelColor(double x, double y) => GetPixelColor((int)(x + 0.5), (int)(y + 0.5));
 
     public double GetPixelRawValue(PointD pt) => GetPixelRawValue(pt.X, pt.Y);
 
@@ -577,23 +585,25 @@ public class PseudoBitmap : IDisposable
             return 0;
     }
 
-    /// <summary>指定されたピクセルの複素数値を返す</summary>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <returns></returns>
-    [Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
-    public Complex[] GetPixelComplex(int x, int y)
-    {
-        if (x < 0 || Width <= x || y < 0 || Height <= y || this.RealImage == true)
-            return [new(), new(), new()];
-        else
-#pragma warning disable CS0618 // 261111Cl 追加: ComplexGray/R/G/B は [Obsolete] (4 アプリで未使用)
-            return this.GrayScale ? ([ComplexGray[y][x], ComplexGray[y][x], ComplexGray[y][x]]) : ([ComplexR[y][x], ComplexG[y][x], ComplexB[y][x]]);
-#pragma warning restore CS0618
-    }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>指定されたピクセルの複素数値を返す</summary>
+    ///// <param name="x"></param>
+    ///// <param name="y"></param>
+    ///// <returns></returns>
+    //[Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
+    //public Complex[] GetPixelComplex(int x, int y)
+    //{
+        //if (x < 0 || Width <= x || y < 0 || Height <= y || this.RealImage == true)
+            //return [new(), new(), new()];
+        //else
+//#pragma warning disable CS0618 // 261111Cl 追加: ComplexGray/R/G/B は [Obsolete] (4 アプリで未使用)
+            //return this.GrayScale ? ([ComplexGray[y][x], ComplexGray[y][x], ComplexGray[y][x]]) : ([ComplexR[y][x], ComplexG[y][x], ComplexB[y][x]]);
+//#pragma warning restore CS0618
+    //}
 
-    [Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
-    public Complex[] GetPixelComplex(double x, double y) => GetPixelComplex((int)Math.Round(x), (int)Math.Round(y));
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    //[Obsolete("261112Cl: 4 アプリで未使用。将来削除予定")] // 261112Cl 追加
+    //public Complex[] GetPixelComplex(double x, double y) => GetPixelComplex((int)Math.Round(x), (int)Math.Round(y));
 
     /// <summary>等倍のイメージを取得する</summary>
     /// <param name="srcCenter"></param>
@@ -1179,61 +1189,62 @@ public class PseudoBitmap : IDisposable
         return true; // 261125Cl 変更
     }
 
-    /// <summary>実画像モードのとき回転操作を施す</summary>
-    /// <param name="bmp"></param>
-    /// <param name="angle"></param>
-    /// <returns></returns>
-    [Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
-    public void Rotate(double angle)
-    {
-        //var destBitmap = new Bitmap(SrcBitmap.Width, SrcBitmap.Height, PixelFormat.Format24bppRgb); // 旧: ローカル Bitmap が未解放
-        using var destBitmap = new Bitmap(SrcBitmap.Width, SrcBitmap.Height, PixelFormat.Format24bppRgb); // (260715Ch)
-        //var g = Graphics.FromImage(destBitmap); // 旧: Graphics が未解放
-        using (var g = Graphics.FromImage(destBitmap)) // (260715Ch) LockBits 前に描画を完了して解放
-        {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-            g.TranslateTransform((float)SrcBitmap.Width / 2, (float)SrcBitmap.Height / 2);
-            g.RotateTransform((float)(angle * 180 / Math.PI));
-            g.TranslateTransform(-(float)SrcBitmap.Width / 2, -(float)SrcBitmap.Height / 2);
-            g.Clear(Color.White);
-            g.DrawImage(SrcBitmap, new RectangleF(0, 0, SrcBitmap.Width, SrcBitmap.Height), new RectangleF(0, 0, SrcBitmap.Width, SrcBitmap.Height), GraphicsUnit.Pixel);
-        }
+    // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
+    ///// <summary>実画像モードのとき回転操作を施す</summary>
+    ///// <param name="bmp"></param>
+    ///// <param name="angle"></param>
+    ///// <returns></returns>
+    //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
+    //public void Rotate(double angle)
+    //{
+        ////var destBitmap = new Bitmap(SrcBitmap.Width, SrcBitmap.Height, PixelFormat.Format24bppRgb); // 旧: ローカル Bitmap が未解放
+        //using var destBitmap = new Bitmap(SrcBitmap.Width, SrcBitmap.Height, PixelFormat.Format24bppRgb); // (260715Ch)
+        ////var g = Graphics.FromImage(destBitmap); // 旧: Graphics が未解放
+        //using (var g = Graphics.FromImage(destBitmap)) // (260715Ch) LockBits 前に描画を完了して解放
+        //{
+            //g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+            //g.TranslateTransform((float)SrcBitmap.Width / 2, (float)SrcBitmap.Height / 2);
+            //g.RotateTransform((float)(angle * 180 / Math.PI));
+            //g.TranslateTransform(-(float)SrcBitmap.Width / 2, -(float)SrcBitmap.Height / 2);
+            //g.Clear(Color.White);
+            //g.DrawImage(SrcBitmap, new RectangleF(0, 0, SrcBitmap.Width, SrcBitmap.Height), new RectangleF(0, 0, SrcBitmap.Width, SrcBitmap.Height), GraphicsUnit.Pixel);
+        //}
 
-        //SourceBitmapをロックする
-        var bitmapData = destBitmap.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadWrite, SrcBitmap.PixelFormat);
-        //SouceStrideを設定しておく
-        int BitmapStride = bitmapData.Stride;
-        //次にその情報をargbValuesに転送
-        byte[] bitmapByteArray = GC.AllocateUninitializedArray<byte>(bitmapData.Stride * SrcBitmap.Height);
-        Marshal.Copy(bitmapData.Scan0, bitmapByteArray, 0, bitmapByteArray.Length);
-        //SourceBitmapをアンロックして終了
-        destBitmap.UnlockBits(bitmapData);
+        ////SourceBitmapをロックする
+        //var bitmapData = destBitmap.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadWrite, SrcBitmap.PixelFormat);
+        ////SouceStrideを設定しておく
+        //int BitmapStride = bitmapData.Stride;
+        ////次にその情報をargbValuesに転送
+        //byte[] bitmapByteArray = GC.AllocateUninitializedArray<byte>(bitmapData.Stride * SrcBitmap.Height);
+        //Marshal.Copy(bitmapData.Scan0, bitmapByteArray, 0, bitmapByteArray.Length);
+        ////SourceBitmapをアンロックして終了
+        //destBitmap.UnlockBits(bitmapData);
 
-        if (GrayScale)
-        {
-            SrcValuesR.Clear();
+        //if (GrayScale)
+        //{
+            //SrcValuesR.Clear();
 
-            for (int yInit = 0; yInit < Height * bitmapData.Stride; yInit += BitmapStride)
-                for (int x = 0; x < Width; x++)
-                    SrcValuesR.Add(bitmapByteArray[yInit + x * 3]);
-            SrcValuesG = SrcValuesR;
-            SrcValuesB = SrcValuesR;
-        }
-        else
-        {
-            SrcValuesR.Clear();
-            SrcValuesG.Clear();
-            SrcValuesB.Clear();
-            for (int yInit = 0; yInit < Height * bitmapData.Stride; yInit += BitmapStride)
-                for (int x = 0; x < Width; x++)
-                {
-                    SrcValuesR.Add(bitmapByteArray[yInit + x * 3 + 2]);
-                    SrcValuesG.Add(bitmapByteArray[yInit + x * 3 + 1]);
-                    SrcValuesB.Add(bitmapByteArray[yInit + x * 3 + 0]);
-                }
-        }
-        bitmapByteArray = null;
-    }
+            //for (int yInit = 0; yInit < Height * bitmapData.Stride; yInit += BitmapStride)
+                //for (int x = 0; x < Width; x++)
+                    //SrcValuesR.Add(bitmapByteArray[yInit + x * 3]);
+            //SrcValuesG = SrcValuesR;
+            //SrcValuesB = SrcValuesR;
+        //}
+        //else
+        //{
+            //SrcValuesR.Clear();
+            //SrcValuesG.Clear();
+            //SrcValuesB.Clear();
+            //for (int yInit = 0; yInit < Height * bitmapData.Stride; yInit += BitmapStride)
+                //for (int x = 0; x < Width; x++)
+                //{
+                    //SrcValuesR.Add(bitmapByteArray[yInit + x * 3 + 2]);
+                    //SrcValuesG.Add(bitmapByteArray[yInit + x * 3 + 1]);
+                    //SrcValuesB.Add(bitmapByteArray[yInit + x * 3 + 0]);
+                //}
+        //}
+        //bitmapByteArray = null;
+    //}
 
 
 
