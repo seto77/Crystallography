@@ -34,13 +34,15 @@ public class StemSymmetryTests(ITestOutputHelper output)
         Matrix3D rot = null, bool holzBothSides = false, StemTdsKernel tdsKernel = StemTdsKernel.Local,
         StemIonizationRequest[] edx = null, bool? depthPhase = null, double resolution = 0.068, bool mergeLayers = true, bool orbits = true,
         // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null) //261210Cl thread と tdsPhi (TDS の核の φ の求積、負は周期則) を追加 // 261210Cl 変更前
-        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true) //261210Cl fold (TDS の単位の中のエントリの畳み) を追加
+        // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true) //261210Cl fold (TDS の単位の中のエントリの畳み) を追加 // 261210Cl 変更前
+        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true, bool skipUnused = true, bool extinct = true) //261210Cl skipUnused (使わない方向の固有値を省く) と extinct (TDS の層の対称消滅) を追加
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
         crystal.RotationMatrix = rot;
         // var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi }; //261210Cl tdsPhi を追加 // 261210Cl 変更前
-        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold }; //261210Cl fold を追加
+        // var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold }; //261210Cl fold を追加 // 261210Cl 変更前
+        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold, StemSkipUnusedDirectionsForTest = skipUnused, StemTdsLayerExtinctionForTest = extinct }; //261210Cl skipUnused と extinct を追加
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -448,6 +450,66 @@ public class StemSymmetryTests(ITestOutputHelper output)
             Assert.True(fu > 0 && after < before, $"{label}: 畳んでいない ({fu}、{before} → {after})");
             Assert.True(rel <= 1e-11, $"{label}: 畳んだ像がずれる ({rel:e2})");
             Assert.True(Math.Abs(hm - hp) <= 1e-11, $"{label}: 面内の成分の残差が畳みの有無で違う ({hm:e2} / {hp:e2})");
+        }
+    }
+
+    /// <summary>261210Cl 追加 (作者の指示「高速化の道を」12-10、丸めの範囲で同じ手 ②): 像に使わない入射の方向 (絞りの外の縁で、どの K+q の 4 近傍にもならない方向) の
+    /// 固有値の問題を解かない。省いた像は円の中を全部解いた像と丸めの範囲で同じ (弾性・TDS・両方、全厚さ・全焦点)。対称の有無、全スライスの経路と slice-major、
+    /// 晶帯軸から傾けた鏡映だけの場合、両側の中点の核で。方向の格子は細かめ (縁の帯が 1 画素より広いと、使わない方向が出る)。
+    /// HOLZ の層の q は面内の成分がずれた位置にあるので、K+q がどの縁の方向の近くにも来て省ける方向が無い (N200 の両側は 0、像が変わらないことだけを見る)</summary>
+    [Fact]
+    public void SkipUnusedDirections_MatchesSolvingAll()
+    {
+        var tilt = Matrix3D.Rot(new Vector3DBase(1, 0, 0), 0.05);
+        foreach (var (sym, n, div, both, kernel, allSlice, rot) in new (bool, int, int, bool, StemTdsKernel, bool?, Matrix3D)[]
+        {
+            (false, 60, 32, false, StemTdsKernel.Local, null, null),
+            (true, 60, 32, false, StemTdsKernel.Local, null, null),
+            (true, 60, 32, false, StemTdsKernel.Local, false, null),
+            (true, 60, 32, false, StemTdsKernel.Local, null, tilt),
+            (true, 200, 32, true, StemTdsKernel.Midpoint, null, null),
+        })
+        {
+            double[] t = [1.0, 2.2], defocus = [0.0, -4.0];
+            var skip = Run(sym, n, t, 0.5, div, 0.040, 0.150, rot, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus);
+            var all = Run(sym, n, t, 0.5, div, 0.040, 0.150, rot, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus, skipUnused: false);
+            var rel = MaxRelDiff(skip, all);
+            var label = $"N{n}{(both ? " 両側" : "")} div{div} {(sym ? "対称" : "対称なし")}{(rot != null ? "・傾け" : "")}・{(allSlice == false ? "slice-major" : "自動")}";
+            output.WriteLine($"{label}: 省いた方向 {skip.SkippedDirections} ({skip.SymmetryDetail})、像の最大の相対差 {rel:e2}、N₀ {skip.IncidentDirectionCount}/{all.IncidentDirectionCount}");
+            Assert.Equal(0, all.SkippedDirections);
+            if (!both) Assert.True(skip.SkippedDirections > 0, $"{label}: 省いていない");
+            Assert.Equal(all.IncidentDirectionCount, skip.IncidentDirectionCount);
+            Assert.Equal(all.SymmetryDetail, skip.SymmetryDetail);
+            Assert.True(rel <= 1e-12, $"{label}: 省いた像がずれる ({rel:e2})");
+        }
+    }
+
+    /// <summary>261210Cl 追加 (作者の指示「高速化の道を」12-10、丸めの範囲で同じ手 ①、codex2 第 17 回 (a) の 2): TDS の単位の層 q_l のうち、q_l を自分自身へ写し c_l ≠ 1 の
+    /// 操作 (Si [001] の 4_1 らせん・d 映進は w_z = 1/4) でエントリの全部が移り U_l も照合に通る層は、エントリの和が 0 なので単位の和から外す。外した像は外さない像と
+    /// 丸めの範囲で同じ。HOLZ を両側に入れた中点の核 (q_xy = 0 の l = ±2 などが消える)、全スライスの経路と slice-major、刻みの違う厚さ・0 でない焦点、
+    /// 片側の局所の核 (ZOLZ だけの N60。面内の並進で c ≠ 1 の q が消えうる) で。畳み・軌道は両方で既定どおり使う</summary>
+    [NativeStemFact]
+    public void TdsLayerExtinction_MatchesKeepingEveryLayer()
+    {
+        foreach (var (n, div, inner, outer, both, kernel, allSlice, mustExtinct) in new (int, int, double, double, bool, StemTdsKernel, bool?, bool)[]
+        {
+            (200, 32, 0.085, 0.120, true, StemTdsKernel.Midpoint, null, true),
+            (200, 32, 0.085, 0.120, true, StemTdsKernel.Midpoint, false, true),
+            (60, 32, 0.040, 0.150, false, StemTdsKernel.Local, null, false),
+        })
+        {
+            double[] t = [1.0, 2.2], defocus = [0.0, -4.0];
+            var ext = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus);
+            var keep = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus, extinct: false);
+            var rel = MaxRelDiff(ext, keep);
+            var (hm, hk) = (ext.ReferenceQuality.TdsHermitianMax, keep.ReferenceQuality.TdsHermitianMax);
+            var label = $"N{n}{(both ? " 両側" : "")} {kernel}・{(allSlice == false ? "slice-major" : "自動")}";
+            output.WriteLine($"{label}: 外した層 {ext.TdsExtinct.Layers} (計算しない単位 {ext.TdsExtinct.Units})、計算した単位 {ext.TdsLayerGroups.SolvedCount} (外さない時 {keep.TdsLayerGroups.SolvedCount})、" +
+                $"畳みの列 {ext.TdsFold.Before} → {ext.TdsFold.After} (外さない時 {keep.TdsFold.Before} → {keep.TdsFold.After})、像の最大の相対差 {rel:e2}、TDS の ±q の残差 {hm:e2} (外さない時 {hk:e2})、操作 {ext.TdsOrbitDetail}");
+            Assert.Equal((0, 0), keep.TdsExtinct);
+            if (mustExtinct) Assert.True(ext.TdsExtinct.Layers > 0, $"{label}: 層を外していない");
+            Assert.True(rel <= 1e-11, $"{label}: 層を外した像がずれる ({rel:e2})");
+            Assert.True(Math.Abs(hm - hk) <= 1e-11, $"{label}: 面内の成分の残差が外す前後で違う ({hm:e2} / {hk:e2})");
         }
     }
 }

@@ -4022,6 +4022,16 @@ public partial class BetheMethod
     /// false なら畳まない (前後の像を比べるため)。研究用: 環境変数 RECIPRO_STEM_TDS_FOLD=0 でも使わない</summary>
     internal bool StemTdsFoldForTest { get; set; } = true;
 
+    /// <summary>261210Cl 追加 (試験専用、既定 true): STEM で、像に使わない入射の方向 (絞りの外で、どの K+q の 4 近傍にもならない方向) の固有値の問題を解かない
+    /// (StemDoWork の needDir。対称を使うときは使う方向の代表だけを解く)。false なら円の中の方向を全部解く (前後の像を比べるため)。
+    /// 研究用: 環境変数 RECIPRO_STEM_SKIP_UNUSED=0 でも全部を解く。深さの検算の口 (StemDepthResearchHook) があるときは使わない</summary>
+    internal bool StemSkipUnusedDirectionsForTest { get; set; } = true;
+
+    /// <summary>261210Cl 追加 (試験専用、既定 true): STEM の TDS で、行列積の単位の層 q_l のうち、q_l を自分自身へ写し位相 c_l ≠ 1 を掛ける晶帯軸の対称の操作で
+    /// エントリの全部が移り U_l も照合に通る層を、単位の和から外す (エントリの和が 0 になる層の対称消滅。StemDoWork の tdsExtinct)。<see cref="StemTdsOrbitsForTest"/> が false なら使わない。
+    /// false なら外さない (前後の像を比べるため)。研究用: 環境変数 RECIPRO_STEM_TDS_EXTINCT=0 でも使わない</summary>
+    internal bool StemTdsLayerExtinctionForTest { get; set; } = true;
+
     /// <summary>261210Cl 追加 (試験専用、既定 null = 自動の選択 (と環境変数 RECIPRO_STEM_ALLSLICE)): STEM の全スライスの透過係数の物化 (useAllSliceTc) を固定する。
     /// false なら画面の既定の条件 (N80・薄いスライス) と同じ slice-major の作り直しの経路で走る (TDS のまとめと軌道をその経路でも確かめるため)</summary>
     internal bool? StemAllSliceForTest { get; set; }
@@ -4441,6 +4451,68 @@ public partial class BetheMethod
             Console.Error.WriteLine($"[STEM QNMAX {qnMaxResearch}] q {qList.Count} (|q_n| > 1e-9: {qList.Count(q => Math.Abs(Surface * q.Vec) > 1e-9)}), beams {Beams.Length}");
         }
 
+        //261210Cl 移動 (作者の指示「高速化の道を」12-10、丸めの範囲で同じ手 ②): tcPArray と list (入射の方向 k ごとの q のエントリ = K+q の 4 近傍・比・レンズ関数) は
+        //  幾何 (k_xy・qList・絞り A・レンズ関数・方向の格子) だけで決まるので、固有値の計算の後から前へ移し、使う方向だけを解く (下の needDir)。
+        //  旧は固有値の後で「tc が null でない」方向を有効とした (tcPArray と flag) が、tc が null になるのは円の外 (inside が偽) と取り消しだけ
+        //  (数値の失敗は例外で抜ける) なので、円の中かどうかで同じ集合になる。中身 (近傍・比・レンズ関数) は変えない
+        //必要な情報だけを追加してParallelにしたtcP
+        var tcPArray = Enumerable.Range(0, BeamDirections.Length).Where(i => inside(i) && A(k_xy[i])).ToArray();
+        var tcP = tcPArray.AsParallel().WithDegreeOfParallelism(thread);
+
+        #region listを計算
+        var list = new List<(int qIndex, int[] N, double[] R, Complex[] Lenz)>[BeamDirections.Length];
+        //有効なディスクを判定するフラグ (261210Cl 変更: 円の中。旧の tc が null でない方向と同じ)
+        var flag = Enumerable.Range(0, BeamDirections.Length).Select(i => inside(i)).ToArray();
+        //最大のK値(計算したK0ベクトルの中で最もXY成分が大きいもの)を求める。収束角ではないことに注意(5%大きい)。
+        var maxK = k_xy.Max(e => e.X);
+        double coeff1 = radiusPix - 0.5, coeff2 = (radiusPix - 0.5) / maxK, coeff3 = (uint)(diameterPix - 1);
+        tcP.ForAll(kIndex =>
+        {
+            list[kIndex] = [];
+            foreach (var (qIndex, KQ) in qList.Select((b, i) => (m: i, KQ: k_xy[kIndex] + b.Vec.ToPointD)).Where(e => A(e.KQ)))
+            {
+                double dX = Math.FusedMultiplyAdd(KQ.X, coeff2, coeff1), dY = Math.FusedMultiplyAdd(-KQ.Y, coeff2, coeff1);//K+Q の X,Y座標(実数)
+                int x = (int)(Math.Floor(dX)), y = (int)(Math.Floor(dY));//左上近接のX,Y座標(整数)
+                int n0 = y * diameterPix + x, n1 = n0 + 1, n2 = n0 + diameterPix, n3 = n2 + 1;//それぞれのインデックス
+                if ((uint)x < coeff3 && (uint)y < coeff3 && flag[n0] && flag[n1] && flag[n2] && flag[n3])//4つのインデックスが範囲内であることを判定
+                {
+                    double xx = dX - x, yy = dY - y;
+                    var r = new double[]
+                    {
+                        Math.FusedMultiplyAdd(-xx, 1 - yy, 1 - yy),
+                        Math.FusedMultiplyAdd(-xx, yy, xx),
+                        Math.FusedMultiplyAdd(-xx, yy, yy),
+                        xx * yy
+                    };//比率を計算
+                    var lenz = defocusses.Select(d => Lenz(k_xy[kIndex], KQ, d)).ToArray();
+                    list[kIndex].Add((qIndex, new int[] { n0, n1, n2, n3 }, r, lenz));
+                }
+            }
+        });
+        #endregion
+
+        //261210Cl 追加 (作者の指示「高速化の道を」12-10、丸めの範囲で同じ手 ②): 像が読む方向 = 絞りの中の k (tcPArray) と、エントリの 4 近傍 (K+q の補間) の和。
+        //  それ以外の円の中の方向 (絞りの外の縁で、どの K+q の近傍にもならない方向) は弾性・TDS・EDX のどこでも読まれないので、固有値の問題を解かない。
+        //  対称を使うときは、使う方向の代表を解く (代表そのものが使わない方向でも、写した先が使うなら解く)。使わない方向の tc は null のまま、
+        //  全スライスの経路では tcSlice のその列は書かず、どこからも読まない。深さの検算の口は全方向の固有ベクトルを渡すので、そのときは全部を解く
+        bool[] needDir = null; int stemSkippedDirections = 0;
+        if (StemSkipUnusedDirectionsForTest && depthResearchHook == null && Environment.GetEnvironmentVariable("RECIPRO_STEM_SKIP_UNUSED") != "0")
+        {
+            needDir = new bool[BeamDirections.Length];
+            foreach (var k in tcPArray)
+            {
+                needDir[k] = true;
+                foreach (var (_, n, _, _) in list[k]) foreach (var j in n) needDir[j] = true;
+            }
+            var repNeed = needDir;
+            if (symRepOf != null) { repNeed = new bool[BeamDirections.Length]; for (int i = 0; i < BeamDirections.Length; i++) if (needDir[i]) repNeed[symRepOf[i]] = true; }
+            var solveAllCount = solveIdx.Length;
+            solveIdx = [.. solveIdx.Where(i => repNeed[i])];
+            stemSkippedDirections = solveAllCount - solveIdx.Length;
+            if (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_LOG") == "1") // 研究用 (BetheBench の記録)
+                Console.Error.WriteLine($"[STEM EVD] solved {solveIdx.Length} of {solveAllCount} directions (skipped {stemSkippedDirections} unused)");
+        }
+
         #region 経路の選択 (261210Cl 移動・変更)
         //260711Cl の全スライスの経路の説明は上の「全-slice tc 物化」のコメント
         // var useAllSliceTc = useNativeSolver && allSliceEnv != "0" &&
@@ -4645,7 +4717,8 @@ public partial class BetheMethod
             Parallel.For(0, BeamDirections.Length, new ParallelOptions { MaxDegreeOfParallelism = thread }, i =>
             {
                 int r = symRepOf[i], op = symOpOf[i];
-                if (r < 0 || r == i || tc[r] == null) return;
+                // if (r < 0 || r == i || tc[r] == null) return; //261210Cl 変更前
+                if (r < 0 || r == i || tc[r] == null || (needDir != null && !needDir[i])) return; //261210Cl 変更 (②): 使わない方向へは写さない
                 var bm = symOps[op].BeamMap; var ph = oPh[op];
                 var src = tc[r]; var dst = new Complex[src.Length];
                 for (int t = 0; t < tLen; t++) for (int b = 0; b < bLen; b++) dst[t * bLen + bm[b]] = src[t * bLen + b] * ph[bm[b]];
@@ -4706,45 +4779,46 @@ public partial class BetheMethod
         }).ToArray();
         #endregion
 
-        //必要な情報だけを追加してParallelにしたtcP
-        //260317Cl 変更: tcPArray.Lengthがループ内で毎回列挙されるのを防ぐためToArrayで具体化
-        var tcPArray = tc.Select((e, i) => (index: i, result: e, xy: k_xy[i])).Where(e => e.result is not null && A(e.xy)).Select(e => e.index).ToArray();
-        // var tcP = tcPArray.AsParallel(); // 261210Cl 変更前
-        var tcP = tcPArray.AsParallel().WithDegreeOfParallelism(thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
+        //261210Cl 移動 (②): 下の tcPArray・tcP・list・flag の計算は、固有値の計算の前 (#region 経路の選択 の前) へ移した (円の中の判定で同じ集合)。旧のコードは次のとおり
+        // //必要な情報だけを追加してParallelにしたtcP
+        // //260317Cl 変更: tcPArray.Lengthがループ内で毎回列挙されるのを防ぐためToArrayで具体化
+        // var tcPArray = tc.Select((e, i) => (index: i, result: e, xy: k_xy[i])).Where(e => e.result is not null && A(e.xy)).Select(e => e.index).ToArray();
+        // // var tcP = tcPArray.AsParallel(); // 261210Cl 変更前
+        // var tcP = tcPArray.AsParallel().WithDegreeOfParallelism(thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
 
-        #region listを計算
-        var list = new List<(int qIndex, int[] N, double[] R, Complex[] Lenz)>[tc.Length];
-        //有効なディスクを判定するフラグ
-        var flag = tc.Select(e => e is not null).ToArray();
-        //最大のK値(計算したK0ベクトルの中で最もXY成分が大きいもの)を求める。収束角ではないことに注意(5%大きい)。
-        var maxK = k_xy.Max(e => e.X);
-        double coeff1 = radiusPix - 0.5, coeff2 = (radiusPix - 0.5) / maxK, coeff3 = (uint)(diameterPix - 1);
-        tcP.ForAll(kIndex =>
-        {
-            list[kIndex] = [];
-            foreach (var (qIndex, KQ) in qList.Select((b, i) => (m: i, KQ: k_xy[kIndex] + b.Vec.ToPointD)).Where(e => A(e.KQ)))
-            {
-                // double dX = KQ.X * coeff2 + coeff1, dY = -KQ.Y * coeff2 + coeff1;
-                double dX = Math.FusedMultiplyAdd(KQ.X, coeff2, coeff1), dY = Math.FusedMultiplyAdd(-KQ.Y, coeff2, coeff1);//K+Q の X,Y座標(実数)
-                int x = (int)(Math.Floor(dX)), y = (int)(Math.Floor(dY));//左上近接のX,Y座標(整数)
-                int n0 = y * diameterPix + x, n1 = n0 + 1, n2 = n0 + diameterPix, n3 = n2 + 1;//それぞれのインデックス
-                if ((uint)x < coeff3 && (uint)y < coeff3 && flag[n0] && flag[n1] && flag[n2] && flag[n3])//4つのインデックスが範囲内であることを判定
-                {
-                    double xx = dX - x, yy = dY - y;
-                    // var r = new double[] { (1 - xx) * (1 - yy), xx * (1 - yy), (1 - xx) * yy, xx * yy };
-                    var r = new double[]
-                    {
-                        Math.FusedMultiplyAdd(-xx, 1 - yy, 1 - yy),
-                        Math.FusedMultiplyAdd(-xx, yy, xx),
-                        Math.FusedMultiplyAdd(-xx, yy, yy),
-                        xx * yy
-                    };//比率を計算
-                    var lenz = defocusses.Select(d => Lenz(k_xy[kIndex], KQ, d)).ToArray();
-                    list[kIndex].Add((qIndex, new int[] { n0, n1, n2, n3 }, r, lenz));
-                }
-            }
-        });
-        #endregion
+        // #region listを計算
+        // var list = new List<(int qIndex, int[] N, double[] R, Complex[] Lenz)>[tc.Length];
+        // //有効なディスクを判定するフラグ
+        // var flag = tc.Select(e => e is not null).ToArray();
+        // //最大のK値(計算したK0ベクトルの中で最もXY成分が大きいもの)を求める。収束角ではないことに注意(5%大きい)。
+        // var maxK = k_xy.Max(e => e.X);
+        // double coeff1 = radiusPix - 0.5, coeff2 = (radiusPix - 0.5) / maxK, coeff3 = (uint)(diameterPix - 1);
+        // tcP.ForAll(kIndex =>
+        // {
+            // list[kIndex] = [];
+            // foreach (var (qIndex, KQ) in qList.Select((b, i) => (m: i, KQ: k_xy[kIndex] + b.Vec.ToPointD)).Where(e => A(e.KQ)))
+            // {
+                // // double dX = KQ.X * coeff2 + coeff1, dY = -KQ.Y * coeff2 + coeff1;
+                // double dX = Math.FusedMultiplyAdd(KQ.X, coeff2, coeff1), dY = Math.FusedMultiplyAdd(-KQ.Y, coeff2, coeff1);//K+Q の X,Y座標(実数)
+                // int x = (int)(Math.Floor(dX)), y = (int)(Math.Floor(dY));//左上近接のX,Y座標(整数)
+                // int n0 = y * diameterPix + x, n1 = n0 + 1, n2 = n0 + diameterPix, n3 = n2 + 1;//それぞれのインデックス
+                // if ((uint)x < coeff3 && (uint)y < coeff3 && flag[n0] && flag[n1] && flag[n2] && flag[n3])//4つのインデックスが範囲内であることを判定
+                // {
+                    // double xx = dX - x, yy = dY - y;
+                    // // var r = new double[] { (1 - xx) * (1 - yy), xx * (1 - yy), (1 - xx) * yy, xx * yy };
+                    // var r = new double[]
+                    // {
+                        // Math.FusedMultiplyAdd(-xx, 1 - yy, 1 - yy),
+                        // Math.FusedMultiplyAdd(-xx, yy, xx),
+                        // Math.FusedMultiplyAdd(-xx, yy, yy),
+                        // xx * yy
+                    // };//比率を計算
+                    // var lenz = defocusses.Select(d => Lenz(k_xy[kIndex], KQ, d)).ToArray();
+                    // list[kIndex].Add((qIndex, new int[] { n0, n1, n2, n3 }, r, lenz));
+                // }
+            // }
+        // });
+        // #endregion
 
         #region 弾性散乱 の計算
         report(StemStage.ElasticQ, 0);//状況を報告 //260802Cl 型付き進捗へ
@@ -5139,6 +5213,7 @@ public partial class BetheMethod
         //261210Cl 追加 (下の tdsFold): TDS の行列積に渡すエントリ (畳まない q は q ごとのエントリと同じ配列)。EDX は q ごとのエントリのまま
         int[][] tdsEntK = qEntryK, tdsEntN4 = qEntryN4; double[][] tdsEntR4 = qEntryR4; Complex[][] tdsEntLenz = qEntryLenz;
         long tdsFoldColsBefore = 0, tdsFoldColsAfter = 0; int tdsFoldUnits = 0; //261210Cl 追加: 記録 (RECIPRO_STEM_TDS_LOG) の列の数
+        int tdsExtinctLayers = 0, tdsExtinctUnits = 0; //261210Cl 追加 (下の層の対称消滅): 単位の和から外した層の数と、全員が消えて計算しない単位の数
         if (nativeHelpersEnabled && StemTdsOrbitsForTest && symOps.Length > 0 && depthResearchHook == null)
         {
             var units = tdsLayerGroups ?? [.. Enumerable.Range(0, qList.Count).Where(q => qEntryK[q] is { Length: > 0 }).Select(q => new[] { q })];
@@ -5204,6 +5279,64 @@ public partial class BetheMethod
             }
             bool unitMaps(int u, int o, Complex c, Complex[] b1, Complex[] b2) => units[u].All(m => uMaps(m, qIdx[mapIndex(symOps[o].K, qList[m].Index)], o, c, b1, b2));
             int nOps = symOps.Length;
+            //261210Cl 移動 (下の層の対称消滅で使う): 作業域の本数 par と U の作業域 b1・b2 は、幾何の辺の後からここへ移した (中身は同じ)
+            // 作業域は U を作り直す経路で 1 スレッドあたり 2·N²、物理メモリの 1/8 まで
+            var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
+            using var b1 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
+            using var b2 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
+
+            //261210Cl 追加 (作者の指示「高速化の道を」12-10、丸めの範囲で同じ手 ①、codex2 第 17 回 (a) の 2): 層の対称消滅。
+            //  単位の層 q_l を自分自身へ写す操作 T (T q_l = q_l) で c_l = exp(2πi h_{q_l}·w) ≠ 1 のとき、単位のエントリ (入射の方向 k) の全部が T で 1 対 1 に移り
+            //  (同じ補間・同じレンズ関数、下の畳みと同じ照合)、U_l が照合 (uMaps) に通れば、エントリごとに J_l(Tk) = c_l·J_l(k) なので、エントリの和は I_l = c_l·I_l = 0。
+            //  その層を単位の U の和から外す (Si [001] の 4_1 らせん・d 映進は w_z = 1/4 なので l ≡ 2 (mod 4) の層が消える。例: q_xy = 0 の l = ±2)。
+            //  消えるのは層とエントリを足した結果で、エントリごとの寄与は 0 でない (エントリが 1 つでも移らなければ外さない。円の縁で写らない k があると和は 0 にならない)。
+            //  全員が消えた単位は計算しない (I = 0 のまま)。残った層は c がそろう操作が増えるので、下の畳み (tdsFold) と軌道がよく効く (codex2 の列挙で 141656 → 128984 列)。
+            //  単位の代表 (units[u][0]、I を入れる q とエントリの番号) は残った層の先頭になる (群の層は面内の成分とエントリが同じなので、像と残差の測り方は変わらない)。
+            //  研究用: 環境変数 RECIPRO_STEM_TDS_EXTINCT=0 で使わない
+            if (StemTdsLayerExtinctionForTest && Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_EXTINCT") != "0")
+            {
+                var keep = new bool[units.Length][];
+                Parallel.For(0, units.Length, new ParallelOptions { MaxDegreeOfParallelism = par }, u =>
+                {
+                    var mem = units[u]; int q = mem[0], n = qEntryK[q].Length;
+                    var kp = new bool[mem.Length]; Array.Fill(kp, true); keep[u] = kp;
+                    if (n == 0 || bwSTEM.CancellationPending) return;
+                    Dictionary<int, int> pos = null;
+                    for (int o = 0; o < nOps; o++)
+                    {
+                        List<(int I, Complex C)> cand = null; // T で自分自身へ移り c ≠ 1 の層 (まだ消していないもの)
+                        for (int i = 0; i < mem.Length; i++)
+                        {
+                            var h = qList[mem[i]].Index;
+                            if (!kp[i] || mapIndex(symOps[o].K, h) != h) continue;
+                            var c = phaseOf(h, symOps[o].W);
+                            if ((c - 1).Magnitude > 1e-9) (cand ??= []).Add((i, c));
+                        }
+                        if (cand == null) continue;
+                        if (pos == null) { pos = new Dictionary<int, int>(n); for (int e1 = 0; e1 < n; e1++) pos[qEntryK[q][e1]] = e1; }
+                        var dm = dirFull[o]; bool all = true;
+                        for (int e1 = 0; e1 < n && all; e1++)
+                            all = pos.TryGetValue(dm[qEntryK[q][e1]], out var e2) && sameInterp(q, e1, q, e2, dm) && sameLenz(q, e1, q, e2);
+                        if (!all) continue;
+                        foreach (var (i, c) in cand)
+                            if (uMaps(mem[i], mem[i], o, c, b1.Value, b2.Value)) kp[i] = false;
+                    }
+                });
+                if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+                var reduced = new List<int[]>(units.Length);
+                for (int u = 0; u < units.Length; u++)
+                {
+                    var m = units[u].Where((_, i) => keep[u][i]).ToArray();
+                    tdsExtinctLayers += units[u].Length - m.Length;
+                    if (m.Length > 0) reduced.Add(m); else tdsExtinctUnits++;
+                }
+                if (tdsExtinctLayers > 0)
+                {
+                    units = [.. reduced];
+                    Array.Fill(unitOf, -1);
+                    for (int u = 0; u < units.Length; u++) foreach (var q in units[u]) unitOf[q] = u;
+                }
+            }
             // 幾何の辺: 単位 u を操作 o で写した別の単位 (c がそろい、エントリが移る)。無ければ Img = −1
             var edges = new (int Img, Complex C)[units.Length][];
             // Parallel.For(0, units.Length, u => // 261210Cl 変更前
@@ -5219,11 +5352,12 @@ public partial class BetheMethod
                 }
                 edges[u] = row;
             });
-            // 作業域は U を作り直す経路で 1 スレッドあたり 2·N²、物理メモリの 1/8 まで
-            // var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, Environment.ProcessorCount); // 261210Cl 変更前
-            var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
-            using var b1 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
-            using var b2 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
+            //261210Cl 移動 (層の対称消滅の前へ): par・b1・b2 の宣言は上へ移した。旧は次のとおり
+            // // 作業域は U を作り直す経路で 1 スレッドあたり 2·N²、物理メモリの 1/8 まで
+            // // var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, Environment.ProcessorCount); // 261210Cl 変更前
+            // var par = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8 / Math.Max(1L, 2L * bLen2 * 16), 1, thread); //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
+            // using var b1 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
+            // using var b2 = new ThreadLocal<Complex[]>(() => U == null ? GC.AllocateUninitializedArray<Complex>(bLen2) : null);
             // (1) 操作の選別
             var opOk = new bool[nOps];
             Parallel.For(0, nOps, new ParallelOptions { MaxDegreeOfParallelism = par }, o =>
@@ -5358,6 +5492,8 @@ public partial class BetheMethod
             // Console.Error.WriteLine($"[STEM TDS] q {activeQCount}, layer groups {tdsLayerGroups?.Length ?? activeQCount}, solved {tdsSolvedUnits} (orbit ops: {(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}, entry mismatches {tdsEntryMismatch}), path {(useUStream ? "q-major" : "slice-major")}"); // 261210Cl 変更前
             Console.Error.WriteLine($"[STEM TDS] q {activeQCount}, layer groups {tdsLayerGroups?.Length ?? activeQCount}, solved {tdsSolvedUnits} (orbit ops: {(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}, entry mismatches {tdsEntryMismatch}), " +
                 $"folded units {tdsFoldUnits} (columns {tdsFoldColsBefore} -> {tdsFoldColsAfter}), path {(useUStream ? "q-major" : "slice-major")}"); //261210Cl 変更: 畳みの列の数
+        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_LOG") == "1") // 261210Cl 追加 (研究用、①): 層の対称消滅
+            Console.Error.WriteLine($"[STEM TDS] extinct layers {tdsExtinctLayers} (units dropped {tdsExtinctUnits})");
 
         var PiecewiseQuadrature = true;
         if (PiecewiseQuadrature)
@@ -6172,6 +6308,8 @@ public partial class BetheMethod
             TdsLayerGroups = (activeQCount, tdsLayerGroups?.Length ?? activeQCount, tdsSolvedUnits), // 261210Cl 追加 (層をまとめた行列積の単位の数と、対称で写さずに計算した数)
             TdsOrbitDetail = $"{(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}; entry mismatches {tdsEntryMismatch}", // 261210Cl 追加 (試験と診断用)
             TdsFold = (tdsFoldUnits, tdsFoldColsBefore, tdsFoldColsAfter), // 261210Cl 追加 (試験と診断用。単位の中のエントリの畳み)
+            SkippedDirections = stemSkippedDirections, // 261210Cl 追加 (試験と診断用。②)
+            TdsExtinct = (tdsExtinctLayers, tdsExtinctUnits), // 261210Cl 追加 (試験と診断用。① 層の対称消滅)
             PathDetail = stemPathDetail, // 261210Cl 追加 (作者の判断 12-10「予算内なら速い方」)
         });
 

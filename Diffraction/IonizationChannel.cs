@@ -221,6 +221,12 @@ public sealed class StemSimulationResult
     /// 計算した単位の行列積の列 (エントリ) の数の和の前後 (畳まなければ Units = 0・Before = After = 0)</summary>
     internal (int Units, long Before, long After) TdsFold { get; init; }
 
+    /// <summary>261210Cl 追加 (試験と診断用): 像に使わないので固有値の問題を解かなかった方向の数 (対称を使うときは代表の数。省かなければ 0)</summary>
+    internal int SkippedDirections { get; init; }
+
+    /// <summary>261210Cl 追加 (試験と診断用): TDS の単位の和から対称消滅で外した層の数と、全員が消えて計算しなかった単位の数 (外さなければ (0, 0))</summary>
+    internal (int Layers, int Units) TdsExtinct { get; init; }
+
     /// <summary>261210Cl 追加 (作者の判断 12-10「予算内なら速い方」): TDS の経路 (全スライスの透過係数を持つ q-major か、スライスごとに作り直す slice-major か) と選んだ理由
     /// (例 "all-slice (q-major): estimate 1806 MB all-slice, 352 MB slice-major; budget 17.1 GB (total 68.4, free 36.2, reserve 10.3)")。像は経路によらず丸めの範囲で同じ</summary>
     public string PathDetail { get; init; } = "";
