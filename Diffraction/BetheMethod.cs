@@ -4019,6 +4019,13 @@ public partial class BetheMethod
     /// false なら画面の既定の条件 (N80・薄いスライス) と同じ slice-major の作り直しの経路で走る (TDS のまとめと軌道をその経路でも確かめるため)</summary>
     internal bool? StemAllSliceForTest { get; set; }
 
+    /// <summary>261210Cl 追加 (作者の判断 12-10「試作して測る」→「周期則 48 点を既定に」。既定 null = 環境変数 RECIPRO_STEM_TDS_PHI、それも無ければ 48 点の周期則):
+    /// STEM の TDS の検出器の核 (局所・中点の両方) の φ の求積。正の値は Gauss–Legendre の点の数 (20 = 12-10 までの既定)、負の −M は M 点の等しい重みの周期則
+    /// (M が 4 の倍数なら晶帯軸の 4mm の操作で核が丸めの範囲で写り、TDS の単位を 90° 回転と対角の鏡映でも写せる)。
+    /// 実測 (Si、div 132、80–200 mrad): 256 点の周期則に対し GL20 の像の誤差は ≤ 5e-10 (両側・中点の N80 で 7e-8)、48 点は ≤ 1.1e-12。
+    /// 写せる単位が増えて N300 は 51 → 24 s、両側の N300 は 134 → 55 s ([001] の N80 は変わらない)</summary>
+    internal int? StemTdsPhiPointsForTest { get; set; }
+
     /// <summary>261105Cl 追加: 直近に成功した STEM の計算で使ったビームの一覧 (計算は専用の複製で走るので、このインスタンスの Beams とは別)。
     /// STEM をまだ計算していなければ null</summary>
     public Beam[] StemBeams { get; private set; }
@@ -4249,6 +4256,8 @@ public partial class BetheMethod
         var depthPhase = StemDepthPhaseForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_ZPHASE") != "0"; // 261210Cl 変更: 試験は個体ごとに固定できる (StemDepthPhaseForTest)
         // var stemTdsNonLocal = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1";//261111Cl 追加 (研究用): TDS の検出器の核を非局所の形に (fillUq) // 261210Cl 変更前
         var stemTdsNonLocal = stemTdsKernel == StemTdsKernel.Midpoint; // 261210Cl 変更 (作者の判断 (3)): RunSTEM が受理のときに固定した核 (引数が無ければ同じ環境変数を読む)
+        //261210Cl 追加 (作者の判断 12-10「周期則 48 点を既定に」、codex2 第 16 回 (d)): TDS の検出器の核の φ の求積 (既定 −48 = 48 点の周期則。正の値は Gauss–Legendre、20 は 12-10 までの既定)
+        var stemTdsPhi = StemTdsPhiPointsForTest ?? (int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_PHI"), out var tdsPhiEnv) && tdsPhiEnv != 0 ? tdsPhiEnv : -48);
 
         //厚みを sliceThickness 程度で切り分ける (旧: 非弾性フェーズ冒頭で構築していたものを EVD 前へ移動。全-slice 物化経路では EVD 直後に使うため)
         var _thick = new double[Thicknesses.Length][];
@@ -4293,14 +4302,8 @@ public partial class BetheMethod
         var insideCount = 0;
         for (int i = 0; i < BeamDirections.Length; i++) if (inside(i)) insideCount++;
         var allSliceEnv = Environment.GetEnvironmentVariable("RECIPRO_STEM_ALLSLICE");
-        // var useAllSliceTc = useNativeSolver && allSliceEnv != "0" &&
-        //     (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen); //261210Cl 変更前
-        var useAllSliceTc = useNativeSolver && (StemAllSliceForTest ?? (allSliceEnv != "0" &&
-            (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen))); //261210Cl 変更: 試験は個体ごとに固定できる (StemAllSliceForTest)
-        //260711Cl 追加 (Phase4 q-major U streaming, codex 設計): U[Q×N²] を全 q 分保持せず、q ごとに Uq[N²] を rent して
-        //全 segment×slice を処理してから返す (保持量 Q×N² → 同時 worker 数×N²)。全-slice 物化 (tcSlice) が前提。
-        //slice の加算順・segment 累積順は旧経路と同一なので q ごとに数値等価。RECIPRO_STEM_USTREAM=0 で旧経路 (一括 U 構築) へ強制
-        var useUStream = useAllSliceTc && Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0";
+        //261210Cl 移動 (作者の判断 12-10「予算内なら速い方」): useAllSliceTc・useUStream の決定と allThick・tcSlice の確保は、
+        //  晶帯軸の対称と q の集合 (qList) を求めた後 (固有値の計算の直前、#region 経路の選択) へ移した (R と Q が要る)
         //260801Cl 追加: STEM-EDX (v0a) は全-slice 物化 + q-major streaming 経路限定 (設計書 §5.7-5)。
         //EVD より前に hard error で拒否する (Stage4 後の警告スキップは計算時間を浪費するため禁止。codex 16巡)。
         //旧経路 (MKL bLen≥500 / managed) fallback は v1 出荷ゲート。
@@ -4312,18 +4315,6 @@ public partial class BetheMethod
         if (ionData is { Length: > 0 } && !nativeHelpersEnabled)
             throw new NotSupportedException(
                 "STEM-EDX requires the native helpers (Crystallography.Native). The managed fallback path does not implement the ionization channel.");
-        double[] allThick = null;   //ユーザー厚み (先頭 tLen 列, 弾性用) + 全 slice 厚み (非弾性用)
-        Complex[][] tcSlice = null; //tcSlice[s][kIndex*bLen+g]: slice s における全方向の透過係数 (column-major N×K_all, 有効列のみ書き込み)
-        if (useAllSliceTc)
-        {
-            allThick = new double[tLen + sliceTotal];
-            thicknesses.CopyTo(allThick, 0);
-            for (int t = 0; t < Thicknesses.Length; t++)
-                _thick[t].CopyTo(allThick, tLen + sliceOffset[t]);
-            tcSlice = new Complex[sliceTotal][];
-            for (int s = 0; s < sliceTotal; s++)
-                tcSlice[s] = GC.AllocateUninitializedArray<Complex>(BeamDirections.Length * bLen);//無効列 (円外方向) は書き込まれないが読まれもしない (list 構築時に flag で除外済み)
-        }
         #endregion
 
         #region 固有値固有ベクトルの計算
@@ -4379,6 +4370,112 @@ public partial class BetheMethod
         //  円の外 (すぐ返る) や写す方向が番号の範囲に偏ると、範囲ごとに分けたスレッドが遊んだ。k_vec は全方向で先に埋める
         for (int i = 0; i < BeamDirections.Length; i++) k_vec[i] = getVecK0(kvac, u0, BeamDirections[i]);
         var solveIdx = Enumerable.Range(0, BeamDirections.Length).Where(i => inside(i) && (symRepOf == null || symRepOf[i] == i)).ToArray();
+        //261210Cl 移動 (作者の判断 12-10「予算内なら速い方」): ここから #region 経路の選択 の前までの k_xy・収差・絞り・検出器の関数・mat・qList は、
+        //  経路の選択に Q (q の数) が要るので、固有値の計算の後から前へ移した。どれも固有値の結果に依らない (k_vec は上で全方向を埋めた)。中身は変えない
+        var k_xy = k_vec.Select(e => e.ToPointD).ToArray();
+
+        #region レンズ収差関数、収束絞り関数、検出器関数
+        //レンズ収差関数 W
+        double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), lambda2 = lambda * lambda;
+        Complex Lenz(in PointD k, in PointD kq, in double defocus)
+        {
+            //大塚さんの資料「瀬戸先生・質問3への回答(瀬戸追記).docx」を参照
+            double k2 = k.Length2, kq2 = kq.Length2;
+            //球面収差の部分
+            var tmp1 = -PiI * lambda * ((k2 - kq2) * defocus + cs * lambda2 * (k2 * k2 - kq2 * kq2) / 2);
+            //色収差の部分
+            var tmp2 = Math.PI * lambda * delta * (kq2 - k2);
+            //tmp2 = -tmp2 * tmp2; // 261105Cl 変更前
+            // 261105Cl 修正: ½ が抜けていた。delta は焦点ぶれの標準偏差 δ = Cc·σ_V/V (σ_V = ΔV_FWHM/2.355。GetHRTEMImage と ReciPro の
+            //  FormImageSimulator.Delta と同じ δ)。焦点のずれ f が標準偏差 δ のガウス分布に従うとき、二つの部分波 (k と kq) の位相差
+            //  exp(−iπλ f X) (X = k²−kq²、上の tmp1 の defocus の項) の平均は ⟨exp(−iπλ f X)⟩ = exp(−½(πλδX)²)。
+            //  以前は exp(−(πλδX)²) で、δ を √2 倍したのと同じだった (200 kV・Cc 1.4 mm・ΔV 0.8 eV で、10/20/25 mrad の縁の包絡が
+            //  0.915/0.242/0.031、正しくは 0.957/0.492/0.177)。HRTEM 側 (下の Quasi-coherent と TCC) は ½ が付いている。
+            tmp2 = -tmp2 * tmp2 / 2; // 261105Cl
+            return Exp(tmp1 + tmp2);
+        }
+
+        //収束絞り関数 A
+        double conv = Math.Sin(convergenceAngle) / lambda, conv2 = conv * conv;
+        bool A(in PointD k) => k.Length2 <= conv2;
+
+        // 検出器関数 D
+        double inner = Math.Sin(detAngleInner) / lambda, inner2 = inner * inner, outer = Math.Sin(detAngleOuter) / lambda, outer2 = outer * outer;
+        //bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 <= outer2; // 261209Cl 変更前: 両端を含む閉区間 (隣り合う環を足すと境界に乗ったビームを 2 度数えた)
+        bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 < outer2; // 261209Cl 変更 (Q2): 半開区間 [inner, outer) — 環を分けて足しても重複も欠けも無い
+
+        #endregion
+
+        //qList　計算対象のQを網羅 
+        var mat = BaseRotation * Crystal.MatrixInverseTransposed;
+        //var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (e1 - e2).Index)).Distinct() // 261124Cl 変更前: B² 個の対ごとに Beam と Vector3DBase を 1 個ずつ作って捨てていた (codex2 第 1 回 C1-25)
+        // var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) // 261210Cl 変更前
+        var qList = Beams.AsParallel().WithDegreeOfParallelism(thread).SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
+            .Select(e => new Beam(e, mat * e)).Where(e => k_xy.Any(e2 => A(e2) && A(e2 + e.Vec.ToPointD))).OrderBy(e => e.Vec.Length2).ToList();
+        //261111Cl 追加 (研究用、既定 = 未設定): 環境変数 RECIPRO_STEM_QNMAX (nm⁻¹) を指定すると、q の集合をビームの差によらず、
+        //  「K と K+q がともに収束絞りの中にある方向がある、|q_n| ≤ 指定値の格子のベクトル全部」にする
+        //  (q の打ち切りと伝播の N を分けて収束を見る、codex2 第 41 回)。ビームの差に無い q は弾性の項を持たない
+        if (double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_QNMAX"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var qnMaxResearch))
+        {
+            double qrMax = Math.Sqrt(4 * conv2 * 1.21 + qnMaxResearch * qnMaxResearch);
+            int hqM = (int)Math.Ceiling(qrMax * Crystal.A), kqM = (int)Math.Ceiling(qrMax * Crystal.B), lqM = (int)Math.Ceiling(qrMax * Crystal.C);
+            var qAll = new List<Beam>();
+            for (int hq = -hqM; hq <= hqM; hq++)
+                for (int kq = -kqM; kq <= kqM; kq++)
+                    for (int lq = -lqM; lq <= lqM; lq++)
+                    {
+                        var qv = mat * (hq, kq, lq);
+                        if (Math.Abs(Surface * qv) > qnMaxResearch + 1e-9) continue;
+                        var qp = qv.ToPointD;
+                        if (k_xy.Any(e2 => A(e2) && A(e2 + qp))) qAll.Add(new Beam((hq, kq, lq), qv));
+                    }
+            qList = [.. qAll.OrderBy(q => q.Vec.Length2)];
+            Console.Error.WriteLine($"[STEM QNMAX {qnMaxResearch}] q {qList.Count} (|q_n| > 1e-9: {qList.Count(q => Math.Abs(Surface * q.Vec) > 1e-9)}), beams {Beams.Length}");
+        }
+
+        #region 経路の選択 (261210Cl 移動・変更)
+        //260711Cl の全スライスの経路の説明は上の「全-slice tc 物化」のコメント
+        // var useAllSliceTc = useNativeSolver && allSliceEnv != "0" &&
+        //     (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen); //261210Cl 変更前
+        // var useAllSliceTc = useNativeSolver && (StemAllSliceForTest ?? (allSliceEnv != "0" &&
+        // (allSliceEnv == "1" || (long)sliceTotal * BeamDirections.Length <= (long)insideCount * bLen))); //261210Cl 変更: 試験は個体ごとに固定できる (StemAllSliceForTest) // 261210Cl 変更前 (2)
+        //261210Cl 変更 (作者の判断 12-10「予算内なら速い方」、codex2 第 16 回 (b)): 全スライスの経路 (q-major) は実測でいつも速い
+        //  (Si [001] の N80 で 1.6 倍、N300 の両側で 1.04 倍) が、全スライス・全方向の透過係数 16·S·K·N バイトを持つ。slice-major は固有ベクトル 16·R·N²
+        //  (R = 作り直しの対称を使えば代表の数、使えなければ円の中の方向の数) と全 q の検出核 16·(1+C)·Q·N² (C = EDX のチャネル数) を持つ。
+        //  q-major の見積もりが速い経路の予算 (物理メモリの 1/4 と、今の空き − 予備 (2 GiB と 15 % の大きい方) の小さい方) に収まれば q-major、
+        //  収まらなければ見積もりの小さい方。どちらにも掛かる分 (出口の tc・像・qEntry・固有値の計算の作業域) は比べない。
+        //  以前の規則 S·K ≤ K_inside·N は、固有ベクトルと全スライスの透過係数だけを比べていた (作り直しの対称と検出核より前)。
+        //  RECIPRO_STEM_ALLSLICE=0/1 と試験の StemAllSliceForTest は従来どおり優先する
+        long nB = bLen, nB2 = nB * nB, nWorker = thread;
+        long nRep = depthResearchHook == null ? solveIdx.Length : insideCount, nCh = ionData?.Length ?? 0;
+        long estAllSlice = 16 * ((long)sliceTotal * BeamDirections.Length * nB + 2 * nWorker * nB2);
+        long estSliceMajor = 16 * (nRep * nB2 + (1 + nCh) * qList.Count * nB2 + BeamDirections.Length * nB + nWorker * nB2);
+        var (memTotal, memFree) = PhysicalMemory();
+        long memReserve = Math.Max(2L << 30, (long)(0.15 * memTotal)), fastBudget = Math.Min(memTotal / 4, memFree - memReserve);
+        var useAllSliceTc = useNativeSolver && (StemAllSliceForTest ?? (allSliceEnv != "0" &&
+            (allSliceEnv == "1" || estAllSlice <= fastBudget || estAllSlice <= estSliceMajor)));
+        var stemPathDetail = (useAllSliceTc ? "all-slice (q-major)" : "slice-major") + ": " + (!useNativeSolver ? "managed solver"
+            : StemAllSliceForTest != null ? "fixed by test" : allSliceEnv is "0" or "1" ? $"RECIPRO_STEM_ALLSLICE={allSliceEnv}"
+            : $"estimate {estAllSlice / 1e6:f0} MB all-slice, {estSliceMajor / 1e6:f0} MB slice-major; budget {fastBudget / 1e9:f1} GB (total {memTotal / 1e9:f1}, free {memFree / 1e9:f1}, reserve {memReserve / 1e9:f1})");
+        //260711Cl 追加 (Phase4 q-major U streaming, codex 設計): U[Q×N²] を全 q 分保持せず、q ごとに Uq[N²] を rent して
+        //全 segment×slice を処理してから返す (保持量 Q×N² → 同時 worker 数×N²)。全-slice 物化 (tcSlice) が前提。
+        //slice の加算順・segment 累積順は旧経路と同一なので q ごとに数値等価。RECIPRO_STEM_USTREAM=0 で旧経路 (一括 U 構築) へ強制
+        var useUStream = useAllSliceTc && Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0";
+        double[] allThick = null;   //ユーザー厚み (先頭 tLen 列, 弾性用) + 全 slice 厚み (非弾性用)
+        Complex[][] tcSlice = null; //tcSlice[s][kIndex*bLen+g]: slice s における全方向の透過係数 (column-major N×K_all, 有効列のみ書き込み)
+        if (useAllSliceTc)
+        {
+            allThick = new double[tLen + sliceTotal];
+            thicknesses.CopyTo(allThick, 0);
+            for (int t = 0; t < Thicknesses.Length; t++)
+                _thick[t].CopyTo(allThick, tLen + sliceOffset[t]);
+            tcSlice = new Complex[sliceTotal][];
+            for (int s = 0; s < sliceTotal; s++)
+                tcSlice[s] = GC.AllocateUninitializedArray<Complex>(BeamDirections.Length * bLen);//無効列 (円外方向) は書き込まれないが読まれもしない (list 構築時に flag で除外済み)
+        }
+        #endregion
+
         try {
         // tc = BeamDirections.AsParallel().WithDegreeOfParallelism(thread).Select((beamDirection, i) => // 261210Cl 変更前
         tc = new Complex[BeamDirections.Length][]; // 261210Cl 変更: 本体は下の局所関数 solveDirection。負荷を分けながら solveIdx だけを回す
@@ -4569,68 +4666,10 @@ public partial class BetheMethod
         }
         #endregion
 
-        var k_xy = k_vec.Select(e => e.ToPointD).ToArray();
-
-        #region レンズ収差関数、収束絞り関数、検出器関数
-        //レンズ収差関数 W
-        double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), lambda2 = lambda * lambda;
-        Complex Lenz(in PointD k, in PointD kq, in double defocus)
-        {
-            //大塚さんの資料「瀬戸先生・質問3への回答(瀬戸追記).docx」を参照
-            double k2 = k.Length2, kq2 = kq.Length2;
-            //球面収差の部分
-            var tmp1 = -PiI * lambda * ((k2 - kq2) * defocus + cs * lambda2 * (k2 * k2 - kq2 * kq2) / 2);
-            //色収差の部分
-            var tmp2 = Math.PI * lambda * delta * (kq2 - k2);
-            //tmp2 = -tmp2 * tmp2; // 261105Cl 変更前
-            // 261105Cl 修正: ½ が抜けていた。delta は焦点ぶれの標準偏差 δ = Cc·σ_V/V (σ_V = ΔV_FWHM/2.355。GetHRTEMImage と ReciPro の
-            //  FormImageSimulator.Delta と同じ δ)。焦点のずれ f が標準偏差 δ のガウス分布に従うとき、二つの部分波 (k と kq) の位相差
-            //  exp(−iπλ f X) (X = k²−kq²、上の tmp1 の defocus の項) の平均は ⟨exp(−iπλ f X)⟩ = exp(−½(πλδX)²)。
-            //  以前は exp(−(πλδX)²) で、δ を √2 倍したのと同じだった (200 kV・Cc 1.4 mm・ΔV 0.8 eV で、10/20/25 mrad の縁の包絡が
-            //  0.915/0.242/0.031、正しくは 0.957/0.492/0.177)。HRTEM 側 (下の Quasi-coherent と TCC) は ½ が付いている。
-            tmp2 = -tmp2 * tmp2 / 2; // 261105Cl
-            return Exp(tmp1 + tmp2);
-        }
-
-        //収束絞り関数 A
-        double conv = Math.Sin(convergenceAngle) / lambda, conv2 = conv * conv;
-        bool A(in PointD k) => k.Length2 <= conv2;
-
-        // 検出器関数 D
-        double inner = Math.Sin(detAngleInner) / lambda, inner2 = inner * inner, outer = Math.Sin(detAngleOuter) / lambda, outer2 = outer * outer;
-        //bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 <= outer2; // 261209Cl 変更前: 両端を含む閉区間 (隣り合う環を足すと境界に乗ったビームを 2 度数えた)
-        bool D(in PointD k) => k.Length2 >= inner2 && k.Length2 < outer2; // 261209Cl 変更 (Q2): 半開区間 [inner, outer) — 環を分けて足しても重複も欠けも無い
-
-        #endregion
+        //261210Cl 移動 (作者の判断 12-10「予算内なら速い方」): k_xy と、収差・絞り・検出器の関数 (Lenz・A・D) は、経路の選択の前 (固有値の計算の直前) へ移した
 
         #region qList, g_q_indexを作成
-        //qList　計算対象のQを網羅 
-        var mat = BaseRotation * Crystal.MatrixInverseTransposed;
-        //var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (e1 - e2).Index)).Distinct() // 261124Cl 変更前: B² 個の対ごとに Beam と Vector3DBase を 1 個ずつ作って捨てていた (codex2 第 1 回 C1-25)
-        // var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) // 261210Cl 変更前
-        var qList = Beams.AsParallel().WithDegreeOfParallelism(thread).SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
-            .Select(e => new Beam(e, mat * e)).Where(e => k_xy.Any(e2 => A(e2) && A(e2 + e.Vec.ToPointD))).OrderBy(e => e.Vec.Length2).ToList();
-        //261111Cl 追加 (研究用、既定 = 未設定): 環境変数 RECIPRO_STEM_QNMAX (nm⁻¹) を指定すると、q の集合をビームの差によらず、
-        //  「K と K+q がともに収束絞りの中にある方向がある、|q_n| ≤ 指定値の格子のベクトル全部」にする
-        //  (q の打ち切りと伝播の N を分けて収束を見る、codex2 第 41 回)。ビームの差に無い q は弾性の項を持たない
-        if (double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_QNMAX"), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var qnMaxResearch))
-        {
-            double qrMax = Math.Sqrt(4 * conv2 * 1.21 + qnMaxResearch * qnMaxResearch);
-            int hqM = (int)Math.Ceiling(qrMax * Crystal.A), kqM = (int)Math.Ceiling(qrMax * Crystal.B), lqM = (int)Math.Ceiling(qrMax * Crystal.C);
-            var qAll = new List<Beam>();
-            for (int hq = -hqM; hq <= hqM; hq++)
-                for (int kq = -kqM; kq <= kqM; kq++)
-                    for (int lq = -lqM; lq <= lqM; lq++)
-                    {
-                        var qv = mat * (hq, kq, lq);
-                        if (Math.Abs(Surface * qv) > qnMaxResearch + 1e-9) continue;
-                        var qp = qv.ToPointD;
-                        if (k_xy.Any(e2 => A(e2) && A(e2 + qp))) qAll.Add(new Beam((hq, kq, lq), qv));
-                    }
-            qList = [.. qAll.OrderBy(q => q.Vec.Length2)];
-            Console.Error.WriteLine($"[STEM QNMAX {qnMaxResearch}] q {qList.Count} (|q_n| > 1e-9: {qList.Count(q => Math.Abs(Surface * q.Vec) > 1e-9)}), beams {Beams.Length}");
-        }
+        //261210Cl 移動 (作者の判断 12-10「予算内なら速い方」): mat と qList (QNMAX の研究用の差し替えを含む) は、経路の選択の前 (固有値の計算の直前) へ移した (Q が要る)
         //261111Cl 追加: q の法線の成分 q_n と、スライス (t, si) の深さの位相の重み exp(2πi q_n z)·sinc(π q_n Δz) (旧式・q_n = 0 では 1)
         var qN = qList.Select(q => depthPhase ? Surface * q.Vec : 0).ToArray();
         Complex DepthWeight(int qIndex, int t, int si)
@@ -4763,7 +4802,8 @@ public partial class BetheMethod
         // 260602Cl 変更を継承: qList[qIndex] + Beams[i] - Beams[j] の Beam 一時生成 (要素ごと2個) を除去し、
         //   combined index と元の3ベクトルを渡す getU overload で cache hit 時は割り当てゼロにする。
         // 261210Cl 追加 (作者の指示 12-10、codex2 第 11 回 §1): 中点の核は検出器の節点の行列積でまとめて作る (等方の原子だけ。異方性の原子があれば null = 下の要素ごとの式)
-        var nonLocalPlan = stemTdsNonLocal && !StemNonLocalKernelDirectForTest ? CreateStemNonLocalKernelPlan(AccVoltage, detAngleInner, detAngleOuter) : null;
+        // var nonLocalPlan = stemTdsNonLocal && !StemNonLocalKernelDirectForTest ? CreateStemNonLocalKernelPlan(AccVoltage, detAngleInner, detAngleOuter) : null; // 261210Cl 変更前
+        var nonLocalPlan = stemTdsNonLocal && !StemNonLocalKernelDirectForTest ? CreateStemNonLocalKernelPlan(AccVoltage, detAngleInner, detAngleOuter, nPhi: stemTdsPhi) : null; //261210Cl 変更: φ の求積 (試作)
         void fillUq(int qIndex, Complex[] dest, int destOffset)
         {
             var (qh, qk, ql) = qList[qIndex].Index;
@@ -4788,12 +4828,15 @@ public partial class BetheMethod
                     //  違いはビーム対の平均の運動量 (g_i + g_j)/2 の分 (局所近似の評価、codex2 第 40・41 回)。キャッシュしない
                     if (stemTdsNonLocal)
                     {
+                        // dest[destOffset + j * bLen + i] = getU(AccVoltage, new Beam((qh + ih, qk + ik, ql + il), vq / 2 + Beams[i].Vec), new Beam((jh, jk, jl), vj - vq / 2),
+                        //     detAngleInner, detAngleOuter, cache: false).Imag.Conjugate(); // 261210Cl 変更前
                         dest[destOffset + j * bLen + i] = getU(AccVoltage, new Beam((qh + ih, qk + ik, ql + il), vq / 2 + Beams[i].Vec), new Beam((jh, jk, jl), vj - vq / 2),
-                            detAngleInner, detAngleOuter, cache: false).Imag.Conjugate();
+                            detAngleInner, detAngleOuter, nPhi: stemTdsPhi, cache: false).Imag.Conjugate(); //261210Cl 変更: φ の求積 (試作)
                         continue;
                     }
                     // dest[destOffset + j * bLen + i] = getU(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更前
-                    dest[destOffset + j * bLen + i] = GetUStemIndexKey(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更 (⑧ A): 向きが固定の走行 (RunSTEM の専用の個体) の高速経路。//共役とると、なぜかいい感じ。
+                    // dest[destOffset + j * bLen + i] = GetUStemIndexKey(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更 (⑧ A): 向きが固定の走行 (RunSTEM の専用の個体) の高速経路。//共役とると、なぜかいい感じ。 // 261210Cl 変更前
+                    dest[destOffset + j * bLen + i] = GetUStemIndexKey(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter, nPhi: stemTdsPhi).Imag.Conjugate(); //261210Cl 変更: φ の求積 (試作)
                     //非局所形式
                     //U[qIndex * bLen2 + j * bLen + i] = getU(AccVoltage, qList[qIndex], -Beams[i] + Beams[j], detAngleInner, detAngleOuter).Imag.Conjugate();
                     //U[m][k++] = getU(AccVoltage, qList[m], -Beams[i] + Beams[j], detAngleInner, detAngleOuter).Imag;//非局所形式の場合
@@ -6006,6 +6049,7 @@ public partial class BetheMethod
             SymmetryDetail = stemSymmetryDetail, // 261210Cl 追加 (codex2 第 11 回 §2)
             TdsLayerGroups = (activeQCount, tdsLayerGroups?.Length ?? activeQCount, tdsSolvedUnits), // 261210Cl 追加 (層をまとめた行列積の単位の数と、対称で写さずに計算した数)
             TdsOrbitDetail = $"{(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}; entry mismatches {tdsEntryMismatch}", // 261210Cl 追加 (試験と診断用)
+            PathDetail = stemPathDetail, // 261210Cl 追加 (作者の判断 12-10「予算内なら速い方」)
         });
 
         return;

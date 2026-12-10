@@ -33,12 +33,12 @@ public class StemSymmetryTests(ITestOutputHelper output)
     private static StemSimulationResult Run(bool useSymmetry, int n, double[] thicknesses, double slice, int div, double inner, double outer,
         Matrix3D rot = null, bool holzBothSides = false, StemTdsKernel tdsKernel = StemTdsKernel.Local,
         StemIonizationRequest[] edx = null, bool? depthPhase = null, double resolution = 0.068, bool mergeLayers = true, bool orbits = true,
-        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4) //261210Cl thread を追加
+        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null) //261210Cl thread と tdsPhi (TDS の核の φ の求積、負は周期則) を追加
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
         crystal.RotationMatrix = rot;
-        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice };
+        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi }; //261210Cl tdsPhi を追加
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -268,8 +268,10 @@ public class StemSymmetryTests(ITestOutputHelper output)
             (200, [1.0, 2.2], 0.5, 6, 0.085, 0.120, true, StemTdsKernel.Midpoint, false, [0.0, -4.0], false, -1),
         })
         {
-            var mapped = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus);
-            var full = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, orbits: false, allSlice: allSlice, defocus: defocus);
+            // var mapped = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus); // 261210Cl 変更前
+            var mapped = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus, tdsPhi: 20); //261210Cl 変更: 既定が 48 点の周期則になったので、GL20 の選別 (正確でない操作を照合で落とす) を確かめるこの試験は GL20 に固定
+            // var full = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, orbits: false, allSlice: allSlice, defocus: defocus); // 261210Cl 変更前
+            var full = Run(true, n, t, slice, div, inner, outer, holzBothSides: both, tdsKernel: kernel, orbits: false, allSlice: allSlice, defocus: defocus, tdsPhi: 20); //261210Cl 変更: 既定が 48 点の周期則になったので、GL20 の選別 (正確でない操作を照合で落とす) を確かめるこの試験は GL20 に固定
             var (qc, gc, sc) = mapped.TdsLayerGroups;
             var rel = MaxRelDiff(mapped, full);
             var (hm, hf) = (mapped.ReferenceQuality.TdsHermitianMax, full.ReferenceQuality.TdsHermitianMax);
@@ -300,8 +302,10 @@ public class StemSymmetryTests(ITestOutputHelper output)
         foreach (var allSlice in new bool?[] { null, false })
         {
             double[] t = [1.0, 2.2], defocus = [0.0, -4.0];
-            var mapped = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif);
-            var full = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, orbits: false, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif);
+            // var mapped = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif); // 261210Cl 変更前
+            var mapped = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif, tdsPhi: 20); //261210Cl 変更: 既定が 48 点の周期則になったので、GL20 の選別 (正確でない操作を照合で落とす) を確かめるこの試験は GL20 に固定
+            // var full = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, orbits: false, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif); // 261210Cl 変更前
+            var full = Run(true, 200, t, 0.5, 6, 0.085, 0.120, rot, holzBothSides: true, tdsKernel: StemTdsKernel.Midpoint, orbits: false, allSlice: allSlice, defocus: defocus, cif: CbedSymmetryTests.GaAsCif, tdsPhi: 20); //261210Cl 変更: 既定が 48 点の周期則になったので、GL20 の選別 (正確でない操作を照合で落とす) を確かめるこの試験は GL20 に固定
             var (qc, gc, sc) = mapped.TdsLayerGroups;
             var rel = MaxRelDiff(mapped, full);
             var (hm, hf) = (mapped.ReferenceQuality.TdsHermitianMax, full.ReferenceQuality.TdsHermitianMax);
@@ -356,6 +360,62 @@ public class StemSymmetryTests(ITestOutputHelper output)
             var rel = MaxRelDiff(one, four);
             output.WriteLine($"allSlice {allSlice}: 1 本と 4 本の最大の相対差 {rel:e2} ({one.TdsOrbitDetail})");
             Assert.True(rel <= 1e-12, $"並列の本数で像が変わる (allSlice {allSlice}、{rel:e2})");
+        }
+    }
+
+    /// <summary>261210Cl 追加 (作者の判断 12-10「予算内なら速い方」): 経路の選択の記録 (<see cref="StemSimulationResult.PathDetail"/>)。試験で固定すれば "fixed by test"、
+    /// 自動なら見積もりと予算を書く (小さい N60 の全スライスの透過係数は 1 MB に満たないので予算に収まり、q-major を選ぶ)。native が無ければ slice-major (managed solver)</summary>
+    [Fact]
+    public void PathDetail_RecordsTheChoice()
+    {
+        double[] t = [1.0, 2.2];
+        var auto = Run(true, 60, t, 0.5, 8, 0.040, 0.150);
+        var sliceMajor = Run(true, 60, t, 0.5, 8, 0.040, 0.150, allSlice: false);
+        output.WriteLine($"自動: {auto.PathDetail}");
+        output.WriteLine($"固定: {sliceMajor.PathDetail}");
+        if (!NativeWrapper.Enabled)
+        {
+            Assert.Equal("slice-major: managed solver", auto.PathDetail);
+            return;
+        }
+        Assert.Equal("slice-major: fixed by test", sliceMajor.PathDetail);
+        Assert.StartsWith("all-slice (q-major): estimate ", auto.PathDetail);
+        Assert.True(MaxRelDiff(auto, sliceMajor) <= 1e-11, "経路で像が変わる");
+    }
+
+    /// <summary>261210Cl 追加 (試作、作者の判断 12-10「試作して測る」): TDS の検出器の核の φ を等しい重みの周期則 (点の数が 4 の倍数) にすると、
+    /// 節点が 90° 回転と対角の鏡映で閉じるので、HOLZ の無い局所の核では晶帯軸の 4mm の操作がすべて U の照合に通り (GL20 では 180° 回転と軸の鏡映だけ)、
+    /// 写した像は全部を計算した像と丸めの範囲で同じ。HOLZ を両側に入れた中点の核でも写しは正確。周期則と GL20 の像の差 (求積の誤差の目安) は記録だけ。
+    /// 既定 (作者の判断 12-10「周期則 48 点を既定に」) が 48 点の周期則であることも確かめる</summary>
+    [NativeStemFact]
+    public void PeriodicPhi_MapsTdsUnitsWithTheWholeSquareGroup()
+    {
+        // expectSolved・expectOps: N60 [001] の 9 個の q は 4mm で 0・±220 型・{±200, ±020} の 3 軌道だが、±020 はエントリの採否が円の縁で割れるので 4 (GL20 は 5)。
+        //  N200 の両側 (q の層 l = −2〜2 をまとめた 26 群) は、y 鏡映 (z に 1/4 の d 映進) を除く操作で 13 (GL20 は写せる操作が無く 26)。12-10 の観察
+        foreach (var (n, t, div, inner, outer, both, kernel, phi, expectSolved, expectOps) in new (int, double[], int, double, double, bool, StemTdsKernel, int?, int, string)[]
+        {
+            (60, [1.0, 2.2], 8, 0.040, 0.150, false, StemTdsKernel.Local, -24, 4, "2 4 4^3 m(x) m(y) m(x=y) m(x=-y);"),
+            (60, [1.0, 2.2], 8, 0.040, 0.150, false, StemTdsKernel.Local, null, 4, "2 4 4^3 m(x) m(y) m(x=y) m(x=-y);"), // 既定 (48 点の周期則)
+            (200, [1.0, 2.2], 6, 0.085, 0.120, true, StemTdsKernel.Midpoint, -64, 13, "2 4 4^3 m(x) m(x=y) m(x=-y);"),
+        })
+        {
+            var mapped = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, tdsPhi: phi);
+            var full = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, orbits: false, tdsPhi: phi);
+            var gl20 = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, tdsPhi: 20);
+            var (qc, gc, sc) = mapped.TdsLayerGroups;
+            var rel = MaxRelDiff(mapped, full);
+            var label = $"N{n}{(both ? " 両側" : "")} {kernel}・{(phi is { } m ? $"周期則 {-m} 点" : "既定")}";
+            output.WriteLine($"{label}: q {qc} → まとめ {gc} → 計算 {sc} (GL20 は {gl20.TdsLayerGroups.SolvedCount})、操作 {mapped.TdsOrbitDetail} (GL20 は {gl20.TdsOrbitDetail})、" +
+                $"写しの差 {rel:e2}、GL20 との差 {MaxRelDiff(mapped, gl20):e2}");
+            Assert.Equal(gc, full.TdsLayerGroups.SolvedCount);
+            Assert.Equal(expectSolved, sc);
+            Assert.StartsWith(expectOps, mapped.TdsOrbitDetail);
+            Assert.True(rel <= 1e-11, $"{label}: 写した像がずれる ({rel:e2})");
+            if (phi is null)
+            {
+                var p48 = MaxRelDiff(mapped, Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, tdsPhi: -48));
+                Assert.True(p48 <= 1e-14, $"{label}: 既定が 48 点の周期則と違う ({p48:e2})");
+            }
         }
     }
 }

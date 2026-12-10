@@ -216,6 +216,10 @@ public sealed class StemSimulationResult
 
     /// <summary>261210Cl 追加 (試験と診断用): TDS の単位を写すのに使った晶帯軸の対称の操作 (選別に通ったもの) と、たどった辺のうち U の照合に落ちて直接計算に戻した数</summary>
     internal string TdsOrbitDetail { get; init; } = "";
+
+    /// <summary>261210Cl 追加 (作者の判断 12-10「予算内なら速い方」): TDS の経路 (全スライスの透過係数を持つ q-major か、スライスごとに作り直す slice-major か) と選んだ理由
+    /// (例 "all-slice (q-major): estimate 1806 MB all-slice, 352 MB slice-major; budget 17.1 GB (total 68.4, free 36.2, reserve 10.3)")。像は経路によらず丸めの範囲で同じ</summary>
+    public string PathDetail { get; init; } = "";
 }
 
 /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM の TDS の検出器の核。

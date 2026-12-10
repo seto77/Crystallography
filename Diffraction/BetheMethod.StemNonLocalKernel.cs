@@ -58,14 +58,19 @@ public partial class BetheMethod
         internal double Prefactor;
     }
 
-    /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ</summary>
+    /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
+    /// (261210Cl 追加: nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則。FactorImaginaryAnnular の IntegratePhi と同じ節点)</summary>
     internal StemNonLocalKernelPlan CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20)
     {
         var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // getU と同じ模型 (固定した設定があればそれ)
         var researchScale = BackscatterSourceScaleForResearch;
         double gamma = 1 + UniversalConstants.e0 * kV * 1E3 / UniversalConstants.m0 / UniversalConstants.c2;
         double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV);
-        var phiRule = new GaussLegendreRule(0, 2 * Math.PI, nPhi);
+        // var phiRule = new GaussLegendreRule(0, 2 * Math.PI, nPhi); // 261210Cl 変更前
+        //261210Cl 変更 (試作、作者の判断 12-10「試作して測る」): nPhi < 0 は |nPhi| 点の等しい重みの周期則 (節点 2πj/|nPhi|、重み 2π/|nPhi|)
+        double[] phiNodes, phiWeights;
+        if (nPhi > 0) { var phiRule = new GaussLegendreRule(0, 2 * Math.PI, nPhi); (phiNodes, phiWeights) = (phiRule.Abscissas, phiRule.Weights); }
+        else { phiNodes = [.. Enumerable.Range(0, -nPhi).Select(j => 2 * Math.PI * j / -nPhi)]; phiWeights = [.. Enumerable.Repeat(2 * Math.PI / -nPhi, -nPhi)]; }
         var species = new List<StemNonLocalKernelPlan.Species>();
         var groups = new List<StemNonLocalKernelPlan.Group>();
         foreach (var atoms in Crystal.Atoms)
@@ -91,10 +96,13 @@ public partial class BetheMethod
                     {
                         var (sinT, cosT) = Math.SinCos(thRule.Abscissas[t]);
                         double kSin = k0 * sinT, kCos = k0 * cosT - k0, wt = thRule.Weights[t] * sinT;
-                        for (int p = 0; p < phiRule.Abscissas.Length; p++)
+                        // for (int p = 0; p < phiRule.Abscissas.Length; p++) // 261210Cl 変更前
+                        for (int p = 0; p < phiNodes.Length; p++) //261210Cl 変更 (周期則の試作)
                         {
-                            var (sinP, cosP) = Math.SinCos(phiRule.Abscissas[p]);
-                            kx.Add(kSin * cosP); ky.Add(kSin * sinP); kz.Add(kCos); w.Add(wt * phiRule.Weights[p]);
+                            // var (sinP, cosP) = Math.SinCos(phiRule.Abscissas[p]); // 261210Cl 変更前
+                            var (sinP, cosP) = Math.SinCos(phiNodes[p]); //261210Cl 変更
+                            // kx.Add(kSin * cosP); ky.Add(kSin * sinP); kz.Add(kCos); w.Add(wt * phiRule.Weights[p]); // 261210Cl 変更前
+                            kx.Add(kSin * cosP); ky.Add(kSin * sinP); kz.Add(kCos); w.Add(wt * phiWeights[p]); //261210Cl 変更
                         }
                     }
                 }

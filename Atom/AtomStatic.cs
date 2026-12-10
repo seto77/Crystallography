@@ -3023,6 +3023,19 @@ new(4.86738014,0.319974401,4.58872425,
             return [.. list];
         }
 
+        /// <summary>261210Cl 追加 (作者の判断 12-10「試作して測る」、codex2 第 16 回 (d)): φ ∈ [0, 2π) の積分。nPhi &gt; 0 は従来の Gauss–Legendre (nPhi 点)、
+        /// nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則 (台形則、節点 φ_j = 2πj/|nPhi|)。被積分関数は φ の周期関数なので台形則は速く収束し、
+        /// 点の数が 4 の倍数なら節点が 90° 回転と軸・対角の鏡映で閉じる (STEM の TDS の核を晶帯軸の 4mm で写せる。Gauss–Legendre の 20 点は 180° 回転と軸の鏡映だけ)。
+        /// 引数の既定は従来どおり 20 点の Gauss–Legendre (STEM の TDS の核は 48 点の周期則を渡す、作者の判断 12-10)</summary>
+        internal static double IntegratePhi(Func<double, double> f, int nPhi)
+        {
+            if (nPhi > 0) return GaussLegendreRule.Integrate(f, 0, 2 * Math.PI, nPhi);
+            int m = -nPhi;
+            double sum = 0;
+            for (int j = 0; j < m; j++) sum += f(2 * Math.PI * j / m);
+            return sum * (2 * Math.PI / m);
+        }
+
         /// <summary>261107Cl 追加: θ ∈ [inner, outer] の Gauss–Legendre 積分を、<see cref="KinkS"/> に対応する角 θ = 2 asin(s/k0) (g = 0 の散乱角) で区切って行う。
         /// 区切りが区間の中に無いときは従来の 1 区間の積分そのもの (値はビットで同じ)。区切りがあるときは各区間に nTheta 点ずつ。
         /// g ≠ 0 では折れ目の角が φ によって少しずれるので完全には消えないが、g = 0 の主要な折れ目は消える</summary>
@@ -3315,7 +3328,8 @@ new(4.86738014,0.319974401,4.58872425,
             {
                 var (sinθ, cosθ) = Math.SinCos(θ);
                 double kSinθ = k0 * sinθ, kCosθmk0 = k0 * cosθ - k0;
-                return GaussLegendreRule.Integrate(φ =>
+                // return GaussLegendreRule.Integrate(φ => // 261210Cl 変更前 (閉じは "}, 0, 2 * Math.PI, nPhi) * sinθ;")
+                return IntegratePhi(φ => //261210Cl 変更 (試作、作者の判断 12-10「試作して測る」): nPhi < 0 は等しい重みの周期則 (既定の 20 は従来の Gauss–Legendre のまま)
                 {
                     var (sinφ, cosφ) = Math.SinCos(φ);
                     double kx = kSinθ * cosφ, ky = kSinθ * sinφ;
@@ -3332,7 +3346,7 @@ new(4.86738014,0.319974401,4.58872425,
                     //double f_kMinusG = ElasticFactorWithTail(kMinusG / 100, useTail), f_kPlusG = ElasticFactorWithTail(kPlusG / 100, useTail); // 261118Cl 変更前
                     double f_kMinusG = ElasticFactorWithTail(kMinusG / 100, useTail, mdl), f_kPlusG = ElasticFactorWithTail(kPlusG / 100, useTail, mdl); // 261118Cl 変更: 入口で読んだ模型
                     return f_kMinusG * f_kPlusG * (1 - Math.Exp(m * (gLen2 - kMinusG - kPlusG)));
-                }, 0, 2 * Math.PI, nPhi) * sinθ;
+                }, nPhi) * sinθ; //261210Cl 変更
             }, k0, inner, outer, nTheta); // 261107Cl 変更: 折れ目 (テールの継ぎ目・Temari の切替・f_x のクランプ) の角で区切る
             return gamma * k0 / 2 * result * 0.01;
         }
@@ -3373,7 +3387,8 @@ new(4.86738014,0.319974401,4.58872425,
             {
                 var (sinθ, cosθ) = Math.SinCos(θ);
                 double kSinθ = k0 * sinθ, kCosθmk0 = k0 * cosθ - k0;
-                return GaussLegendreRule.Integrate(φ =>
+                // return GaussLegendreRule.Integrate(φ => // 261210Cl 変更前 (閉じは "}, 0, 2 * Math.PI, nPhi) * sinθ;")
+                return IntegratePhi(φ => //261210Cl 変更 (試作、作者の判断 12-10「試作して測る」): nPhi < 0 は等しい重みの周期則 (既定の 20 は従来の Gauss–Legendre のまま)
                 {
                     var (sinφ, cosφ) = Math.SinCos(φ);
                     double kx = kSinθ * cosφ, ky = kSinθ * sinφ;
@@ -3386,7 +3401,7 @@ new(4.86738014,0.319974401,4.58872425,
                     //double f_k_g = ElasticFactorWithTail(k_g, useTail), f_k_h = ElasticFactorWithTail(k_h, useTail); // 261118Cl 変更前
                     double f_k_g = ElasticFactorWithTail(k_g, useTail, mdl), f_k_h = ElasticFactorWithTail(k_h, useTail, mdl); // 261118Cl 変更: 入口で読んだ模型
                     return f_k_g * f_k_h * 0.01 * (1 - Math.Exp(m * (g_h - k_g * 100 - k_h * 100)));
-                }, 0, 2 * Math.PI, nPhi) * sinθ;
+                }, nPhi) * sinθ; //261210Cl 変更
             }, k0, inner, outer, nTheta); // 261107Cl 変更: 折れ目 (テールの継ぎ目・Temari の切替・f_x のクランプ) の角で区切る
         }
 
