@@ -33,12 +33,14 @@ public class StemSymmetryTests(ITestOutputHelper output)
     private static StemSimulationResult Run(bool useSymmetry, int n, double[] thicknesses, double slice, int div, double inner, double outer,
         Matrix3D rot = null, bool holzBothSides = false, StemTdsKernel tdsKernel = StemTdsKernel.Local,
         StemIonizationRequest[] edx = null, bool? depthPhase = null, double resolution = 0.068, bool mergeLayers = true, bool orbits = true,
-        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null) //261210Cl thread と tdsPhi (TDS の核の φ の求積、負は周期則) を追加
+        // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null) //261210Cl thread と tdsPhi (TDS の核の φ の求積、負は周期則) を追加 // 261210Cl 変更前
+        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true) //261210Cl fold (TDS の単位の中のエントリの畳み) を追加
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
         crystal.RotationMatrix = rot;
-        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi }; //261210Cl tdsPhi を追加
+        // var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi }; //261210Cl tdsPhi を追加 // 261210Cl 変更前
+        var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold }; //261210Cl fold を追加
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -416,6 +418,36 @@ public class StemSymmetryTests(ITestOutputHelper output)
                 var p48 = MaxRelDiff(mapped, Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, tdsPhi: -48));
                 Assert.True(p48 <= 1e-14, $"{label}: 既定が 48 点の周期則と違う ({p48:e2})");
             }
+        }
+    }
+
+    /// <summary>261210Cl 追加 (作者の指示「高速化の道を」12-10、codex2 第 17 回 (a)): TDS の単位を自分自身へ写す晶帯軸の対称の操作で、単位の中のエントリ (入射の方向 k) を軌道に畳む
+    /// (代表の k だけを行列積に渡し、レンズ関数に軌道の位相の和を掛ける)。畳んだ像は畳まない像と丸めの範囲で同じ。片側の局所の核 (既定の 48 点の周期則と GL20)、
+    /// 両側の中点の核 (まとめた群は z に 1/4 の映進を持つ操作では c が層で違うので、残りの操作だけ)、全スライスの経路と slice-major、刻みの違う厚さ・0 でない焦点で</summary>
+    [NativeStemFact]
+    public void TdsFold_MatchesUnfoldedUnits()
+    {
+        foreach (var (n, t, div, inner, outer, both, kernel, allSlice, defocus, phi) in new (int, double[], int, double, double, bool, StemTdsKernel, bool?, double[], int?)[]
+        {
+            (60, [1.0, 2.2], 8, 0.040, 0.150, false, StemTdsKernel.Local, null, [0.0, -4.0], null),
+            (60, [1.0, 2.2], 8, 0.040, 0.150, false, StemTdsKernel.Local, false, [0.0, -4.0], null),
+            (60, [1.0, 2.2], 8, 0.040, 0.150, false, StemTdsKernel.Local, null, [0.0], 20),
+            (200, [1.0, 2.2], 6, 0.085, 0.120, true, StemTdsKernel.Midpoint, null, [0.0, -4.0], null),
+            (200, [1.0, 2.2], 6, 0.085, 0.120, true, StemTdsKernel.Midpoint, false, [0.0], null),
+        })
+        {
+            var folded = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus, tdsPhi: phi);
+            var plain = Run(true, n, t, 0.5, div, inner, outer, holzBothSides: both, tdsKernel: kernel, allSlice: allSlice, defocus: defocus, tdsPhi: phi, fold: false);
+            var (fu, before, after) = folded.TdsFold;
+            var rel = MaxRelDiff(folded, plain);
+            var (hm, hp) = (folded.ReferenceQuality.TdsHermitianMax, plain.ReferenceQuality.TdsHermitianMax);
+            var label = $"N{n}{(both ? " 両側" : "")} {kernel}・{(allSlice == false ? "slice-major" : "自動")}・φ {(phi is { } p ? p.ToString() : "既定")}・焦点 {string.Join("/", defocus)}";
+            output.WriteLine($"{label}: 畳んだ単位 {fu} of {folded.TdsLayerGroups.SolvedCount}、列 {before} → {after}、像の最大の相対差 {rel:e2}、TDS の ±q の残差 {hm:e2} (畳まない時 {hp:e2})、操作 {folded.TdsOrbitDetail}");
+            Assert.Equal((0, 0L, 0L), plain.TdsFold);
+            Assert.Equal(plain.TdsLayerGroups, folded.TdsLayerGroups);
+            Assert.True(fu > 0 && after < before, $"{label}: 畳んでいない ({fu}、{before} → {after})");
+            Assert.True(rel <= 1e-11, $"{label}: 畳んだ像がずれる ({rel:e2})");
+            Assert.True(Math.Abs(hm - hp) <= 1e-11, $"{label}: 面内の成分の残差が畳みの有無で違う ({hm:e2} / {hp:e2})");
         }
     }
 }
