@@ -3029,19 +3029,36 @@ new(4.86738014,0.319974401,4.58872425,
         /// <param name="k0">波数 [nm⁻¹] (1/λ)</param>
         private double IntegrateThetaSplitAtKinks(Func<double, double> f, double k0, double inner, double outer, int nTheta)
         {
-            var kinks = KinkS;
+            // var kinks = KinkS; // 261210Cl 変更前 (9 行。区切りの角は AnnularThetaKinks へ移した。値と順は同じ)
+            // List<double> cuts = null;
+            // foreach (var s in kinks)
+            // {
+            //     double x = 10 * s / k0; // s [Å⁻¹] → 10·s [nm⁻¹]、散乱角 θ で s = k0 sin(θ/2)
+            //     if (!(x < 1)) continue;
+            //     double th = 2 * Math.Asin(x);
+            //     if (th > inner && th < outer) (cuts ??= []).Add(th);
+            // }
+            var cuts = AnnularThetaKinks(k0, inner, outer); // 261210Cl 変更 (STEM の中点の核の行列積が同じ区切りの節点を使う)
+            if (cuts == null) return GaussLegendreRule.Integrate(f, inner, outer, nTheta);
+            double sum = 0, a = inner;
+            foreach (var b in cuts) { sum += GaussLegendreRule.Integrate(f, a, b, nTheta); a = b; }
+            return sum + GaussLegendreRule.Integrate(f, a, outer, nTheta);
+        }
+
+        /// <summary>261210Cl 追加: <see cref="IntegrateThetaSplitAtKinks"/> が θ の積分を区切る角 (inner と outer の間にあるものだけ、昇順)。無ければ null。
+        /// STEM の中点 (非局所) の TDS の核を検出器の節点の行列積で作るとき、元の積分と同じ節点を使うために外へ出す</summary>
+        /// <param name="k0">波数 [nm⁻¹] (1/λ)</param>
+        internal List<double> AnnularThetaKinks(double k0, double inner, double outer)
+        {
             List<double> cuts = null;
-            foreach (var s in kinks)
+            foreach (var s in KinkS)
             {
                 double x = 10 * s / k0; // s [Å⁻¹] → 10·s [nm⁻¹]、散乱角 θ で s = k0 sin(θ/2)
                 if (!(x < 1)) continue;
                 double th = 2 * Math.Asin(x);
                 if (th > inner && th < outer) (cuts ??= []).Add(th);
             }
-            if (cuts == null) return GaussLegendreRule.Integrate(f, inner, outer, nTheta);
-            double sum = 0, a = inner;
-            foreach (var b in cuts) { sum += GaussLegendreRule.Integrate(f, a, b, nTheta); a = b; }
-            return sum + GaussLegendreRule.Integrate(f, a, outer, nTheta);
+            return cuts;
         }
 
         #endregion

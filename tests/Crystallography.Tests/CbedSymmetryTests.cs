@@ -7,7 +7,9 @@ namespace Crystallography.Tests;
 [Collection("Bethe global settings")]
 public class CbedSymmetryTests
 {
-    private const string GaAsCif = """
+    // private const string GaAsCif = """ //261210Cl 変更前
+    //261210Cl 変更: internal (STEM の試験 StemSymmetryTests の TDS の軌道でも使う)
+    internal const string GaAsCif = """
 data_GaAs
 _chemical_name_common GaAs
 _cell_length_a 5.6533

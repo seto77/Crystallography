@@ -1,6 +1,7 @@
 ﻿#region using
 using System;
 using System.Collections.Generic;
+using System.Globalization; // 261210Cl 追加 (StemBasisSummary の層の数を利用者の言語に依らない書式で)
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -201,13 +202,136 @@ public sealed class StemSimulationResult
     /// 261209 より前の版は N₀ でなく (div/2)² (&lt; N₀) で割っていたので、同じビームが検出器に入るなら旧版の値は新しい値の N₀/(div/2)² 倍
     /// (div32: 688/256 ≈ 2.69、div48: 1568/576 ≈ 2.72) だけ大きい。</summary>
     public int IncidentDirectionCount { get; init; }
+
+    /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)</summary>
+    public StemBasisSummary Basis { get; init; }
+
+    /// <summary>261210Cl 追加 (codex2 第 11 回 §2): プローブの伝播で使った晶帯軸の対称と、固有値の問題を解いた代表の方向の数
+    /// (例 "symmetry 2 4 4^3 m(x) m(y) m(x=y) m(x=-y): 60 of 448 directions solved")。使わなければ空</summary>
+    public string SymmetryDetail { get; init; } = "";
+
+    /// <summary>261210Cl 追加 (試験と診断用): TDS のエントリのある q の数、面内の成分が同じ q (HOLZ の層だけが違う q) をまとめた後の行列積の単位の数
+    /// (まとめなければ同じ値)、そのうち晶帯軸の対称で写さずに実際に計算した単位の数 (写さなければ GroupCount と同じ)</summary>
+    internal (int QCount, int GroupCount, int SolvedCount) TdsLayerGroups { get; init; }
+
+    /// <summary>261210Cl 追加 (試験と診断用): TDS の単位を写すのに使った晶帯軸の対称の操作 (選別に通ったもの) と、たどった辺のうち U の照合に落ちて直接計算に戻した数</summary>
+    internal string TdsOrbitDetail { get; init; } = "";
+}
+
+/// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM の TDS の検出器の核。
+/// <para>Local = 局所の形 (既定)。U'(q + g_i − g_j) を合成の指数で引く。</para>
+/// <para>Midpoint = 非局所の形 F(g_i + q/2, g_j − q/2) (実験的)。入射の方向を重なりの平均 (K ≈ −q/2) とみなし、ビーム対の平均の運動量 (g_i + g_j)/2 の分だけ
+/// 検出器の環をずらして積分する。深い層の高角の TDS の生成は物理に近づくが、ReciPro には生成の後の再分配が無いので、40–85 mrad 付近の出口の像は
+/// かえって離れることがある。核は検出器の節点の行列積でまとめて作るので、時間は局所とほぼ同じ (Si [001]・N600・div 24・8 スレッドの全体で +3 %。
+/// 要素ごとに積分した最初の版は局所の 5.4 倍だった)。研究の写しでの名前は環境変数 RECIPRO_STEM_TDS_NONLOCAL=1</para></summary>
+public enum StemTdsKernel { Local, Midpoint }
+
+/// <summary>261210Cl 追加: <see cref="StemBasisSummary"/> の 1 つの層。L = 晶帯軸 [uvw] に対する hu + kv + lw (エワルド球の側が正)、
+/// MinInPlane・MaxInPlane = 入射に垂直な成分 |g_xy| の範囲 (nm⁻¹)</summary>
+public sealed record StemBasisLayer(int L, int Count, double MinInPlane, double MaxInPlane);
+
+/// <summary>261210Cl 追加 (作者の判断 (1)、12-10): STEM の計算で使ったビームの基底の要約。
+/// <para>層の番号 l は、入射に最も近い指数の小さい晶帯軸 [uvw] (指数 5 以下) に対する hu + kv + lw で、エワルド球の側 (FOLZ の環が出る側) を正にとる。
+/// 晶帯軸と認める入射とのずれの角は、軸の周期 |t| と基底の面内の最大 |g_xy| から決める: ずれ × |g_xy|max &lt; 1/(2|t|) (= 基底の端でも層の高さのずれが
+/// 層の間隔の半分に満たない)。上限は 1°。指数の高い軸ほど層の間隔が狭いので許容も狭い。指数の上限 5 と合わせて、軸から外した向きを高指数の軸と取り違えない
+/// (旧: 指数 12 まで一律 1° で、[001] から 5° 傾けた向きを [0 1 10] とし、l = −7〜8 の層を並べた。許容を狭めるだけでは [0 1 11] (0.19°) が残る。査読 12-10)。
+/// 晶帯軸が見つからないとき <see cref="ZoneAxis"/> は null で、<see cref="Layers"/> は空、<see cref="RingHolzBeams"/> は −1。</para>
+/// <para>RingBeams = 中心が検出の環 [inner, outer) に入る弾性のビーム (|g_xy| λ を sin の角に読む)。製品の既定の選び (エワルドの殻の窓と |g| の順) は
+/// HOLZ を主にエワルド球の側に入れる (層の間隔が窓より狭い晶帯軸では反対の側も入る)。研究 (12-10) で、片側の基底は深い層の高角の TDS の生成を約 2〜3 % 下げると分かった</para>
+/// <para>ZoneAxisDeviation = 入射と晶帯軸のずれの角 (rad、軸が無ければ NaN)</para></summary>
+public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U, int V, int W)? ZoneAxis, StemBasisLayer[] Layers,
+    double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
+    double ZoneAxisDeviation = double.NaN)
+{
+    /// <summary>層の内訳の短い形。例: "l=0/1/2: 293/516/192"。晶帯軸が無ければ "off zone axis"。
+    /// 数は利用者の言語に依らない書式 (地域の設定によっては負号が U+2212 になるため。査読 12-10)</summary>
+    public string LayerText => ZoneAxis is null || Layers.Length == 0 ? "off zone axis"
+        : $"l={string.Join("/", Layers.Select(x => x.L.ToString(CultureInfo.InvariantCulture)))}: {string.Join("/", Layers.Select(x => x.Count.ToString(CultureInfo.InvariantCulture)))}";
+
+    /// <summary>状態の欄の短い句 (英語)。例: "Beams: 1001 (l=0/1/2: 293/516/192)"</summary>
+    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (HolzBothSides ? ", HOLZ both sides" : "") + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
+
+    /// <summary>ツールチップとマクロ (STEM.BasisSummary) の詳しい文 (英語、複数行)</summary>
+    public string DetailText
+    {
+        get
+        {
+            string mrad(double g) => FormattableString.Invariant($"{Math.Asin(Math.Min(1, g * WaveLength)) * 1e3:f0}"); // 数は利用者の言語に依らない書式 (マクロで読む)
+            var sb = new StringBuilder();
+            sb.Append(FormattableString.Invariant($"Basis: {BeamCount} beams (requested {RequestedBeams})"));
+            sb.AppendLine(ZoneAxis is { } z ? FormattableString.Invariant($", zone axis [{z.U} {z.V} {z.W}] ({ZoneAxisDeviation * 180 / Math.PI:f2} deg off)") : ", off zone axis (no layer breakdown)");
+            foreach (var x in Layers)
+                sb.AppendLine(FormattableString.Invariant($"  l={x.L}: {x.Count} beams, |g_xy| {x.MinInPlane:f1}-{x.MaxInPlane:f1} nm-1 ({mrad(x.MinInPlane)}-{mrad(x.MaxInPlane)} mrad)"));
+            sb.Append(FormattableString.Invariant($"Elastic beams centered in the detector ring ({DetectorInner * 1e3:f0}-{DetectorOuter * 1e3:f0} mrad): {RingBeams}"));
+            sb.AppendLine(RingHolzBeams >= 0 ? FormattableString.Invariant($" (HOLZ {RingHolzBeams})") : "");
+            sb.AppendLine(HolzBothSides
+                ? "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g"
+                : "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)");
+            sb.Append(TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint, non-local (experimental)" : "TDS kernel: local");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>ビームの一覧から要約を作る。matB = BaseRotation × Crystal.MatrixInverseTransposed (hkl → 回した直交座標の g)、vecK0 = 入射の波数ベクトル (結晶の中)</summary>
+    internal static StemBasisSummary Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer,
+        int requested, bool holzBothSides, StemTdsKernel kernel)
+    {
+        var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
+        double kLen = vecK0.Length, nX = vecK0.X / kLen, nY = vecK0.Y / kLen, nZ = vecK0.Z / kLen;
+        // 晶帯軸: −k̂0 (エワルド球の側) に平行な実格子の方向 t = (matB⁻ᵀ)·[uvw]。[uvw] ∝ matBᵀ·(−k̂0) を小さい整数で近似する
+        double dX = -nX, dY = -nY, dZ = -nZ;
+        double u = b11 * dX + b21 * dY + b31 * dZ, v = b12 * dX + b22 * dY + b32 * dZ, w = b13 * dX + b23 * dY + b33 * dZ;
+        double umax = Math.Max(Math.Abs(u), Math.Max(Math.Abs(v), Math.Abs(w)));
+        var (i11, i12, i13, i21, i22, i23, i31, i32, i33) = matB.Inverse().Tuple;
+        double gxyMax = 0; // 基底の面内の最大 |g_xy| (晶帯軸の許容の角に使う)
+        foreach (var b in beams)
+        {
+            double gX = b.Vec.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
+            gxyMax = Math.Max(gxyMax, Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn)));
+        }
+        (int U, int V, int W)? zone = null;
+        double zoneDev = double.NaN;
+        for (int m = 1; m <= 5 && zone is null && umax > 0; m++) // 指数 5 まで (型の説明を参照)
+        {
+            int cu = (int)Math.Round(m * u / umax), cv = (int)Math.Round(m * v / umax), cw = (int)Math.Round(m * w / umax);
+            if (cu == 0 && cv == 0 && cw == 0) continue;
+            double tX = i11 * cu + i21 * cv + i31 * cw, tY = i12 * cu + i22 * cv + i32 * cw, tZ = i13 * cu + i23 * cv + i33 * cw;
+            int gcd = (int)System.Numerics.BigInteger.GreatestCommonDivisor(System.Numerics.BigInteger.GreatestCommonDivisor(Math.Abs(cu), Math.Abs(cv)), Math.Abs(cw));
+            double tLen = Math.Sqrt(tX * tX + tY * tY + tZ * tZ), period = tLen / gcd; // 軸の周期 |t| (共通の約数で割った [uvw] の長さ)
+            double dev = Math.Acos(Math.Clamp((tX * dX + tY * dY + tZ * dZ) / tLen, -1, 1));
+            if (!(dev < (gxyMax > 0 ? Math.Min(Math.PI / 180, 1 / (2 * period * gxyMax)) : Math.PI / 180))) continue; // 許容 = min(1°, 1/(2|t|·|g_xy|max)) (型の説明を参照)
+            zone = (cu / gcd, cv / gcd, cw / gcd);
+            zoneDev = dev;
+        }
+        double gIn = Math.Sin(inner) / waveLength, gOut = Math.Sin(outer) / waveLength;
+        var layers = new SortedDictionary<int, (int Count, double Min, double Max)>();
+        int ring = 0, ringHolz = 0;
+        foreach (var b in beams)
+        {
+            double gX = b.Vec.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
+            double gxy = Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn));
+            int l = zone is { } za ? b.Index.H * za.U + b.Index.K * za.V + b.Index.L * za.W : 0;
+            if (zone is not null)
+                layers[l] = layers.TryGetValue(l, out var c) ? (c.Count + 1, Math.Min(c.Min, gxy), Math.Max(c.Max, gxy)) : (1, gxy, gxy);
+            if (gxy >= gIn && gxy < gOut)
+            {
+                ring++;
+                if (l != 0) ringHolz++;
+            }
+        }
+        return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))],
+            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev);
+    }
 }
 
 /// <summary>260802Cl 追加: 参照像の数値品質診断 (値そのものには影響しない観測量)。</summary>
 /// <param name="ElasticHermitianMax">弾性 I(q) の非 Hermitian 残差 (相対)</param>
 /// <param name="ElasticQZeroImagMax">弾性 q=0 の虚部残差 (相対)</param>
-/// <param name="TdsHermitianMax">TDS I(q) の非 Hermitian 残差 (相対)</param>
-/// <param name="TdsQZeroImagMax">TDS q=0 の虚部残差 (相対)</param>
+// /// <param name="TdsHermitianMax">TDS I(q) の非 Hermitian 残差 (相対)</param> //261210Cl 変更前
+// /// <param name="TdsQZeroImagMax">TDS q=0 の虚部残差 (相対)</param> //261210Cl 変更前
+/// <param name="TdsHermitianMax">TDS の非 Hermitian 残差 (相対)。261210Cl 変更: 像が見る面内の成分 F(q_xy) = Σ_{q_xy が同じ q} I(q) の |F(q_xy) − F(−q_xy)*| / max|F|
+/// (HOLZ の層をまとめる計算と q の軌道の写しに依らない。以前は 3 次元の q ごとの I(q) で測っていた)</param>
+/// <param name="TdsQZeroImagMax">TDS の q_xy = 0 の虚部残差 (相対)。261210Cl 変更: |Im F(0)| / max|F| (以前は q = (0,0,0) の I(q) だけ)</param>
 /// <param name="ElasticMinPixelBeforeClamp">弾性像の clamp 前最小画素 (負なら打切り誤差の目安)</param>
 /// <param name="TdsMinPixelBeforeClamp">TDS 像の clamp 前最小画素</param>
 public sealed record StemReferenceQuality(
