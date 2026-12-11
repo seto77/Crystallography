@@ -638,6 +638,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         crystal.jour = Reference;
         crystal.atoms = atoms;
 
+        // 261211Cl 追加: 原本の異方性の列が見出しと違う順に並んでいる記録 (例: AMCSD 0019092 Rutile は値が行の順) を、席の対称性で見つけて直す
+        if (extra == null && IsanisoUsed && FixAmcAnisoColumnOrder(crystal, anisoColumn13Before23) is { } fixNote)
+            crystal.note = string.IsNullOrEmpty(crystal.note) ? fixNote : crystal.note + "\r\n" + fixNote;
+
         //最後に,extra (ファイル中の空間格子と、ソフト内の空間格子の記号が違う場合のみ)を処理
         if (extra != null)
         {
@@ -666,6 +670,105 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
 
         return crystal;
+    }
+
+    /// <summary>261211Cl 追加: AMC の異方性の値が見出しと違う列の順で書かれている記録を見つけて、Atoms2 の並び (11, 22, 33, 12, 23, 31) に直す。
+    /// 見出しの順では、ある原子の異方性が席の対称性 (R β Rᵀ = β) をはっきり破り、別の順 (13 と 23 の入れ替え、または行の順 11 12 13 22 23 33) の
+    /// 1 つだけで、すべての原子が席の対称性を満たし正定値になるときに限り並べ替える。正定値だけの判定は使わない
+    /// (非対角を小さくする並べ替えはたまたま正定値になりやすく、誤って直す)。直したときは注記の文を返し、それ以外は null。
+    /// 席の対称操作の回転部は長さの等しい軸どうしだけを混ぜるので、β と U の違い (a*ᵢ a*ⱼ の因子) は判定に効かない。</summary>
+    /// <param name="anisoColumn13Before23">見出しで 13 が 23 より前か (読み込みで 4 と 5 を入れ替えたか)</param>
+    private static string FixAmcAnisoColumnOrder(Crystal2 crystal, bool anisoColumn13Before23)
+    {
+        if (crystal.sym <= 0 || crystal.sym >= SymmetryStatic.WyckoffPositions.Length) return null;
+        var generalOps = SymmetryStatic.WyckoffPositions[crystal.sym][0].PositionOperations;
+        if (generalOps == null) return null;
+        // 六方の行列を正しく作るため、空間群の通し番号を持たせる (WyckoffPosition.GeneratePositions と同じ)
+        var ops = generalOps.Select(o => new SymmetryOperation(o, crystal.sym)).ToArray();
+
+        static double Frac(double d) => Math.Abs(d - Math.Round(d));
+        static double Value(string t) => string.IsNullOrWhiteSpace(t) ? double.NaN : t.Split('(')[0].Trim().ToDouble();
+        static double Unit(string t)
+        {   // 最後の桁の単位 (丸めの幅)
+            var b = t.Split('(')[0].Trim();
+            if (b.IndexOfAny(['e', 'E']) is var e and >= 0) b = b[..e];
+            var d = b.IndexOf('.');
+            return d < 0 ? 1 : Math.Pow(10, -(b.Length - d - 1));
+        }
+        // 格納の順 (11, 22, 33, 12, 23, 31) の値から対称行列
+        static double[,] Tensor(double[] s) => new double[,] { { s[0], s[3], s[5] }, { s[3], s[1], s[4] }, { s[5], s[4], s[2] } };
+        static bool PositiveDefinite(double[,] m)
+            => m[0, 0] > 0 && m[0, 0] * m[1, 1] - m[0, 1] * m[0, 1] > 0
+            && m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[1, 2]) - m[0, 1] * (m[0, 1] * m[2, 2] - m[1, 2] * m[0, 2]) + m[0, 2] * (m[0, 1] * m[1, 2] - m[1, 1] * m[0, 2]) > 0;
+        // 席の対称性からのずれ ÷ 許容幅 (許容幅 = max(5 % × √|βii βjj|, 最後の桁の 2 単位))。1 以下なら整合
+        static double SiteResidual(List<double[,]> siteR, double[,] m, double unit)
+        {
+            double worst = 0;
+            foreach (var r in siteR)
+                for (int i = 0; i < 3; i++)
+                    for (int j = i; j < 3; j++)
+                    {
+                        double v = 0;
+                        for (int k = 0; k < 3; k++)
+                            for (int l = 0; l < 3; l++)
+                                v += r[i, k] * m[k, l] * r[j, l];
+                        worst = Math.Max(worst, Math.Abs(v - m[i, j]) / Math.Max(0.05 * Math.Sqrt(Math.Abs(m[i, i] * m[j, j])), 2 * unit));
+                    }
+            return worst;
+        }
+
+        // 原本の列の順の候補 (列 k に書かれている成分)。格納の順 (11, 22, 33, 12, 23, 31) へ移す添字の表で持つ
+        (string Order, int[] ToStored)[] orders =
+        [
+            ("11 22 33 12 13 23", [0, 1, 2, 3, 5, 4]),
+            ("11 22 33 12 23 13", [0, 1, 2, 3, 4, 5]),
+            ("11 12 13 22 23 33", [0, 3, 5, 1, 4, 2]),
+        ];
+        var headerOrder = anisoColumn13Before23 ? orders[0].Order : orders[1].Order;
+
+        var targets = new List<(Atoms2 Atom, string[] Columns, double[] Values, double Unit, List<double[,]> SiteR)>();
+        foreach (var a in crystal.atoms)
+        {
+            if (a.IsIso || a.AnisoTexts is not { Length: 6 } texts || a.PositionTexts is not { Length: 3 } pos) continue;
+            var x = pos.Select(Value).ToArray();
+            // 読み込みの入れ替えを戻して、原本の列の順の文字列にする
+            var columns = anisoColumn13Before23 ? [texts[0], texts[1], texts[2], texts[3], texts[5], texts[4]] : texts;
+            var values = columns.Select(Value).ToArray();
+            if (x.Any(double.IsNaN) || values.Any(double.IsNaN) || values.All(v => v == 0)) continue;
+
+            var siteR = new List<double[,]>();
+            foreach (var op in ops)
+            {
+                var (px, py, pz) = op.ApplyMatrix(x[0], x[1], x[2]);
+                var t = op.SeitzTranslation;
+                if (Frac(px + t.U - x[0]) > 2e-3 || Frac(py + t.V - x[1]) > 2e-3 || Frac(pz + t.W - x[2]) > 2e-3) continue;
+                var r = new double[3, 3];
+                for (int j = 0; j < 3; j++)
+                {
+                    var (ex, ey, ez) = op.ApplyMatrix(j == 0 ? 1 : 0, j == 1 ? 1 : 0, j == 2 ? 1 : 0);
+                    (r[0, j], r[1, j], r[2, j]) = (ex, ey, ez);
+                }
+                siteR.Add(r);
+            }
+            targets.Add((a, columns, values, columns.Where(c => c.Contains('.')).Select(Unit).DefaultIfEmpty(1e-4).Max(), siteR));
+        }
+        if (targets.Count == 0) return null;
+
+        double[] ToStored(double[] v, int[] map) => [.. map.Select(k => v[k])];
+        var header = orders.First(o => o.Order == headerOrder);
+        // 見出しの順で席の対称性をはっきり破る原子が無ければ、何もしない
+        if (!targets.Any(t => SiteResidual(t.SiteR, Tensor(ToStored(t.Values, header.ToStored)), t.Unit) > 2)) return null;
+
+        var valid = orders.Where(o => o.Order != headerOrder && targets.All(t =>
+        {
+            var m = Tensor(ToStored(t.Values, o.ToStored));
+            return PositiveDefinite(m) && SiteResidual(t.SiteR, m, t.Unit) <= 1;
+        })).ToArray();
+        if (valid.Length != 1) return null;
+
+        foreach (var t in targets)
+            t.Atom.AnisoTexts = [.. valid[0].ToStored.Select(k => t.Columns[k])];
+        return $"ReciPro: the anisotropic displacement parameters were read in the column order {valid[0].Order} instead of the header's {headerOrder}; in the header's order they break the site symmetry.";
     }
 
     private static (Crystal2, string) CellParamForAmc(string str)
