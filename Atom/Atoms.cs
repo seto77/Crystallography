@@ -320,7 +320,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     /// 数値の誤差を超えるずれはすべて平均する (丸めの範囲のずれも)。Dsf の値そのものを書き換える。</summary>
     void SymmetrizeAdp()
     {
-        AdpSymmetrized = false;
         if (Dsf == null || Dsf.UseIso) return;
         var m = AdpSiteSymmetry.Tensor(Dsf.Aniso11, Dsf.Aniso22, Dsf.Aniso33, Dsf.Aniso12, Dsf.Aniso23, Dsf.Aniso31);
         var c = AdpSiteSymmetry.Components(m);
@@ -328,7 +327,8 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         var siteR = AdpSiteSymmetry.SiteRotations(SymmetrySeriesNumber, X, Y, Z);
         // 数値の誤差 (相対 1e-9) を超えるずれがあれば平均する。丸めの範囲のずれ (原本の桁の不足) もこれで消え、等価な反射の強度がそろう
         if (siteR.Count < 2 || AdpSiteSymmetry.Residual(siteR, m, 1e-300, 1e-9) <= 1) return;
-        AdpSymmetrized = AdpSiteSymmetry.Residual(siteR, m, 1e-300) > 1; // 知らせるのは 5 % を超えるずれのときだけ
+        // 知らせるのは 5 % を超えるずれのときだけ。一度立てたら下ろさない (Crystal の構築で ResetSymmetry がもう一度呼ばれ、そのときは既に対称になっている)
+        AdpSymmetrized |= AdpSiteSymmetry.Residual(siteR, m, 1e-300) > 1;
         var s = AdpSiteSymmetry.Components(AdpSiteSymmetry.Symmetrize(siteR, m));
         (Dsf.Aniso11, Dsf.Aniso22, Dsf.Aniso33, Dsf.Aniso12, Dsf.Aniso23, Dsf.Aniso31) = (s[0], s[1], s[2], s[3], s[4], s[5]);
     }
