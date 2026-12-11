@@ -53,8 +53,11 @@ C2 C 0.333333 0.666667 0.4375 0.5
     // 261210Cl 旧シグネチャ: Run(int n, double[] thicknesses, double inner, double outer, Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local)
     // 261210Cl 旧シグネチャ: Run(int n, double[] thicknesses, double inner, double outer, Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null)
     //  261210Cl 変更: holzTotal = 両側の本数の規則 (StemHolzTotalForTest。既定 false = 公称の N 本を閉じる旧の両側。環境変数に左右されないよう明示する)
+    // 261211Cl 旧シグネチャ: Run(..., string cif = null, bool? holzTotal = false)
+    //  261211Cl 追加: holzImportance = 規則つき両側を同じ物差しで選ぶか (RunSTEM の holzImportance。既定 false = |g| の順。環境変数に左右されないよう明示する)
     private static (StemSimulationResult Result, BetheMethod.Beam[] Beams) Run(int n, double[] thicknesses, double inner, double outer,
-        Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null, bool? holzTotal = false)
+        Matrix3D rot = null, int div = 3, bool? holzBothSides = false, StemTdsKernel? tdsKernel = StemTdsKernel.Local, string cif = null, bool? holzTotal = false,
+        bool? holzImportance = false)
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
@@ -68,7 +71,7 @@ C2 C 0.333333 0.666667 0.4375 0.5
         try
         {
             bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(2, 2), 0.1, 0, rot, thicknesses, [0.0], Directions(div), Conv, inner, outer,
-                holzBothSides: holzBothSides, tdsKernel: tdsKernel);
+                holzBothSides: holzBothSides, tdsKernel: tdsKernel, holzImportance: holzImportance); // 261211Cl 変更: holzImportance を渡す
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "STEM が終わらない");
@@ -120,12 +123,17 @@ C2 C 0.333333 0.666667 0.4375 0.5
     [Fact]
     public void DefaultBasis_IsBothSidesWithTheTotalRule()
     {
-        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") is not null || Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") is not null)
+        // if (Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") is not null || Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") is not null) // 261211Cl 変更前
+        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") is not null || Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") is not null
+            || Environment.GetEnvironmentVariable("RECIPRO_STEM_BASIS") is not null) // 261211Cl 変更: 同じ物差しの基底の環境変数も
             return; // 研究用の環境変数があるときは既定を確かめられない
-        var (r, beams) = Run(300, [0.0], 0.085, 0.120, holzBothSides: null, holzTotal: null);
+        // var (r, beams) = Run(300, [0.0], 0.085, 0.120, holzBothSides: null, holzTotal: null); // 261211Cl 変更前
+        var (r, beams) = Run(300, [0.0], 0.085, 0.120, holzBothSides: null, holzTotal: null, holzImportance: null); // 261211Cl 変更: 既定は同じ物差しの基底 (作者の判断 12-11)
         var s = r.Basis;
         output.WriteLine(s.DetailText);
         Assert.True(s.HolzBothSides && s.HolzTotalRule);
+        Assert.True(s.ImportanceRule); // 261211Cl 追加
+        Assert.Contains("Selection: importance", s.DetailText); // 261211Cl 追加
         var have = beams.Select(b => b.Index).ToHashSet();
         Assert.All(beams, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), have)); // 閉じている
         // Assert.DoesNotContain("HOLZ", s.ShortText); // 261211Cl 変更前
@@ -402,7 +410,8 @@ C2 C 0.333333 0.666667 0.4375 0.5
     {
         const int n = 300;
         var (rOld, beamsOld) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: false);
-        var (rTot, beamsTot) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true);
+        // var (rTot, beamsTot) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true); // 261211Cl 変更前
+        var (rTot, beamsTot) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true, holzImportance: false); // 261211Cl 変更: この試験は |g| の順の規則 (既定は同じ物差しの基底になった)
         output.WriteLine("旧の両側:\n" + rOld.Basis.DetailText + "\n本数の規則:\n" + rTot.Basis.DetailText);
         void AssertClosed(BetheMethod.Beam[] beams)
         {
@@ -436,12 +445,42 @@ C2 C 0.333333 0.666667 0.4375 0.5
         try
         {
             BetheMethod.BeamBoundaryTieMode = BeamBoundaryTieMode.DropGroup;
-            var (rDrop, beamsDrop) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true);
+            // var (rDrop, beamsDrop) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true); // 261211Cl 変更前
+            var (rDrop, beamsDrop) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true, holzImportance: false); // 261211Cl 変更: |g| の順の規則
             output.WriteLine($"DropGroup: {beamsDrop.Length} 本 ({rDrop.Basis.LayerText})、IncludeGroup: {beamsTot.Length} 本 ({rTot.Basis.LayerText})、旧の両側: {beamsOld.Length} 本");
             AssertClosed(beamsDrop);
             Assert.True(beamsDrop.Length <= n + 1, $"DropGroup で {beamsDrop.Length} 本");
         }
         finally { BetheMethod.BeamBoundaryTieMode = tie; }
+    }
+
+    /// <summary>261211Cl 追加 (作者の判断 12-11、decision_holz_ring_261211.md §7): 同じ物差しの基底 (規則つき両側の N+1 本を、収束の円で平均した一次の振幅の大きい順に組で採る)。
+    /// Si [001]・200 kV・85–120 mrad (FOLZ の環 l=1 が検出器に届く) の N300 で、閉じていて重複が無く、総数は N+1 本から同点の軌道の分だけ多い。
+    /// |g| の順 (N300 では環の帯がほとんど入らない) より、環の帯のビームを多く基底に入れる。要約の文と短い句で選び方を区別する</summary>
+    [Fact]
+    public void ImportanceBasis_TakesTheRingBandAndStaysClosed()
+    {
+        const int n = 300;
+        var (rLen, beamsLen) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true, holzImportance: false);
+        var (rImp, beamsImp) = Run(n, [0.0], 0.085, 0.120, holzBothSides: true, holzTotal: true, holzImportance: true);
+        output.WriteLine("|g| の順:\n" + rLen.Basis.DetailText + "\n同じ物差し:\n" + rImp.Basis.DetailText);
+        var set = beamsImp.Select(b => b.Index).ToHashSet();
+        Assert.Equal(beamsImp.Length, set.Count); // 重複が無い
+        Assert.All(beamsImp, b => Assert.Contains((-b.Index.H, -b.Index.K, -b.Index.L), set)); // 閉じている
+        Assert.Equal((0, 0, 0), beamsImp[0].Index); // 直進のビームが先頭 (|g| の順に並べ直す)
+        Assert.InRange(beamsImp.Length, n + 1, n + 1 + 48); // 同点の軌道 (m3m の一般の軌道は 48 本) の分だけ多い
+        Assert.True(rImp.Basis.ImportanceRule && !rLen.Basis.ImportanceRule);
+        Assert.Contains("Selection: importance", rImp.Basis.DetailText);
+        Assert.DoesNotContain("|g| order", rImp.Basis.ShortText);
+        Assert.Contains(", |g| order", rLen.Basis.ShortText);
+        var ringImp = Assert.IsType<StemHolzRing>(rImp.Basis.HolzRing);
+        var ringLen = Assert.IsType<StemHolzRing>(rLen.Basis.HolzRing);
+        Assert.True(ringImp.InBasis > ringLen.InBasis, $"環の帯のビームが増えない ({ringImp.InBasis} 対 {ringLen.InBasis})");
+        // U は採った後に計算する: 両方に入るビームの U は同じ
+        var uLen = beamsLen.ToDictionary(b => b.Index, b => b.Ureal);
+        double uScale = beamsLen.Max(b => b.Ureal.Magnitude);
+        Assert.All(beamsImp.Where(b => uLen.ContainsKey(b.Index)), b => Assert.True((b.Ureal - uLen[b.Index]).Magnitude <= 1e-12 * uScale, $"U が違う {b.Index}"));
+        Assert.All(beamsImp.Where(b => b.Index != (0, 0, 0)), b => Assert.False(double.IsNaN(b.Ureal.Real)));
     }
 
     /// <summary>TDS の核を中点 (非局所) にしても、ビームの選び方と弾性の像は変わらず、TDS の像だけが変わる</summary>

@@ -268,9 +268,11 @@ public sealed record StemHolzRing(int L, double Angle, double AngleMax, int Band
 // 261210Cl 旧シグネチャ: StemBasisSummary(..., bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength, double ZoneAxisDeviation = double.NaN)
 //  261210Cl 追加: HolzTotalRule = 両側の本数の規則 (閉じた後の総数を N+1 本に、研究 RECIPRO_STEM_HOLZ_TOTAL=1) で選んだか。false の両側は公称の N 本の選びを閉じたもの
 // 261211Cl 追加: Convergence = 収束の半角 (rad、NaN なら HOLZ の環を調べていない)、HolzRing = 検出器の中の最も低い HOLZ の環 (無ければ null。<see cref="StemHolzRing"/>)
+// 261211Cl 追加 (作者の判断 12-11、decision_holz_ring_261211.md §7): ImportanceRule = 規則つき両側の N+1 本を「同じ物差し」(収束の円で平均した一次の振幅の大きい順、g と −g の組) で選んだか
+//  (false の規則つき両側は |g| の小さい順 = 旧の既定)
 public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U, int V, int W)? ZoneAxis, StemBasisLayer[] Layers,
     double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
-    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing HolzRing = null)
+    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing HolzRing = null, bool ImportanceRule = false)
 {
     /// <summary>261211Cl 追加: 帯の大半が基底に入っていないか (帯のビームのうち基底に入る割合が <see cref="HolzRingCoveredFraction"/> 未満)。状態の欄と画面の句はこのときだけ出す</summary>
     public bool HolzRingUndercovered => HolzRing is { } h && h.InBasis < HolzRingCoveredFraction * h.BandBeams;
@@ -297,7 +299,9 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     /// 261211Cl 変更 (作者の判断 12-11): 既定が規則つき両側になったので、既定と違う基底 (片側・旧の両側) のときだけ句を足す</summary>
     // public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (HolzBothSides ? ", HOLZ both sides" : "") + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : ""); // 261211Cl 変更前
     // 261211Cl 変更: 検出器の中の HOLZ の環の帯の大半が基底に入っていないときは、その句も足す (作者の判断 12-11「開示を先に」)
-    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : "")
+    // public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : "") // 261211Cl 変更前
+    // 261211Cl 変更 (作者の判断 12-11): 既定が同じ物差しの基底になったので、旧の |g| の順のときに句を足す
+    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : !ImportanceRule ? ", |g| order" : "")
         + (HolzRingUndercovered ? ", " + HolzRingText : "")
         + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
 
@@ -326,9 +330,13 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
             // sb.AppendLine(!HolzBothSides ? "Selection: |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261210Cl 変更: 両側の本数の規則を区別する // 261211Cl 変更前 (3 行)
             //     : HolzTotalRule ? "Selection: HOLZ both sides (experimental) = the candidates closed under g -> -g, smallest |g| shells up to the requested count"
             //     : "Selection: HOLZ both sides (experimental) = the default selection closed under g -> -g");
-            sb.AppendLine(!HolzBothSides ? "Selection: HOLZ one side = |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261211Cl 変更: 既定が規則つき両側に
-                : HolzTotalRule ? "Selection: HOLZ both sides = the candidates closed under g -> -g, smallest |g| shells up to the requested count"
-                : "Selection: HOLZ both sides (research) = the default selection of N beams closed under g -> -g");
+            // sb.AppendLine(!HolzBothSides ? "Selection: HOLZ one side = |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261211Cl 変更: 既定が規則つき両側に // 261211Cl 変更前 (3 行)
+            //     : HolzTotalRule ? "Selection: HOLZ both sides = the candidates closed under g -> -g, smallest |g| shells up to the requested count"
+            //     : "Selection: HOLZ both sides (research) = the default selection of N beams closed under g -> -g");
+            sb.AppendLine(!HolzBothSides ? "Selection: HOLZ one side = |g| order in the Ewald-shell window (HOLZ mainly on the Ewald-sphere side)" // 261211Cl 変更 (作者の判断 12-11): 同じ物差しの基底を区別する
+                : !HolzTotalRule ? "Selection: HOLZ both sides (research) = the default selection of N beams closed under g -> -g"
+                : ImportanceRule ? "Selection: importance = g and -g pairs in order of the first-order amplitude <min(1, |U_g|/|Q_g - 2 k sin(alpha) cos(theta) |g_xy||)> averaged over the probe cone, up to the requested count (resonant HOLZ ring and ZOLZ ranked together); the ZOLZ count so chosen is then filled in |g| order (beams with U = 0 skipped)"
+                : "Selection: HOLZ both sides, |g| order = the candidates closed under g -> -g, smallest |g| shells up to the requested count");
             sb.Append(TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint, non-local (experimental)" : "TDS kernel: local");
             return sb.ToString();
         }
@@ -337,11 +345,13 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     /// <summary>ビームの一覧から要約を作る。matB = BaseRotation × Crystal.MatrixInverseTransposed (hkl → 回した直交座標の g)、vecK0 = 入射の波数ベクトル (結晶の中)</summary>
     // 261210Cl 旧シグネチャ: Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer, int requested, bool holzBothSides, StemTdsKernel kernel)
     // 261211Cl 旧シグネチャ: Create(..., int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false)
+    // 261211Cl 旧シグネチャ2: Create(..., bool holzTotalRule = false, double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double> elasticU = null)
     /// <param name="convergence">261211Cl 追加: 収束の半角 (rad)。NaN なら HOLZ の環を調べない</param>
     /// <param name="elasticU">261211Cl 追加: 指数と g のベクトルから弾性の |U_g| を返す (環の層が消えているかを見る。null なら環を調べない)</param>
     internal static StemBasisSummary Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer,
         int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false,
-        double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double> elasticU = null)
+        double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double> elasticU = null,
+        bool importanceRule = false) // 261211Cl 追加 (作者の判断 12-11): 同じ物差しの基底で選んだか
     {
         var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
         double kLen = vecK0.Length, nX = vecK0.X / kLen, nY = vecK0.Y / kLen, nZ = vecK0.Z / kLen;
@@ -393,7 +403,8 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
         // return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))], // 261211Cl 変更前 (2 行)
         //     inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule); // 261210Cl 変更: holzTotalRule を足した
         return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))],
-            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule, checkRing ? convergence : double.NaN, holzRing);
+            inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule, checkRing ? convergence : double.NaN, holzRing,
+            importanceRule); // 261211Cl 追加
     }
 
     /// <summary>261211Cl 追加: 1 つの層で、帯の格子点のうち基底の外のものの U を調べる数の上限 (超える大きな単位胞では、指数の決まった撹拌で抜き取って 0 でない割合から数を見積もる)</summary>

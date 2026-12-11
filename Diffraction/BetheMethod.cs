@@ -3921,11 +3921,15 @@ public partial class BetheMethod
     //261210Cl 旧シグネチャ4: public void RunSTEM(..., Solver solver = Solver.Auto, int thread = 1, StemIonizationRequest[] ionizations = null, bool? holzBothSides = null, StemTdsKernel? tdsKernel = null)
     //261210Cl 変更 (作者の判断 12-10「指定を守る」): thread の既定を 1 → 0。thread = 並列の本数の上限で、0 以下は全 CPU。正の値は solver が Auto でも守る
     //  (以前は Auto のとき thread を CPU 数で上書きしていた。画面・試験は thread を渡さないので、既定 0 で今までどおり全 CPU)
+    //261211Cl 旧シグネチャ5: public void RunSTEM(..., StemIonizationRequest[] ionizations = null, bool? holzBothSides = null, StemTdsKernel? tdsKernel = null)
+    //261211Cl 追加 (作者の判断 12-11、decision_holz_ring_261211.md §7): holzImportance = 規則つき両側の基底を「同じ物差し」(収束の円で平均した一次の振幅の大きい順) で選ぶか。
+    //  null なら既定 true (研究用の環境変数 RECIPRO_STEM_BASIS=length で旧の |g| の順)。値は受理のときに固定する
     public void RunSTEM(int maxNumOfBloch, double voltage, double cs, double delta, double sliceThickness, Size imageSize, double resolution, double sourceSize,
         Matrix3D baseRotation, double[] thicknesses, double[] defocusses,
         Vector3DBase[] beamDirections, double convergenceAngle, double detAngleInner, double detAngleOuter,
         Solver solver = Solver.Auto, int thread = 0, StemIonizationRequest[] ionizations = null,//260801Cl 多チャネル配列受理へ変更 (§5.9-1、codex 20巡。オーバーロードでなくデフォルト引数の規約) //261210Cl thread の既定 1 → 0 (全 CPU)
-        bool? holzBothSides = null, StemTdsKernel? tdsKernel = null) // 261210Cl 追加
+        bool? holzBothSides = null, StemTdsKernel? tdsKernel = null, // 261210Cl 追加
+        bool? holzImportance = null) // 261211Cl 追加
     {
         if (bwSTEM.IsBusy) return;//260711Cl 追加: busy 時は instance state を変更せず抜ける (旧: 判定前に Thicknesses 等を代入しており、実行中 worker が参照する state を二重呼び出しが書き換え得た。codex 指摘)
         //260801Cl 多チャネル検査 (codex 20巡): defensive copy → null 要素 / 非有限・負 tolerance / 重複 (Z,Shell) を hard error → 全チャネル同期 Resolve (fail-fast、worker を起動しない)
@@ -3981,6 +3985,7 @@ public partial class BetheMethod
         //  RECIPRO_STEM_HOLZ_BOTHSIDES=0 = 片側 (旧の既定)、RECIPRO_STEM_HOLZ_TOTAL=0 = 公称の N 本の選びを閉じる旧の両側 (総数 1.4〜1.8 倍)
         stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") != "0";
         stem.stemHolzTotal = StemHolzTotalForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") != "0";
+        stem.stemHolzImportance = holzImportance ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_BASIS") != "length"; // 261211Cl 追加 (作者の判断 12-11)
         stem.stemTdsKernel = tdsKernel ?? (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
         stem.StemUseSymmetry = StemUseSymmetry && Environment.GetEnvironmentVariable("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
@@ -4008,6 +4013,11 @@ public partial class BetheMethod
     /// false = 公称の N 本の既定の選びを閉じる (総数は 1.4〜1.8 倍)。両側でないときは使わない。RunSTEM が受理のときに固定する
     /// 261211Cl 変更 (作者の判断 12-11): 既定は true。旧の両側 (false) は研究用の環境変数 RECIPRO_STEM_HOLZ_TOTAL=0 だけ</summary>
     private bool stemHolzTotal;
+
+    /// <summary>261211Cl 追加 (作者の判断 12-11、decision_holz_ring_261211.md §7): 規則つき両側 (<see cref="stemHolzTotal"/>) の N+1 本を「同じ物差し」で選ぶか。
+    /// true = 収束の円で平均した一次の振幅 ⟨min(1, |U_g|/|Q_g − 2τ cosθ |g_xy||)⟩ の大きい順 (g と −g の組)、false = |g| の小さい順 (旧)。RunSTEM が受理のときに固定する。
+    /// 既定 true。旧の |g| の順は holzImportance: false か研究用の環境変数 RECIPRO_STEM_BASIS=length</summary>
+    private bool stemHolzImportance;
 
     /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM 専用の複製が使う TDS の検出器の核 (RunSTEM が受理のときに固定する。既定 = 局所)</summary>
     private StemTdsKernel stemTdsKernel = StemTdsKernel.Local;
@@ -4232,6 +4242,80 @@ public partial class BetheMethod
                     while (take > 1 && Math.Abs(sorted[take - 1].Vec.Length2 - cut) <= 1e-9 * cut) take--;
                 sorted.RemoveRange(take, sorted.Count - take);
             }
+            //261211Cl 追加 (作者の判断 12-11「既定にする (検証の後)」、decision_holz_ring_261211.md §7、研究 results_261209.md (au)〜(ax) の 8p): 同じ物差しの基底。
+            //  |g| の順は、検出器に落ちる共鳴の HOLZ の環 (|g| が大きい) を入れられず、環の強い組 (低い DW・大きな胞・軽い原子) で HAADF が 10〜18 % ずれた。
+            //  候補 = 閉じた候補 (8N 本) + N < 600 では |g| の小さい順に 4800 本 (を g → −g で閉じる)。各ビームの重要度を、収束の円の上で平均した一次の振幅
+            //  A_g = ⟨min(1, |U_g| / |Q_g − 2τ cosθ |g_xy||)⟩ (τ = k sin α、θ = 円の方位、重み (2/π) sin²θ、θ の中点則 64 点) とし、g と −g の組 (重要度は和) を大きい順に
+            //  総数 N+1 本まで採る (同点 = 対称で同値な軌道は丸ごと。境の殻の規則 TieMode は使わない)。共鳴の環と ZOLZ・低次の HOLZ を同じ物差しで並べる (調整した定数なし)。
+            //  ただし重要度で決めるのは層ごとの本数までで、ZOLZ はその本数のまま |g| の小さい順 (U = 0 は除く) に詰め直す (下。results_261209.md (ay))。
+            //  15 組 (Au・Si・SrTiO₃・Be・CeO₂・GaAs・Fe₃O₄、N300〜600) の HAADF (TDS と全体) の誤差 (像の平均 / 画素) の平均・最大:
+            //  |g| の順 4.9 / 4.5・16 / 14 % → 2.8 / 3.1・6.0 / 6.4 %。
+            //  弱点: 強い低次の HOLZ に頼る組 (CeO₂・SrTiO₃ の N300 前後) は 1〜2 % 悪い。費用: 選びは +0.1〜0.7 s、ビームが環まで散るので TDS の q が増え、同じ N で全体が 1.0〜1.8 倍
+            if (totalRule && stemHolzImportance)
+            {
+                const int nTheta = 64;
+                double kc = Math.Sin(convergenceAngle) / UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage);
+                var pool = new Dictionary<(int H, int K, int L), Beam>();
+                foreach (var b in closed) pool.TryAdd(b.Index, b);
+                var fresh = new HashSet<(int H, int K, int L)>(); // 候補を広げて入ったもの (U が未計算なら採った後に計算する)
+                if (MaxNumOfBloch < 600)
+                    foreach (var b in Find_gVectors(BaseRotation, vecK0, 4800))
+                        if (pool.TryAdd(b.Index, b)) fresh.Add(b.Index);
+                foreach (var b in pool.Values.ToList()) // 組の相手 −g を足す (上の閉じと同じ式)
+                {
+                    var idx = (-b.Index.H, -b.Index.K, -b.Index.L);
+                    if (pool.ContainsKey(idx)) continue;
+                    var g = new Vector3DBase(-b.Vec.X, -b.Vec.Y, -b.Vec.Z);
+                    double vX = g.X + kXf, vY = g.Y + kYf, vZ = g.Z + kZf;
+                    pool[idx] = new Beam(idx, g, default, (k0_2f - (vX * vX + vY * vY + vZ * vZ), 2 * (sXf * vX + sYf * vY + sZf * vZ)));
+                    added.Add(idx);
+                }
+                var score = new Dictionary<(int H, int K, int L), double>(pool.Count);
+                foreach (var b in pool.Values)
+                {
+                    if (b.Index == (0, 0, 0)) continue;
+                    double u = (added.Contains(b.Index) || b.Ureal == Complex.Zero ? getU(AccVoltage, b.Index, b.Vec).Real : b.Ureal).Magnitude;
+                    double gn = b.Vec.X * nXf + b.Vec.Y * nYf + b.Vec.Z * nZf, gxy = Math.Sqrt(Math.Max(0, b.Vec.Length2 - gn * gn)), sum = 0;
+                    for (int i = 0; i < nTheta; i++)
+                    {
+                        double th = Math.PI * (i + 0.5) / nTheta, sn = Math.Sin(th), q = Math.Abs(b.Q - 2 * kc * Math.Cos(th) * gxy);
+                        sum += sn * sn * (q <= u ? 1 : u / q);
+                    }
+                    score[b.Index] = sum * 2 / nTheta; // ∫(2/π) sin²θ dθ = 1 の中点則
+                }
+                var units = new List<(Beam G, Beam M, double W)>(pool.Count / 2 + 1);
+                foreach (var b in pool.Values)
+                {
+                    var idx = (-b.Index.H, -b.Index.K, -b.Index.L);
+                    if (b.Index == (0, 0, 0)) units.Add((b, null, double.MaxValue));
+                    else if (b.Index.CompareTo(idx) > 0) units.Add((b, pool[idx], score[b.Index] + score[idx])); // 組は 1 度だけ
+                }
+                var taken = new List<Beam>(MaxNumOfBloch + 32);
+                double lastW = double.NaN;
+                foreach (var (bg, bm, w) in units.OrderByDescending(e => e.W).ThenBy(e => e.G.Index))
+                {
+                    if (taken.Count >= MaxNumOfBloch + 1 && Math.Abs(w - lastW) > 1e-9 * Math.Abs(lastW)) break; // 同点 (対称で同値な軌道) は丸ごと
+                    taken.Add(bg);
+                    if (bm != null) taken.Add(bm);
+                    lastW = w;
+                }
+                // ZOLZ の詰め直し: 重要度で決めた ZOLZ の本数はそのままに、ZOLZ を |g| の小さい順 (殻は丸ごと) に採り直す。原子列のチャネリングの状態は ZOLZ の連続した |g| の円盤で
+                //  表され、一次の振幅で間引くと |U| の小さい低次の反射 (GaAs の 200 など) が落ちて像の形と列の間の配分が崩れる (画素の誤差 GaAs N300 で 17 %、SrTiO₃ で Sr の列 −5 %・Ti の列 +5 %)。
+                //  U = 0 (消滅則) の ZOLZ は入れない (Si の 200 型・Fe₃O₄ の映進の消滅が本数を食い、ZOLZ の届く範囲が狭まるため)。
+                {
+                    bool Zolz(Beam b) => Math.Abs(b.Vec.X * nXf + b.Vec.Y * nYf + b.Vec.Z * nZf) < 1e-6;
+                    double u0Abs = getU(AccVoltage, (0, 0, 0), new Vector3DBase(0, 0, 0)).Real.Magnitude;
+                    bool Live(Beam b) => b.Index == (0, 0, 0)
+                        || (added.Contains(b.Index) || b.Ureal == Complex.Zero ? getU(AccVoltage, b.Index, b.Vec).Real : b.Ureal).Magnitude > 1e-8 * u0Abs;
+                    int nZolz = taken.Count(Zolz);
+                    var zs = pool.Values.Where(b => Zolz(b) && Live(b)).OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index).ToList();
+                    int takeZ = Math.Min(nZolz, zs.Count);
+                    while (takeZ < zs.Count && takeZ > 0 && Math.Abs(zs[takeZ].Vec.Length2 - zs[takeZ - 1].Vec.Length2) <= 1e-9 * zs[takeZ].Vec.Length2) takeZ++; // 殻は丸ごと
+                    taken = [.. taken.Where(b => !Zolz(b)).Concat(zs.Take(takeZ))];
+                }
+                foreach (var b in taken) if (fresh.Contains(b.Index) && b.Ureal == Complex.Zero) added.Add(b.Index);
+                sorted = [.. taken.OrderBy(e => e.Vec.Length2).ThenBy(e => e.Index)];
+            }
             foreach (var b in sorted) // 261210Cl 追加
                 if (added.Contains(b.Index)) (b.Ureal, b.Uimag) = getU(AccVoltage, b.Index, b.Vec);
             Beams = [.. sorted];
@@ -4242,7 +4326,8 @@ public partial class BetheMethod
             // detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule); // 261210Cl 変更: 本数の規則も // 261211Cl 変更前
             //261211Cl 変更 (作者の判断 12-11「開示を先に」): 検出器の中の HOLZ の環の帯が基底に入っているかも調べる (弾性の U だけを、キャッシュを使わずに評価する。値と時間は変えない)
             detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule, convergenceAngle,
-            (idx, vec) => GetUCore(AccVoltage, new Beam(idx, vec), null, double.NaN, double.NaN, 60, 20, cache: false, fixedOrientation: false, elasticOnly: true).Real.Magnitude);
+            (idx, vec) => GetUCore(AccVoltage, new Beam(idx, vec), null, double.NaN, double.NaN, 60, 20, cache: false, fixedOrientation: false, elasticOnly: true).Real.Magnitude,
+            importanceRule: totalRule && stemHolzImportance); // 261211Cl 追加 (作者の判断 12-11): 同じ物差しの基底で選んだか
 
         int dLen = defocusses.Length, tLen = thicknesses.Length, bLen = Beams.Length;
 
