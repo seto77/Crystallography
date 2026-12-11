@@ -6446,9 +6446,14 @@ public partial class BetheMethod
     /// <param name="defocusses">配列で与える. 単位はnm</param>
     /// <param name="quasiMode">trueの時はQuasi-coherent mode, falseの時はTransmission cross coefficient</param>
     /// <param name="native"></param>
+    // public void GetHRTEMImage(int BlochNum, double AccVol, Matrix3D rot, (double R, double X, double Y) aperture, Size size, double res, double cs, double beta, double delta, double[] thicknesses, double[] defocusses,
+    //                                bool quasiMode = true, bool native = true) // 261211Cl 変更前
+    /// <param name="maxThreads">261211Cl 追加: 画素の並列の本数の上限 (0 = 制限なし)。MCP の仕事が上限を守るため (Parallel.For は呼び出し元のスケジューラーの上限に従わない)</param>
+    /// <param name="cancel">261211Cl 追加: 厚さごと・画素の並列の途中で取消を受ける (OperationCanceledException)</param>
     public void GetHRTEMImage(int BlochNum, double AccVol, Matrix3D rot, (double R, double X, double Y) aperture, Size size, double res, double cs, double beta, double delta, double[] thicknesses, double[] defocusses,
-                                   bool quasiMode = true, bool native = true)
+                                   bool quasiMode = true, bool native = true, int maxThreads = 0, CancellationToken cancel = default)
     {
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = maxThreads > 0 ? maxThreads : -1, CancellationToken = cancel }; // 261211Cl 追加
         int width = size.Width, height = size.Height;
         // double rambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), rambdaSq = rambda * rambda; // 260610Cl 変更前: フィールド AccVoltage は内部の GetDifractedBeamAmpriltudes 呼び出しまで未設定 (新規インスタンスでは 0 → λ=∞ で全画素 NaN)。直前に別電圧で計算済みの場合も誤った波長で包絡関数を計算していた
         double rambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVol), rambdaSq = rambda * rambda; // 260610Cl 変更: 引数 AccVol を使用
@@ -6464,6 +6469,7 @@ public partial class BetheMethod
         var settings = CaptureDiffractionSettings(BlochNum, AccVol, rot); // 261201Cl 追加 (B1): 厚さの列の途中で異方性の吸収の形の設定が変わっても、列の全部を始めの形で計算する
         for (int t = 0; t < tLen; t++)
         {
+            cancel.ThrowIfCancellationRequested(); // 261211Cl 追加
             // var beams = GetDifractedBeamAmpriltudes(BlochNum, AccVol, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速 // 261201Cl 変更前
             var beams = GetDiffractedBeams(settings, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速
             beams = ExtractInsideBeams(beams, AccVol, aperture.R, aperture.X, aperture.Y);
@@ -6569,7 +6575,8 @@ public partial class BetheMethod
                 //   等間隔グリッド前提 (始点+刻み) を渡す grid 版 API に置換し、行方向は位相回転再帰
                 //   (256 画素ごとに再アンカー、数値差 ~1e-13 オーダー) で sincos を行頭のみに削減。
                 int rowChunk = Math.Max(1, height / (ProcessorCount * 4));
-                Parallel.For(0, (height + rowChunk - 1) / rowChunk, chunk =>
+                // Parallel.For(0, (height + rowChunk - 1) / rowChunk, chunk => // 261211Cl 変更前
+                Parallel.For(0, (height + rowChunk - 1) / rowChunk, parallel, chunk =>
                 {
                     int rowStart = chunk * rowChunk, rows = Math.Min(rowChunk, height - rowStart);
                     double startX = -res * cX + shift.X, startY = -res * (rowStart - cY) + shift.Y;//Y座標はマイナス。
@@ -6583,7 +6590,8 @@ public partial class BetheMethod
                 var threadLocalSums = new ThreadLocal<Complex[]>(() => null, true); // (260402Ch) ピクセルごとの一時配列をスレッド単位で再利用する
                 try
                 {
-                    Parallel.For(0, width * height, n =>
+                    // Parallel.For(0, width * height, n => // 261211Cl 変更前
+                    Parallel.For(0, width * height, parallel, n =>
                     {
                         PointD r = new((n % width - cX) * res + shift.X, -(n / width - cY) * res + shift.Y), _vec = new(double.NaN, double.NaN);//Y座標はマイナス。
                         var sums = threadLocalSums.Value ??= Shared.Rent(defLen); // (260403Ch) defLen はこの呼び出し中で固定
