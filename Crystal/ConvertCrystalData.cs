@@ -1079,7 +1079,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
     /// <summary>260805Cl 追加: CIF ファイルの内容 (テキストそのもの) から Crystal2 を生成する。ReciPro マクロ Crystal.LoadCifText 用の入口。</summary>
-    public static Crystal2 ConvertFromCifText(string cifText)
+    // public static Crystal2 ConvertFromCifText(string cifText) // 261211Cl 変更前
+    /// <param name="skippedSites">261211Cl 追加: 元素を決められずに落とした席のラベルを入れる (null なら集めない)。MCP の import_input が、席の脱落を黙って通さないために使う</param>
+    public static Crystal2 ConvertFromCifText(string cifText, List<string> skippedSites = null)
     {
         string[] str;
         {
@@ -1183,13 +1185,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
 
         //return ConvertFromCIF(str); // 261111Cl 変更前
-        return ConvertFromCIF([.. lines]); // 261111Cl 変更
+        // return ConvertFromCIF([.. lines]); // 261111Cl 変更 // 261211Cl 変更前
+        return ConvertFromCIF([.. lines], skippedSites); // 261211Cl 変更
     }
 
     /// <summary>CIFファイルを読み込む</summary>
     /// <param name="str"></param>
     /// <returns></returns>
-    private static Crystal2 ConvertFromCIF(string[] str)
+    // private static Crystal2 ConvertFromCIF(string[] str) // 261211Cl 変更前
+    private static Crystal2 ConvertFromCIF(string[] str, List<string> skippedSites = null) // 261211Cl 変更: skippedSites を追加
     {
         //まず ;と; で囲まれている複数にわたる行を一行にする
         //var str = new List<string>();
@@ -1611,6 +1615,12 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         #endregion
 
         var atoms = new List<Atoms2>();
+        // 261211Cl 追加: 異方性の温度因子の行をラベルで引く表 (同じラベルが複数あれば最初の行。下の旧い走査と同じ)。席ごとに全行を走査すると、席の多い CIF で席の数の 2 乗に比例して遅くなる
+        var anisoByLabel = new Dictionary<string, List<(string Label, string Data)>>();
+        foreach (var g in CIF)
+            foreach (var item in g)
+                if (item.Label == "_atom_site_aniso_label")
+                    anisoByLabel.TryAdd(item.Data, g);
         foreach (var cif in atomCIF)
         {
             //原子の情報
@@ -1655,14 +1665,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             }
 
             //次に異方性の温度散乱因子をさがす (等方性の温度因子は既に上のループで読み込まれている)
-            for (int k = 0; k < CIF.Count; k++)
-            {
-                if (CIF[k].Exists(item => item.Label == "_atom_site_aniso_label" && item.Data == atomLabel))
+            // for (int k = 0; k < CIF.Count; k++) // 261211Cl 変更前 (2 行と下の break)
+            // {
+            //     if (CIF[k].Exists(item => item.Label == "_atom_site_aniso_label" && item.Data == atomLabel))
+            if (anisoByLabel.TryGetValue(atomLabel, out var anisoRow)) // 261211Cl 変更: 表で引く
                 {
-                    for (int l = 0; l < CIF[k].Count; l++)
+                    for (int l = 0; l < anisoRow.Count; l++)
                     {
-                        var label = CIF[k][l].Label;
-                        var data = CIF[k][l].Data;
+                        // var label = CIF[k][l].Label; // 261211Cl 変更前 (2 行)
+                        // var data = CIF[k][l].Data;
+                        var (label, data) = anisoRow[l]; // 261211Cl 変更
                         if (data != "?" && data != ".")
                         {
                             if (label == "_atom_site_aniso_U_11") u11 = data;
@@ -1679,9 +1691,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                             else if (label == "_atom_site_aniso_B_23") b23 = data;
                         }
                     }
-                    break;
+                    // break; // 261211Cl 変更前
                 }
-            }
+            // } // 261211Cl 変更前
             //ラベル名から元素を探す
             int atomicNumber = 0;
             var atomName = atomSymbol.Length == 0 ? atomLabel : atomSymbol;
@@ -1760,6 +1772,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 atoms.Add(new Atoms2(atomLabel, 1, 0, 0, [x, y, z], occ, isIso, isU, iso, aniso));
                 atoms.Add(new Atoms2(atomLabel, 8, 0, 0, [x, y, z], occ, isIso, isU, iso, aniso));
             }
+            else skippedSites?.Add(atomLabel); // 261211Cl 追加: 元素を決められなかった席
         }
 
         if (journalNameFull != "" || journalCodenASTM != "") journal.Append(journalNameFull).Append(' ').Append(journalCodenASTM);
