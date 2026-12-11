@@ -638,7 +638,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         crystal.jour = Reference;
         crystal.atoms = atoms;
 
-        // 261211Cl 追加: 原本の異方性の列が見出しと違う順に並んでいる記録 (例: AMCSD 0019092 Rutile は値が行の順) を、席の対称性で見つけて直す
+        // 261211Cl 追加: 原本の異方性 ADP の誤り (列の順・0 と書かれた従属の成分・別の席の値) を、席の対称性で見つけて直す (例: AMCSD 0019092 Rutile は値が行の順)
         if (extra == null && IsanisoUsed && FixAmcAnisoColumnOrder(crystal, anisoColumn13Before23) is { } fixNote)
             crystal.note = string.IsNullOrEmpty(crystal.note) ? fixNote : crystal.note + "\r\n" + fixNote;
 
@@ -672,21 +672,18 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         return crystal;
     }
 
-    /// <summary>261211Cl 追加: AMC の異方性の値が見出しと違う列の順で書かれている記録を見つけて、Atoms2 の並び (11, 22, 33, 12, 23, 31) に直す。
-    /// 見出しの順では、ある原子の異方性が席の対称性 (R β Rᵀ = β) をはっきり破り、別の順 (13 と 23 の入れ替え、または行の順 11 12 13 22 23 33) の
-    /// 1 つだけで、すべての原子が席の対称性を満たし正定値になるときに限り並べ替える。正定値だけの判定は使わない
-    /// (非対角を小さくする並べ替えはたまたま正定値になりやすく、誤って直す)。直したときは注記の文を返し、それ以外は null。
+    /// <summary>261211Cl 追加: AMC の異方性 ADP の、原本の誤りを席の対称性で見つけて直す。直したときは注記の文を返し、それ以外は null。
+    /// (1) 列の順: 値が見出しと違う列の順で書かれている記録 (例: 0019092 Rutile は行の順 11 12 13 22 23 33)。見出しの順では、ある原子が
+    ///     席の対称性をはっきり破り、別の順 (13 と 23 の入れ替え、または行の順) の 1 つだけで、すべての原子が席の対称性を満たし正定値になるときに限り並べ替える。
+    ///     正定値だけの判定は使わない (非対角を小さくする並べ替えはたまたま正定値になりやすく、誤って直す)。
+    /// (2) 原子ごと: なお席の対称性を破る原子のうち、0 と書かれた従属の成分を制約から埋めれば満たすもの (例: 赤鉄鉱 0017806 の Fe は U22・U12 が 0)、
+    ///     同じ軌道の別の席の値が書かれているもの (その席の対称性を満たす) を、代表の席の値に直す。それでも残る原子は、Atoms を作るときに席の対称操作で平均する。
     /// 席の対称操作の回転部は長さの等しい軸どうしだけを混ぜるので、β と U の違い (a*ᵢ a*ⱼ の因子) は判定に効かない。</summary>
     /// <param name="anisoColumn13Before23">見出しで 13 が 23 より前か (読み込みで 4 と 5 を入れ替えたか)</param>
     private static string FixAmcAnisoColumnOrder(Crystal2 crystal, bool anisoColumn13Before23)
     {
-        if (crystal.sym <= 0 || crystal.sym >= SymmetryStatic.WyckoffPositions.Length) return null;
-        var generalOps = SymmetryStatic.WyckoffPositions[crystal.sym][0].PositionOperations;
-        if (generalOps == null) return null;
-        // 六方の行列を正しく作るため、空間群の通し番号を持たせる (WyckoffPosition.GeneratePositions と同じ)
-        var ops = generalOps.Select(o => new SymmetryOperation(o, crystal.sym)).ToArray();
+        if (AdpSiteSymmetry.Operations(crystal.sym).Length == 0) return null;
 
-        static double Frac(double d) => Math.Abs(d - Math.Round(d));
         static double Value(string t) => string.IsNullOrWhiteSpace(t) ? double.NaN : t.Split('(')[0].Trim().ToDouble();
         static double Unit(string t)
         {   // 最後の桁の単位 (丸めの幅)
@@ -696,26 +693,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             return d < 0 ? 1 : Math.Pow(10, -(b.Length - d - 1));
         }
         // 格納の順 (11, 22, 33, 12, 23, 31) の値から対称行列
-        static double[,] Tensor(double[] s) => new double[,] { { s[0], s[3], s[5] }, { s[3], s[1], s[4] }, { s[5], s[4], s[2] } };
-        static bool PositiveDefinite(double[,] m)
-            => m[0, 0] > 0 && m[0, 0] * m[1, 1] - m[0, 1] * m[0, 1] > 0
-            && m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[1, 2]) - m[0, 1] * (m[0, 1] * m[2, 2] - m[1, 2] * m[0, 2]) + m[0, 2] * (m[0, 1] * m[1, 2] - m[1, 1] * m[0, 2]) > 0;
-        // 席の対称性からのずれ ÷ 許容幅 (許容幅 = max(5 % × √|βii βjj|, 最後の桁の 2 単位))。1 以下なら整合
-        static double SiteResidual(List<double[,]> siteR, double[,] m, double unit)
-        {
-            double worst = 0;
-            foreach (var r in siteR)
-                for (int i = 0; i < 3; i++)
-                    for (int j = i; j < 3; j++)
-                    {
-                        double v = 0;
-                        for (int k = 0; k < 3; k++)
-                            for (int l = 0; l < 3; l++)
-                                v += r[i, k] * m[k, l] * r[j, l];
-                        worst = Math.Max(worst, Math.Abs(v - m[i, j]) / Math.Max(0.05 * Math.Sqrt(Math.Abs(m[i, i] * m[j, j])), 2 * unit));
-                    }
-            return worst;
-        }
+        static double[,] Tensor(double[] s) => AdpSiteSymmetry.Tensor(s[0], s[1], s[2], s[3], s[4], s[5]);
 
         // 原本の列の順の候補 (列 k に書かれている成分)。格納の順 (11, 22, 33, 12, 23, 31) へ移す添字の表で持つ
         (string Order, int[] ToStored)[] orders =
@@ -726,7 +704,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         ];
         var headerOrder = anisoColumn13Before23 ? orders[0].Order : orders[1].Order;
 
-        var targets = new List<(Atoms2 Atom, string[] Columns, double[] Values, double Unit, List<double[,]> SiteR)>();
+        var targets = new List<(Atoms2 Atom, double[] Position, string[] Columns, double[] Values, double Tolerance, List<double[,]> SiteR)>();
         foreach (var a in crystal.atoms)
         {
             if (a.IsIso || a.AnisoTexts is not { Length: 6 } texts || a.PositionTexts is not { Length: 3 } pos) continue;
@@ -735,40 +713,56 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             var columns = anisoColumn13Before23 ? [texts[0], texts[1], texts[2], texts[3], texts[5], texts[4]] : texts;
             var values = columns.Select(Value).ToArray();
             if (x.Any(double.IsNaN) || values.Any(double.IsNaN) || values.All(v => v == 0)) continue;
-
-            var siteR = new List<double[,]>();
-            foreach (var op in ops)
-            {
-                var (px, py, pz) = op.ApplyMatrix(x[0], x[1], x[2]);
-                var t = op.SeitzTranslation;
-                if (Frac(px + t.U - x[0]) > 2e-3 || Frac(py + t.V - x[1]) > 2e-3 || Frac(pz + t.W - x[2]) > 2e-3) continue;
-                var r = new double[3, 3];
-                for (int j = 0; j < 3; j++)
-                {
-                    var (ex, ey, ez) = op.ApplyMatrix(j == 0 ? 1 : 0, j == 1 ? 1 : 0, j == 2 ? 1 : 0);
-                    (r[0, j], r[1, j], r[2, j]) = (ex, ey, ez);
-                }
-                siteR.Add(r);
-            }
-            targets.Add((a, columns, values, columns.Where(c => c.Contains('.')).Select(Unit).DefaultIfEmpty(1e-4).Max(), siteR));
+            // 許容幅の下限 = 最後の桁の 2 単位
+            var tolerance = 2 * columns.Where(c => c.Contains('.')).Select(Unit).DefaultIfEmpty(1e-4).Max();
+            targets.Add((a, x, columns, values, tolerance, AdpSiteSymmetry.SiteRotations(crystal.sym, x[0], x[1], x[2])));
         }
         if (targets.Count == 0) return null;
 
-        double[] ToStored(double[] v, int[] map) => [.. map.Select(k => v[k])];
+        static double[] ToStored(double[] v, int[] map) => [.. map.Select(k => v[k])];
+        var notes = new List<string>();
+
+        // (1) 列の順。見出しの順で席の対称性をはっきり破る原子があるときだけ候補を調べる
         var header = orders.First(o => o.Order == headerOrder);
-        // 見出しの順で席の対称性をはっきり破る原子が無ければ、何もしない
-        if (!targets.Any(t => SiteResidual(t.SiteR, Tensor(ToStored(t.Values, header.ToStored)), t.Unit) > 2)) return null;
-
-        var valid = orders.Where(o => o.Order != headerOrder && targets.All(t =>
+        if (targets.Any(t => AdpSiteSymmetry.Residual(t.SiteR, Tensor(ToStored(t.Values, header.ToStored)), t.Tolerance) > 2))
         {
-            var m = Tensor(ToStored(t.Values, o.ToStored));
-            return PositiveDefinite(m) && SiteResidual(t.SiteR, m, t.Unit) <= 1;
-        })).ToArray();
-        if (valid.Length != 1) return null;
+            var valid = orders.Where(o => o.Order != headerOrder && targets.All(t =>
+            {
+                var m = Tensor(ToStored(t.Values, o.ToStored));
+                return AdpSiteSymmetry.PositiveDefinite(m) && AdpSiteSymmetry.Residual(t.SiteR, m, t.Tolerance) <= 1;
+            })).ToArray();
+            if (valid.Length == 1)
+            {
+                foreach (var t in targets)
+                    t.Atom.AnisoTexts = [.. valid[0].ToStored.Select(k => t.Columns[k])];
+                notes.Add($"ReciPro: the anisotropic displacement parameters were read in the column order {valid[0].Order} instead of the header's {headerOrder}; in the header's order they break the site symmetry.");
+            }
+        }
 
+        // (2) 原子ごと: 0 と書かれた従属の成分を埋める、または別の席の値を代表の席へ移す
+        List<string> filled = [], moved = [];
         foreach (var t in targets)
-            t.Atom.AnisoTexts = [.. valid[0].ToStored.Select(k => t.Columns[k])];
-        return $"ReciPro: the anisotropic displacement parameters were read in the column order {valid[0].Order} instead of the header's {headerOrder}; in the header's order they break the site symmetry.";
+        {
+            var s = t.Atom.AnisoTexts.Select(Value).ToArray();
+            var m = Tensor(s);
+            if (AdpSiteSymmetry.Residual(t.SiteR, m, t.Tolerance) <= 1) continue;
+            double[,] repaired;
+            if ((repaired = AdpSiteSymmetry.FillOmitted(t.SiteR, m, t.Tolerance)) != null)
+                filled.Add(t.Atom.Label);
+            else if ((repaired = AdpSiteSymmetry.FromOrbitMember(crystal.sym, t.Position[0], t.Position[1], t.Position[2], m, t.Tolerance)) != null)
+                moved.Add(t.Atom.Label);
+            else
+                continue;
+            var c = AdpSiteSymmetry.Components(repaired);
+            // 変わらない成分は原本の文字列のまま。変わった成分は 7 桁で書く
+            t.Atom.AnisoTexts = [.. Enumerable.Range(0, 6).Select(k => Math.Abs(c[k] - s[k]) <= t.Tolerance * 1e-6 ? t.Atom.AnisoTexts[k] : c[k].ToString("0.#######", Inv))];
+        }
+        if (filled.Count > 0)
+            notes.Add($"ReciPro: anisotropic components written as 0 were completed from the site symmetry for {string.Join(", ", filled)}.");
+        if (moved.Count > 0)
+            notes.Add($"ReciPro: the anisotropic displacement parameters of {string.Join(", ", moved)} were given for another site of the same orbit and were transformed to the listed site.");
+
+        return notes.Count == 0 ? null : string.Join("\r\n", notes);
     }
 
     private static (Crystal2, string) CellParamForAmc(string str)

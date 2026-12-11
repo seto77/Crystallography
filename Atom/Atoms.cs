@@ -228,6 +228,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
         Atom = temp.Atom;
         Dsf = dsf;
+        SymmetrizeAdp(); // 261211Cl 追加
 
         SubNumberXray = subXray;
         SubNumberElectron = subElectron;
@@ -305,6 +306,31 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         ElementName = $"{AtomicNumber}: {AtomStatic.AtomicName(AtomicNumber)}";
 
         Atom = temp.Atom;
+        SymmetrizeAdp(); // 261211Cl 追加
+    }
+    #endregion
+
+    #region SymmetrizeAdp 異方性 ADP を席の対称性に合わせる
+    /// <summary>261211Cl 追加: 異方性 ADP が席の対称性 (R β Rᵀ = β) をはっきり破っていて (どれかの成分が 5 % を超えてずれる)、席の対称操作で平均したか。
+    /// 原本の ADP が席の対称性を破っていると、等価な原子に当てる β が操作の選び方で変わり、等価な反射の強度が違ってしまう (AMCSD の約 470 件)。</summary>
+    [XmlIgnore]
+    public bool AdpSymmetrized { get; private set; }
+
+    /// <summary>261211Cl 追加: 異方性 ADP が席の対称性を破るとき、席の対称操作で平均する (最も近い対称な値への射影。正定値は保たれる)。
+    /// 数値の誤差を超えるずれはすべて平均する (丸めの範囲のずれも)。Dsf の値そのものを書き換える。</summary>
+    void SymmetrizeAdp()
+    {
+        AdpSymmetrized = false;
+        if (Dsf == null || Dsf.UseIso) return;
+        var m = AdpSiteSymmetry.Tensor(Dsf.Aniso11, Dsf.Aniso22, Dsf.Aniso33, Dsf.Aniso12, Dsf.Aniso23, Dsf.Aniso31);
+        var c = AdpSiteSymmetry.Components(m);
+        if (System.Linq.Enumerable.Any(c, v => !double.IsFinite(v)) || System.Linq.Enumerable.All(c, v => v == 0)) return;
+        var siteR = AdpSiteSymmetry.SiteRotations(SymmetrySeriesNumber, X, Y, Z);
+        // 数値の誤差 (相対 1e-9) を超えるずれがあれば平均する。丸めの範囲のずれ (原本の桁の不足) もこれで消え、等価な反射の強度がそろう
+        if (siteR.Count < 2 || AdpSiteSymmetry.Residual(siteR, m, 1e-300, 1e-9) <= 1) return;
+        AdpSymmetrized = AdpSiteSymmetry.Residual(siteR, m, 1e-300) > 1; // 知らせるのは 5 % を超えるずれのときだけ
+        var s = AdpSiteSymmetry.Components(AdpSiteSymmetry.Symmetrize(siteR, m));
+        (Dsf.Aniso11, Dsf.Aniso22, Dsf.Aniso33, Dsf.Aniso12, Dsf.Aniso23, Dsf.Aniso31) = (s[0], s[1], s[2], s[3], s[4], s[5]);
     }
     #endregion
 
