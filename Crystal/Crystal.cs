@@ -1811,6 +1811,25 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
     #endregion
 
+    /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席 (<see cref="DiffuseScatteringFactor.IsMissing"/>) に等方の 0.5 Å²
+    /// (<see cref="DiffuseScatteringFactor.DefaultBisoNm2"/>) を入れ、補った席の記録を返す (無ければ "")。例 "B = 0.5 Å² assumed at 2 of 3 atom sites: Si1, O1"。
+    /// 菊池と EBSD は**計算用の写し**に対して呼び、元の結晶は変えない。元の結晶に対して呼ぶのは、利用者が明示に選んだときだけ</summary>
+    public string FillMissingB()
+    {
+        var filled = new List<string>();
+        foreach (var a in Atoms)
+        {
+            if (!DiffuseScatteringFactor.IsMissing(a.Dsf)) continue;
+            a.Dsf ??= new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0, 0, new double[6], new double[6], CellValue);
+            a.Dsf.UseIso = true; // 型 (U・B) と誤差は残す
+            a.Dsf.Iso = a.Dsf.OriginalType == DiffuseScatteringFactor.Type.B ? DiffuseScatteringFactor.DefaultBisoNm2 : DiffuseScatteringFactor.DefaultBisoNm2 / (8 * Math.PI * Math.PI);
+            filled.Add(string.IsNullOrWhiteSpace(a.Label) ? a.ElementName : a.Label.Trim());
+        }
+        if (filled.Count == 0) return "";
+        NotifyStructureChanged();
+        return FormattableString.Invariant($"B = {DiffuseScatteringFactor.DefaultBisoNm2 * 100:g3} Å² assumed at {filled.Count} of {Atoms.Length} atom sites: {string.Join(", ", filled)}");
+    }
+
     #region 原子の追加/削除
 
     //引数の原子を加える

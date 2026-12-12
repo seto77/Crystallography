@@ -55,6 +55,9 @@ public sealed class KikuchiPotentialSnapshot
     /// <summary>261212Cl 追加 (束 S1.4、監査 C3): 系統列の固有値問題で native を使うか (生成時の実効の設定。「Native を無効化」にも従う)</summary>
     internal bool UseNative { get; } = NativeWrapper.Enabled && BetheMethod.EigenEnabled;
 
+    /// <summary>261212Cl 追加 (Q3): B が未設定の席に補った値の記録 (<see cref="Crystallography.Crystal.FillMissingB"/>。補わなければ "")</summary>
+    public string AssumedB { get; }
+
     /// <summary>対称等価位置展開済みの原子サイト (分率座標, Crystal.Atoms 添字, 占有率)</summary>
     internal readonly (double X, double Y, double Z, int AtomsIndex, double Occ)[] Sites;
 
@@ -69,6 +72,7 @@ public sealed class KikuchiPotentialSnapshot
         //   反射ごとの U は worker の中で初めて要るときに計算するので、以前は計算中の B の編集やイオンの模型の切り替えが、後から計算した反射だけに混ざった
         //   (元へ戻してから完了すると Matches も通り、混ざった結果が残った)
         var frozen = new Crystal(crystal);
+        AssumedB = frozen.FillMissingB(); // 261212Cl 追加 (作者の決定 12-09 Q3): B 未設定の席は、写しの中で 0.5 Å² にする (源と伝播の両方)。元の結晶は変えない
         _bethe = new BetheMethod(frozen) { pinnedRunSettings = BetheMethod.RunSettings.Capture() };
         KVac = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV);
         var u = _bethe.getU(kV);

@@ -60,6 +60,8 @@ public sealed class MasterPatternFileInfo
     /// <summary>261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (Legacy・Shell・ResearchHook・Diagnostic xM)。着衣の裾は "" (対象外)。
     /// 項目の無い古いファイルも "" = 未記録 (当時の既定は Legacy だが、Shell を選んで作っていても区別できない。codex2 第 15 回)。空のまま保持する</summary>
     public string BeamCandidateCut { get; set; } = "";
+    /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席に計算の中だけで補った値の記録 (<see cref="MasterPattern.AssumedB"/>)。同梱の結晶と指紋は元の結晶 (未設定のまま) のもの</summary>
+    public string AssumedB { get; set; } = "";
 
     /// <summary>261124Cl 追加 (形式 v2): マスターパターンを計算した物理の版 (<see cref="MasterPatternFile.PhysicsVersion"/>)。
     /// 項目の無い古いファイル (v1) は "" = 未記録。読み込み側は今の版と違えば知らせる (作者決定 11-24: 警告して読む)</summary>
@@ -109,6 +111,7 @@ public sealed class MasterPatternFileInfo
             BeamSelectionNative = result?.BeamSelectionNative ?? "",
             BackSourceAxis = result?.BackSourceAxis ?? "", // 261118Cl 追加 (codex2 第 5 回)
             BeamCandidateCut = result?.BeamCandidateCut ?? "", // 261118Cl 追加
+            AssumedB = result?.AssumedB ?? "", // 261212Cl 追加 (Q3)
             PhysicsVersion = MasterPatternFile.PhysicsVersion, // 261124Cl 追加: 今この版の物理で計算した
             CrystalData = Convert.ToBase64String(Crystal2.Serialize(request.Crystal.ToCrystal2())), // 261124Cl 追加: 作った結晶を同梱
         };
@@ -176,6 +179,7 @@ public static class MasterPatternFile
         BeamSelectionNative = info.BeamSelectionNative ?? "", // 261110Cl 追加
         BackSourceAxis = info.BackSourceAxis ?? "", // 261118Cl 追加
         BeamCandidateCut = info.BeamCandidateCut ?? "", // 261118Cl 追加
+        AssumedB = info.AssumedB ?? "", // 261212Cl 追加 (Q3)
     };
 
     /// <summary>既定の拡張子</summary>
@@ -325,6 +329,7 @@ public static class MasterPatternFile
         info.BeamSelectionNative = masterPattern.BeamSelectionNative;
         info.BackSourceAxis = masterPattern.BackSourceAxis; // 261118Cl 追加
         info.BeamCandidateCut = masterPattern.BeamCandidateCut; // 261118Cl 追加
+        info.AssumedB = masterPattern.AssumedB; // 261212Cl 追加 (Q3)
         info.BackscatteredElectronCount = backscatteredElectrons?.Length ?? 0;
         if (string.IsNullOrEmpty(info.CreatedUtc)) info.CreatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         return info;

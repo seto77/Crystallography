@@ -35,20 +35,15 @@ public interface IKikuchiInelasticKernel
 /// </summary>
 public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
 {
-    /// <summary>
-    /// 260805Cl 追加: Biso 未設定 (0/NaN) の原子に代用する既定値 [nm²] (= 0.5 Å²、室温の典型値)。
-    /// B = 0 だと TDS 源が厳密に 0 になり菊池バンドが全て消える (物理的には正しいが、
-    /// B 未設定の結晶データは普通にあるため代用する)。代用したかは UsedDefaultBiso で通知
-    /// </summary>
-    public const double DefaultBiso = 0.005;
-
-    /// <summary>Biso 未設定の原子に DefaultBiso を代用したとき true (GUI が注記を出す)</summary>
-    public bool UsedDefaultBiso { get; }
+    // 261212Cl 変更前 (作者の決定 12-09 Q3): B 未設定の席の代用を源 (ここ) だけで行い、伝播の吸収は元の B = 0 のままだった。
+    //  代用は KikuchiPotentialSnapshot が持つ結晶の写しに入れ (Crystal.FillMissingB)、源と伝播の両方が同じ B を使う。ここは結晶の B をそのまま読む
+    // public const double DefaultBiso = 0.005;
+    // public bool UsedDefaultBiso { get; }
 
     private readonly Func<double, double>[] _factor;
     private readonly double[] _biso;
 
-    /// <summary>結晶の原子種ごとに弾性散乱因子と等方 Biso を凍結する (Biso 未設定は DefaultBiso 代用)</summary>
+    /// <summary>結晶の原子種ごとに弾性散乱因子と等方 Biso を凍結する (261212Cl: B 未設定の席の代用は呼び出し側が結晶に入れておく。B = 0 のままなら、その席の源は 0)</summary>
     public KikuchiTdsEinsteinKernel(Crystal crystal)
     {
         int n = crystal.Atoms.Length;
@@ -68,11 +63,11 @@ public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
             var dsf = atoms.Dsf;
             //var b = double.IsNaN(dsf.Biso) ? dsf.Biso000 : dsf.Biso; // v1 は等方 ADP のみ (設計 §3) // 261105Cl 変更前
             var b = dsf.BisoEffective; // v1 は等方 ADP のみ (設計 §3)。261105Cl 変更: 非等方で Iso が 0 以下のときも B_eq (選択規則は Dsf.BisoEffective に集約)
-            if (double.IsNaN(b) || b <= 1e-6)
-            {
-                b = DefaultBiso; // 260805Cl: B=0/未設定 → 既定値で代用 (作者実機報告: B=0 結晶で全バンド消失)
-                UsedDefaultBiso = true;
-            }
+            // if (double.IsNaN(b) || b <= 1e-6) // 261212Cl 変更前 (5 行)
+            // {
+            //     b = DefaultBiso; // 260805Cl: B=0/未設定 → 既定値で代用 (作者実機報告: B=0 結晶で全バンド消失)
+            //     UsedDefaultBiso = true;
+            // }
             _biso[i] = b;
         }
     }

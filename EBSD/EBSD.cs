@@ -155,6 +155,7 @@ public class EBSD
         public string BackSourceAxis { get; init; } = "";
         /// <summary>261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (BetheMethod.EbsdBeamCandidateCutUsed。着衣の裾なら "")</summary>
         public string BeamCandidateCut { get; init; } = "";
+        public string AssumedB { get; init; } = ""; // 261212Cl 追加 (Q3)
 
         public MasterPatternBuildRequest Request { get; }
         public BetheMethod.CBED_Disk[][] Disks { get; }
@@ -177,6 +178,7 @@ public class EBSD
     private const int CompileStageWeight = 1; // (260321Ch) 全体進捗のうち plane 変換へ割り当てる比率
 
     private BetheMethod masterPatternBethe = null; // (260321Ch) MasterPattern 専用の Bethe solver
+    private string masterPatternAssumedB = ""; // 261212Cl 追加 (Q3): この構築で B 未設定の席に補った値の記録
 
     /// <summary>
     /// BetheMethod の結果を MasterPattern plane 配列へ変換するための worker。
@@ -262,7 +264,11 @@ public class EBSD
         // masterPatternBethe = new BetheMethod(currentMasterPatternBuildRequest.Crystal) // 261212Cl 変更前
         // 261212Cl 変更 (束 S1.4): 受理した時点の結晶の写しと模型で計算する (CBED・STEM と同じ)。以前は元の結晶を共有していたので、構築中に B を書き換えて
         //   完了の前に元へ戻すと、完了時の照合 (結晶の指紋) を通って、途中の B が混ざったマスターが残った
-        masterPatternBethe = new BetheMethod(new Crystal(currentMasterPatternBuildRequest.Crystal))
+        // 261212Cl 変更 (作者の決定 12-09 Q3): B 未設定の席は、写しの中だけ 0.5 Å² にして記録する (要求と結果の指紋は元の結晶のもの)。
+        //   以前は画面が確認を出して元の結晶に書き込み、書き込まずに作ると吸収も非局所の源も 0 になった
+        var frozen = new Crystal(currentMasterPatternBuildRequest.Crystal);
+        masterPatternAssumedB = frozen.FillMissingB();
+        masterPatternBethe = new BetheMethod(frozen)
         {
             pinnedRunSettings = BetheMethod.RunSettings.Capture(),
             // EbsdRepresentativeDirectionBlockSize = currentMasterPatternBuildRequest.GridSize <= 512 ? 1
@@ -347,6 +353,7 @@ public class EBSD
                     BeamSelectionFallbackReason = completedBethe.EbsdBeamSelectionFallbackReason ?? "",
                     BackSourceAxis = completedBethe.EbsdBackSourceAxisUsed ?? "", // 261118Cl 追加 (codex2 第 5 回)
                     BeamCandidateCut = completedBethe.EbsdBeamCandidateCutUsed ?? "", // 261118Cl 追加
+                    AssumedB = masterPatternAssumedB, // 261212Cl 追加 (Q3)
                 });
                 return;
             }
@@ -438,6 +445,7 @@ public class EBSD
                 BeamSelectionNative = argument.BeamSelectionNative, // 261110Cl 追加
                 BackSourceAxis = argument.BackSourceAxis, // 261118Cl 追加
                 BeamCandidateCut = argument.BeamCandidateCut, // 261118Cl 追加
+                AssumedB = argument.AssumedB, // 261212Cl 追加 (Q3)
             });
     }
 
@@ -588,6 +596,8 @@ public sealed class MasterPattern
     /// <summary>261118Cl 追加 (殻 v2 の決定的な測定の後): 従来のビーム選択の候補の打ち切り方 (<see cref="BeamCandidateCutMode"/> の名前)。
     /// 着衣の裾で作ったものは ""。記録の無い古いファイルは "" (= 従来の打ち切り方 Legacy で作ったもの)</summary>
     public string BeamCandidateCut { get; init; } = "";
+    /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席に計算の中だけで補った値の記録 (<see cref="Crystal.FillMissingB"/>)。補わなければ ""。記録の無い古いファイルも ""</summary>
+    public string AssumedB { get; init; } = "";
 
     /// <summary> MasterPattern 本体を初期化する。 </summary>
     public MasterPattern(int gridSize, double[] energies, double[] depths, float[][] positivePlanes, float[][] negativePlanes,

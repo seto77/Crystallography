@@ -497,8 +497,17 @@ public class DiffuseScatteringFactor
     // (2) 異方性を編集しても、隠れた Iso (以前の値や CIF の U_eq) が残って使われ、g≠0 のテンソルと食い違った。
     // CIF の U_eq とは U_ij の丸めの範囲で一致する (tools/AdpCheck realcif)
     public double BisoEffective { get { double b = IsZero ? 0 : UseIso ? Biso : Biso000; return double.IsNaN(b) || b < 0 ? 0 : b; } }
-    /// <summary>260919Cl 追加: B 未設定 (0) の原子に与える零点振動相当の下限 [nm²] (= 0.1 Å²)。後方散乱源 σ_n と MC のコヒーレンス破壊判定で使う (getU の吸収ポテンシャルには適用しない)。</summary>
+    /// <summary>260919Cl 追加: 小さい B の原子に与える零点振動相当の下限 [nm²] (= 0.1 Å²。261212Cl: 菊池と EBSD では、B が未設定の席は先に DefaultBisoNm2 で補われる)。後方散乱源 σ_n と MC のコヒーレンス破壊判定で使う (getU の吸収ポテンシャルには適用しない)。</summary>
     public const double BisoFloorNm2 = 1E-3;
+
+    /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席に、菊池と EBSD の計算が代わりに使う等方 B [nm²] (= 0.5 Å²、室温の無機結晶の目安。Si は 0.46 Å²)</summary>
+    public const double DefaultBisoNm2 = 5E-3;
+
+    /// <summary>261212Cl 追加 (Q3): B が未設定とみなす席か。等方なら B が実質 0 (負・値なしを含む)、異方性なら 0 でも NaN (CIF の "?") でもない成分が 1 つも無い席。
+    /// 成分を入れた異方性の席は、等価な B が 0 以下でも未設定とは言わない (補うと入力した値が消える)。「静止した原子」を意図した 0 とは区別できない。
+    /// 実質 0 の線 5×10⁻⁷ nm² (5×10⁻⁵ Å²) は、マスターパターンの指紋 (小数 6 桁) で 0 と書かれる範囲に合わせた (未設定の席とそうでない席が同じ指紋にならない)</summary>
+    public static bool IsMissing(DiffuseScatteringFactor dsf) => dsf == null || (dsf.UseIso ? dsf.BisoEffective <= 5E-7
+        : !Array.Exists([dsf.B11, dsf.B22, dsf.B33, dsf.B12, dsf.B23, dsf.B31], b => double.IsFinite(b) && b != 0));
 
     /// <summary>unit: nm^2. g=000の時のBiso. Acta Cryst. (1959). 12, 609 , Hamilton の式に従って、Bisoを計算</summary>
     //public double Biso000 => (B11 * a2 + B22 * b2 + B33 * c2 + 2 * B12 * ab + 2 * B23 * bc + 2 * B31 * ca) * 4.0 / 3.0; // 261105Cl 変更前
