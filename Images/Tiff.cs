@@ -133,7 +133,8 @@ public class Tiff
             bw.Write((byte)0);
 
             bw.BaseStream.Position = pos;
-            return offset + (uint)str.Length + 1;
+            // return offset + (uint)str.Length + 1; // 261212Cl 変更前: 文字数が偶数だと、次に書く値のオフセットが奇数になった
+            return (offset + (uint)str.Length + 2) & ~1u; // 261212Cl 変更 (codex2 の査読): TIFF 6.0 の決まりで値のオフセットは偶数。1 バイト詰める (count には数えない)
         }
     }
 
@@ -250,7 +251,7 @@ public class Tiff
             static bool writable(IFD f) => f.Data is { Length: > 0 } && f.Tag switch
             {
                 60000 or 60002 => f.Data[0] is IConvertible c && c is not string && double.IsFinite(Convert.ToDouble(c, System.Globalization.CultureInfo.InvariantCulture)),
-                60001 => f.Data[0] is string { Length: > 0 },
+                60001 or 270 => f.Data[0] is string { Length: > 0 }, // 261212Cl 変更: 270 (ImageDescription) を追加
                 _ => false
             };
             if (additionalIFD != null)
@@ -267,6 +268,11 @@ public class Tiff
             IFD.Write(bw, 259, (ushort)1);                              //Compression
             IFD.Write(bw, 262, (ushort)1);                              //PhotometricInterpretation
                                                                         //offset = IFD.Write(bw, (ushort)270, "ImageJ=1.44p\nunit=" + unit, offset);         //ImageDescription
+            // 261212Cl 追加: ImageDescription。タグは番号の順に並べる決まりなので、ほかの追加タグと違いここで書く (ASCII だけを渡すこと)
+            if (additionalIFD != null)
+                foreach (var f in additionalIFD)
+                    if (f[n].Tag == 270 && writable(f[n]))
+                        offset = IFD.Write(bw, 270, (string)f[n].Data[0], offset);
             IFD.Write(bw, 273, (uint)stripOffsets);                      //StripOffsets
             IFD.Write(bw, 278, (uint)(srcData[n].Length / imageWidth));    //RowsPerStrip
             IFD.Write(bw, 279, (uint)(srcData[n].Length * bytePerPixel));  //StripByteCounts
