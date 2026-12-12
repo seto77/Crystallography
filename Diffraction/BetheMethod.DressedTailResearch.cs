@@ -2142,8 +2142,13 @@ public partial class BetheMethod
         {
             double m = atoms.Dsf?.BisoEffective ?? 0;
             if (!(m > 0)) m = 0;
-            int sub = _elasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
-            double f = m == 0 ? 0 : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].FactorImaginaryAnnular(AccVoltage, new Vector3DBase(0, 0, 0), m, Math.PI / 2, Math.PI, 30, 12);
+            // int sub = _elasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261212Cl 変更前 (2 行)
+            // double f = m == 0 ? 0 : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].FactorImaginaryAnnular(AccVoltage, new Vector3DBase(0, 0, 0), m, Math.PI / 2, Math.PI, 30, 12);
+            // 261212Cl 変更 (束 S1.4、codex2 の査読): 表 (getU) と同じく、構築の開始時に固定した模型を使う。以前は今の設定を読み直していたので、低い電圧 (5 kV) の構築中に
+            //   イオンの模型を替えると、下の和の検査に掛かって構築が失敗した
+            int sub = (pinnedRunSettings?.Ion ?? _elasticIonModel) == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
+            double f = m == 0 ? 0 : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].FactorImaginaryAnnular(AccVoltage, new Vector3DBase(0, 0, 0), m, Math.PI / 2, Math.PI, 30, 12,
+                model: pinnedRunSettings?.Absorption ?? AbsorptionElasticModel);
             if (BackscatterSourceScaleForResearch != null) f *= BackscatterSourceScaleForResearch(atoms.AtomicNumber, AccVoltage);
             double a = f * atoms.Occ * gammaRel / Math.PI / Crystal.Volume, sigma = Math.Sqrt(m / (8 * Math.PI * Math.PI));
             foreach (var _ in atoms.Atom) list.Add((a, sigma));

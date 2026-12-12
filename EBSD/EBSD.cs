@@ -259,8 +259,12 @@ public class EBSD
         var directions = new Vector3DBase[positiveDirections.Length + negativeDirections.Length]; // (260321Ch) 全球分の方向配列をここで素直に連結する
         Array.Copy(positiveDirections, 0, directions, 0, positiveDirections.Length);
         Array.Copy(negativeDirections, 0, directions, positiveDirections.Length, negativeDirections.Length);
-        masterPatternBethe = new BetheMethod(currentMasterPatternBuildRequest.Crystal)
+        // masterPatternBethe = new BetheMethod(currentMasterPatternBuildRequest.Crystal) // 261212Cl 変更前
+        // 261212Cl 変更 (束 S1.4): 受理した時点の結晶の写しと模型で計算する (CBED・STEM と同じ)。以前は元の結晶を共有していたので、構築中に B を書き換えて
+        //   完了の前に元へ戻すと、完了時の照合 (結晶の指紋) を通って、途中の B が混ざったマスターが残った
+        masterPatternBethe = new BetheMethod(new Crystal(currentMasterPatternBuildRequest.Crystal))
         {
+            pinnedRunSettings = BetheMethod.RunSettings.Capture(),
             // EbsdRepresentativeDirectionBlockSize = currentMasterPatternBuildRequest.GridSize <= 512 ? 1
             //     : currentMasterPatternBuildRequest.GridSize <= 1024 ? 3 : 5, // (260321Ch) 解像度に応じて 1 / 3 / 5 をその場で決める // 261118Cl 変更前
             // 261118Cl 変更 (作者の決定 2026-11-18 AskUserQuestion「1536 以上も 3 に」): ブロック 5 は 3 の 1.4〜1.7 倍の誤差 (格子 512・1024 の測定、

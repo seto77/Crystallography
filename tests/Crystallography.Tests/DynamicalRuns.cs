@@ -7,7 +7,7 @@ namespace Crystallography.Tests;
 /// <summary>261201Cl 新規: 小さな CBED・STEM・EBSD を任意の結晶で走らせて値の並びを返す試験の道具 (ほかの経路が変わっていないこと・同じになることの比較用)。完了の通知はスレッドプールで受ける</summary>
 internal static class DynamicalRuns
 {
-    private static Vector3DBase[] Grid(int div, double sin)
+    internal static Vector3DBase[] Grid(int div, double sin)
     {
         var dirs = new Vector3DBase[div * div];
         for (int h = 0; h < div; h++)
@@ -43,9 +43,11 @@ internal static class DynamicalRuns
     }
 
     /// <summary>TDS ありの小さな STEM の像 (4×4 画素、全体・弾性・TDS)。sliceThickness 2 nm・検出器 40〜150 mrad</summary>
-    public static double[] Stem(BetheMethod b, Matrix3D rot, double kV = 200, int n = 50)
+    public static double[] Stem(BetheMethod b, Matrix3D rot, double kV = 200, int n = 50, Action afterStart = null, // 261212Cl afterStart (受理の直後に呼ぶ)・基底と核の指定・方向を追加
+        bool? holzBothSides = null, StemTdsKernel? tdsKernel = null, Vector3DBase[] directions = null)
     {
-        Wait(h => b.StemCompleted += h, h => b.StemCompleted -= h, () => b.RunSTEM(n, kV, 1.0e6, 3, 2, new System.Drawing.Size(4, 4), 0.05, 0, rot, [30.0], [0.0], Grid(3, 0.010), 0.010, 0.040, 0.150), "STEM");
+        Wait(h => b.StemCompleted += h, h => b.StemCompleted -= h, () => { b.RunSTEM(n, kV, 1.0e6, 3, 2, new System.Drawing.Size(4, 4), 0.05, 0, rot, [30.0], [0.0], directions ?? Grid(3, 0.010), 0.010, 0.040, 0.150,
+            holzBothSides: holzBothSides, tdsKernel: tdsKernel); afterStart?.Invoke(); }, "STEM");
         var r = b.ResultStem;
         return [.. new[] { r.ImageBoth, r.ImageEla, r.ImageTDS }.SelectMany(s => s.Planes).SelectMany(t => t).SelectMany(p => p)];
     }

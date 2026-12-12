@@ -154,7 +154,8 @@ public partial class BetheMethod
 
     /// <summary>加速電圧 単位はkV</summary>
     private double AccVoltage { get; set; }
-    private Crystal Crystal { get; }
+    // private Crystal Crystal { get; } // 261212Cl 変更前
+    private Crystal Crystal { get; set; } // 261212Cl 変更 (束 S1.4): RunSTEM が作る実行専用の複製だけが、受理した時点の結晶の写しに替える (ほかは書き換えない)
     /// <summary>結晶の方位</summary>
     private Matrix3D BaseRotation { get; set; } = null;
     public double AlphaMax { get; set; }
@@ -409,7 +410,8 @@ public partial class BetheMethod
         public static RunSettings Capture() => new(_elasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, BeamCandidateCut, ElasticFactorTable);
     }
     /// <summary>261118Cl 追加: この BetheMethod が run の開始時に固定した設定 (<see cref="RunSettings"/>)。null = 全体の設定を読む</summary>
-    private RunSettings pinnedRunSettings;
+    // private RunSettings pinnedRunSettings; // 261212Cl 変更前
+    internal RunSettings pinnedRunSettings; // 261212Cl 変更 (束 S1.4): 菊池のスナップショットと EBSD のマスターも、専用の BetheMethod を作るときに固定する
 
     /// <summary>U のキャッシュ (uDictionary) を破棄する。260613Cl 追加: ElasticIonModel 切替後に再計算なしで表示を更新する経路向け。
     /// 261106Ch: U に依存する平行回折・PED の固有解も無効化する。公開 API で原子や ADP を変更した後にも呼ぶ。</summary>
@@ -3971,28 +3973,75 @@ public partial class BetheMethod
         stem.MaxNumOfBloch = maxNumOfBloch; // 261105Cl 追加
         stem.AccVoltage = voltage; // 261105Cl 追加
         stem.BaseRotation = new Matrix3D(baseRotation); // 261105Cl 追加
-        stem.BeamDirections = (Vector3DBase[])beamDirections.Clone(); // 261105Cl 追加 (260801Cl と同じく呼び出し元の配列の参照は渡さない)
+        // stem.BeamDirections = (Vector3DBase[])beamDirections.Clone(); // 261105Cl 追加 (260801Cl と同じく呼び出し元の配列の参照は渡さない) // 261212Cl 変更前
+        stem.BeamDirections = [.. beamDirections.Select(d => d is null ? null : new Vector3DBase(d.X, d.Y, d.Z))]; // 261212Cl 変更 (束 S1.4): 方向も写す (Vector3DBase は書き換えられる。CBED と同じ)
         stem.Thicknesses = (double[])thicknesses.Clone(); // 261105Cl 追加
         stem.Surface = new Vector3D(Surface); // 261105Cl 追加 (Surface は可変のオブジェクト)
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
         stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
         stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ)
+        // 261212Cl 追加 (束 S1.4、C7): 研究用の環境変数は受理のときに 1 度だけ読む。worker の中の読み取りもすべて StemEnv (この値) にした
+        stem.stemEnvironment = CaptureStemEnvironment();
+        // 261212Cl 追加 (束 S1.4): 結晶も受理した時点の写しにする (CBED と同じ)。以前は元の結晶を共有していたので、計算中に主画面で原子変位 B をリセットするなど
+        //  同じ結晶をその場で書き換えると、書き換えの前後の値が 1 枚の像に混ざった (Si・N50 の開始直後の書き換えで像が最大 33 % 変わった)
+        stem.Crystal = new Crystal(Crystal);
         // stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") == "1"; // 261210Cl 追加 (作者の判断 (2)) // 261211Cl 変更前
         // stem.stemHolzTotal = StemHolzTotalForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") == "1"; // 261210Cl 追加 (codex2 第 19 回 (a)): 両側の本数の規則も受理のときに固定 // 261211Cl 変更前
         //261211Cl 変更 (作者の判断 12-11、decision_holz_default_261211.md): 既定を「規則つき両側」(候補を g → −g で閉じ、総数 N+1 本) に。
         //  片側の TDS の偏り (Si −2 %・Au −4〜6 %) は本数を増やしても止まるが、両側の誤差は本数とともに減る。研究用の環境変数で旧の基底に戻せる:
         //  RECIPRO_STEM_HOLZ_BOTHSIDES=0 = 片側 (旧の既定)、RECIPRO_STEM_HOLZ_TOTAL=0 = 公称の N 本の選びを閉じる旧の両側 (総数 1.4〜1.8 倍)
-        stem.stemHolzBothSides = holzBothSides ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_BOTHSIDES") != "0";
-        stem.stemHolzTotal = StemHolzTotalForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_TOTAL") != "0";
-        stem.stemHolzImportance = holzImportance ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_BASIS") != "length"; // 261211Cl 追加 (作者の判断 12-11)
-        stem.stemTdsKernel = tdsKernel ?? (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
-        stem.StemUseSymmetry = StemUseSymmetry && Environment.GetEnvironmentVariable("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
+        stem.stemHolzBothSides = holzBothSides ?? stem.StemEnv("RECIPRO_STEM_HOLZ_BOTHSIDES") != "0";
+        stem.stemHolzTotal = StemHolzTotalForTest ?? stem.StemEnv("RECIPRO_STEM_HOLZ_TOTAL") != "0";
+        stem.stemHolzImportance = holzImportance ?? stem.StemEnv("RECIPRO_STEM_BASIS") != "length"; // 261211Cl 追加 (作者の判断 12-11)
+        stem.stemTdsKernel = tdsKernel ?? (stem.StemEnv("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
+        stem.StemUseSymmetry = StemUseSymmetry && stem.StemEnv("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
+        // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (結果に付けて公開する)。基底の選び方と TDS の核は、計算で決まる分があるので完了時に StemBasisSummary から足す (RunInfo.Basis)
+        stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
+            [FormattableString.Invariant($"convergence {convergenceAngle * 1E3:g6} mrad"), FormattableString.Invariant($"detector {detAngleInner * 1E3:g6}-{detAngleOuter * 1E3:g6} mrad"),
+             FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"), FormattableString.Invariant($"source size FWHM {sourceSize * 1E3:g6} pm"),
+             FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}",
+             .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
+            stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, requests, stem.stemHolzBothSides));
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
         bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, stem.Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId, stem)); // 261105Cl stem を追加
     }
+
+    /// <summary>261212Cl 追加 (束 S1.4、C7): STEM の計算が見る研究用の環境変数の名前。ここに無い名前は StemEnv が例外にする (読み取りと記録の漏れを防ぐ)</summary>
+    private static readonly string[] StemEnvironmentNames =
+    [
+        "RECIPRO_STEM_HOLZ_BOTHSIDES", "RECIPRO_STEM_HOLZ_TOTAL", "RECIPRO_STEM_BASIS", "RECIPRO_STEM_TDS_NONLOCAL", "RECIPRO_STEM_SYMMETRY",
+        "RECIPRO_STEM_BEAMSEL", "RECIPRO_STEM_HOLZ_PAIRQ", "RECIPRO_STEM_TDS_ZPHASE", "RECIPRO_STEM_TDS_PHI", "RECIPRO_STEM_ALLSLICE", "RECIPRO_STEM_QNMAX",
+        "RECIPRO_STEM_SKIP_UNUSED", "RECIPRO_STEM_TDS_LOG", "RECIPRO_STEM_USTREAM", "RECIPRO_STEM_TDS_EXTINCT", "RECIPRO_STEM_TDS_FOLD", "RECIPRO_STEM_EDX_HERMTOL",
+    ];
+    /// <summary>261212Cl 追加: 上の環境変数のうち設定されているものを読む</summary>
+    private static Dictionary<string, string> CaptureStemEnvironment() =>
+        StemEnvironmentNames.Select(n => (n, v: Environment.GetEnvironmentVariable(n))).Where(x => !string.IsNullOrEmpty(x.v)).ToDictionary(x => x.n, x => x.v);
+    /// <summary>261212Cl 追加: この STEM の実行が受理のときに読んだ環境変数 (RunSTEM の複製だけが持つ)</summary>
+    private Dictionary<string, string> stemEnvironment = [];
+    /// <summary>261212Cl 追加: 受理のときに読んだ値 (設定されていなければ null)</summary>
+    private string StemEnv(string name) => stemEnvironment.TryGetValue(name, out var v) ? v
+        : StemEnvironmentNames.Contains(name) ? null : throw new ArgumentException($"{name} is not listed in StemEnvironmentNames.");
+    /// <summary>261212Cl 追加: 計算の値を変える環境変数のうち、既定と違う値のもの ("名前=値")。基底の選び方と TDS の核の 4 つは、マクロの引数でも決まるので StemBasisSummary の実際の値で示す。
+    /// 速さだけを変えるもの (SYMMETRY・ALLSLICE・FOLD など。像は丸めの範囲で同じ) は入れない</summary>
+    private static IEnumerable<string> StemEnvironmentNotDefault(Dictionary<string, string> env, StemIonizationRequest[] edx, bool holzBothSides)
+    {
+        static bool number(string v, out double x) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x);
+        return env.Where(e => e.Key switch
+        {
+            "RECIPRO_STEM_BEAMSEL" => e.Value is "legacy" or "q" or "gxy" or "u" or "gd",
+            "RECIPRO_STEM_HOLZ_PAIRQ" => holzBothSides && number(e.Value, out var x) && x > 0,
+            "RECIPRO_STEM_TDS_ZPHASE" => e.Value == "0",
+            "RECIPRO_STEM_TDS_PHI" => int.TryParse(e.Value, out var n) && n != 0 && n != -48,
+            "RECIPRO_STEM_QNMAX" => number(e.Value, out _),
+            "RECIPRO_STEM_EDX_HERMTOL" => number(e.Value, out var x) && double.IsFinite(x) && x > 0 && edx.Any(r => x != Math.Min(r.HermitianTolerance, 0.01)),
+            _ => false,
+        }).Select(e => $"{e.Key}={e.Value}");
+    }
+    /// <summary>261212Cl 追加 (束 S1.4): この STEM の実行が受理した条件 (RunSTEM の複製だけが持つ)</summary>
+    private RunConditions stemConditions;
 
     /// <summary>261105Cl 追加: STEM 専用の複製 (RunSTEM で作る) のとき、結果を公開する元のインスタンス。それ以外は null</summary>
     private BetheMethod stemOwner;
@@ -4133,7 +4182,7 @@ public partial class BetheMethod
         //  (Si [001] 40〜120 mrad で N80 の誤差 6.2 % → 1.4 %・N1000 でも 2 % ずれて収束しなかった、SrTiO₃ [001] 64〜200 mrad で N500 6.4 % → 0.7〜1.1 %。
         //  Si を 5 mrad 傾けたときと ABF (弾性が主) では同程度)。候補は CBED と同じ選び方の 8 倍の本数から取る (エワルド球の殻の外と後ろ向きは入らない)。
         //  研究用: 環境変数 RECIPRO_STEM_BEAMSEL = legacy (CBED と同じ選び方) / q (|Q| の順) / gxy (面内の |g_xy| の順) / u (CBED と同じ N 本 ∪ |g| の順の N 本)
-        var stemBeamSel = Environment.GetEnvironmentVariable("RECIPRO_STEM_BEAMSEL");
+        var stemBeamSel = StemEnv("RECIPRO_STEM_BEAMSEL"); // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
         var stemTieMode = pinnedRunSettings?.TieMode ?? BeamBoundaryTieMode; // 261210Cl 追加 (codex2 第 19 回 (a)): 境の殻の規則は受理のときに固定した値 (Find_gVectors と同じ)
         List<Beam> stemClosePool = null; // 261210Cl 追加: 両側の本数の規則 (下の閉じの所、RECIPRO_STEM_HOLZ_TOTAL=1) で閉じる元の候補 (|g| の順の既定の選びのときだけ)
         if (stemBeamSel == "legacy")
@@ -4215,7 +4264,7 @@ public partial class BetheMethod
             var (sXf, sYf, sZf) = Surface.Tuple;
             //261210Cl 追加 (研究、RECIPRO_STEM_HOLZ_PAIRQ=f、codex2 第 20 回 (b) の D½): 相手 −g を足すのは |Q_g| > f·2k|g_z| の g だけ (g_z = 入射の向きの成分)。
             //  共鳴に近い HOLZ のビームの相手を省き、同じ総数で l=+1 の共鳴の環に本数を回せるかを見る。変数が無ければすべて閉じる (ZOLZ は g_z = 0 なので常に閉じる)
-            double pairQ = double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_HOLZ_PAIRQ"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pairQv) ? pairQv : 0;
+            double pairQ = double.TryParse(StemEnv("RECIPRO_STEM_HOLZ_PAIRQ"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pairQv) ? pairQv : 0; // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             double kLenF = Math.Sqrt(k0_2f), nXf = kXf / kLenF, nYf = kYf / kLenF, nZf = kZf / kLenF;
             // foreach (var b in Beams) // 261210Cl 変更前
             foreach (var b in src)
@@ -4354,7 +4403,8 @@ public partial class BetheMethod
             stemAbsorptionDetail = $"tensor absorption (probe propagation): {absorptionNodes.NodeCount} nodes ({CbedAbsorptionNodes.Step * 1e3:g3} mrad)"
                 + (absorptionNodes.Direct ? $"; the node table exceeds {CbedAbsorptionNodes.NodeByteLimit >> 20} MiB, so every direction is computed directly"
                 : absorptionNodes.DirectDirections > 0 ? $"; {absorptionNodes.DirectDirections} directions more than 60 degrees from the probe center are computed directly" : "")
-                + "; the annular-detector TDS and EDX kernels keep the previous absorption";
+                // + "; the annular-detector TDS and EDX kernels keep the previous absorption"; // 261212Cl 変更前 (「前回の計算の吸収」とも読めた)
+                + "; it does not apply to the detector TDS and EDX kernels"; // 261212Cl 変更
         }
         else
             potentialMatrix = getPotentialMatrix(Beams);
@@ -4411,11 +4461,11 @@ public partial class BetheMethod
         //  スライスの中点で標本を取る (sinc はスライスの中の q の位相の積分。G_n の符号は getU の exp(+2πiG·r_a) と fillUq の共役の規約による)。
         //  環境変数 RECIPRO_STEM_TDS_ZPHASE=0 で旧式 (搬送波込み・q の位相なし・右端の和。比べ用)。弾性の像は出口の面の干渉なので変えない
         // var depthPhase = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_ZPHASE") != "0"; // 261210Cl 変更前
-        var depthPhase = StemDepthPhaseForTest ?? Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_ZPHASE") != "0"; // 261210Cl 変更: 試験は個体ごとに固定できる (StemDepthPhaseForTest)
+        var depthPhase = StemDepthPhaseForTest ?? StemEnv("RECIPRO_STEM_TDS_ZPHASE") != "0"; // 261210Cl 変更: 試験は個体ごとに固定できる (StemDepthPhaseForTest) // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
         // var stemTdsNonLocal = Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_NONLOCAL") == "1";//261111Cl 追加 (研究用): TDS の検出器の核を非局所の形に (fillUq) // 261210Cl 変更前
         var stemTdsNonLocal = stemTdsKernel == StemTdsKernel.Midpoint; // 261210Cl 変更 (作者の判断 (3)): RunSTEM が受理のときに固定した核 (引数が無ければ同じ環境変数を読む)
         //261210Cl 追加 (作者の判断 12-10「周期則 48 点を既定に」、codex2 第 16 回 (d)): TDS の検出器の核の φ の求積 (既定 −48 = 48 点の周期則。正の値は Gauss–Legendre、20 は 12-10 までの既定)
-        var stemTdsPhi = StemTdsPhiPointsForTest ?? (int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_PHI"), out var tdsPhiEnv) && tdsPhiEnv != 0 ? tdsPhiEnv : -48);
+        var stemTdsPhi = StemTdsPhiPointsForTest ?? (int.TryParse(StemEnv("RECIPRO_STEM_TDS_PHI"), out var tdsPhiEnv) && tdsPhiEnv != 0 ? tdsPhiEnv : -48); // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
 
         //厚みを sliceThickness 程度で切り分ける (旧: 非弾性フェーズ冒頭で構築していたものを EVD 前へ移動。全-slice 物化経路では EVD 直後に使うため)
         var _thick = new double[Thicknesses.Length][];
@@ -4459,7 +4509,7 @@ public partial class BetheMethod
         var nativeHelpersEnabled = stemEigenEnabled;//260711Cl 追加 (261118Cl: 入口で読んだ値): 下流の native helper (GenerateTC1B/_STEM_InelasticQ/qEntry構築) 分岐も snapshot で統一 (mutable static の実行中変化対策。codex 指摘)
         var insideCount = 0;
         for (int i = 0; i < BeamDirections.Length; i++) if (inside(i)) insideCount++;
-        var allSliceEnv = Environment.GetEnvironmentVariable("RECIPRO_STEM_ALLSLICE");
+        var allSliceEnv = StemEnv("RECIPRO_STEM_ALLSLICE"); // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
         //261210Cl 移動 (作者の判断 12-10「予算内なら速い方」): useAllSliceTc・useUStream の決定と allThick・tcSlice の確保は、
         //  晶帯軸の対称と q の集合 (qList) を求めた後 (固有値の計算の直前、#region 経路の選択) へ移した (R と Q が要る)
         //260801Cl 追加: STEM-EDX (v0a) は全-slice 物化 + q-major streaming 経路限定 (設計書 §5.7-5)。
@@ -4573,7 +4623,7 @@ public partial class BetheMethod
         //261111Cl 追加 (研究用、既定 = 未設定): 環境変数 RECIPRO_STEM_QNMAX (nm⁻¹) を指定すると、q の集合をビームの差によらず、
         //  「K と K+q がともに収束絞りの中にある方向がある、|q_n| ≤ 指定値の格子のベクトル全部」にする
         //  (q の打ち切りと伝播の N を分けて収束を見る、codex2 第 41 回)。ビームの差に無い q は弾性の項を持たない
-        if (double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_QNMAX"), System.Globalization.NumberStyles.Float,
+        if (double.TryParse(StemEnv("RECIPRO_STEM_QNMAX"), System.Globalization.NumberStyles.Float, // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             System.Globalization.CultureInfo.InvariantCulture, out var qnMaxResearch))
         {
             double qrMax = Math.Sqrt(4 * conv2 * 1.21 + qnMaxResearch * qnMaxResearch);
@@ -4637,7 +4687,7 @@ public partial class BetheMethod
         //  対称を使うときは、使う方向の代表を解く (代表そのものが使わない方向でも、写した先が使うなら解く)。使わない方向の tc は null のまま、
         //  全スライスの経路では tcSlice のその列は書かず、どこからも読まない。深さの検算の口は全方向の固有ベクトルを渡すので、そのときは全部を解く
         bool[] needDir = null; int stemSkippedDirections = 0;
-        if (StemSkipUnusedDirectionsForTest && depthResearchHook == null && Environment.GetEnvironmentVariable("RECIPRO_STEM_SKIP_UNUSED") != "0")
+        if (StemSkipUnusedDirectionsForTest && depthResearchHook == null && StemEnv("RECIPRO_STEM_SKIP_UNUSED") != "0") // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
         {
             needDir = new bool[BeamDirections.Length];
             foreach (var k in tcPArray)
@@ -4650,7 +4700,7 @@ public partial class BetheMethod
             var solveAllCount = solveIdx.Length;
             solveIdx = [.. solveIdx.Where(i => repNeed[i])];
             stemSkippedDirections = solveAllCount - solveIdx.Length;
-            if (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_LOG") == "1") // 研究用 (BetheBench の記録)
+            if (StemEnv("RECIPRO_STEM_TDS_LOG") == "1") // 研究用 (BetheBench の記録) // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
                 Console.Error.WriteLine($"[STEM EVD] solved {solveIdx.Length} of {solveAllCount} directions (skipped {stemSkippedDirections} unused)");
         }
 
@@ -4675,13 +4725,15 @@ public partial class BetheMethod
         long memReserve = Math.Max(2L << 30, (long)(0.15 * memTotal)), fastBudget = Math.Min(memTotal / 4, memFree - memReserve);
         var useAllSliceTc = useNativeSolver && (StemAllSliceForTest ?? (allSliceEnv != "0" &&
             (allSliceEnv == "1" || estAllSlice <= fastBudget || estAllSlice <= estSliceMajor)));
-        var stemPathDetail = (useAllSliceTc ? "all-slice (q-major)" : "slice-major") + ": " + (!useNativeSolver ? "managed solver"
+        // 260711Cl 追加 (説明は下の allThick の前) // 261212Cl 移動 (束 S1.4): 経路の説明の文にも使う
+        var useUStream = useAllSliceTc && StemEnv("RECIPRO_STEM_USTREAM") != "0"; // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
+        // var stemPathDetail = (useAllSliceTc ? "all-slice (q-major)" : "slice-major") + ": " + (... // 261212Cl 変更前 (RECIPRO_STEM_USTREAM=0 でも q-major と書いた)
+        var stemPathDetail = (useUStream ? "all-slice (q-major)" : useAllSliceTc ? "all-slice (slice-major)" : "slice-major") + ": " + (!useNativeSolver ? "managed solver"
             : StemAllSliceForTest != null ? "fixed by test" : allSliceEnv is "0" or "1" ? $"RECIPRO_STEM_ALLSLICE={allSliceEnv}"
             : $"estimate {estAllSlice / 1e6:f0} MB all-slice, {estSliceMajor / 1e6:f0} MB slice-major; budget {fastBudget / 1e9:f1} GB (total {memTotal / 1e9:f1}, free {memFree / 1e9:f1}, reserve {memReserve / 1e9:f1})");
         //260711Cl 追加 (Phase4 q-major U streaming, codex 設計): U[Q×N²] を全 q 分保持せず、q ごとに Uq[N²] を rent して
         //全 segment×slice を処理してから返す (保持量 Q×N² → 同時 worker 数×N²)。全-slice 物化 (tcSlice) が前提。
-        //slice の加算順・segment 累積順は旧経路と同一なので q ごとに数値等価。RECIPRO_STEM_USTREAM=0 で旧経路 (一括 U 構築) へ強制
-        var useUStream = useAllSliceTc && Environment.GetEnvironmentVariable("RECIPRO_STEM_USTREAM") != "0";
+        //slice の加算順・segment 累積順は旧経路と同一なので q ごとに数値等価。RECIPRO_STEM_USTREAM=0 で旧経路 (一括 U 構築) へ強制 (useUStream)
         double[] allThick = null;   //ユーザー厚み (先頭 tLen 列, 弾性用) + 全 slice 厚み (非弾性用)
         Complex[][] tcSlice = null; //tcSlice[s][kIndex*bLen+g]: slice s における全方向の透過係数 (column-major N×K_all, 有効列のみ書き込み)
         if (useAllSliceTc)
@@ -5434,7 +5486,7 @@ public partial class BetheMethod
             //  全員が消えた単位は計算しない (I = 0 のまま)。残った層は c がそろう操作が増えるので、下の畳み (tdsFold) と軌道がよく効く (codex2 の列挙で 141656 → 128984 列)。
             //  単位の代表 (units[u][0]、I を入れる q とエントリの番号) は残った層の先頭になる (群の層は面内の成分とエントリが同じなので、像と残差の測り方は変わらない)。
             //  研究用: 環境変数 RECIPRO_STEM_TDS_EXTINCT=0 で使わない
-            if (StemTdsLayerExtinctionForTest && Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_EXTINCT") != "0")
+            if (StemTdsLayerExtinctionForTest && StemEnv("RECIPRO_STEM_TDS_EXTINCT") != "0") // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             {
                 var keep = new bool[units.Length][];
                 Parallel.For(0, units.Length, new ParallelOptions { MaxDegreeOfParallelism = par }, u =>
@@ -5551,7 +5603,7 @@ public partial class BetheMethod
             //  単位の和 I(q) は丸めの範囲で同じ。たどりで同じ k に違う φ が来る軌道と、Σφ = 0 の軌道は寄与が 0 なので渡さない。
             //  Si [001] の両側の N433 で行列積の列 184316 → 141656 (codex2 第 17 回の列挙)。最大の単位 (q = 0、12208 列) も約 1/4 になり、並列の偏りも減る。
             //  照合の費用は単位ごと・操作ごとに U を作る 2 回分。研究用: 環境変数 RECIPRO_STEM_TDS_FOLD=0 で使わない
-            if (StemTdsFoldForTest && Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_FOLD") != "0" && !bwSTEM.CancellationPending)
+            if (StemTdsFoldForTest && StemEnv("RECIPRO_STEM_TDS_FOLD") != "0" && !bwSTEM.CancellationPending) // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             {
                 var computed = Enumerable.Range(0, units.Length).Where(u => src[u] == u).ToArray();
                 var folded = new (int[] K, int[] N4, double[] R4, Complex[] Lenz)?[computed.Length];
@@ -5629,11 +5681,11 @@ public partial class BetheMethod
             }
         }
         if (nativeHelpersEnabled) total = _thick.Sum(e => e.Length) * ((tdsUnits?.Length ?? activeQCount) + (U_ion is not null ? activeQCount : 0)); //261210Cl 追加: slice-major の進捗 (TDS は単位ごと、EDX は q ごと)
-        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_LOG") == "1") // 研究用 (BetheBench の記録): 行列積の単位の数
+        if (StemEnv("RECIPRO_STEM_TDS_LOG") == "1") // 研究用 (BetheBench の記録): 行列積の単位の数 // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             // Console.Error.WriteLine($"[STEM TDS] q {activeQCount}, layer groups {tdsLayerGroups?.Length ?? activeQCount}, solved {tdsSolvedUnits} (orbit ops: {(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}, entry mismatches {tdsEntryMismatch}), path {(useUStream ? "q-major" : "slice-major")}"); // 261210Cl 変更前
             Console.Error.WriteLine($"[STEM TDS] q {activeQCount}, layer groups {tdsLayerGroups?.Length ?? activeQCount}, solved {tdsSolvedUnits} (orbit ops: {(tdsOrbitOps == "" ? "none" : tdsOrbitOps)}; rejected by U {tdsOrbitRejected}, entry mismatches {tdsEntryMismatch}), " +
                 $"folded units {tdsFoldUnits} (columns {tdsFoldColsBefore} -> {tdsFoldColsAfter}), path {(useUStream ? "q-major" : "slice-major")}"); //261210Cl 変更: 畳みの列の数
-        if (Environment.GetEnvironmentVariable("RECIPRO_STEM_TDS_LOG") == "1") // 261210Cl 追加 (研究用、①): 層の対称消滅
+        if (StemEnv("RECIPRO_STEM_TDS_LOG") == "1") // 261210Cl 追加 (研究用、①): 層の対称消滅 // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
             Console.Error.WriteLine($"[STEM TDS] extinct layers {tdsExtinctLayers} (units dropped {tdsExtinctUnits})");
 
         var PiecewiseQuadrature = true;
@@ -6257,8 +6309,9 @@ public partial class BetheMethod
             //壊して残差を押し上げる (実測: Au 200kV Cs1mm Δf-57.8nm で div53²=2.9e-2/132²=1.2e-2、Cs=0 なら 3e-4)。
             //その残差が「対称化平均で消える良性ノイズ」かを div 収束で実測するための診断用 (EdxCheck aberr、指示書 §2.5)。
             //var hermTol = Math.Min(ionization.HermitianTolerance, 0.01);//260805Cl 変更前
-            var hermTol = double.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_EDX_HERMTOL"),
+            var hermTol = double.TryParse(StemEnv("RECIPRO_STEM_EDX_HERMTOL"), // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tolEnv)
+                && double.IsFinite(tolEnv) && tolEnv > 0 // 261212Cl 追加 (束 S1.4、C7): 有限の正の値だけ。NaN は残差の比較 (hermMax > tol) をすり抜けて検査を無効にしていた
                 ? tolEnv : Math.Min(ionization.HermitianTolerance, 0.01);
 
             //±q 対称化 (§3.4 の順序厳守: 独立計算 → 残差記録 → 許容超過は補正せず fail → 合格時のみ対称化 → q=0 実部固定)
@@ -6451,6 +6504,8 @@ public partial class BetheMethod
             TdsFold = (tdsFoldUnits, tdsFoldColsBefore, tdsFoldColsAfter), // 261210Cl 追加 (試験と診断用。単位の中のエントリの畳み)
             SkippedDirections = stemSkippedDirections, // 261210Cl 追加 (試験と診断用。②)
             TdsExtinct = (tdsExtinctLayers, tdsExtinctUnits), // 261210Cl 追加 (試験と診断用。① 層の対称消滅)
+            Run = RunInfo.Create(stemConditions, Beams, (useNativeSolver ? $"native ({NativeWrapper.LoadedNativeLibrary}), {(stemChecked ? "checked" : "unchecked")}" : "managed") + $"; {SolverLabel(solver)}; TDS path {(useUStream ? "q-major" : "slice-major")}",
+                stemAbsorptionDetail, stemBasis.SettingsText, [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261212Cl 追加 (束 S1.4): 受理した条件と、実際に使ったもの
             PathDetail = stemPathDetail, // 261210Cl 追加 (作者の判断 12-10「予算内なら速い方」)
         });
 
@@ -6517,6 +6572,9 @@ public partial class BetheMethod
 
     #region HRTEM Simulation
 
+    /// <summary>261212Cl 追加 (束 S1.4): <see cref="ResultHRTEM"/> を計算した条件と、実際に使ったもの (まだ計算していなければ null)</summary>
+    public RunInfo HrtemRunInfo { get; private set; }
+
     /// <summary></summary>
     /// <param name="BlochNum">ブロッホ波の数</param>
     /// <param name="AccVol">加速電圧(kv)</param>
@@ -6551,6 +6609,13 @@ public partial class BetheMethod
         Complex[] tccPhase = null; // 261106Ch: 固定した方位・絞り・焦点で厚さに依らない Kai(g,d) だけを保持 (O(ND))。
         PointD[] tccVectors = null; // 261106Ch: 対の幾何を反射ごとに保持 (O(N))。
         double[] tccLengthsSquared = null; // 261106Ch
+        // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (像と一緒に公開する)
+        bool nativeImaging = native && EigenEnabled;
+        var conditions = RunConditions.Create("HRTEM", Crystal, AccVol, BlochNum, rot, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), AnisotropicAbsorption,
+            [$"{(quasiMode ? "linear image model" : "transmission cross coefficient (TCC)")}", FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"),
+             FormattableString.Invariant($"illumination semi-angle {beta * 1E3:g6} mrad"), double.IsPositiveInfinity(aperture.R) ? "objective aperture open"
+                : FormattableString.Invariant($"objective aperture {aperture.R * 1E3:g6} mrad, shift {aperture.X * 1E3:g6}, {aperture.Y * 1E3:g6} mrad"),
+             .. RunConditions.ImageParameters(thicknesses, defocusses, new Size(width, height), res)]);
         var settings = CaptureDiffractionSettings(BlochNum, AccVol, rot); // 261201Cl 追加 (B1): 厚さの列の途中で異方性の吸収の形の設定が変わっても、列の全部を始めの形で計算する
         for (int t = 0; t < tLen; t++)
         {
@@ -6652,7 +6717,8 @@ public partial class BetheMethod
             //各ピクセルの計算
             double cX = width / 2.0, cY = height / 2.0;
             var shift = Crystal.RotationMatrix * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2;
-            if (native && EigenEnabled)//ネイティブC++で実行 3倍速い
+            // if (native && EigenEnabled)//ネイティブC++で実行 3倍速い // 261212Cl 変更前
+            if (nativeImaging)//ネイティブC++で実行 3倍速い // 261212Cl 変更: 入口で読んだ値 (記録と同じ)
             {
                 var (gPsi, gVec, gLenz) = NativeWrapper.HRTEM_Helper(gList);
                 // 260610Cl 変更 (Phase2 候補B-native): 旧実装は画素ごとの座標配列 rVec を組み立てて _HRTEMSolverQuasi/Tcc を呼び、
@@ -6705,7 +6771,11 @@ public partial class BetheMethod
             }
         }
 
+        // 261212Cl 追加 (束 S1.4): Beams は絞りの前の全ビーム (固有値の問題に入れたもの)。記録を作り終えてから像と一緒に公開する (途中で例外が出れば、どちらも前のまま)
+        var run = RunInfo.Create(conditions, Beams, (settings.EigenPath == "managed" ? "eigenvalue problem managed" : $"eigenvalue problem native ({NativeWrapper.LoadedNativeLibrary}), checked") + $"; image formation {(nativeImaging ? "native" : "managed")}",
+            settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(AccVol, settings.IonModel, settings.AbsorptionModel) != null ? "tensor absorption" : "");
         ResultHRTEM = (new Size(width, height), res, thicknesses.ToArray(), defocusses.ToArray(), new Matrix3D(rot), _images);
+        HrtemRunInfo = run;
     }
     #endregion Image Simulation
 

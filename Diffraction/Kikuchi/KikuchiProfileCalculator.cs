@@ -30,7 +30,7 @@ namespace Crystallography;
 /// </summary>
 public sealed class KikuchiPotentialSnapshot
 {
-    /// <summary>対象の結晶 (参照のみ保持。数値は生成時に凍結済み)</summary>
+    /// <summary>対象の結晶 (<see cref="Matches"/> の照合のための参照だけ。計算には生成時の写しを使う。261212Cl)</summary>
     public Crystal Crystal { get; }
     /// <summary>加速電圧 [kV]</summary>
     public double KV { get; }
@@ -52,6 +52,9 @@ public sealed class KikuchiPotentialSnapshot
 
     private readonly BetheMethod _bethe; // 菊池専用インスタンス (ローカル U 辞書)
 
+    /// <summary>261212Cl 追加 (束 S1.4、監査 C3): 系統列の固有値問題で native を使うか (生成時の実効の設定。「Native を無効化」にも従う)</summary>
+    internal bool UseNative { get; } = NativeWrapper.Enabled && BetheMethod.EigenEnabled;
+
     /// <summary>対称等価位置展開済みの原子サイト (分率座標, Crystal.Atoms 添字, 占有率)</summary>
     internal readonly (double X, double Y, double Z, int AtomsIndex, double Occ)[] Sites;
 
@@ -61,19 +64,24 @@ public sealed class KikuchiPotentialSnapshot
         Crystal = crystal;
         KV = kV;
         AbsorptionOff = absorptionOff;
-        _bethe = new BetheMethod(crystal);
+        // _bethe = new BetheMethod(crystal); // 261212Cl 変更前
+        // 261212Cl 変更 (束 S1.4、監査 C12): 結晶の写しと、今の模型 (イオン・因子の表・吸収) を固定した専用の BetheMethod にする。
+        //   反射ごとの U は worker の中で初めて要るときに計算するので、以前は計算中の B の編集やイオンの模型の切り替えが、後から計算した反射だけに混ざった
+        //   (元へ戻してから完了すると Matches も通り、混ざった結果が残った)
+        var frozen = new Crystal(crystal);
+        _bethe = new BetheMethod(frozen) { pinnedRunSettings = BetheMethod.RunSettings.Capture() };
         KVac = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV);
         var u = _bethe.getU(kV);
         U0 = u.Real.Real;
         UPrime0 = absorptionOff ? Complex.Zero : u.Imag;
-        Kernel = kernel ?? new KikuchiTdsEinsteinKernel(crystal);
-        ContentHash = ComputeCrystalHash(crystal);
-        SpeciesCount = crystal.Atoms.Length;
+        Kernel = kernel ?? new KikuchiTdsEinsteinKernel(frozen); // 261212Cl: 写しから (旧 crystal。以下も同じ)
+        ContentHash = ComputeCrystalHash(crystal); // 元の結晶から (Matches が元の結晶と比べる)
+        SpeciesCount = frozen.Atoms.Length;
 
         var sites = new List<(double, double, double, int, double)>();
-        for (int i = 0; i < crystal.Atoms.Length; i++)
-            foreach (var atom in crystal.Atoms[i].Atom)
-                sites.Add((atom.X, atom.Y, atom.Z, i, crystal.Atoms[i].Occ));
+        for (int i = 0; i < frozen.Atoms.Length; i++)
+            foreach (var atom in frozen.Atoms[i].Atom)
+                sites.Add((atom.X, atom.Y, atom.Z, i, frozen.Atoms[i].Occ));
         Sites = [.. sites];
     }
 
@@ -339,7 +347,7 @@ public static class KikuchiProfileCalculator
             DynamicalRank = Math.Sqrt(sumSq / n),
             Valid = true,
             RawAccumulator = rawAcc, RawBackend = row != null ? "managed-row" : "managed-2beam", // 261118Cl 追加
-            RawEvdBackend = row == null ? "managed-closed-form" : NativeWrapper.Enabled ? "native-legacy-unchecked" : "managed-MathNet", // 261118Cl 追加 (第 8 回。系統列の EVD の分岐は ComputeRowPoint と同じ判定)
+            RawEvdBackend = row == null ? "managed-closed-form" : snap.UseNative ? "native-legacy-unchecked" : "managed-MathNet", // 261118Cl 追加 (第 8 回。系統列の EVD の分岐は ComputeRowPoint と同じ判定)
         };
     }
 
@@ -889,7 +897,8 @@ public static class KikuchiProfileCalculator
 
         // --- EVD と C⁻¹ (BetheMethod と同じ経路。native が無ければ MathNet) ---
         Complex[] eigVal, eigVec, eigInv;
-        if (NativeWrapper.Enabled)
+        // if (NativeWrapper.Enabled) // 261212Cl 変更前
+        if (snap.UseNative) // 261212Cl 変更 (監査 C3): 「Native を無効化」に従う
         {
             (eigVal, eigVec) = NativeWrapper.EigenSolver(nb, a);
             eigInv = NativeWrapper.Inverse(nb, eigVec);

@@ -230,6 +230,9 @@ public sealed class StemSimulationResult
     /// <summary>261210Cl 追加 (作者の判断 12-10「予算内なら速い方」): TDS の経路 (全スライスの透過係数を持つ q-major か、スライスごとに作り直す slice-major か) と選んだ理由
     /// (例 "all-slice (q-major): estimate 1806 MB all-slice, 352 MB slice-major; budget 17.1 GB (total 68.4, free 36.2, reserve 10.3)")。像は経路によらず丸めの範囲で同じ</summary>
     public string PathDetail { get; init; } = "";
+
+    /// <summary>261212Cl 追加 (束 S1.4): この像を計算した条件 (受理した時点) と、実際に使ったもの。TIFF の説明・状態の欄・マクロ RunInfo() に出す</summary>
+    public RunInfo Run { get; init; }
 }
 
 /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM の TDS の検出器の核。
@@ -301,9 +304,20 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     // 261211Cl 変更: 検出器の中の HOLZ の環の帯の大半が基底に入っていないときは、その句も足す (作者の判断 12-11「開示を先に」)
     // public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : "") // 261211Cl 変更前
     // 261211Cl 変更 (作者の判断 12-11): 既定が同じ物差しの基底になったので、旧の |g| の順のときに句を足す
-    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : !ImportanceRule ? ", |g| order" : "")
+    //public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (!HolzBothSides ? ", HOLZ one side" : !HolzTotalRule ? ", HOLZ both sides (all N closed)" : !ImportanceRule ? ", |g| order" : "") // 261212Cl 変更前 (3 行)
+    //    + (HolzRingUndercovered ? ", " + HolzRingText : "")
+    //    + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
+    // 261212Cl 変更 (束 S1.4): 既定と違う選び・核の句を、計算の条件の記録 (RunInfo) と共有する (文は同じ)
+    public string ShortText => $"Beams: {BeamCount} ({LayerText})" + (SelectionNotDefault == "" ? "" : ", " + SelectionNotDefault)
         + (HolzRingUndercovered ? ", " + HolzRingText : "")
-        + (TdsKernel == StemTdsKernel.Midpoint ? ", TDS kernel: midpoint" : "");
+        + (TdsKernelNotDefault == "" ? "" : ", " + TdsKernelNotDefault);
+
+    /// <summary>261212Cl 追加: 基底の選びが既定 (重要度の順) と違うときの句 (既定なら "")</summary>
+    internal string SelectionNotDefault => !HolzBothSides ? "HOLZ one side" : !HolzTotalRule ? "HOLZ both sides (all N closed)" : !ImportanceRule ? "|g| order" : "";
+    /// <summary>261212Cl 追加: TDS の核が既定 (Local) と違うときの句 (既定なら "")</summary>
+    internal string TdsKernelNotDefault => TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint" : "";
+    /// <summary>261212Cl 追加: 実際に使った基底の選びと TDS の核 (計算の条件の記録に書く 1 行)</summary>
+    internal string SettingsText => $"beam selection {(SelectionNotDefault == "" ? "by importance" : SelectionNotDefault)}, TDS kernel {(TdsKernel == StemTdsKernel.Midpoint ? "midpoint" : "local")}";
 
     /// <summary>ツールチップとマクロ (STEM.BasisSummary) の詳しい文 (英語、複数行)</summary>
     public string DetailText
