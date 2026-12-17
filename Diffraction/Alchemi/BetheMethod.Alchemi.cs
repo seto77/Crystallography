@@ -191,6 +191,11 @@ public partial class BetheMethod
         //同一 (Z,Shell) の重複はチャネル表の作り間違いなので hard error (STEM-EDX と同じ規律)
         if (r.Channels.Distinct().Count() != r.Channels.Length) throw new ArgumentException("ALCHEMI: duplicate ionization channel");
         if (r.BaseRotation is null) throw new ArgumentException("ALCHEMI: BaseRotation is null");
+        // 261217Cl 追加 (N1-20): 要素の null (以前は計算の途中で NRE)
+        if (r.Orientations.Any(o => o?.BeamDirection is null)) throw new ArgumentException("ALCHEMI: an orientation or its beam direction is null");
+        if (r.Surface is null) throw new ArgumentException("ALCHEMI: Surface is null");
+        if (r.Sites.Any(s => s?.AtomsIndices is null)) throw new ArgumentException("ALCHEMI: a site hypothesis or its atom indices is null");
+        if (r.Channels.Any(c => c is null)) throw new ArgumentException("ALCHEMI: an ionization channel is null");
     }
 
     /// <summary>

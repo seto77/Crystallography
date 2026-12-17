@@ -2464,7 +2464,9 @@ public partial class BetheMethod
         //   旧は道具の側で結晶を P1 にして写像を恒等にしていたが、有心格子を P1 にするとビームの枠の一部が 000 と切り離された候補に取られる。
         var symmetryRepresentativeMapping = EbsdUseMasterPatternSymmetry
             ? CreateMasterPatternSymmetryRepresentativeDirectionMapping(BeamDirections.Length, hemisphereLength, directionGridSize) // (260327Ch) exact grid symmetry representative
-            : Enumerable.Range(0, BeamDirections.Length).ToArray();
+            //: Enumerable.Range(0, BeamDirections.Length).ToArray(); // 261217Cl 変更前
+            // 261217Cl 変更 (N1-43): 方向の無いセル (六方格子の六角形の外) は、対称の写像と同じく -1 (解かない)。以前は基準の向きで解き、着衣の裾の経路では NRE
+            : Enumerable.Range(0, BeamDirections.Length).Select(i => BeamDirections[i] == null ? -1 : i).ToArray();
         var symmetryRepresentativeWeights = new int[BeamDirections.Length]; // (260327Ch) 進捗報告と埋め戻しに使う orbit サイズ
         var symmetryRepresentativeIndices = new List<int>();
         for (int i = 0; i < BeamDirections.Length; i++)
@@ -2475,6 +2477,9 @@ public partial class BetheMethod
             if (representativeIndex == i)
                 symmetryRepresentativeIndices.Add(i); // (260327Ch) orbit ごとの最小 index を代表点に採用
         }
+        // 261217Cl 追加 (N2-102): 方向の無いセル (-1) の数。進捗は全セル基準 (最後の通知は全セル数) なので、各電圧の初めに一度だけ完了に足す
+        //   (以前は解かないセルが数えられず、最後の通知が出なかった。対称を使うときも同じ)
+        var invalidCellCount = symmetryRepresentativeMapping.Count(r => r < 0);
 
         var dressedTail = EbsdDressedTailResearch; // 261109Cl 追加 (研究用の口、既定 null): 着衣つきの裾の方式。走行の初めに 1 回だけ読む
         var beamSelectionHook = EbsdBeamSelectionResearchHook; // 261118Cl 追加 (codex2 第 15 回): ビーム選択の研究用の口も走行の初めに 1 回だけ読む (記録と実行を一致させる)
@@ -2513,6 +2518,7 @@ public partial class BetheMethod
         for (int vIndex = 0; vIndex < voltages.Length; vIndex++)
         {
             AccVoltage = voltages[vIndex];
+            count += invalidCellCount; // 261217Cl 追加 (N2-102)
 
             var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(AccVoltage);
             // var u0 = getU(AccVoltage).Real.Real;

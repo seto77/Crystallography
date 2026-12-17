@@ -1,4 +1,4 @@
-// 261217Cl 変更: null 許容の注釈
+﻿// 261217Cl 変更: null 許容の注釈
 // 261109Cl 新規作成 (研究用): 新しいビーム選択の「方式の核」(仕様書 ReciPro_ビーム選択_新方式_仕様書_261108.md §11) の C# 版の試作。
 //   作者 11-09「速さを先に」→ 本体へ入れる前に、方式の核を C# で実装し、Python (tools/BeamSelStudy/py/e1_stage_b_261109.py の wc_variant) と照合して
 //   1 方向・1 エネルギーあたりの時間を測る。既定の経路 (Find_gVectors・RunEBSDNew・他の手法) は変えない。研究用の道具だけが呼ぶ。
@@ -366,6 +366,10 @@ public partial class BetheMethod
             DressedTailShellLambdaCut = sl.ShellLambdaCut, DressedE1ScoreCut = sl.E1ScoreCut;
         bool DressedTailNeighborUseCsr = sl.NeighborUseCsr, DressedTailMortonOrder = sl.MortonOrder, DressedBlockUnionE1 = sl.BlockUnionE1,
             DressedCountOnly = sl.CountOnly, DressedSkipQBlocks = sl.SkipQBlocks;
+        // 261217Cl 追加 (N1-42): 研究用の static DressedCountOnly で数えだけにできるのは BuildDressedTailBlocksResearch (blocksOnly) だけ。
+        //   ほかの研究用の口は密なブロック (H) を使うので、以前は null の H を受けて NRE。選択の引数で数えだけを頼む本番の経路 (CBED の出射の選択) は今までどおり
+        if (selection == null && DressedCountOnly && !blocksOnly)
+            throw new InvalidOperationException("DressedCountOnly is set; only BuildDressedTailBlocksResearch can stop after the selection. Clear it before solving.");
         if (table.Owner != this) throw new ArgumentException("The table was built for another BetheMethod", nameof(table));
         if (table.KV != (AccVoltage > 0 ? AccVoltage : 20)) // 261109Cl 追加 (codex2 第18回): 表の電圧と今の電圧の混在を禁じる
             throw new ArgumentException($"The table was built for {table.KV} kV but the current voltage is {AccVoltage} kV", nameof(table));
@@ -1060,10 +1064,14 @@ public partial class BetheMethod
     public DressedTailAugmentedResult SolveDressedTailAugmentedResearch(DressedTailTable table, Vector3DBase centerK0, Vector3DBase centerSurface, (Vector3DBase k0, Vector3DBase n)[] dirs,
         int n, double ps, double regDepthNm, (double x, double y, double z)[] atomSites, (double weight, double sigmaNm)[] quadAtoms, int quadOrder, int[] ranks)
     {
+        if (table.diffF == null) throw new ArgumentException("The table has no backscatter source; create it with sourceEta", nameof(table)); // 261217Cl 追加 (N1-18): GalerkinBasisResearch が使う (以前は NRE)
         bool keep = DressedBlockUnionE1;
         DressedBlockUnionE1 = true;
-        var crc = DressCore(table, centerK0, centerSurface, n, ps, regDepthNm, false, false, null, dirs);
-        DressedBlockUnionE1 = keep;
+        //var crc = DressCore(table, centerK0, centerSurface, n, ps, regDepthNm, false, false, null, dirs); // 261217Cl 変更前 (2 行)
+        //DressedBlockUnionE1 = keep;
+        DressCoreResult crc;
+        try { crc = DressCore(table, centerK0, centerSurface, n, ps, regDepthNm, false, false, null, dirs); }
+        finally { DressedBlockUnionE1 = keep; } // 261217Cl 変更 (N2-101): 例外 (N1-42 の DressedCountOnly など) でも研究用の static を戻す
         var (sArr, qArr) = (crc.SArr, crc.QArr);
         int nS = sArr.Length, nQ = qArr.Length, nm = dirs.Length;
         var Xc = Matrix<Complex>.Build.DenseOfMatrix(crc.X);
@@ -1877,7 +1885,9 @@ public partial class BetheMethod
     public static (CDense fss, CDense fsq) DressedTailSourceBlocksResearch(DressedTailTable table, DressedTailBlocks b)
     {
         var pool = table.Pool; var sArr = b.SArr; var qArr = b.QArr; var D = b.D; int nS = sArr.Length, nQ = qArr.Length;
-        var fss = new CDense(nS, nS); var fsq = new CDense(nS, nQ); var fssv = fss.Values; var fsqv = fsq.Values; var dF = table.diffF!;
+        if (table.diffF == null) throw new ArgumentException("The table has no backscatter source; create it with sourceEta", nameof(table)); // 261217Cl 追加 (N1-18): 以前は NRE
+        //var fss = new CDense(nS, nS); var fsq = new CDense(nS, nQ); var fssv = fss.Values; var fsqv = fsq.Values; var dF = table.diffF!; // 261217Cl 変更前
+        var fss = new CDense(nS, nS); var fsq = new CDense(nS, nQ); var fssv = fss.Values; var fsqv = fsq.Values; var dF = table.diffF;
         var sh = new (int h, int k, int l)[nS];
         for (int i = 0; i < nS; i++) sh[i] = pool.Hkl[sArr[i]];
         for (int c = 0; c < nS; c++)
@@ -2105,6 +2115,9 @@ public partial class BetheMethod
 
     private static double PointSourceCore(DressedTailSolution sol, (double x, double y, double z, double w)[] sites, Complex[] F, int nm, int nAll)
     {
+        // 261217Cl 追加 (N1-24): 振幅 (Amp・AtomAmp) の無い解 (以前は NRE)。AtomAmp は sites の順に原子の数だけ
+        if (sol.AtomAmp == null && sol.Amp == null) throw new ArgumentException("The solution has no amplitudes (Amp or AtomAmp)", nameof(sol));
+        if (sol.AtomAmp != null && sites.Length > sol.AtomCount) throw new ArgumentException($"The solution has amplitudes at {sol.AtomCount} atom sites but {sites.Length} sites were given", nameof(sites));
         double total = 0;
         var phi = new Complex[nm];
         for (int si = 0; si < sites.Length; si++)
