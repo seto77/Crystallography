@@ -27,6 +27,7 @@
   <!-- 261217Cl 追加: WinForms・レジストリに触れる試験は Windows でだけ組む (上で WinForms の推移参照を外すので、Linux では組めない) -->
   <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
     <Compile Remove="NullSuspectFixMediumWindowsTests.cs" />
+    <Compile Remove="NullSuspectFixDmTests.cs" /><!-- 261217Cl 追加: ImageIO.DM は catch で MessageBox を呼ぶ (N2-135) -->
   </ItemGroup>
 
   <ItemGroup>

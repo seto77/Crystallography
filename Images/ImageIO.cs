@@ -245,8 +245,11 @@ public static partial class ImageIO
         // 261124Cl 修正 (IPAnalyzer の査読の所見 9、作者決定 11-24): 形式が分からない・読めなかったときは、読む前の状態 (いま表示中の画像と連番データ) に戻す。
         //          旧は形式を判定する前に連番データを消し、読込関数が false を返しても IntensityOriginal を (読みかけの) Ring.Intensity で上書きしていた。
         //          呼び出し側 (IPAnalyzer・ReciPro) はどれも false を失敗として扱う。
+        //var saved = (Ring.Comments, Ring.SequentialImageIntensities, Ring.SequentialImageEnergy, Ring.SequentialImageNames, Ring.SequentialImagePulsePower,
+        //    Ring.Intensity, Ring.SrcImgSize); // 261217Cl 変更前
+        // 261217Cl 変更 (N2-112): DM の付帯情報 (DigitalMicrographProperty) も戻す。DM の読込関数は画素を読む前にこれを書き換える
         var saved = (Ring.Comments, Ring.SequentialImageIntensities, Ring.SequentialImageEnergy, Ring.SequentialImageNames, Ring.SequentialImagePulsePower,
-            Ring.Intensity, Ring.SrcImgSize);
+            Ring.Intensity, Ring.SrcImgSize, Ring.DigitalMicrographProperty);
 
         Ring.Comments = "";
         Ring.SequentialImageIntensities = null;
@@ -275,8 +278,10 @@ public static partial class ImageIO
         //return result.Value; // 261124Cl 変更前
         return true;
 
+        //void restore() => (Ring.Comments, Ring.SequentialImageIntensities, Ring.SequentialImageEnergy, Ring.SequentialImageNames, Ring.SequentialImagePulsePower,
+        //    Ring.Intensity, Ring.SrcImgSize) = saved; // 261217Cl 変更前
         void restore() => (Ring.Comments, Ring.SequentialImageIntensities, Ring.SequentialImageEnergy, Ring.SequentialImageNames, Ring.SequentialImagePulsePower,
-            Ring.Intensity, Ring.SrcImgSize) = saved;
+            Ring.Intensity, Ring.SrcImgSize, Ring.DigitalMicrographProperty) = saved; // 261217Cl 変更 (N2-112)
     }
 
     /// <summary>形式別の読込。null は未認識、true/false は選択した読込関数の結果。(261106Ch) 追加</summary>
@@ -932,6 +937,9 @@ public static partial class ImageIO
             var dimensions = t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag;
             long frames = dimensions.Count == 3 && dimensions.TryGetValue("2", out var dimension2) ? Convert.ToInt64(dimension2.Values![0]) : 1;
             bool isStack = frames > 1 && data != null && data.Length == (long)imageWidth * imageHeight * frames;
+            // 261217Cl 追加 (N2-112): 画素データが無い・空なら読めない (以前は画素を写さずに true を返し、大きさだけあって中身の空の画像が確定した)
+            if (data == null || data.Length == 0)
+                return false;
             if (data != null && data.Length != 0)
             {
                 Array intensity;
