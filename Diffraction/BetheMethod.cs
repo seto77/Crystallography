@@ -3718,7 +3718,12 @@ public partial class BetheMethod
         var union = pedUnion; // 261201Cl 追加: 全方位の反射の和集合 (固有解と同じ寿命)
         if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
             || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation!)
-            || BeamsPED?.Length != step || pedBoundaryAlpha?.Length != step || settings != pedEigenSettings) // 261203Cl: 非直列化の α も再利用の条件
+            || BeamsPED?.Length != step || pedBoundaryAlpha?.Length != step || settings != pedEigenSettings // 261203Cl: 非直列化の α も再利用の条件
+            // 261217Cl 追加 (N1-45・N2-110): 公開の配列の要素を外から消したとき (固有値・固有ベクトル・α の null が方位ごとに揃っていない) も作り直す (以前は NRE)。
+            //   反射の無い方位は 3 つとも null。α は外から消せないので、固有値と固有ベクトルを両方消しても α との食い違いで見分けられる。
+            //   N2-116: 方位ごとの反射 (公開の BeamsPED[k]) を外から消した・差し替えたときも、和集合の番号 (Slot) と数が合わなければ作り直す
+            || Enumerable.Range(0, step).Any(k => (EigenValuesPED[k] is null) != (EigenVectorsPED[k] is null) || (EigenValuesPED[k] is null) != (pedBoundaryAlpha![k] is null)
+                || BeamsPED![k]?.Length != pedUnion.Slot[k].Length))
         {
             pedEigenSettings = null; // 261106Ch 追加: 途中で失敗した配列を有効な固有解として扱わない
             MaxNumOfBloch = maxNumOfBloch;
@@ -3951,6 +3956,11 @@ public partial class BetheMethod
         }
         if (requests.Select(r => r.Channel).Distinct().Count() != requests.Length)
             throw new ArgumentException("STEM-EDX: duplicate (Z, Shell) channels are not allowed — pass each channel once", nameof(ionizations));
+        // 261217Cl 追加 (N1-44): 計算する方向 (円の中、StemDoWork の inside と同じ判定) の null は受け付けない (以前は対称の計算などで NRE)。円の外は計算しないので null でよい
+        int stemDiameter = (int)Math.Sqrt(beamDirections.Length);
+        for (int i = 0; i < beamDirections.Length; i++)
+            if (beamDirections[i] is null && CbedInside(i, stemDiameter))
+                throw new ArgumentException("beam directions inside the convergence disk must not be null", nameof(beamDirections));
         var ionData = new IonizationData[requests.Length];
         for (int i = 0; i < requests.Length; i++)
             ionData[i] = IonizationDataProvider.Resolve(requests[i].Channel, voltage);
@@ -6604,6 +6614,7 @@ public partial class BetheMethod
     public void GetHRTEMImage(int BlochNum, double AccVol, Matrix3D rot, (double R, double X, double Y) aperture, Size size, double res, double cs, double beta, double delta, double[] thicknesses, double[] defocusses,
                                    bool quasiMode = true, bool native = true, int maxThreads = 0, CancellationToken cancel = default)
     {
+        if (thicknesses.Length == 0) throw new ArgumentException("HRTEM needs at least one thickness", nameof(thicknesses)); // 261217Cl 追加 (N1-26): 以前は Beams の無いまま (または前の計算の Beams で) 記録を作った
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = maxThreads > 0 ? maxThreads : -1, CancellationToken = cancel }; // 261211Cl 追加
         int width = size.Width, height = size.Height;
         // double rambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), rambdaSq = rambda * rambda; // 260610Cl 変更前: フィールド AccVoltage は内部の GetDifractedBeamAmpriltudes 呼び出しまで未設定 (新規インスタンスでは 0 → λ=∞ で全画素 NaN)。直前に別電圧で計算済みの場合も誤った波長で包絡関数を計算していた
@@ -8232,7 +8243,11 @@ public partial class BetheMethod
         public Complex Lenz = new(1, 0);
 
         /// <summary>評価値</summary>
-        public double Rating => Vec!.Length * Q * Q;
+        //public double Rating => Vec!.Length * Q * Q; // 261217Cl 変更前
+        public double Rating => VecOrThrow.Length * Q * Q; // 261217Cl 変更 (N1-25)
+
+        /// <summary>261217Cl 追加 (N1-25): 逆格子ベクトルを使う計算の入口。Q・P だけで作った Beam (<see cref="Beam(double, double)"/>) では InvalidOperationException (以前は NRE)</summary>
+        private Vector3DBase VecOrThrow => Vec ?? throw new InvalidOperationException("The beam has no reciprocal vector (it was made from Q and P only).");
 
         /// <summary>コンストラクタ</summary>
         /// <param name="hkl">指数</param>
@@ -8269,7 +8284,9 @@ public partial class BetheMethod
 
         public Vector3D ConvertToVector3D()
         {
-            var g = new Vector3D(Vec!.X, Vec.Y, Vec.Z);
+            //var g = new Vector3D(Vec!.X, Vec.Y, Vec.Z); // 261217Cl 変更前
+            var vec = VecOrThrow; // 261217Cl 変更 (N1-25)
+            var g = new Vector3D(vec.X, vec.Y, vec.Z);
             g.d = 1 / g.Length;
             g.Text = $"{H} {K} {L}";
             g.Index = (H, K, L);
@@ -8281,12 +8298,17 @@ public partial class BetheMethod
             return g;
         }
 
-        public static Beam operator -(Beam b1) => new((-b1.H, -b1.K, -b1.L), -b1.Vec!);
-        public static Beam operator -(Beam b1, Beam b2) => new((b1.H - b2.H, b1.K - b2.K, b1.L - b2.L), b1.Vec! - b2.Vec!);
-        public static Beam operator +(Beam b1, Beam b2) => new((b1.H + b2.H, b1.K + b2.K, b1.L + b2.L), b1.Vec! + b2.Vec!);
+        //public static Beam operator -(Beam b1) => new((-b1.H, -b1.K, -b1.L), -b1.Vec!); // 261217Cl 変更前 (3 行)
+        //public static Beam operator -(Beam b1, Beam b2) => new((b1.H - b2.H, b1.K - b2.K, b1.L - b2.L), b1.Vec! - b2.Vec!);
+        //public static Beam operator +(Beam b1, Beam b2) => new((b1.H + b2.H, b1.K + b2.K, b1.L + b2.L), b1.Vec! + b2.Vec!);
+        public static Beam operator -(Beam b1) => new((-b1.H, -b1.K, -b1.L), -b1.VecOrThrow); // 261217Cl 変更 (N1-25)
+        public static Beam operator -(Beam b1, Beam b2) => new((b1.H - b2.H, b1.K - b2.K, b1.L - b2.L), b1.VecOrThrow - b2.VecOrThrow);
+        public static Beam operator +(Beam b1, Beam b2) => new((b1.H + b2.H, b1.K + b2.K, b1.L + b2.L), b1.VecOrThrow + b2.VecOrThrow);
 
-        public override string ToString()
-             => $"{H} {K} {L}, (x, y, z)=({Vec!.X}, {Vec.Y}, {Vec.Z}), Length={Vec.Length}, Q={Q} ";
+        //public override string ToString() // 261217Cl 変更前
+        //     => $"{H} {K} {L}, (x, y, z)=({Vec!.X}, {Vec.Y}, {Vec.Z}), Length={Vec.Length}, Q={Q} ";
+        public override string ToString() // 261217Cl 変更 (N1-25): 逆格子ベクトルの無い Beam も表示する (デバッガの表示で NRE にしない)
+             => Vec is null ? $"{H} {K} {L}, Q={Q}, P={P} " : $"{H} {K} {L}, (x, y, z)=({Vec.X}, {Vec.Y}, {Vec.Z}), Length={Vec.Length}, Q={Q} ";
     }
 
     #endregion

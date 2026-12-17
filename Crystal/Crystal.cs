@@ -446,7 +446,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         get
         {
             var mtx = new double[6, 6];
-            mtx[0, 0] = ElasticStiffnessArray![0];
+            if (ElasticStiffnessArray is not { Length: 21 }) return mtx; // 261217Cl 追加 (N2-18・N2-48): 配列が無いときは 0 (既定の値と同じ。以前は NRE)
+            mtx[0, 0] = ElasticStiffnessArray[0];
             mtx[0, 1] = mtx[1, 0] = ElasticStiffnessArray[1];
             mtx[0, 2] = mtx[2, 0] = ElasticStiffnessArray[2];
             mtx[0, 3] = mtx[3, 0] = ElasticStiffnessArray[3];

@@ -184,10 +184,12 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
 
     public readonly int CompareTo(object? obj)
     {
-        int value = X.CompareTo(((PointD)obj!).X);
-        if (value != 0)
-            return value;
-        else return Y.CompareTo(((PointD)obj!).Y);
+        //int value = X.CompareTo(((PointD)obj!).X); // 261217Cl 変更前 (4 行)
+        //if (value != 0)
+        //    return value;
+        //else return Y.CompareTo(((PointD)obj!).Y);
+        if (obj is null) return 1; // 261217Cl 変更 (N2-28): null より大きい (IComparable の約束。以前は null のアンボックスで NRE)
+        return CompareTo((PointD)obj);
     }
 
     /// <summary>261111Cl 追加: ボックス化しない比較。順序は CompareTo(object) と同じ (X、同じなら Y)</summary>

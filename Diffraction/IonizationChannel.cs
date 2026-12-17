@@ -628,7 +628,12 @@ public sealed record IonizationChannelInfo
     public string ToDescription()
     {
         var head = StatusText().Long;
-        return ShapeSource is null ? head : $"{head}\r\nσ: {CrossSectionSource!.ModelId} / F(s): {ShapeSource.ModelId} {ShapeSource.DatasetVersion}";
+        //return ShapeSource is null ? head : $"{head}\r\nσ: {CrossSectionSource!.ModelId} / F(s): {ShapeSource.ModelId} {ShapeSource.DatasetVersion}"; // 261217Cl 変更前
+        // 261217Cl 変更 (N1-27): 出所は持っているものだけを書く (以前は形の出所だけがあると NRE。with で作った record で起こりうる)
+        var sources = new List<string>();
+        if (CrossSectionSource is not null) sources.Add($"σ: {CrossSectionSource.ModelId}");
+        if (ShapeSource is not null) sources.Add($"F(s): {ShapeSource.ModelId} {ShapeSource.DatasetVersion}");
+        return sources.Count == 0 ? head : $"{head}\r\n{string.Join(" / ", sources)}";
     }
 }
 

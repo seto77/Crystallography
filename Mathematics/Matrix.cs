@@ -930,7 +930,9 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
 
     public int CompareTo(Vector3D? v)
     {
-        if (d != v!.d)
+        if (v is null) return 1; // 261217Cl 追加 (N2-28): null より大きい (IComparable の約束。以前は NRE)
+        //if (d != v!.d) // 261217Cl 変更前
+        if (d != v.d)
             return -d.CompareTo(v.d);
         else if (X != v.X)
             return -X.CompareTo(v.X);

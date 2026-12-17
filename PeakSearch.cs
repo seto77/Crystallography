@@ -44,7 +44,9 @@ public class PeakFunction : IComparable
 
     public int CompareTo(object? o)
     {
-        return X.CompareTo(((PeakFunction)o!).X);
+        //return X.CompareTo(((PeakFunction)o!).X); // 261217Cl 変更前
+        if (o is null) return 1; // 261217Cl 変更 (N2-28): null より大きい (IComparable の約束。以前は NRE)
+        return X.CompareTo(((PeakFunction)o).X);
     }
 
     public PeakFunction()

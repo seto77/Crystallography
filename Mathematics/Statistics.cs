@@ -386,7 +386,8 @@ public class Statistics
             foreach (var atom in items)
             {
                 // atom よりも前のものを除く （順列と組み合わせの違い)
-                var templist = items.SkipWhile(e => !e!.Equals(atom)).ToList();
+                //var templist = items.SkipWhile(e => !e!.Equals(atom)).ToList(); // 261217Cl 変更前
+                var templist = items.SkipWhile(e => !EqualityComparer<T>.Default.Equals(e, atom)).ToList(); // 261217Cl 変更 (N2-29): null の要素で NRE にしない
                 if (!withRedandant)
                     templist.Remove(atom);// 重複を許さない場合は、atom そのものも取り除く
 

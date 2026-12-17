@@ -152,9 +152,10 @@ namespace Crystallography
 
         public double GetValue(double x)
         {
-            if (c == null || c.Length < 8) return 0;
+            //if (c == null || c.Length < 8) return 0; // 261217Cl 変更前
+            if (c == null || p == null || p.Length == 0 || c.Length < 8) return 0; // 261217Cl 変更 (N2-33): 節点 (p) の無いときも 0 (係数の無いときと同じ。以前は NRE)
 
-            if (x <= p![0])
+            if (x <= p[0])
                 return EvaluateCubic(c[0], c[1], c[2], c[3], x);
             else if (x >= p[^1])
                 return EvaluateCubic(c[^4], c[^3], c[^2], c[^1], x);
