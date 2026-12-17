@@ -253,7 +253,7 @@ public sealed class AlchemiMuBuilder
                 //上書き指定には格子定数が無く Hamilton 式 (Acta Cryst. 12, 609) の Biso000 を作れないが、値に影響しない
                 return new Dwf(zero, false, 0, 0, d.B11, d.B22, d.B33, d.B12, d.B23, d.B31);
             default:
-                var dsf = atoms.Dsf!;
+                var dsf = atoms.Dsf;
                 return new Dwf(dsf.IsZero, dsf.UseIso, dsf.Biso, dsf.Biso000,
                     dsf.B11, dsf.B22, dsf.B33, dsf.B12, dsf.B23, dsf.B31);
         }

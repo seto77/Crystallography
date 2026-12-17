@@ -61,7 +61,7 @@ public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
             _factor[i] = BetheMethod.ElasticFactorTable == ElasticFactorTable.Kirkland && sub == 0
                 ? AtomStatic.ElectronScatteringKirkland[atoms.AtomicNumber].Factor
                 : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor;
-            var dsf = atoms.Dsf!;
+            var dsf = atoms.Dsf;
             //var b = double.IsNaN(dsf.Biso) ? dsf.Biso000 : dsf.Biso; // v1 は等方 ADP のみ (設計 §3) // 261105Cl 変更前
             var b = dsf.BisoEffective; // v1 は等方 ADP のみ (設計 §3)。261105Cl 変更: 非等方で Iso が 0 以下のときも B_eq (選択規則は Dsf.BisoEffective に集約)
             // if (double.IsNaN(b) || b <= 1e-6) // 261212Cl 変更前 (5 行)

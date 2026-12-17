@@ -18,7 +18,8 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
             atoms.Atom[i] = Atom![i] is null ? null! : (Vector3D)Atom[i].Clone();
         // 261105Cl 追加: 温度因子と同位体組成も複製する (以前は MemberwiseClone のまま共有していたため、複製した結晶の格子に合わせて
         // Dsf.Cell を設定すると、元の結晶の温度因子の係数まで変わった)
-        atoms.Dsf = Dsf?.Clone();
+        //atoms.Dsf = Dsf?.Clone(); // 261217Cl 変更前
+        atoms.Dsf = Dsf?.Clone() ?? new() { UseIso = true }; // 261217Cl 変更: 既定値を持つが、利用側 (null 許容が無効) が null を入れた原子も既定値 (B 型・等方・0) で複製する
         atoms.Isotope = (double[]?)Isotope?.Clone();
         return atoms;
     }
@@ -99,7 +100,12 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     [XmlIgnore]
     public int Multiplicity;
 
-    public DiffuseScatteringFactor? Dsf;
+    //public DiffuseScatteringFactor? Dsf; // 261217Cl 変更前
+    /// <summary>温度因子。261217Cl 修正: XML に Dsf の要素が無い原子や new Atoms() の原子も、B 型・等方・B = 0 を持つ
+    /// (FillMissingB が Dsf の無い席に作るものと同じ。格子は Crystal の SyncDsfCell が入れる)。以前は null のままで、
+    /// 構造因子・Crystal2 への変換・CIF の書き出し・菊池のハッシュ・getU などで落ちた。null を許していた所 (?? 0 など) も B = 0 として扱っていたので、
+    /// そこでの結果は変わらない。B が未設定の席かどうかは <see cref="DiffuseScatteringFactor.IsMissing"/> で見る</summary>
+    public DiffuseScatteringFactor Dsf = new() { UseIso = true };
 
     [XmlIgnore]
     public int SymmetrySeriesNumber;
@@ -188,7 +194,8 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         for (int i = 0; i < Multiplicity; i++)
             Atom[i] = new Vector3D(0, 0, 0);
 
-        Dsf = dsf;
+        //Dsf = dsf; // 261217Cl 変更前
+        if (dsf != null) Dsf = dsf; // 261217Cl 変更: null が来たら既定値 (B 型・等方・0) のまま (利用側は null 許容が無効で、null を渡せる)
 
         SubNumberXray = subXray;
         SubNumberElectron = subElectron;
@@ -228,7 +235,8 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         WyckoffNumber = temp.WyckoffNumber;
 
         Atom = temp.Atom;
-        Dsf = dsf;
+        //Dsf = dsf; // 261217Cl 変更前
+        if (dsf != null) Dsf = dsf; // 261217Cl 変更: null が来たら既定値 (B 型・等方・0) のまま (利用側は null 許容が無効で、null を渡せる)
         SymmetrizeAdp(); // 261211Cl 追加
 
         SubNumberXray = subXray;

@@ -38,7 +38,7 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
     private TensorAbsorption? GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
     {
-        if (Crystal.Atoms.All(a => a.Dsf!.UseIso || a.Dsf.IsZero || a.Occ == 0)) return null;
+        if (Crystal.Atoms.All(a => a.Dsf.UseIso || a.Dsf.IsZero || a.Occ == 0)) return null;
         var f = angularFactors;
         if (f == null || f.KV != kV || f.Model != model) angularFactors = f = new AngularFactors(kV, model);
         var t = new TensorAbsorption(Crystal, ion, f);
@@ -342,7 +342,7 @@ public partial class BetheMethod
             var gs = new List<Group>(); bool anisotropic = false;
             foreach (var atoms in c.Atoms)
             {
-                var dsf = atoms.Dsf!;
+                var dsf = atoms.Dsf;
                 if (atoms.Occ == 0 || dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // 占有率 0、または B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
                 int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
                 foreach (var atom in atoms.Atom)
@@ -451,7 +451,7 @@ public partial class BetheMethod
                         // 異方性の成分の欠測・有意に負の主値のサイト: 従来の式 (getU と同じ)
                         foreach (int q in members)
                         {
-                            double s2 = gVec[q].Length2 / 4, mB = LegacyB(grp.Atoms.Dsf!, grp.First, half[q], s2);
+                            double s2 = gVec[q].Length2 / 4, mB = LegacyB(grp.Atoms.Dsf, grp.First, half[q], s2);
                             f[q][g] = mB == 0 ? 0 : FactorImaginaryMemo(AtomStatic.ElectronScatteringPeng[grp.Element][grp.Sub], grp.Element, grp.Sub, factors.KV, s2, mB, factors.Model) * Math.Exp(-mB * s2);
                         }
                         continue;

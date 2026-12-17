@@ -662,7 +662,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             {
                 foreach (var (X, Y, Z) in translation) 
                     atomsEx.Add(new Atoms(a.Label!,a.AtomicNumber,a.SubNumberXray,a.SubNumberElectron,a.Isotope,a.SymmetrySeriesNumber,
-                        new Vector3DBase( a.X+X,a.Y+Y,a.Z+Z ), a.PositionError,a.Occ,a.Occ_err,a.Dsf!,a.Material,a.Radius,true,false));
+                        new Vector3DBase( a.X+X,a.Y+Y,a.Z+Z ), a.PositionError,a.Occ,a.Occ_err,a.Dsf,a.Material,a.Radius,true,false));
             }
             c.Atoms = [.. atomsEx];
             crystal = c.ToCrystal2();
@@ -2473,14 +2473,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             //var u = double.IsNaN(a.Dsf.Uiso) ? 0 : a.Dsf.Uiso * 100; // 261105Cl 変更前
             // 261105Cl 変更: 異方性の原子は、テンソルから求めた等価な等方 U (U_eq = B_eq/8π²、Hamilton / Fischer & Tillmanns) を書く。
             // 以前は保存されている Iso をそのまま書いたため、異方性だけ入力した原子 (Iso=0) では 0 になっていた
-            var uRaw = a.Dsf!.UseIso ? a.Dsf.Uiso : a.Dsf.BisoEffective / (8 * Math.PI * Math.PI);
+            var uRaw = a.Dsf.UseIso ? a.Dsf.Uiso : a.Dsf.BisoEffective / (8 * Math.PI * Math.PI);
             var u = double.IsNaN(uRaw) ? 0 : uRaw * 100;
             //sb.AppendLine($" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更前
             sb.AppendLine(ci, $" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更: InvariantCulture
         }
 
 
-        if (crystal.Atoms.Any(a => !a.Dsf!.UseIso))
+        if (crystal.Atoms.Any(a => !a.Dsf.UseIso))
         {
             sb.AppendLine("loop_");
             sb.AppendLine("_atom_site_aniso_label");
@@ -2490,9 +2490,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             sb.AppendLine("_atom_site_aniso_U_23");
             sb.AppendLine("_atom_site_aniso_U_13");
             sb.AppendLine("_atom_site_aniso_U_12");
-            foreach (var a in crystal.Atoms.Where(e => !e.Dsf!.UseIso))
+            foreach (var a in crystal.Atoms.Where(e => !e.Dsf.UseIso))
             {
-                var u11 = double.IsNaN(a.Dsf!.U11) ? 0 : a.Dsf.U11 * 100;
+                var u11 = double.IsNaN(a.Dsf.U11) ? 0 : a.Dsf.U11 * 100;
                 var u22 = double.IsNaN(a.Dsf.U22) ? 0 : a.Dsf.U22 * 100;
                 var u33 = double.IsNaN(a.Dsf.U33) ? 0 : a.Dsf.U33 * 100;
                 var u23 = double.IsNaN(a.Dsf.U23) ? 0 : a.Dsf.U23 * 100;

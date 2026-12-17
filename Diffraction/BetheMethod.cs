@@ -6876,7 +6876,7 @@ public partial class BetheMethod
                 if (addMonopole && es.Valence != 0 && s2 > 0)
                     real += AtomStatic.MottBetheMonopoleCoefficient * es.Valence / s2;
 
-                var dsf = atoms.Dsf!;
+                var dsf = atoms.Dsf;
                 var zero = dsf.IsZero;
                 double imag = zero ? 0 : double.NaN, m = zero ? 0 : double.NaN;
                 foreach (var atom in atoms.Atom)
@@ -7123,7 +7123,7 @@ public partial class BetheMethod
             if (atoms.AtomicNumber != data.Target.Z) continue;//元素フィルタ付き独立実装 (設計書 §2)
             //DWF exp(−M_a(G)) は getU:3167-3186 と同一の m 算出 (等方 Biso / 非等方 B11..B31)。
             //TDS の (1−exp) 構造や m==0 → imag=0 の分岐は持ち込まない (§3.2: G=0 で 1、総断面積は熱振動で消えない)
-            var dsf = atoms.Dsf!;
+            var dsf = atoms.Dsf;
             var zero = dsf.IsZero;
             double m = zero ? 0 : double.NaN;
             foreach (var atom in atoms.Atom)

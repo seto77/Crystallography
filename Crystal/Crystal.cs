@@ -2013,7 +2013,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 f = atoms.GetAtomicScatteringFactorForNeutron();
 
 
-            if (atoms.Dsf!.UseIso)
+            if (atoms.Dsf.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
                 // if (double.IsNaN(T)) // 261202Cl 変更前
@@ -2098,7 +2098,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             else
                 f = neutronFactors != null ? neutronFactors[n] : atoms.GetAtomicScatteringFactorForNeutron();//s2非依存。事前計算済みなら使い回す
 
-            if (atoms.Dsf!.UseIso)
+            if (atoms.Dsf.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
                 // if (double.IsNaN(T)) // 261202Cl 変更前

@@ -1316,16 +1316,35 @@ public static partial class ImageIO
 
         var data = hdf.GetDataset(header + "data");
 
-        int num = (int)data!.Space.Dimensions[0], height = (int)data.Space.Dimensions[1], width = (int)data.Space.Dimensions[2];
+        //int num = (int)data!.Space.Dimensions[0], height = (int)data.Space.Dimensions[1], width = (int)data.Space.Dimensions[2]; // 261217Cl 変更前
+        // 261217Cl 修正: 所定のデータセットが無い・3 次元 (枚数, 高さ, 幅) でない・どれかの次元が 0 か int を超える・1 枚の画素数が配列の上限を超えるときは、
+        //          false (読めなかった) を返す。以前は NRE・添字の範囲外・キャストの桁あふれで落ちた。呼び出し側の ReadImage は false を受けると読む前の状態に戻す
+        if (data?.Space.Dimensions is not { Length: 3 } dims || dims.Any(d => d < 1 || d > int.MaxValue) || dims[1] * dims[2] > (ulong)Array.MaxLength)
+            return false;
+        int num = (int)dims[0], height = (int)dims[1], width = (int)dims[2];
 
+        // 261217Cl 修正: 数値の型が読めない (ReadAsDoubleArray が null) ときも false を返す。以前は null の強度のまま true を返し、
+        //          ReadImage の IntensityOriginal の複製 (状態を戻す try の外) で落ちた
         if (num == 1)
-            Ring.Intensity = data.ReadAsDoubleArray()!;
+        {
+            //Ring.Intensity = data.ReadAsDoubleArray()!; // 261217Cl 変更前
+            var intensity = data.ReadAsDoubleArray();
+            if (intensity == null)
+                return false;
+            Ring.Intensity = intensity;
+        }
         else
         {
             int[] blocks = [1, height, width];
             Ring.SequentialImageIntensities = [];
             for (int i = 0; i < num; i++)
-                Ring.SequentialImageIntensities.Add(data.ReadAsDoubleArray([i, 0, 0], blocks)!);
+            {
+                //Ring.SequentialImageIntensities.Add(data.ReadAsDoubleArray([i, 0, 0], blocks)!); // 261217Cl 変更前
+                var frame = data.ReadAsDoubleArray([i, 0, 0], blocks);
+                if (frame == null)
+                    return false;
+                Ring.SequentialImageIntensities.Add(frame);
+            }
 
             //260317Cl 変更: Enumerable.Range → ValueEnumerable.Range
             //260712Cl off-by-one 修正: Range 第2引数は要素数なので num+1 だとフレーム数 num より1個多い名前が生成されていた

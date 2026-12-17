@@ -441,17 +441,18 @@ public static class Geometry
     /// <param name="PixYDev"></param>
     /// <param name="KsiDev"></param>
     /// <param name="distortion"></param>
-    public static void GetPixelShape(EllipseParameter[] ellipse, ref double PixX, ref double PixY, ref double Ksi, ref double PixXDev, ref double PixYDev, ref double KsiDev, bool distortion)
+    /// <returns>261217Cl 追加: 当てはめに使える楕円が 1 つも無く、値を変えなかったときは false。使える楕円が 1 つだけなら、値は求めるが偏差 (標本の偏差) は NaN</returns>
+    //public static void GetPixelShape(EllipseParameter[] ellipse, ref double PixX, ref double PixY, ref double Ksi, ref double PixXDev, ref double PixYDev, ref double KsiDev, bool distortion) // 261217Cl 変更前
+    public static bool GetPixelShape(EllipseParameter[] ellipse, ref double PixX, ref double PixY, ref double Ksi, ref double PixXDev, ref double PixYDev, ref double KsiDev, bool distortion)
     {
-        for (int i = 0; i < ellipse.Length; i++)
-        {
-            ellipse[i].SetCoeff();
-            //RがRになるように調節する
-            ellipse[i].Coeff![0] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
-            ellipse[i].Coeff![1] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
-            ellipse[i].Coeff![2] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
-        }
-
+        //for (int i = 0; i < ellipse.Length; i++)
+        //{
+        //    ellipse[i].SetCoeff();
+        //    //RがRになるように調節する
+        //    ellipse[i].Coeff![0] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+        //    ellipse[i].Coeff![1] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+        //    ellipse[i].Coeff![2] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+        //} // 261217Cl 変更前
         //半径Rの円 X^2 + Y^2 = R^2　がアフィン変換 { { A, B} , { 0 , C } } という行列で変換されると
         //楕円   a * X^2 + b * X * Y + c * Y^2  = X^2 / A^2 - X * Y * 2B /A^2/C  + Y^2 * (A^2+B^2) /(A^2 C^2) = R^2 に変換される
         //このとき
@@ -463,17 +464,49 @@ public static class Geometry
         var tempPixY = new List<double>(ellipse.Length);
         var tempKsi = new List<double>(ellipse.Length);
         double A, B, C;
-        for (int i = 0; i < ellipse.Length; i++)
+        //for (int i = 0; i < ellipse.Length; i++)
+        //{
+        //    A = Math.Sqrt(1.0 / ellipse[i].Coeff![0]);
+        //    B = -ellipse[i].Coeff![1] / Math.Sqrt(ellipse[i].Coeff![0] * (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
+        //    C = 2 * Math.Sqrt(ellipse[i].Coeff![0] / (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
+        //    //{ { A, B} , { 0 , C } } * {x, y} = { { PixX , PixY SinKsi } , { 0 , PixelY } } * {X,Y} // ただし {x,y}は真の円上の座標, {X,Y}はピクセル座標
+        //    //だから　newPixX = PixX /A, newPixY = PixY /C, tan(newKsi) = C (tanKsi-B) /A
+        //    tempPixX.Add(PixX / A);
+        //    tempPixY.Add(PixY / C);
+        //    tempKsi.Add(Math.Atan(C / A * (Math.Tan(Ksi) - B)));
+        //} // 261217Cl 変更前
+        // 261217Cl 修正: 係数の正規化 (上の旧ループ) とこの計算を 1 つのループにまとめ、次の楕円を除いて、残りの楕円だけで求める。
+        //  - 係数が求まらない楕円 (有効な点が 5 個未満・逆行列が求まらない。Coeff が null)。以前は Coeff[0] で NRE。
+        //  - 係数が楕円を表さない楕円 (a ≤ 0・4ac − b² ≤ 0・millimeterCalc = 0 など)。A・B・C が NaN か無限大になり、以前は平均に NaN が混ざった
+        //    (4ac − b² がちょうど 0 だと C が無限大で PixY/C = 0 と有限になるので、a と 4ac − b² を先に調べ、結果の有限性も調べる。
+        //    ksi は歪みを補正するとき (distortion) だけ使うので、そのときだけ調べる)。
+        //  1 つも残らなければ、値を変えずに false を返す (以前は楕円が 0 個のとき Average が例外)
+        foreach (var e in ellipse)
         {
-            A = Math.Sqrt(1.0 / ellipse[i].Coeff![0]);
-            B = -ellipse[i].Coeff![1] / Math.Sqrt(ellipse[i].Coeff![0] * (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
-            C = 2 * Math.Sqrt(ellipse[i].Coeff![0] / (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
+            e.SetCoeff();
+            if (e.Coeff is not { } q)
+                continue;
+            //RがRになるように調節する
+            q[0] *= e.millimeterCalc * e.millimeterCalc / 1000000;
+            q[1] *= e.millimeterCalc * e.millimeterCalc / 1000000;
+            q[2] *= e.millimeterCalc * e.millimeterCalc / 1000000;
+            double det = 4 * q[0] * q[2] - q[1] * q[1];
+            if (!(q[0] > 0) || !(det > 0) || !double.IsFinite(det))
+                continue;
+            A = Math.Sqrt(1.0 / q[0]);
+            B = -q[1] / Math.Sqrt(q[0] * (4 * q[0] * q[2] - q[1] * q[1]));
+            C = 2 * Math.Sqrt(q[0] / (4 * q[0] * q[2] - q[1] * q[1]));
             //{ { A, B} , { 0 , C } } * {x, y} = { { PixX , PixY SinKsi } , { 0 , PixelY } } * {X,Y} // ただし {x,y}は真の円上の座標, {X,Y}はピクセル座標
             //だから　newPixX = PixX /A, newPixY = PixY /C, tan(newKsi) = C (tanKsi-B) /A
-            tempPixX.Add(PixX / A);
-            tempPixY.Add(PixY / C);
-            tempKsi.Add(Math.Atan(C / A * (Math.Tan(Ksi) - B)));
+            double pixX = PixX / A, pixY = PixY / C, ksi = Math.Atan(C / A * (Math.Tan(Ksi) - B));
+            if (!double.IsFinite(pixX) || !double.IsFinite(pixY) || (distortion && !double.IsFinite(ksi)))
+                continue;
+            tempPixX.Add(pixX);
+            tempPixY.Add(pixY);
+            tempKsi.Add(ksi);
         }
+        if (tempPixX.Count == 0)
+            return false;
 
         PixX = tempPixX.Average();
         PixXDev = Statistics.Deviation([.. tempPixX]);
@@ -484,6 +517,7 @@ public static class Geometry
             Ksi = tempKsi.Average();
             KsiDev = Statistics.Deviation([.. tempKsi]);
         }
+        return true; // 261217Cl 追加
     }
 
 

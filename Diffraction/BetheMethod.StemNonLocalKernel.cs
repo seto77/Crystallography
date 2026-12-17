@@ -76,7 +76,7 @@ public partial class BetheMethod
         var groups = new List<StemNonLocalKernelPlan.Group>();
         foreach (var atoms in Crystal.Atoms)
         {
-            var dsf = atoms.Dsf!;
+            var dsf = atoms.Dsf;
             if (dsf.IsZero) continue; // GetUCore: imag = 0
             if (!dsf.UseIso) return null; // 異方性: 従来の式
             double m = dsf.Biso;

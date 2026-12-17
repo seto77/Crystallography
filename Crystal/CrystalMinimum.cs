@@ -233,7 +233,7 @@ public partial class Crystal2
                 SubElectron = (byte)a.SubNumberElectron,
                 PositionTexts = [Compose(a.X, a.X_err), Compose(a.Y, a.Y_err), Compose(a.Z, a.Z_err)],
                 OccText = Compose(a.Occ, a.Occ_err),
-                IsIso = a.Dsf!.UseIso,
+                IsIso = a.Dsf.UseIso,
                 IsU = a.Dsf.OriginalType == DiffuseScatteringFactor.Type.U,
                 IsoText = Compose(a.Dsf.Iso * 100, a.Dsf.Iso_err * 100),
             };

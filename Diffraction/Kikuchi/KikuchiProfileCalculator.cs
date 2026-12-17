@@ -115,7 +115,7 @@ public sealed class KikuchiPotentialSnapshot
         foreach (var atoms in c.Atoms)
         {
             h.Add(atoms.AtomicNumber); h.Add(atoms.SubNumberElectron); h.Add(atoms.Occ);
-            var dsf = atoms.Dsf!;
+            var dsf = atoms.Dsf;
             h.Add(dsf.Biso);
             //260806Cl /simplify2: 異方 ADP 編集でも snapshot が失効するようフィールドを網羅 (kernel は Biso000 へ fallback するため)
             h.Add(dsf.Biso000); h.Add(dsf.B11); h.Add(dsf.B22); h.Add(dsf.B33); h.Add(dsf.B12); h.Add(dsf.B23); h.Add(dsf.B31);
