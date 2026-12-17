@@ -443,6 +443,8 @@ namespace Crystallography
                 for (int i = 0; i < Molecules.Count; i++)
                     if (Molecules[i].MolarWeight > 0)
                         totalMol += Molecules[i].WeightRatio / Molecules[i].MolarWeight;
+                    else
+                        Molecules[i].MolarAbundance = 0; // 261217Cl 追加 (N2-88): 合計が 0 で下の規格化をしないときも、分子量 0 の分子のモル比は 0
                 if (totalMol > 0)
                     for (int i = 0; i < Molecules.Count; i++)
                         Molecules[i].MolarAbundance = Molecules[i].MolarWeight > 0 ? Molecules[i].WeightRatio / Molecules[i].MolarWeight / totalMol : 0;

@@ -46,6 +46,7 @@ public static class CrystalOrientation
         if (u * h + v * k + w * l != 0 || (h == 0 && k == 0 && l == 0))
             (h, k, l) = AutoUpPlane(u, v, w);
 
+        if (crystal.A_Axis == null) crystal.SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (Crystal.SetPlanes などと同じ。以前は NRE)
         Vector3DBase aAxis = crystal.A_Axis!, bAxis = crystal.B_Axis!, cAxis = crystal.C_Axis!;
         var inv = Matrix3D.Inverse(new Matrix3D(aAxis, bAxis, cAxis));
         var aStar = new Vector3D(inv.E11, inv.E12, inv.E13);

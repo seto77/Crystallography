@@ -931,12 +931,17 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <param name="k"></param>
     /// <param name="l"></param>
     /// <returns></returns>
+    //public Vector3D CalcHklVector(int h, int k, int l) // 261217Cl 変更前 (式の本体を、軸を確かめるブロックの本体に)
+    //    => new(
     public Vector3D CalcHklVector(int h, int k, int l)
-        => new(
+    {
+        if (A_Axis == null) SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (SetPlanes・SetVectorOfG と同じ。以前は NRE)
+        return new(
             -h * (B_Axis!.Z * C_Axis!.Y - B_Axis.Y * C_Axis.Z) - k * (C_Axis.Z * A_Axis!.Y - C_Axis.Y * A_Axis.Z) - l * (A_Axis.Z * B_Axis.Y - A_Axis.Y * B_Axis.Z),
             -h * (B_Axis.X * C_Axis.Z - B_Axis.Z * C_Axis.X) - k * (C_Axis.X * A_Axis.Z - C_Axis.Z * A_Axis.X) - l * (A_Axis.X * B_Axis.Z - A_Axis.Z * B_Axis.X),
             -h * (B_Axis.Y * C_Axis.X - B_Axis.X * C_Axis.Y) - k * (C_Axis.Y * A_Axis.X - C_Axis.X * A_Axis.Y) - l * (A_Axis.Y * B_Axis.X - A_Axis.X * B_Axis.Y)
             );
+    }
 
     /// <summary>既約かどうか判定</summary>
     /// <param name="a"></param>
@@ -1034,6 +1039,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <param name="indices"></param>
     public void SetVectorOfPlane((int h, int k, int l)[] indices, WaveSource waveSource)
     {
+        if (A_Star == null) SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (SetPlanes・SetVectorOfG と同じ。以前は NRE)
         VectorOfPlane = [];
         foreach (var (h, k, l) in indices)
         {
@@ -2143,6 +2149,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <returns></returns>
     public Complex GetStructureFactor(WaveSource waveSource, (int h, int k, int l) index, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加 / anomalousDispersion 追加(既定ON。false で従来動作)
     {
+        if (A_Star == null) SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (SetPlanes・SetVectorOfG と同じ。以前は NRE)
         var vec = index.h * A_Star! + index.k * B_Star! + index.l * C_Star!;
         return GetStructureFactor(waveSource, Atoms, index, vec.Length2 / 4.0, null, xrayEnergyKeV, null, anomalousDispersion);
     }

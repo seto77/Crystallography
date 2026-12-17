@@ -434,6 +434,13 @@ public static class Ring
     public static int[]? yThreadMax;
     public static IntegralProperty? IP;
 
+    /// <summary>261217Cl 追加 (N2-23): 検出器の幾何 (IP) を設定する前に計算を呼んだときの例外 (以前は各所で NRE)</summary>
+    private static InvalidOperationException NoIP() => new("Ring.IP (the detector geometry) is not set.");
+
+    /// <summary>261217Cl 追加 (N2-45・N2-92): <see cref="SetFindTiltParameter"/> が最後まで準備したときの幾何と配列 (無い = 準備していない。EndLength が NaN だと途中で返す)。
+    /// 後で別の計算 (GetProfile など) が IP・R2 などを差し替えたら、参照が食い違うので <see cref="GetProfileForFindTiltCorrection"/> は使わない</summary>
+    private static (IntegralProperty IP, double[] R2, int[]? YMin, int[]? YMax, bool[]? IsCalc)? findTiltState;
+
     /*
 		/// <summary>1ピクセルが相当する実空間(あるいは逆空間)の長さ (単位は PixelUnitで指定)</summary>
 		public static double PixelScale;
@@ -558,6 +565,7 @@ public static class Ring
     //傾き補正係数を計算
     public static void SetTiltParameter()
     {
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
         TanKsi = Math.Tan(IP!.ksi);
         var (sinTau, cosTau) = Math.SinCos(IP.tau);
         var (sinPhi, cosPhi) = Math.SinCos(IP.phi);
@@ -689,6 +697,7 @@ public static class Ring
 
     public static void FindSpotsThread0(int yMin, int yMax, ref int[] r, ref int rMax)
     {
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
         double centerX = IP!.CenterX;
         double centerY = IP.CenterY;
         rMax = ushort.MinValue;
@@ -732,6 +741,7 @@ public static class Ring
     public static void FindSpotsThread1(int yMin, int yMax, int[] r, ref double[] SumOfIntensity, ref double[] SumOfIntensitySquare, ref double[] pixels)
     {
         int i, j;
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
         int w = IP!.SrcWidth;
         int n = yMin * IP.SrcWidth; ;
         for (j = yMin; j < yMax; j++)
@@ -838,6 +848,7 @@ public static class Ring
 
         SetTiltParameter();
 
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
         double fd = IP!.FilmDistance, fd2 = fd * fd;
         double sizeX = IP.PixSizeX, sizeY = IP.PixSizeY;
         double centX = IP.CenterX, centY = IP.CenterY;
@@ -1006,6 +1017,9 @@ public static class Ring
     /// <param name="calcProperty">積分角度範囲に含まれない領域を計算するかどうか</param>
     public static void SetInsideArea(IntegralProperty IP, bool calcRegion = true, bool calcEdge = true, bool calcProperty = true)
     {
+        // 261217Cl 追加 (N2-23): 引数の幾何を static の IP にする (FindSpots・GetConcenrticProfile などと同じ)。以前は領域を引数で、画素の四隅を
+        //   static の IP で求めていて、static の IP が未設定なら NRE、引数と違えば 2 つの幾何が混ざった (IPAnalyzer は同じものを渡す)
+        Ring.IP = IP;
         var thread = Environment.ProcessorCount;
         if (calcRegion)
         {
@@ -1410,7 +1424,8 @@ public static class Ring
             (sinPhi, cosPhi) = Math.SinCos(ip.phi);
         }
         else
-            ip = IP!;
+            //ip = IP!; // 261217Cl 変更前
+            ip = IP ?? throw NoIP(); // 261217Cl 変更 (N2-23)
         if (ip.Camera == IntegralProperty.CameraEnum.Gandolfi) // 円筒の検出器
             return convertGandolfi(detX, detY, ip, sinTau, cosTau, sinPhi, cosPhi);
         double numer1 = cosPhi * sinPhi - cosPhi * cosTau * sinPhi, numer2 = cosPhi * cosPhi + cosTau * sinPhi * sinPhi, numer3 = cosPhi * cosPhi * cosTau + sinPhi * sinPhi,
@@ -1514,6 +1529,7 @@ public static class Ring
         PointD[] pos = new PointD[pixels.Length];
         double[] r = new double[pixels.Length];
         double[] phi = new double[pixels.Length];
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
         for (int j = 0; j < IP!.SrcHeight; j++)
             for (int i = 0; i < IP.SrcWidth; i++)
             {
@@ -2486,6 +2502,8 @@ public static class Ring
                     R2[i] = temp * temp;
                 }
             }
+            else // 261217Cl 追加 (N2-44): 角度・d・長さ以外のモードはビンの境界を作れない。以前は R2 を作らずに使い、初回は NRE、2 回目からは前の計算の境界を使っていた
+                throw new NotSupportedException($"The flat-panel integration does not support the horizontal axis '{IP.Mode}'.");
         }
         else//ガンドルフィーモードの時
         {
@@ -3098,10 +3116,19 @@ public static class Ring
 
     #region GetProfile 旧バージョン  FindParameterで使う
     /// <summary>TiltCorrectionの時にのみ呼ばれる</summary>
+    /// <remarks>261217Cl 追記 (N2-98): <see cref="SetFindTiltParameter"/> の直後に、同じ幾何で呼ぶこと。間に幾何 (中心・刻みなど) の値・画像・マスク (SetMask) を
+    /// 変えると、参照の検査は通っても準備の配列と食い違う (IPAnalyzer の FormFindParameter は準備と取得を続けて呼ぶ)</remarks>
     /// <param name="iP"></param>
     /// <returns></returns>
     public static Profile GetProfileForFindTiltCorrection(IntegralProperty iP)
     {
+        // 261217Cl 追加 (N2-45): SetFindTiltParameter が最後まで準備していないとき (呼んでいない・EndLength が NaN で途中で返した) は、
+        //   前の計算の配列を使わずに例外にする (以前は初回は NRE、2 回目からは前の幾何の配列でプロファイルを作っていた)
+        //   261217Cl 変更 (N2-92): 準備の後に別の計算が幾何・配列を差し替えたとき、別の幾何 (引数) を渡したときも同じ (以前は混ざった状態で計算した)
+        if (findTiltState is not { } s || !ReferenceEquals(s.IP, iP) || !ReferenceEquals(s.IP, IP) || !ReferenceEquals(s.R2, R2)
+            || !ReferenceEquals(s.YMin, yThreadMin) || !ReferenceEquals(s.YMax, yThreadMax) || !ReferenceEquals(s.IsCalc, IsCalcPosition)
+            || IP == null || R2 == null || yThreadMin == null || yThreadMax == null || IsCalcPosition == null)
+            throw new InvalidOperationException("Call SetFindTiltParameter with a finite end length (and the same geometry) right before GetProfileForFindTiltCorrection.");
         var thread = Environment.ProcessorCount;
 
         int i, j;
@@ -3157,6 +3184,8 @@ public static class Ring
     {
         int i, j, k, width, kStart;
         double I, area1, area2;
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
+        if (R2 == null || IsCalcPosition == null) throw new InvalidOperationException("The bin boundaries (Ring.R2) or the intersections to compute are not set."); // 261217Cl 追加 (N2-93)
         width = IP!.SrcWidth;
         int jWidth;
         int xMax1 = xMax + 1;
@@ -3487,6 +3516,8 @@ public static class Ring
     public static (double[][] Profile, double[][] Pixels) GetProfileThreadWithTiltCorrectionNew(int xMin, int xMax, int yMin, int yMax, int chiDivision = 1, bool[]? valid = null, bool clipLower = false)
     {
         valid ??= IsValid; // 261130Cl 追加
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
+        if (R2 == null) throw new InvalidOperationException("The bin boundaries (Ring.R2) are not set."); // 261217Cl 追加 (N2-45): 準備の前に呼ばれた
         bool gandolfi = IP!.Camera == IntegralProperty.CameraEnum.Gandolfi; // 261130Cl 追加
         var profile = new double[chiDivision][];
         var pixels = new double[chiDivision][];
@@ -3989,6 +4020,7 @@ public static class Ring
     //FindTiltCorrection用の定数を先に決めておくメソッド
     public static void SetFindTiltParameter(IntegralProperty iP, double[] peaks, double serchRange)
     {
+        findTiltState = null; // 261217Cl 追加 (N2-45): 最後まで準備したときだけ記録する
         //if (double.IsNaN(IP.EndLength))// 261112Cl 変更前: 下で IP = iP と差し替える前の、古い IP を見ていた
         if (double.IsNaN(iP.EndLength))// 261112Cl 変更: これから使う引数 iP を見る
             return;
@@ -4101,11 +4133,14 @@ public static class Ring
             temp = IP.StartLength + (i + 0.5) * IP.StepLength;
             R2[i] = temp * temp;
         }
+        findTiltState = (iP, R2, yThreadMin, yThreadMax, IsCalcPosition); // 261217Cl 追加 (N2-45・N2-92)
     }
 
     public static void SetFindTiltParameterThread(int xMin, int xMax, int YMin, int YMax, double[] peaksPlusRange2, double[] peaksMinusRange2)
     {
         int i, j, k;
+        if (IP == null) throw NoIP(); // 261217Cl 追加 (N2-23)
+        if (IsCalcPosition == null) throw new InvalidOperationException("The intersections to compute (Ring.IsCalcPosition) are not set."); // 261217Cl 追加 (N2-93)
         int h = IP!.SrcHeight;
         int w = IP.SrcWidth;
         double X, Y, R, tempY2TanKsi, numer4, tempY2numer1, tempY2numer3, tempY2denom1plusFD, tempX, tempY2;

@@ -158,8 +158,13 @@ public class Crystallite
     /// <param name="center"></param>
     /// <param name="resolution"></param>
     /// <param name="maskedArea"></param>
+    /// <remarks>261217Cl 追記 (N2-94): crystal には BaseCrystal と同じ結晶を渡すこと。後の SetDiffractedPixels・GetSpotPosition は BaseCrystal (粒径・VectorOfG の指数) を使う</remarks>
     public void SetGVector(Crystal crystal, AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true)
     {
+        // 261217Cl 追加 (N2-90・N2-91): 前の G に従う配列を捨てる。以前は ValidIndex (G の番号)・Pixel (前の画像)・スポットの形が残り、
+        //   G が変わった後の SetDiffractedPixels が前の番号で範囲外を読んだり、GetSimulatedPattern が前の画像を返したりした。
+        //   スポットの形を省いたとき (calcSpotShape = false) は null のまま (SetDiffractedPixels は例外にする)
+        G = null; DeviationThreshold = null; SpotShapesSortedIndex = null; ValidIndex = null; Pixel = null;
         ImageWidh = detector.ImageWidth;
         ImageHeight = detector.ImageHeight;
 
@@ -186,7 +191,10 @@ public class Crystallite
         }
         crystal.SetVectorOfG(detector.WaveLength / 2 / Math.Sin(Math.Atan(length / detector.CameraLength) / 2.0), detector.WaveSource);
         if (crystal.VectorOfG.Length == 0)
+        {
+            G = []; DeviationThreshold = []; SpotShapesSortedIndex = []; // 261217Cl 追加 (N2-32): 逆格子ベクトルが無いときは空にそろえる (以前は前の計算の G などが残った)
             return;
+        }
 
         var temp = new List<Vector3D>();
         foreach (var g in crystal.VectorOfG)
@@ -203,6 +211,11 @@ public class Crystallite
             }
 
         crystal.VectorOfG = temp.ToArray();
+        if (crystal.VectorOfG.Length == 0) // 261217Cl 追加 (N2-32): 消滅則で全部が消えたとき (以前は下の G.Max が InvalidOperationException)
+        {
+            G = []; DeviationThreshold = []; SpotShapesSortedIndex = [];
+            return;
+        }
 
         gTilt = applyTiltMatrix ? TiltMatrix : Matrix3D.IdentityMatrix; // 261105Cl 追加
         G = new (double X, double Y, double Z, double Hk1, double Hk2, double Hk3, double Intensity, double Intensity2)[crystal.VectorOfG.Length];
@@ -223,8 +236,11 @@ public class Crystallite
 
             double ewaldR = 1 / detector.WaveLength, ewaldR2 = ewaldR * ewaldR;
             double monochromaticity2 = detector.Monochromaticity * detector.Monochromaticity;
-            double reciprocalPointSize = 1 / BaseCrystal!.GrainSize / 2, reciprocalPointSize2 = reciprocalPointSize * reciprocalPointSize;
-            double vol = BaseCrystal.GrainSize * BaseCrystal.GrainSize * BaseCrystal.GrainSize;
+            //double reciprocalPointSize = 1 / BaseCrystal!.GrainSize / 2, reciprocalPointSize2 = reciprocalPointSize * reciprocalPointSize; // 261217Cl 変更前 (2 行)
+            //double vol = BaseCrystal.GrainSize * BaseCrystal.GrainSize * BaseCrystal.GrainSize;
+            // 261217Cl 変更 (N2-43): 引数の結晶の粒径を使う (以前は引数の結晶を受けても BaseCrystal の粒径を使い、BaseCrystal の無い構築では NRE)
+            double reciprocalPointSize = 1 / crystal.GrainSize / 2, reciprocalPointSize2 = reciprocalPointSize * reciprocalPointSize;
+            double vol = crystal.GrainSize * crystal.GrainSize * crystal.GrainSize;
 
             //半値幅を保存
             double convergenceHK = Math.Sin(detector.Convergence / 2) / detector.WaveLength;//逆空間での、収束による逆格子点のにじみ(X線軸垂直な方向)
@@ -251,6 +267,7 @@ public class Crystallite
     /// <param name="detector"></param>
     public void setSpotShapes(AreaDetector detector)
     {
+        if (G == null) throw new InvalidOperationException("Call SetGVector before setSpotShapes."); // 261217Cl 追加 (N2-32)
         SpotShapesSortedIndex = new int[G!.Length][][];
 
         Parallel.For(0, G.Length, gNum =>
@@ -646,6 +663,10 @@ public class Crystallite
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetDiffractedPixels(AreaDetector detector)
     {
+        // 261217Cl 追加 (N2-32・N2-43・N2-95): 準備の済んでいない状態 (結晶の無い構築・方位の配列の無い構築・SetGVector の前・スポットの形を省いた SetGVector の後・
+        //   検出器の SetReciprocalSpace の前) を、途中の NRE にしない
+        if (BaseCrystal == null || G == null || DeviationThreshold == null || SpotShapesSortedIndex == null || detector.Reciprocal == null || Rotations == null || SolidAngle == null)
+            throw new InvalidOperationException("Call SetGVector (with the spot shapes) and AreaDetector.SetReciprocalSpace before SetDiffractedPixels.");
         stopwatch.Restart();
         // 260718Cl: デバッグ用ハードコード (弾性定数 c11=1350 等・応力 E11=-10・歪み・HillCoefficient=1 の毎回上書き) を削除。
         //           応力が非ゼロになるため全結晶子で偽の Hill 歪みが常時適用され物理的に誤り+低速だった。ユーザー設定の BaseCrystal 値をそのまま使う (同型の clean 版が GetSimulatedPattern 側に既存)。
@@ -830,6 +851,7 @@ public class Crystallite
     /// <returns></returns>
     public Vector3D[] GetSpotPosition(AreaDetector detector, Matrix3D m, bool calculateOnlySpotPositon = false)
     {
+        if (BaseCrystal == null || G == null) throw new InvalidOperationException("Call SetGVector before GetSpotPosition."); // 261217Cl 追加 (N2-32)
         double ewaldR = 1 / detector.WaveLength, ewaldR2 = ewaldR * ewaldR;
         double monochromaticity2 = detector.Monochromaticity * detector.Monochromaticity;
         double maxMonochroHK2 = 2 * detector.MaxReciproZ * ewaldR * monochromaticity2;   //Z
@@ -904,6 +926,7 @@ public class Crystallite
     {
         if (density == null)
             density = Density;
+        if (Pixel == null || density == null) throw new InvalidOperationException("Call SetDiffractedPixels (and give the densities) before GetSimulatedPattern."); // 261217Cl 追加 (N2-32)
 
         var pixels = new double[detector.ImageLength];
         for (int i = 0; i < TotalCrystalline; i++)
@@ -922,6 +945,7 @@ public class Crystallite
     /// <returns></returns>
     public double[] GetSimulatedPattern(AreaDetector detector, int[] densityIndex, double[] densityValue)
     {
+        if (Pixel == null) throw new InvalidOperationException("Call SetDiffractedPixels before GetSimulatedPattern."); // 261217Cl 追加 (N2-32)
         var pixels = new double[detector.ImageLength];
         for (int i = 0; i < densityIndex.Length; i++)
             if (Pixel![densityIndex[i]] != null)

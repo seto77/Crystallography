@@ -624,9 +624,13 @@ public class Tiff
                 //ここからデータを読み込む
 
                 #region PFで導入された新フォーマットへの対処
-                if (iFD.Any(i => i.Tag == 270) && image.StripByteCounts == null)
+                //if (iFD.Any(i => i.Tag == 270) && image.StripByteCounts == null) // 261217Cl 変更前 (2 行)
+                //{
+                //    var ifd = iFD.First(i => i.Tag == 270);
+                // 261217Cl 変更 (N2-89): 説明 (タグ 270) が文字の型のときだけ (壊れたファイルで型が違うと、下の Cast<char> が InvalidCastException)
+                if (iFD.Any(i => i.Tag == 270 && i.DataType == typeof(char)) && image.StripByteCounts == null)
                 {
-                    var ifd = iFD.First(i => i.Tag == 270);
+                    var ifd = iFD.First(i => i.Tag == 270 && i.DataType == typeof(char));
                     var comment = new string(ifd.Data.Cast<char>().ToArray());
                     // 261217Cl 追加 (N2-85): PF の形 (64 文字以上で、44〜63 文字目の 4 つの欄が数) の説明のときだけ補う。短い・数でない説明は
                     //   以前は ArgumentOutOfRangeException・FormatException になっていた。補えなければ下の帯の表の検査で EndOfStreamException

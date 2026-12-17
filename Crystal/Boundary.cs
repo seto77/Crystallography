@@ -56,6 +56,7 @@ namespace Crystallography
 
         public void Reset(Crystal crystal)
         {
+            if (crystal.A_Star == null) crystal.SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (Crystal.SetPlanes などと同じ。以前は NRE)
             var gBase = Index.H * crystal.A_Star! + Index.K * crystal.B_Star! + Index.L * crystal.C_Star!;
             MultipleOfD = Distance * gBase.Length;
 
@@ -131,6 +132,7 @@ namespace Crystallography
 
         public void Reset(Crystal crystal)
         {
+            if (crystal.A_Star == null) crystal.SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (Crystal.SetPlanes などと同じ。以前は NRE)
             var g = Index.H * crystal.A_Star! + Index.K * crystal.B_Star! + Index.L * crystal.C_Star!;
             var d = 1 / g.Length;
             g.NormarizeThis();

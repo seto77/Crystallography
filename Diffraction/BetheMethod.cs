@@ -6527,6 +6527,7 @@ public partial class BetheMethod
         // var images = ValueEnumerable.Range(0, 4).Select(d => new double[width * height]).ToArray(); // 261111Cl 変更前
         var images = Enumerable.Range(0, 4).Select(d => new double[width * height]).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
 
+        if (Crystal.A_Axis == null) Crystal.SetAxis(); // 261217Cl 追加 (N1-46): 軸の無い結晶では作る (Crystal.SetPlanes などと同じ。以前は NRE)
         var shift = Crystal.RotationMatrix * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2;
         double cX = width / 2.0, cY = height / 2.0;
         // 260610Cl 変更: 行方向は等間隔 (x が 1 進むと Δr.X = -res) なので位相回転再帰 (複素乗算1回/画素/g) に置換。
