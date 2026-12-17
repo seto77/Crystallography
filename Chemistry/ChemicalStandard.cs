@@ -98,7 +98,8 @@ namespace Crystallography
         public double MolarWeight;
 
         /// <summary>構成元素リスト</summary>
-        public List<Element>? Elements;
+        //public List<Element>? Elements; // 261217Cl 変更前
+        public List<Element> Elements = []; // 261217Cl 変更 (N2-30): new Molecule(0)・new Molecule() では null のままで、Contain・Compound.AddMolecule が NRE だった。元素の無い分子は空のリスト
 
         public string? Formula;
 
@@ -432,11 +433,19 @@ namespace Crystallography
             if (WeightMode)
             {
                 double totalMol = 0;
+                //for (int i = 0; i < Molecules.Count; i++) // 261217Cl 変更前 (5 行)
+                //    totalMol += Molecules[i].WeightRatio / Molecules[i].MolarWeight;
+                //if (totalMol > 0)
+                //    for (int i = 0; i < Molecules.Count; i++)
+                //        Molecules[i].MolarAbundance = Molecules[i].WeightRatio / Molecules[i].MolarWeight / totalMol;
+                // 261217Cl 変更 (N2-84): 分子量 0 の分子 (元素の無い new Molecule(0)) は合計にも規格化にも入れない (0/0 の NaN で合計が NaN になり、
+                //   ほかの分子のモル比が更新されずに古い値が残っていた)。その分子のモル比は 0
                 for (int i = 0; i < Molecules.Count; i++)
-                    totalMol += Molecules[i].WeightRatio / Molecules[i].MolarWeight;
+                    if (Molecules[i].MolarWeight > 0)
+                        totalMol += Molecules[i].WeightRatio / Molecules[i].MolarWeight;
                 if (totalMol > 0)
                     for (int i = 0; i < Molecules.Count; i++)
-                        Molecules[i].MolarAbundance = Molecules[i].WeightRatio / Molecules[i].MolarWeight / totalMol;
+                        Molecules[i].MolarAbundance = Molecules[i].MolarWeight > 0 ? Molecules[i].WeightRatio / Molecules[i].MolarWeight / totalMol : 0;
             }
             else
             {

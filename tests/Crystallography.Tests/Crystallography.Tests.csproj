@@ -24,6 +24,11 @@
     <DisableTransitiveFrameworkReferences>true</DisableTransitiveFrameworkReferences>
   </PropertyGroup>
 
+  <!-- 261217Cl 追加: WinForms・レジストリに触れる試験は Windows でだけ組む (上で WinForms の推移参照を外すので、Linux では組めない) -->
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+    <Compile Remove="NullSuspectFixMediumWindowsTests.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />

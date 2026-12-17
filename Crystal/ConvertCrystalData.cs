@@ -2513,7 +2513,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     {
         foreach (Atoms a in c.Atoms)
             a.ResetVesta();
-        c.Bonds = Bonds.GetVestaBonds(c.Atoms.Select(a => a.ElementName!).Distinct());
+        //c.Bonds = Bonds.GetVestaBonds(c.Atoms.Select(a => a.ElementName!).Distinct()); // 261217Cl 変更前
+        c.Bonds = Bonds.GetVestaBonds(c.Atoms.Select(a => a.AtomicNumber)); // 261217Cl 変更 (N2-41): 原子番号から "26: Fe" の形を作る口へ (ElementName は null のことがある)
     }
     #endregion
 }

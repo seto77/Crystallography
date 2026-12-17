@@ -1069,7 +1069,8 @@ public static class Geometry
 
         for (int i = 0; i < bounds.Length; i++)
         {
-            var n = GetClippedPolygon(i, bounds)!.Length;
+            //var n = GetClippedPolygon(i, bounds)!.Length; // 261217Cl 変更前
+            var n = GetClippedPolygon(i, bounds)?.Length ?? 0; // 261217Cl 変更 (N2-25): 面が 250 以上のとき、切り取られて消えた面は null (以前は NRE)。多角形の無い面として数えない
             if (n >= 3)
                 //countList.Add(GetClippedPolygon(i, bounds).Length);
                 countList.Add(n); // 261111Cl 変更: 同じ i で GetClippedPolygon を 2 回計算していたので 1 回目の結果を使う

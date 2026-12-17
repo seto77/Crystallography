@@ -80,7 +80,8 @@ public partial class Crystal2
     {
         get
         {
-            var c = CellTexts!.Select(t => Decompose(t)).ToArray();
+            //var c = CellTexts!.Select(t => Decompose(t)).ToArray(); // 261217Cl 変更前
+            var c = Array.ConvertAll(CellBytesChecked, b => Decompose(ToString(b))); // 261217Cl 変更 (N2-17): 格子定数の無いレコードは InvalidDataException
             return ((c[0].Value, c[1].Value, c[2].Value, c[3].Value, c[4].Value, c[5].Value),
                      (c[0].Error, c[1].Error, c[2].Error, c[3].Error, c[4].Error, c[5].Error));
         }
@@ -97,7 +98,8 @@ public partial class Crystal2
             //    DecomposeOnlyValue(cellTexts[0]), DecomposeOnlyValue(cellTexts[1]), DecomposeOnlyValue(cellTexts[2]),
             //    DecomposeOnlyValue(cellTexts[3]), DecomposeOnlyValue(cellTexts[4]), DecomposeOnlyValue(cellTexts[5]));
             // 261111Cl 変更: 6 本の文字列を作らず、4bit 符号を stackalloc の文字列へ直接展開して読む (値はビット一致)
-            var cb = cellBytes!;
+            //var cb = cellBytes!; // 261217Cl 変更前
+            var cb = CellBytesChecked; // 261217Cl 変更 (N2-17)
             return (
                 ValueFromBytes(cb[0]), ValueFromBytes(cb[1]), ValueFromBytes(cb[2]),
                 ValueFromBytes(cb[3]), ValueFromBytes(cb[4]), ValueFromBytes(cb[5]));
@@ -115,7 +117,8 @@ public partial class Crystal2
             //    (float)DecomposeOnlyValue(cellTexts[0]), (float)DecomposeOnlyValue(cellTexts[1]), (float)DecomposeOnlyValue(cellTexts[2]),
             //    (float)DecomposeOnlyValue(cellTexts[3]), (float)DecomposeOnlyValue(cellTexts[4]), (float)DecomposeOnlyValue(cellTexts[5]));
             // 261111Cl 変更: 上の CellOnlyValue と同じく文字列を作らない
-            var cb = cellBytes!;
+            //var cb = cellBytes!; // 261217Cl 変更前
+            var cb = CellBytesChecked; // 261217Cl 変更 (N2-17)
             return (
                 (float)ValueFromBytes(cb[0]), (float)ValueFromBytes(cb[1]), (float)ValueFromBytes(cb[2]),
                 (float)ValueFromBytes(cb[3]), (float)ValueFromBytes(cb[4]), (float)ValueFromBytes(cb[5]));
@@ -145,6 +148,10 @@ public partial class Crystal2
             return ((A / 10, B / 10, C / 10, Alpha / 180 * Math.PI, Beta / 180 * Math.PI, Gamma / 180 * Math.PI));
         }
     }
+
+    /// <summary>261217Cl 追加 (N2-17): 格子定数の 6 つの値。無い・6 つに足りないレコードは、NRE や添字の例外ではなく InvalidDataException にする</summary>
+    private byte[][] CellBytesChecked => cellBytes is { Length: >= 6 } cb && Array.TrueForAll(cb, b => b != null)
+        ? cb : throw new System.IO.InvalidDataException("This crystal record has no cell parameters.");
     #endregion
 
     public Crystal2()
@@ -167,19 +174,31 @@ public partial class Crystal2
         if (c.atoms != null)
             foreach (Atoms2 a in c.atoms)
             {
+                //var pos = a.PositionTexts!.Select(x => Decompose(x, c.sym)).ToArray(); // 261217Cl 変更前 (3 行)
+                //var occ = Decompose(a.OccText!);
+                //var iso = Decompose(a.IsoText!);
+                // 261217Cl 変更 (N2-17・N2-83): 不完全なレコードを調べる。座標・異方性の配列がそろっていない原子は InvalidDataException (NRE・添字の例外にしない)。
+                // 占有率の無い原子は 1 (CIF・AMC の読み込みで省略したときと同じ。N2-82: NaN は密度・構造因子に伝わる)。
+                // B の無い原子は、値の無い印 ("" = Compose(NaN)、値は NaN = B の欠測。FillMissingB などが扱う) と同じに読む
+                if (a == null)
+                    throw new System.IO.InvalidDataException("This crystal record has an empty atom.");
+                if (!a.HasCompleteArrays())
+                    throw new System.IO.InvalidDataException($"The atom '{a.Label}' in this crystal record has an incomplete position or anisotropic displacement.");
                 var pos = a.PositionTexts!.Select(x => Decompose(x, c.sym)).ToArray();
-                var occ = Decompose(a.OccText!);
-                var iso = Decompose(a.IsoText!);
+                var occ = a.OccText == null ? (Value: 1.0, Error: double.NaN) : Decompose(a.OccText);
+                var iso = Decompose(a.IsoText ?? "");
                 //Atoms2の単位はA^2なので、nm^2に変換
                 iso = (iso.Value / 100, double.IsNaN(iso.Error) ? iso.Error : iso.Error / 100);
 
-                (double Value, double Error)[] aniso = a.AnisoTexts != null ? a.AnisoTexts.Select(x => Decompose(x)).ToArray() :
+                //(double Value, double Error)[] aniso = a.AnisoTexts != null ? a.AnisoTexts.Select(x => Decompose(x)).ToArray() : // 261217Cl 変更前
+                (double Value, double Error)[] aniso = a.AnisoTexts is { Length: > 0 } ? a.AnisoTexts.Select(x => Decompose(x)).ToArray() : // 261217Cl 変更 (N2-83): 長さ 0 は無いのと同じ
                      [(0.0, double.NaN), (0.0, double.NaN), (0.0, double.NaN), (0.0, double.NaN), (0.0, double.NaN), (0.0, double.NaN)];
 
                 var anisoValues = a.IsU ? aniso.Select(an => an.Value / 100).ToArray() : aniso.Select(an => an.Value).ToArray();
                 var anisoErrors = a.IsU ? aniso.Select(an => an.Error / 100).ToArray() : aniso.Select(an => an.Error).ToArray();
                 var _atom = new Atoms(
-                        a.Label!, a.AtomNo, a.SubXray, a.SubElectron, null, c.sym,
+                        //a.Label!, a.AtomNo, a.SubXray, a.SubElectron, null, c.sym, // 261217Cl 変更前
+                        a.Label ?? "", a.AtomNo, a.SubXray, a.SubElectron, null, c.sym, // 261217Cl 変更 (N2-17)
                         new Vector3DBase(pos[0].Value, pos[1].Value, pos[2].Value),
                         new Vector3DBase(pos[0].Error, pos[1].Error, pos[2].Error),
                         occ.Value, occ.Error,
@@ -199,7 +218,8 @@ public partial class Crystal2
 
         var bonds = Bonds.GetVestaBonds(atom.Select(a => a.AtomicNumber));
 
-        return new Crystal(cell.Values, cell.Errors, c.sym, c.name!, System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth!, c.jour, c.sect!), bonds);
+        //return new Crystal(cell.Values, cell.Errors, c.sym, c.name!, System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth!, c.jour, c.sect!), bonds); // 261217Cl 変更前
+        return new Crystal(cell.Values, cell.Errors, c.sym, c.name ?? "", System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth ?? "", c.jour, c.sect ?? ""), bonds); // 261217Cl 変更 (N2-17): 名前・著者・節の無いレコードは空文字列
     }
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(c))]

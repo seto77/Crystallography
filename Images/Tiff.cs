@@ -628,32 +628,39 @@ public class Tiff
                 {
                     var ifd = iFD.First(i => i.Tag == 270);
                     var comment = new string(ifd.Data.Cast<char>().ToArray());
+                    // 261217Cl 追加 (N2-85): PF の形 (64 文字以上で、44〜63 文字目の 4 つの欄が数) の説明のときだけ補う。短い・数でない説明は
+                    //   以前は ArgumentOutOfRangeException・FormatException になっていた。補えなければ下の帯の表の検査で EndOfStreamException
+                    static bool isNumber(string s, int start, int length) // Convert.ToInt32 (下の ToInt) と同じ形で読めるか
+                        => int.TryParse(s.AsSpan(start, length), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.CurrentCulture, out _);
+                    if (comment.Length >= 64 && isNumber(comment, 44, 4) && isNumber(comment, 48, 8) && isNumber(comment, 56, 4) && isNumber(comment, 60, 4))
+                    {
 
-                    //software
-                    var software = comment[..16];
-                    //Sensor
-                    string sensor = comment.Substring(16, 20);
-                    //Image Info
-                    var correction = comment[38];
-                    var type = comment[39];
-                    var binning_x = comment[40];
-                    var binning_y = comment[41];
-                    var direction = comment[42];
-                    var bitLength = comment[43];
+                        //software
+                        var software = comment[..16];
+                        //Sensor
+                        string sensor = comment.Substring(16, 20);
+                        //Image Info
+                        var correction = comment[38];
+                        var type = comment[39];
+                        var binning_x = comment[40];
+                        var binning_y = comment[41];
+                        var direction = comment[42];
+                        var bitLength = comment[43];
 
-                    //Accumulation number　画像取得時の積算回数	
-                    var accumulation_number = comment.Substring(44, 4).ToInt();
+                        //Accumulation number　画像取得時の積算回数	
+                        var accumulation_number = comment.Substring(44, 4).ToInt();
 
-                    //ExposureTime
-                    var exposure_time = comment.Substring(48, 8).ToInt();
+                        //ExposureTime
+                        var exposure_time = comment.Substring(48, 8).ToInt();
 
-                    var frame = comment.Substring(56, 4).ToInt();
+                        var frame = comment.Substring(56, 4).ToInt();
 
-                    //Number of stored images
-                    var num_of_stored_images = comment.Substring(60, 4).ToInt();
+                        //Number of stored images
+                        var num_of_stored_images = comment.Substring(60, 4).ToInt();
 
-                    var total = image.ImageWidth * image.ImageLength;
-                    image.StripByteCounts = [image.ImageWidth * image.ImageLength * bytePerPixel];
+                        var total = image.ImageWidth * image.ImageLength;
+                        image.StripByteCounts = [image.ImageWidth * image.ImageLength * bytePerPixel];
+                    }
                 }
                 #endregion
 
@@ -803,7 +810,9 @@ public class Tiff
                 int stripRows = image.RowsPerStrip is { Length: > 0 } rps && rps[0] > 0 ? Math.Min(rps[0], image.ImageLength) : image.ImageLength;
                 //for (int i = 0, n = 0; i < image.StripByteCounts.Length; i++) // 261126Cl 変更前
                 int pixelsRead = 0; // 261126Cl 変更: 読めた画素数をループの後で確かめる
-                if (image.StripOffsets == null || image.StripOffsets.Length < image.StripByteCounts!.Length) // 261126Cl 追加: 位置の表が長さの表より短い
+                //if (image.StripOffsets == null || image.StripOffsets.Length < image.StripByteCounts!.Length) // 261126Cl 追加: 位置の表が長さの表より短い // 261217Cl 変更前
+                // 261217Cl 変更 (N2-21): 長さの表 (StripByteCounts) が無く、上の PF の形式でも補えないときも壊れたファイル (以前は NRE)
+                if (image.StripOffsets == null || image.StripByteCounts == null || image.StripOffsets.Length < image.StripByteCounts.Length) // 261126Cl 追加: 位置の表が長さの表より短い
                     throw new EndOfStreamException("This TIFF file is truncated or damaged (incomplete strip table).");
                 for (int i = 0; i < image.StripByteCounts.Length; i++)
                 {

@@ -57,6 +57,8 @@ public static class Reg
 
         if (owner is Control c)
         {
+            if (c.TopLevelControl == null) // 261217Cl 追加 (N2-24): フォームに属していない Control は名前が定まらない。以前は下の else で NRE (try の外)。読み書きしない
+                return;
             if (c.TopLevelControl != null && c.TopLevelControl.Name != c.Name)
                 regName = c.TopLevelControl.Name + "." + c.Name + "." + propName;
             else

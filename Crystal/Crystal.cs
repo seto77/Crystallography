@@ -2170,7 +2170,9 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             //Plane[i].F = new Complex[s.Length];
             //Plane[i].eachIntensity = new double[s.Length];
             // 261111Cl 変更: '+' を含まない (結合していない) 面は分割しない (s = null。数は空文字列なら 0、それ以外は 1 で旧の Split と同じ)
-            var strHKL = Plane[i].strHKL!;
+            //var strHKL = Plane[i].strHKL!; // 261217Cl 変更前
+            // 261217Cl 変更 (N2-19): strHKL の無い面 (直接作った面・FlexiblePlane の読み込み) は NRE になっていた。結合していない 1 つの面として、面の h k l で計算する
+            var strHKL = Plane[i].strHKL ?? $"{Plane[i].h} {Plane[i].k} {Plane[i].l}";
             var s = strHKL.Contains('+') ? strHKL.Split('+', true) : null;
             var sLength = s?.Length ?? (strHKL.Length == 0 ? 0 : 1);
             Plane[i].F2 = new double[sLength];
@@ -2288,7 +2290,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
         for (int i = 0; i < Atoms.Length; i++)
         {
-            var key = Atoms[i].ElementName!.Split(' ', true)[1];
+            //var key = Atoms[i].ElementName!.Split(' ', true)[1]; // 261217Cl 変更前
+            // 261217Cl 変更 (N2-41): 元素記号は原子番号から引く。ElementName ("26: Fe") は ResetSymmetry の前 (AddAtoms(new Atoms()) など) は null で NRE、
+            // 原子番号 0 (元素の無い原子) の "0: " では [1] が範囲外だった。元素記号の無い原子 (原子番号 0 など) は組成に入れない
+            var key = AtomStatic.AtomicName(Atoms[i].AtomicNumber);
+            if (key.Length == 0)
+                continue;
             var num = Atoms[i].Multiplicity * Atoms[i].Occ;
             if (!dic.TryAdd(key, num))
                 dic[key] += num;
@@ -2296,6 +2303,15 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
         ElementName = [.. dic.Keys];
         ElementNum = [.. dic.Values];
+
+        if (dic.Count == 0) // 261217Cl 追加 (N2-86): 組成に数える原子が無い (元素記号の無い原子だけ) ときは、前の組成・密度を残さない
+        {
+            ChemicalFormulaSum = "";
+            ChemicalFormulaZ = 0;
+            Density = 0;
+            WeightPerFormula = 0;
+            return;
+        }
 
         if (ElementNum.Sum() == 0)
             return;
