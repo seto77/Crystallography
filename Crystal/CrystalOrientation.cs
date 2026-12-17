@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 
 namespace Crystallography;
 
@@ -45,7 +46,7 @@ public static class CrystalOrientation
         if (u * h + v * k + w * l != 0 || (h == 0 && k == 0 && l == 0))
             (h, k, l) = AutoUpPlane(u, v, w);
 
-        Vector3DBase aAxis = crystal.A_Axis, bAxis = crystal.B_Axis, cAxis = crystal.C_Axis;
+        Vector3DBase aAxis = crystal.A_Axis!, bAxis = crystal.B_Axis!, cAxis = crystal.C_Axis!;
         var inv = Matrix3D.Inverse(new Matrix3D(aAxis, bAxis, cAxis));
         var aStar = new Vector3D(inv.E11, inv.E12, inv.E13);
         var bStar = new Vector3D(inv.E21, inv.E22, inv.E23);

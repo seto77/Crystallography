@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,14 +36,14 @@ public static class EbsdDictionaryIndexer
     //fundamental-zone 代表のみ粗段評価する (探索 ~1/(1+個数)。monoclinic C2 で総当たり半減 — Codex 裁定 260725)
     //旧: (..., bool thoroughCoarse = false, CancellationToken cancel = default)
     public static List<EbsdOrientationCandidate> Index(
-        MasterPattern mp, float[] posPlane, float[] negPlane, EbsdDetectorGeometry geometry,
+        MasterPattern mp, float[]? posPlane, float[]? negPlane, EbsdDetectorGeometry geometry,
         double[] expValues, int expWidth, int expHeight,
         double coarseStepDeg = 5, int maxCandidates = 10, int coarseKeep = 64, int refineKeep = 12,
         bool thoroughCoarse = false,
-        Matrix3D[] properSymmetries = null,
+        Matrix3D[]? properSymmetries = null,
         System.Threading.CancellationToken cancel = default,
         //260725Cl 追加: 粗段の進捗 (0-1) を通知する。null で従来どおり無通知。ワーカースレッドから呼ばれるので受け手側でマーシャリングすること
-        Action<double> progress = null)
+        Action<double>? progress = null)
     {
         //260725Ch: ホットループへ入る前に公開APIの寸法・plane境界・探索個数を一度だけ検証
         ArgumentNullException.ThrowIfNull(mp);
@@ -123,7 +124,7 @@ public static class EbsdDictionaryIndexer
                 double r0A = r0.E11, r0B = r0.E21, r0C = r0.E12, r0D = r0.E22, r0E = r0.E33;
                 for (int si = 0; si < symCount; si++)
                 {
-                    var m = properSymmetries[si] * r0;
+                    var m = properSymmetries![si] * r0;
                     st.SymTr[si * 5] = m.E11; st.SymTr[si * 5 + 1] = m.E21; st.SymTr[si * 5 + 2] = m.E12; st.SymTr[si * 5 + 3] = m.E22; st.SymTr[si * 5 + 4] = m.E33;
                 }
                 bool prepared = false; //260725Cl: PrepareSpherePoint は FZ を通る pi が現れた時のみ (全スキップ球点では省略)
@@ -141,8 +142,8 @@ public static class EbsdDictionaryIndexer
                     }
                     if (inPlaneFast) //260725Cl
                     {
-                        if (!prepared) { projCoarse.PrepareSpherePoint(r0, st.Q0, st.Ra, st.Rb, st.Neg); prepared = true; }
-                        projCoarse.ProjectInPlane(mp, pi * 2 * Math.PI / nPhi, posPlane, negPlane, st.Q0, st.Ra, st.Rb, st.Neg, st.Buf);
+                        if (!prepared) { projCoarse.PrepareSpherePoint(r0, st.Q0!, st.Ra!, st.Rb!, st.Neg!); prepared = true; }
+                        projCoarse.ProjectInPlane(mp, pi * 2 * Math.PI / nPhi, posPlane, negPlane, st.Q0!, st.Ra!, st.Rb!, st.Neg!, st.Buf);
                     }
                     else
                         projCoarse.Project(mp, r0 * rzTable[pi], posPlane, negPlane, st.Buf, parallel: false);
@@ -246,8 +247,8 @@ public static class EbsdDictionaryIndexer
     {
         public readonly List<(double S, int Di, int Pi)> Local = [];
         public readonly double[] Buf, Dst, T1, T2;
-        public readonly double[] Q0, Ra, Rb; //面内分解プロジェクション用 (square 格子のみ、hex では null)
-        public readonly bool[] Neg;
+        public readonly double[]? Q0, Ra, Rb; //面内分解プロジェクション用 (square 格子のみ、hex では null)
+        public readonly bool[]? Neg;
         public readonly double[] SymTr;      //FZ 判定の trace 係数 (対称 1 つあたり 5 値、di 毎に更新)
         public CoarseScratch(int n, bool inPlane, int symCount)
         {
@@ -260,7 +261,7 @@ public static class EbsdDictionaryIndexer
     /// <summary>結晶の点群 proper 回転 (単位元を除く、crystal Cartesian 系) を返す。Index の properSymmetries 用。
     /// 対称操作の線形部 W (格子座標系、det=+1 のみ) を MatrixReal·W·MatrixReal⁻¹ で Cartesian 化し重複除去する。
     /// 対称が無い (P1 等) 場合は null。260725Cl 追加 (Codex 裁定 260725: 対称削減はグリッド生成後の FZ 判定で)</summary>
-    public static Matrix3D[] GetProperRotations(Crystal crystal)
+    public static Matrix3D[]? GetProperRotations(Crystal crystal)
     {
         var ops = TSubgroupFinder.GetExpandedOps(crystal.SymmetrySeriesNumber);
         var a = crystal.MatrixReal;

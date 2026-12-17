@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260807Cl 新規作成: ALCHEMI の run 単位の型 (A1′、設計 §5.2)。
 // WinForms 非依存。GUI (FormALCHEMI, A4′) はこれらを組み立てて BetheMethod.RunAlchemi に渡すだけになる。
 //
@@ -31,7 +32,7 @@ public static class AlchemiScan
     /// <param name="startRad">開始角 [rad]</param>
     /// <param name="endRad">終了角 [rad]</param>
     /// <param name="count">点数 (≥2)</param>
-    public static AlchemiOrientation[] Rocking1D(Vector3DBase center, Vector3DBase tiltAxis, double startRad, double endRad, int count)
+    public static AlchemiOrientation[] Rocking1D(Vector3DBase? center, Vector3DBase? tiltAxis, double startRad, double endRad, int count)
     {
         if (count < 2) throw new ArgumentOutOfRangeException(nameof(count), count, "1D rocking scan needs at least 2 points");
         var d0 = Vector3DBase.Normarize(center ?? new Vector3DBase(0, 0, -1));
@@ -99,7 +100,7 @@ public sealed record AlchemiRequest(
     /// Bloch 解の下で観測量 Y の変化を測る。F はμ を通してしか入らず、Bloch 係数は F に
     /// 依らないので、**2 回の run の差は δF の寄与だけを厳密に取り出す**。
     /// ⚠ 既定 null では 1 ビットも挙動が変わらない (`UseNativeSolver` と同じ位置づけ)。</summary>
-    public IonizationData[] ChannelDataOverride { get; init; } = null;
+    public IonizationData[]? ChannelDataOverride { get; init; } = null;
 
     /// <summary>260812Cl 追加: **基底 (FixedUnion) を組むのに使う方位の添字 (診断専用)**。null なら
     /// 通常どおり走査の全方位で Find_gVectors した真の union を取る。
@@ -111,7 +112,7 @@ public sealed record AlchemiRequest(
     /// ⚠ **生産経路では null のまま** — 方位を限定した基底は傾斜端で Ewald 球近傍の反射を落とし
     /// 収束が下がる。それが union を採った理由 (BuildFixedUnion の冒頭コメント)。
     /// ⚠ 既定 null では 1 ビットも挙動が変わらない (`ChannelDataOverride` と同じ位置づけ)。</summary>
-    public int[] BasisOrientationIndices { get; init; } = null;
+    public int[]? BasisOrientationIndices { get; init; } = null;
 }
 
 /// <summary>260807Cl 追加: 結果テンソルの形 (flat 配列 [sample, thickness, site, channel] の添字計算)。</summary>
@@ -207,25 +208,25 @@ public sealed record AlchemiProgress(AlchemiStage Stage, double Fraction);
 /// yield の単位 = 入射電子 1 個あたりの発生イオン化数 (無次元)、Tracer 基底 (§3.2)。</summary>
 public sealed class AlchemiResult
 {
-    public AlchemiTensorShape Shape { get; init; }
+    public AlchemiTensorShape Shape { get; init; } = null!;
     /// <summary>動力学項 flat [sample, thickness, site, channel]</summary>
-    public double[] Dynamic { get; init; }
+    public double[] Dynamic { get; init; } = null!;
     /// <summary>非チャネリング項 (同上)</summary>
-    public double[] Dechannelled { get; init; }
+    public double[] Dechannelled { get; init; } = null!;
     /// <summary>Dynamic + Dechannelled (同上)</summary>
-    public double[] Total { get; init; }
+    public double[] Total { get; init; } = null!;
     /// <summary>L_coh(t) flat [sample, thickness] — 診断・回帰用</summary>
-    public double[] CoherentPathLengthNm { get; init; }
-    public AlchemiBasisDiagnostic Basis { get; init; }
+    public double[] CoherentPathLengthNm { get; init; } = null!;
+    public AlchemiBasisDiagnostic Basis { get; init; } = null!;
     /// <summary>解決済みチャネルデータ (σ・F(s) の provenance を含む)</summary>
-    public IonizationData[] ChannelData { get; init; }
-    public AlchemiOrientation[] Orientations { get; init; }
-    public double[] ThicknessesNm { get; init; }
-    public AlchemiSiteBasis[] Sites { get; init; }
+    public IonizationData[] ChannelData { get; init; } = null!;
+    public AlchemiOrientation[] Orientations { get; init; } = null!;
+    public double[] ThicknessesNm { get; init; } = null!;
+    public AlchemiSiteBasis[] Sites { get; init; } = null!;
     public AlchemiModelTier ModelTier { get; init; }
     public double IncidentEnergyKeV { get; init; }
     /// <summary>μ の対角 [nm²] [site, channel] (dechannelling と規格化の参照値)</summary>
-    public double[] Mu00Nm2 { get; init; }
+    public double[] Mu00Nm2 { get; init; } = null!;
     /// <summary>単位胞体積 [nm³]</summary>
     public double UnitCellVolumeNm3 { get; init; }
     /// <summary>260811Cl 追加: この run の虚部に入っていた減衰の出所。非チャネリング項は

@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -63,13 +64,14 @@ public static class WineCompat
 
     private static readonly Dictionary<string, string> cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly System.Threading.Lock cacheLock = new(); // 261111Cl 追加: 辞書そのものではなく専用の Lock でロックする (cache は外へ渡していない)
-    private static HashSet<string> installedFamilies;
+    private static HashSet<string>? installedFamilies;
 
     /// <summary>
     /// フォントファミリ名を解決する。Wine 上でのみ、候補のうちインストール済みの代替名を返す。
     /// Windows 上、または代替が見つからない場合は引数をそのまま返す。
     /// </summary>
-    public static string Resolve(string familyName)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(familyName))]
+    public static string? Resolve(string? familyName)
     {
         if (!IsWine || familyName == null)
             return familyName;
@@ -107,7 +109,8 @@ public static class WineCompat
     /// Font オブジェクトを解決する。ファミリが置換対象ならサイズ・スタイル・単位を保った新しい Font を返し、
     /// それ以外は同じインスタンスをそのまま返す (参照比較で変更の有無を判定できる)。
     /// </summary>
-    public static Font Resolve(Font font)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(font))]
+    public static Font? Resolve(Font? font)
     {
         if (!IsWine || font == null)
             return font;

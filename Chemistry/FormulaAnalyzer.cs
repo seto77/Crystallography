@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
@@ -417,7 +418,7 @@ public static partial class FormulaParser // 261111Cl 変更: [GeneratedRegex] �
 
             var el = m.Groups["el"].Value;
 
-            string coefStr = m.Groups["coef"].Success ? m.Groups["coef"].Value :
+            string? coefStr = m.Groups["coef"].Success ? m.Groups["coef"].Value :
                              m.Groups["coef2"].Success ? m.Groups["coef2"].Value : null;
 
             double coef = 1.0;

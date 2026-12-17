@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260807Cl 新規作成: ALCHEMI 局所イオン化行列 μ の **production builder** (A2′)。
 // 設計正本 = .project-guidance/ReciPro/ReciPro_ALCHEMI設計.md §3.1 (LocalFormFactor 階層) / §3.3 (DWF) / §5.3 (計算パス)。
 //
@@ -75,7 +76,7 @@ public sealed record SiteDisplacement(SiteDisplacementKind Kind,
 /// Tracer 基底 (設計 §3.5) では 1.0 を渡し、実際の占有率は縮約後に線形結合で掛ける</param>
 /// <param name="Displacement">変位 (DWF) の与え方。null = <see cref="SiteDisplacement.InheritHost"/></param>
 public sealed record AlchemiSiteBasis(string Label, int[] AtomsIndices,
-    double? OccupancyFraction = null, SiteDisplacement Displacement = null);
+    double? OccupancyFraction = null, SiteDisplacement? Displacement = null);
 
 /// <summary>
 /// 260807Cl 追加: 固定した反射集合 (FixedUnion 基底) に対する μ_hg の builder。
@@ -238,21 +239,21 @@ public sealed class AlchemiMuBuilder
     private readonly record struct Dwf(bool IsZero, bool UseIso, double Biso, double Biso000,
         double B11, double B22, double B33, double B12, double B23, double B31);
 
-    private static Dwf Resolve(Atoms atoms, SiteDisplacement displacement)
+    private static Dwf Resolve(Atoms atoms, SiteDisplacement? displacement)
     {
         switch (displacement?.Kind ?? SiteDisplacementKind.InheritHost)
         {
             case SiteDisplacementKind.IsotropicB:
-                return new Dwf(displacement.BisoNm2 == 0, true, displacement.BisoNm2, displacement.BisoNm2, 0, 0, 0, 0, 0, 0);
+                return new Dwf(displacement!.BisoNm2 == 0, true, displacement.BisoNm2, displacement.BisoNm2, 0, 0, 0, 0, 0, 0);
             case SiteDisplacementKind.AnisotropicB:
-                var d = displacement;
+                var d = displacement!;
                 var zero = d.B11 == 0 && d.B22 == 0 && d.B33 == 0 && d.B12 == 0 && d.B23 == 0 && d.B31 == 0;
                 //Biso/Biso000 は G=0 の分岐でしか読まれず、そこは s²=0 なので e^{−m·s²}=1 になる
                 //(= μ の対角は必ず Σ Occ σ。§3.2「総断面積は熱振動で消えない」がここで担保される)。
                 //上書き指定には格子定数が無く Hamilton 式 (Acta Cryst. 12, 609) の Biso000 を作れないが、値に影響しない
                 return new Dwf(zero, false, 0, 0, d.B11, d.B22, d.B33, d.B12, d.B23, d.B31);
             default:
-                var dsf = atoms.Dsf;
+                var dsf = atoms.Dsf!;
                 return new Dwf(dsf.IsZero, dsf.UseIso, dsf.Biso, dsf.Biso000,
                     dsf.B11, dsf.B22, dsf.B33, dsf.B12, dsf.B23, dsf.B31);
         }

@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Buffers; //260725Ch: GaussianBlur の大きな一時配列を例外安全に再利用
@@ -68,14 +69,14 @@ public static class EbsdBandDetector
     /// <summary>前処理〜butterfly 平滑応答までの共有コア成果物。260724Cl 追加 (Detect と ComputeRadonMap で共有)</summary>
     sealed class RadonCore
     {
-        public double[] Work; public bool[] WorkValid;
+        public double[] Work = null!; public bool[] WorkValid = null!;
         public int W, H; public double Scale, CxW, CyW;
-        public double[] Smoothed, BestWidth;
+        public double[] Smoothed = null!, BestWidth = null!;
         public int NTheta, NRho, RhoOffset;
     }
 
     /// <summary>前処理 (縮小→背景除算→正規化) → Radon → butterfly バンク → θ 平滑までを計算する。260724Cl 追加 (Detect 前段の切り出し)</summary>
-    static RadonCore ComputeCore(double[] values, int width, int height, bool[] valid, EbsdBandDetectionTiming timing)
+    static RadonCore ComputeCore(double[] values, int width, int height, bool[]? valid, EbsdBandDetectionTiming? timing)
     {
         //260725Ch: 公開 Detect/ComputeRadonMap から不正な寸法が入ったとき、並列ループ内の分かりにくい範囲外例外や NaN 連鎖にしない
         ArgumentNullException.ThrowIfNull(values);
@@ -207,7 +208,7 @@ public static class EbsdBandDetector
     /// 実測パターンから Radon/butterfly 応答マップ (|応答| + robust null 統計) を計算する。260724Cl 追加。
     /// バンドを離散検出せず、EbsdRadonIndexer の方位テンプレート照合の証拠マップとして使う。
     /// </summary>
-    public static EbsdRadonMap ComputeRadonMap(double[] values, int width, int height, bool[] valid = null, EbsdBandDetectionTiming timing = null)
+    public static EbsdRadonMap ComputeRadonMap(double[] values, int width, int height, bool[]? valid = null, EbsdBandDetectionTiming? timing = null)
     {
         var core = ComputeCore(values, width, height, valid, timing);
         var abs = new double[core.Smoothed.Length];
@@ -226,7 +227,7 @@ public static class EbsdBandDetector
     /// <summary>バンドを検出する。values は native 画像の生強度 (row-major)、valid は有効画素マスク (null=全有効)、debugLog は診断ログ出力 (検証ハーネス用、null=無効)</summary>
     //260724Cl (/simplify) シグネチャ変更: 診断フックを internal static フィールド DebugLog (reflection 設定) から引数へ (グローバル可変状態の排除)
     //旧: public static List<EbsdBand> Detect(double[] values, int width, int height, bool[] valid = null, int maxBands = 12, EbsdBandDetectionTiming timing = null)
-    public static List<EbsdBand> Detect(double[] values, int width, int height, bool[] valid = null, int maxBands = 12, EbsdBandDetectionTiming timing = null, Action<string> debugLog = null)
+    public static List<EbsdBand> Detect(double[] values, int width, int height, bool[]? valid = null, int maxBands = 12, EbsdBandDetectionTiming? timing = null, Action<string>? debugLog = null)
     {
         //260724Cl: 前処理〜butterfly 平滑応答までを ComputeCore へ切り出し (Radon 方位テンプレート照合 ComputeRadonMap と共有)
         var core = ComputeCore(values, width, height, valid, timing);
@@ -585,8 +586,8 @@ public static class EbsdBandDetector
     //260724Cl シグネチャ変更: sign (ローブ極性)・pairDelta (異符号ローブ対の相方への符号付き距離、0=対なし)・debugLog を追加
     //旧: static EbsdBand BuildBand(double theta, double rho, double score, double initialWidth,
     //    double[] work, bool[] valid, int w, int h, double cx, double cy, double scale, int nativeW, int nativeH)
-    static EbsdBand BuildBand(double theta, double rho, double score, double initialWidth, int sign, double pairDelta,
-        double[] work, bool[] valid, int w, int h, double cx, double cy, double scale, int nativeW, int nativeH, Action<string> debugLog = null)
+    static EbsdBand? BuildBand(double theta, double rho, double score, double initialWidth, int sign, double pairDelta,
+        double[] work, bool[] valid, int w, int h, double cx, double cy, double scale, int nativeW, int nativeH, Action<string>? debugLog = null)
     {
         var (sinT, cosT) = Math.SinCos(theta);
         double px = cx + rho * cosT, py = cy + rho * sinT, dx = -sinT, dy = cosT;
@@ -902,7 +903,7 @@ public static class EbsdBandDetector
 
     #region 画像ユーティリティ (縮小・ガウシアン・正規化)
 
-    static double[] Downsample(double[] src, int sw, int sh, bool[] srcValid, int dw, int dh, out bool[] dstValid)
+    static double[] Downsample(double[] src, int sw, int sh, bool[]? srcValid, int dw, int dh, out bool[] dstValid)
     {
         var dst = new double[dw * dh];
         dstValid = new bool[dw * dh];
@@ -939,7 +940,7 @@ public static class EbsdBandDetector
         //var tmp = new double[w * h]; var tmpW = new double[w * h]; //260725Ch 変更前: 呼び出しごとに大配列 2 本を確保
         int length = checked(w * h);
         var tmp = ArrayPool<double>.Shared.Rent(length); //260725Ch
-        double[] tmpW = null; //260725Ch: 2本目のRent自体が失敗しても1本目をfinallyで返す
+        double[]? tmpW = null; //260725Ch: 2本目のRent自体が失敗しても1本目をfinallyで返す
         try
         {
             tmpW = ArrayPool<double>.Shared.Rent(length); //260725Ch

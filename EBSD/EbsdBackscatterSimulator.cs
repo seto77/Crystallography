@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Collections.Concurrent;
@@ -37,7 +38,7 @@ public static class EbsdBackscatterSimulator
     //260726Cl シグネチャ変更 (FormEBSD.RunBackscatterMonteCarlo から移設): 戻り値のタプル配列を EbsdBackscatteredElectron[] へ (メンバー名は同一)
     public static EbsdBackscatteredElectron[] Run(
         MonteCarlo monte, int loop, double energyThreshold, M3 sampleRotation,
-        Action<int, int> reportProgress = null, CancellationToken cancellationToken = default) // 260406Cl CancellationToken 追加
+        Action<int, int>? reportProgress = null, CancellationToken cancellationToken = default) // 260406Cl CancellationToken 追加
     {
         ArgumentNullException.ThrowIfNull(monte);
         var bseLists = new ConcurrentBag<List<EbsdBackscatteredElectron>>(); // (260331Ch) 最後の非弾性散乱情報も保持する

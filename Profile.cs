@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using MathNet.Numerics.LinearAlgebra.Double;
 using MemoryPack;
 using System;
@@ -17,7 +18,7 @@ namespace Crystallography;
 public partial class Profile : ICloneable
 {
     #region プロパティ、フィールド
-    public string text;
+    public string? text;
 
     public List<PointD> Pt=[];
     public List<PointD> Err=[];
@@ -528,7 +529,7 @@ public partial class Profile : ICloneable
         }
         for (int i = 0; i < ptCount; i++)
         {
-            var err = validErr && double.IsFinite(profile.Err[i].Y) ? profile.Err[i].Y : Math.Sqrt(profile.Pt[i].Y); // 261124Cl: 行ごとに判定
+            var err = validErr && double.IsFinite(profile.Err![i].Y) ? profile.Err[i].Y : Math.Sqrt(profile.Pt[i].Y); // 261124Cl: 行ごとに判定
             sb.Add($" {field(profile.Pt[i].X * div)} {field(profile.Pt[i].Y)} {field(err)}");
         }
 
@@ -791,24 +792,24 @@ public partial class DiffractionProfile2 : ICloneable
 
     public bool SubtractBackground = false;
     public BackgroundMode BgMode = BackgroundMode.BSplineCurve;
-    public Profile BackgroundReferrenceProfile = null;
+    public Profile? BackgroundReferrenceProfile = null;
     public double BackgroundReferrenceScale = 1;
     #endregion
 
-    public string Name;
+    public string? Name;
 
-    public string Comment { get; set; }
+    public string? Comment { get; set; }
 
     public bool IsLPOmain = false;
     public bool IsLPOchild = false;
 
     #region イメージ関連
-    public double[] ImageArray = null;
+    public double[]? ImageArray = null;
     public double ImageScale = 0;
     public int ImageWidth = 0, ImageHeight = 0;
     #endregion
 
-    public override string ToString() => Name;
+    public override string? ToString() => Name;
 
     #endregion
 
@@ -2390,17 +2391,17 @@ public class DiffractionProfile : ICloneable
 
     public bool SubtractBackground = false;
     public BackgroundMode BgMode = BackgroundMode.BSplineCurve;
-    public Profile BackgroundReferrenceProfile = null;
+    public Profile? BackgroundReferrenceProfile = null;
     public double BackgroundReferrenceScale = 1;
 
-    public string Name;
+    public string? Name;
 
-    public string Comment { get; set; }
+    public string? Comment { get; set; }
 
     public bool IsLPOmain = false;
     public bool IsLPOchild = false;
 
-    public double[] ImageArray = null;
+    public double[]? ImageArray = null;
     public double ImageScale = 0;
     public int ImageWidth = 0;
     public int ImageHeight = 0;

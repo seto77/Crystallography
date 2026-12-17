@@ -1,4 +1,5 @@
-﻿// 261110Cl 新規作成: CBED のビーム選択の新方式 (着衣つきの裾)。作者の判断 (2026-11-10): 選択式で本体へ入れる、既定は従来、区画の半径は 1 mrad から。
+﻿// 261217Cl 変更: null 許容の注釈
+// 261110Cl 新規作成: CBED のビーム選択の新方式 (着衣つきの裾)。作者の判断 (2026-11-10): 選択式で本体へ入れる、既定は従来、区画の半径は 1 mrad から。
 //   研究 = .project-guidance/ReciPro/ReciPro_着衣の裾_高速化_研究計画_261110.md §5.4・§5.9・§5.15〜 (今の CBED N64 より 100〜600 倍正確)。
 //   円盤の方向を区画 (正方形、中心から角まで PatchRadiusMrad) に分け、区画の中心の方向で 1 回だけ選択と着衣 (DressCore) と基底の行列 (Cm・G₀・G_a) を作り、
 //   区画の各方向は K = Cm + iU'₀G₀ − 2Σ k0_a G_a、M = 2(n·k0)G₀ + 2Σ n_a G_a (Q・P が k0・n の一次式なので厳密) の A = M⁻¹K を厚さへ伝播する
@@ -34,7 +35,7 @@ public partial class BetheMethod
     /// <summary>261110Cl 追加: 直前の CBED で実際に使った方式</summary>
     public CbedBeamSelectionMethod CbedBeamSelectionUsed { get; private set; } = CbedBeamSelectionMethod.Legacy;
     /// <summary>261110Cl 追加: 新方式を要求したのに従来へ戻したときの理由 (戻さなければ null)</summary>
-    public string CbedBeamSelectionFallbackReason { get; private set; }
+    public string? CbedBeamSelectionFallbackReason { get; private set; }
     /// <summary>261110Cl 追加: 直前の新方式の CBED の内訳 (候補・区画・明示と裾の本数・時間) の文 (表示と記録用)</summary>
     public string CbedBeamSelectionDetail { get; private set; } = "";
     /// <summary>261110Cl 追加: 直前の新方式の CBED の段ごとの時間 [s] (0 表、1 出射のビームの選択、2 着衣 (CPU 秒)、3 区画の基底 (CPU 秒)、
@@ -130,8 +131,8 @@ public partial class BetheMethod
     /// <param name="kV">261118Cl 追加: 加速電圧。研究の道具が所有元で直接呼ぶときに渡す (NaN ならこの BetheMethod の値。CBED の専用の BetheMethod では RunCBED が設定済み)</param>
     /// <param name="rotation">261118Cl 追加: 基準の方位 (null ならこの BetheMethod の値)</param>
     // 261118Cl シグネチャ変更 (kV・rotation を追加)。旧: public (Beam[] beams, Complex[][] amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads, Solver solver = Solver.Eigen_Eigen, Func<bool> cancelled = null, Action<int> progressed = null)
-    public (Beam[] beams, Complex[][] amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads,
-        Solver solver = Solver.Eigen_Eigen, Func<bool> cancelled = null, Action<int> progressed = null, double kV = double.NaN, Matrix3D rotation = null)
+    public (Beam[]? beams, Complex[]?[]? amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads,
+        Solver solver = Solver.Eigen_Eigen, Func<bool>? cancelled = null, Action<int>? progressed = null, double kV = double.NaN, Matrix3D? rotation = null)
     {
         // 261118Cl 追加 (codex2 の単位 5): RunCBED は所有元の電圧・方位を書かなくなった (専用の BetheMethod で計算する)。所有元で直接呼ぶ道具は kV と rotation を渡す。
         //   どちらも無いときに、黙って既定 (0 kV・null) の値で解かないよう止める
@@ -243,7 +244,7 @@ public partial class BetheMethod
         }
         // var symOps = set.UseSymmetry ? CbedSymmetryOps(pool.Hkl, pool.GX, pool.GY, pool.GZ, pool.IndexOf, pool.Mat, Math.Min(25, 0.999 * pool.RadiusNm), directions, n) : []; // 261111Cl 変更前
         var symOps = set.UseSymmetry ? CbedSymmetryOps(pool.Hkl, pool.GX, pool.GY, pool.GZ, pool.IndexOf, pool.Mat, Math.Min(25, 0.999 * pool.RadiusNm), directions, n, DiffTableOk) : [];
-        int[] repOrig = null; (int rep, int op)[] mapFrom = null; (double, double) bestOff = (0, 0); (double, double) bestRot = (1, 0);
+        int[]? repOrig = null; (int rep, int op)[]? mapFrom = null; (double, double) bestOff = (0, 0); (double, double) bestRot = (1, 0);
         bool adaptiveSym = double.IsFinite(set.AdaptiveMaxRadiusMrad) && double.IsFinite(set.AdaptiveIndicatorLimit) && set.AdaptiveMaxRadiusMrad > set.PatchRadiusMrad; // 適応的な区画 (Split は軸にそろった升) では回さない
         if (symOps.Length > 0)
         {
@@ -270,7 +271,7 @@ public partial class BetheMethod
             (symOffU, symOffV) = bestOff; (symCos, symSin) = bestRot;
             // 代表でない方向 i = T_k (代表 r) の (r の代表の中の番号, k)
             var repPos = new int[nDir]; Array.Fill(repPos, -1);
-            for (int r = 0; r < repOrig.Length; r++) repPos[repOrig[r]] = r;
+            for (int r = 0; r < repOrig!.Length; r++) repPos[repOrig[r]] = r;
             mapFrom = new (int, int)[nDir]; Array.Fill(mapFrom, (-1, -1));
             for (int r = 0; r < repOrig.Length; r++)
                 for (int k = 0; k < symOps.Length; k++) { int i = symOps[k].DirMap[repOrig[r]]; if (repPos[i] < 0 && mapFrom[i].Item1 < 0) mapFrom[i] = (r, k); }
@@ -339,7 +340,7 @@ public partial class BetheMethod
         {
             var ck = getVecK0(kvac, u0, patches[p].center, n);
             // 261110Cl: 区画の端でも繰り上げるなら、出射のビームの選択でも升の端 (8 方位で最も遠い方向) で繰り上げる (端で繰り上げた HOLZ の円盤を落とさない)
-            (Vector3DBase, Vector3DBase)[] promoteSel = null;
+            (Vector3DBase, Vector3DBase)[]? promoteSel = null;
             if (set.PromoteOverPatch && patches[p].members.Length > 1)
             {
                 var mem = patches[p].members; double mu0 = mem.Average(i => uu[i]), mv0 = mem.Average(i => vv[i]);
@@ -401,7 +402,7 @@ public partial class BetheMethod
         // 並列: 区画を外側で (メモリの予算の内)、区画の中の方向を内側で
         int outer = Math.Max(1, Math.Min(Math.Min(threads, patches.Length), byBudget));
         int inner = 1; // 区画の中で使ったスレッドの数の最大 (記録用)
-        var amplitudes = new Complex[nDir][];
+        var amplitudes = new Complex[]?[nDir];
         var iu0 = Complex.ImaginaryOne * getU(AccVoltage, new Beam((0, 0, 0), new Vector3DBase(0, 0, 0)), cache: false).Imag;
         int done = 0, nPatchesDone = 0;
         long sumS = 0, sumQ = 0, sumB = 0, sumNb = 0; int minS = int.MaxValue, maxS = 0, nBackward = 0; double etaMin = double.PositiveInfinity, etaMax = 0;
@@ -438,7 +439,7 @@ public partial class BetheMethod
         // 1 区画を解く (members の方向を center の着衣で)。後ろ向きのビームがある方向は backward へ返す。
         //   適応的な区画では、目安 η が上限を超え、まだ分けられるなら、分けた升を next へ返して解かない (η は区画の半径にほぼ比例するので、必要な段数を一度に分ける)
         // 261110Cl (codex2 第 37 回): innerLocal = この区画の中で使うスレッドの数 (外側で同時に動く区画の数で割った分)。DressCore の上限なしの並列は区画が 1 つだけのときに限る
-        void SolvePatch((double uc, double vc, double side, int[] members) sq, int innerLocal, System.Collections.Concurrent.ConcurrentBag<(double, double, double, int[])> next)
+        void SolvePatch((double uc, double vc, double side, int[] members) sq, int innerLocal, System.Collections.Concurrent.ConcurrentBag<(double, double, double, int[])>? next)
         {
             if (cancelled?.Invoke() == true) return;
             bool parallelInside = innerLocal >= threads && threads > 1;
@@ -498,7 +499,7 @@ public partial class BetheMethod
                 return res;
             }
             // 着衣の直後のモードの選び分け (EarlyModeTau): 探りの方向 (四隅) の励起を H_b + diag(Δλ_s) で見積もる
-            Func<Matrix<Complex>, MathNet.Numerics.LinearAlgebra.Vector<Complex>, Matrix<Complex>, int[], bool[]> selector = null;
+            Func<Matrix<Complex>, MathNet.Numerics.LinearAlgebra.Vector<Complex>, Matrix<Complex>, int[], bool[]>? selector = null;
             if (double.IsFinite(set.EarlyModeTau) && set.EarlyModeTau > 0 && probes.Count > 0)
                 selector = (Vb, gbv, hb, sArrSel) =>
                 {
@@ -556,7 +557,7 @@ public partial class BetheMethod
                     return keepE; // 261110Cl: 早い選び分けはモードごとの最大 (組の寄与 ‖R_G z_G‖ では 1.5e−4 に悪化した。近い組の打ち消しで小さく見積もる)
                 };
             // 全次元 (nB) の A'(d) と y(0) (基底の行列 bc, bx, by, bz, mu, v0 を作った後で使う)
-            Complex[] bc = null, bx = null, by = null, bz = null, v0 = null; double[] mu = null; int nB = 0;
+            Complex[]? bc = null, bx = null, by = null, bz = null, v0 = null; double[]? mu = null; int nB = 0;
             (Complex[] a, Complex[] y0, double nk, Vector3DBase k0) FullSystem(int di)
             {
                 var k0 = getVecK0(kvac, u0, directions[di], n);
@@ -572,7 +573,7 @@ public partial class BetheMethod
                 return (a, y0, nk, k0);
             }
             // 縮約の方向の解: A_red = Σ c_M (P_M − Δnk Q_M)、y0_red = L_k y0(d) (redP・redQ・Lk・nR・nkc を作った後で使う)
-            int nR = 0; CDense[] redP = null, redQ = null; Matrix<Complex> Lk = null; CDense wpR = null; double nkc = Dot3(nx, ck.X, ny, ck.Y, nz, ck.Z);
+            int nR = 0; CDense[]? redP = null, redQ = null; Matrix<Complex>? Lk = null; CDense? wpR = null; double nkc = Dot3(nx, ck.X, ny, ck.Y, nz, ck.Z);
             Complex[] ReducedY(int di)
             {
                 var k0 = getVecK0(kvac, u0, directions[di], n);
@@ -582,7 +583,7 @@ public partial class BetheMethod
                 var ar = new Complex[nR * nR];
                 for (int mm = 0; mm < 4; mm++)
                 {
-                    var pv = redP[mm].Values; var qv = redQ[mm].Values; double cm = cM[mm];
+                    var pv = redP[mm].Values; var qv = redQ![mm].Values; double cm = cM[mm];
                     for (int i = 0; i < ar.Length; i++) ar[i] += cm * (pv[i] - dnk * qv[i]);
                 }
                 var y0f = new Complex[nB]; for (int i = 0; i < nB; i++) y0f[i] = nk / (nk + mu[i]) * v0[i];
@@ -591,7 +592,7 @@ public partial class BetheMethod
             }
             // 着衣はモードの基底 (A_S = V_b、A_Q = X̃、張る空間は [I; X] と同じ) のまま使う: X = X̃V_b⁻¹ の積と逆行列を省き、τ > 0 ならモードを打ち切る
             var dtm = new DressedTailTiming();
-            (Vector3DBase k0, Vector3DBase n)[] promote = null;
+            (Vector3DBase k0, Vector3DBase n)[]? promote = null;
             if (set.PromoteOverPatch && members.Length > 1)
                 promote = (members.Length <= 16 ? members : probes.ToArray()).Select(di => (getVecK0(kvac, u0, directions[di], n), n)).ToArray();
             var cr = DressCore(table, ck, n, set.N, set.Ps, set.RegDepthNm, set.OneProduct, parallelInside, dtm, promoteAlso: promote, modeBasis: true, selection: sel, modeTau: set.ModeTau, modeSelector: selector,
@@ -599,7 +600,7 @@ public partial class BetheMethod
                 denseSingle: set.SingleTailProducts, spmmSingle: set.SingleTailProducts, cbedNative: true);
             double tDress = swp.Elapsed.TotalSeconds; swp.Restart();
             var (sArr, qArr, Dc) = (cr.SArr, cr.QArr, cr.D);
-            int nS = sArr.Length, nQ = qArr.Length; nB = cr.Vb.ColumnCount;
+            int nS = sArr.Length, nQ = qArr.Length; nB = cr.Vb!.ColumnCount;
             double eta = CbedPatchIndicator(cr, pool, n, kvac * rEff, set.RegDepthNm);
             if (next != null && adaptive && eta > set.AdaptiveIndicatorLimit && sq.side > sideMin * 1.001 && members.Length > 1)
             {
@@ -616,7 +617,7 @@ public partial class BetheMethod
             {
                 int pi = outPool[o];
                 if (posS.TryGetValue(pi, out var si)) for (int j = 0; j < nB; j++) wout[o, j] = Dc[pi] * cr.Vb[si, j];
-                else if (posQ.TryGetValue(pi, out var r)) for (int j = 0; j < nB; j++) wout[o, j] = Dc[pi] * cr.Xt[r, j];
+                else if (posQ.TryGetValue(pi, out var r)) for (int j = 0; j < nB; j++) wout[o, j] = Dc[pi] * cr.Xt![r, j];
             }
             var row0 = cr.Vb.Row(0); // 000 (明示の先頭) の行
             var all = sArr.Concat(qArr).ToArray();
@@ -627,7 +628,7 @@ public partial class BetheMethod
             // 一般化固有分解 G_n v = μ G₀ v (G₀ = LL†、C = L⁻¹G_nL⁻† のエルミートの固有分解、V = L⁻†U)
             var Gn = nx * Gx + ny * Gy + nz * Gz;
             // 261203Cl 追加: 正定値計量から右基底と固有値を同時に作り、全ての変換に同じ V を渡す。
-            Matrix<Complex> V;
+            Matrix<Complex>? V;
             mu = new double[nB];
             var nativeV = new CDense(nB,nB);
             if (CbedNativeChecks && NativeWrapper.TryCbedTailPencil(nB, ((CDense)G0).Values, ((CDense)Gn).Values, mu, nativeV.Values, out var pencilStatus)) {
@@ -699,7 +700,7 @@ public partial class BetheMethod
                 // var keepJ = KeepClusters(gc, Rc, zsL, set.ModeReduceTau); // 261111Cl 変更前
                 // 261111Cl 追加: 区画のどこかで遅い明示の出射のビームに重みのあるモードは残す (LateSlowKeep)
                 // 261111Cl 変更 (codex2 第 38 回): 遅いかは区画の全方向で、重みの分母はこの区画の明示の出射の行 (他の区画の都合で増えた出射の行に依らない)、残すモードは近い固有値の組ごと
-                bool[] forceL = null;
+                bool[]? forceL = null;
                 if (set.LateSlowKeep)
                 {
                     var rowsS = Enumerable.Range(1, nOut - 1).Where(o => posS.ContainsKey(outPool[o])).ToArray();
@@ -862,7 +863,7 @@ public partial class BetheMethod
                 {
                     t1 = swd.Elapsed.TotalSeconds;
                     yt = ReducedY(di);
-                    wUse = wpR; nUse = nR;
+                    wUse = wpR!; nUse = nR;
                 }
                 else
                 {
@@ -881,7 +882,7 @@ public partial class BetheMethod
                 {
                     // bool bad = false; // 261203Cl 変更前
                     bool bad = reducedNonFinite; // 261203Cl 変更
-                    for (int t = 0; t < tLen && !bad; t++) { double sI = 0; for (int o = 0; o < nOut; o++) { var z = psi[o + t * nOut]; sI += z.Real * z.Real + z.Imaginary * z.Imaginary; } if (!(sI <= 1.1)) bad = true; }
+                    for (int t = 0; t < tLen && !bad; t++) { double sI = 0; for (int o = 0; o < nOut; o++) { var z = psi![o + t * nOut]; sI += z.Real * z.Real + z.Imaginary * z.Imaginary; } if (!(sI <= 1.1)) bad = true; }
                     if (bad)
                     {
                         var (a, y0, _, _) = FullSystem(di);
@@ -896,9 +897,9 @@ public partial class BetheMethod
                     var (gx, gy, gz) = gOut[o];
                     double p = 2 * Dot3(nx, gx + kx, ny, gy + ky, nz, gz + kz);
                     for (int t = 0; t < tLen; t++)
-                        psi[o + t * nOut] *= Complex.Exp(Math.PI * Complex.ImaginaryOne * (p - 2 * kvac * surfZ) * thicknesses[t]);
+                        psi![o + t * nOut] *= Complex.Exp(Math.PI * Complex.ImaginaryOne * (p - 2 * kvac * surfZ) * thicknesses[t]);
                 }
-                amplitudes[di] = psi;
+                amplitudes[di] = psi!;
                 int dn = Interlocked.Increment(ref done);
                 // progressed?.Invoke(dn); // 261111Cl 変更前
                 progressed?.Invoke(nAll == nDir ? dn : (int)((long)dn * nAll / nDir)); // 261111Cl 変更: 対称の代表だけを解くときは全方向に換算
@@ -961,13 +962,13 @@ public partial class BetheMethod
                     oPh[k][o] = Complex.Exp(new Complex(0, 2 * Math.PI * (h * w1 + kk * w2 + l * w3))); // 振幅は U の比の共役で移る (行列の (g, h) が U_{h−g} の規約。各方向を自分の区画で解いた対称なし/ありの差 6e−7、day13s)
                 }
             }
-            var full = new Complex[nAll][];
-            for (int r = 0; r < nDir; r++) full[repOrig[r]] = amplitudes[r];
+            var full = new Complex[]?[nAll];
+            for (int r = 0; r < nDir; r++) full[repOrig![r]] = amplitudes[r];
             for (int i = 0; i < nAll; i++)
             {
-                var (r, k) = mapFrom[i];
+                var (r, k) = mapFrom![i];
                 if (r < 0 || amplitudes[r] == null) continue;
-                var src = amplitudes[r]; var dst = new Complex[src.Length]; var om = oMap[k]; var ph = oPh[k];
+                var src = amplitudes[r]!; var dst = new Complex[src.Length]; var om = oMap[k]; var ph = oPh[k];
                 for (int t = 0; t < tLen; t++) for (int o = 0; o < nOut; o++) dst[t * nOut + om[o]] = src[t * nOut + o] * ph[o];
                 full[i] = dst;
             }
@@ -996,7 +997,7 @@ public partial class BetheMethod
     // 261111Cl 変更: 返り値に hkl の整数の行列 K (行優先 9 要素、h_{Tg} = K h_g) を足す (呼び出し側が実際のポテンシャルで照合するため)
     private (string Name, int[] DirMap, int[] BeamMap, (double, double, double) W, int[] K)[] CbedSymmetryOps(IReadOnlyList<(int h, int k, int l)> hkl, double[] gx, double[] gy, double[] gz,
         Func<(int, int, int), int> indexOf, (double, double, double, double, double, double, double, double, double) mat, double checkRadius, IReadOnlyList<Vector3DBase> directions, Vector3DBase n,
-        Func<int[], int[], (double, double, double), bool> fullCheck = null) // 261111Cl 追加 (codex2 第 39 回): (K, ビームの写像, w) を実際に解くポテンシャルの全体で照合する。w の候補はこれにも通るものを選ぶ
+        Func<int[], int[], (double, double, double), bool>? fullCheck = null) // 261111Cl 追加 (codex2 第 39 回): (K, ビームの写像, w) を実際に解くポテンシャルの全体で照合する。w の候補はこれにも通るものを選ぶ
     {
         var cands = new (string name, int a, int b, int c, int d)[] { ("2", -1, 0, 0, -1), ("4", 0, -1, 1, 0), ("4^3", 0, 1, -1, 0), ("m(x)", -1, 0, 0, 1), ("m(y)", 1, 0, 0, -1), ("m(x=y)", 0, 1, 1, 0), ("m(x=-y)", 0, -1, -1, 0) };
         var found = new List<(string, int[], int[], (double, double, double), (int, int, int, int), int[])>();
@@ -1114,25 +1115,25 @@ public partial class BetheMethod
     /// A† diag(w) A (w = D², D² g_x, D² g_y, D² g_z, D² |g|²) は行の塊ごとに積んで足す (5 倍幅の一時行列を全部の行で持たない)</summary>
     private static (Matrix<Complex> Cm, Matrix<Complex> G0, Matrix<Complex> Gx, Matrix<Complex> Gy, Matrix<Complex> Gz) CbedSharedBasis(DressCoreResult cr, BeamSelectionPool pool, bool oneProduct, bool singleTail = false)
     {
-        var (sArr, qArr, AS, AQ, HSS, HQS, HSQ) = (cr.SArr, cr.QArr, cr.Vb, cr.Xt, cr.HSS, cr.HQS, cr.HSQ);
+        var (sArr, qArr, AS, AQ, HSS, HQS, HSQ) = (cr.SArr, cr.QArr, cr.Vb!, cr.Xt!, cr.HSS!, cr.HQS, cr.HSQ);
         double[] Dc = cr.D;
         int nS = sArr.Length, nQ = qArr.Length, nB = AS.ColumnCount;
         var hssOff = HSS.Clone();
         for (int i = 0; i < nS; i++) hssOff[i, i] = 0;
         // var rq = oneProduct ? cr.R : HQS * AS + cr.EXt; // H_QS A_S + E A_Q // 261110Cl 変更前
         // 261203Cl 変更前: var rq = oneProduct ? cr.R : (cr.HqsVb ?? HQS * AS) + cr.EXt;
-        var rq = oneProduct ? cr.R : (cr.HqsVb ?? CbedProduct(HQS,AS)) + cr.EXt; // H_QS A_S + E A_Q (261110Cl: 打ち切りの経路では DressCore の T = H_QS V_k を使う)
+        var rq = oneProduct ? cr.R! : (cr.HqsVb ?? CbedProduct(HQS!,AS)) + cr.EXt; // H_QS A_S + E A_Q (261110Cl: 打ち切りの経路では DressCore の T = H_QS V_k を使う)
         // var Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + HSQ * AQ) + AQ.ConjugateTransposeThisAndMultiply(rq);
         Matrix<Complex> Koff;
-        MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix aq32 = null;
+        MathNet.Numerics.LinearAlgebra.Complex32.DenseMatrix? aq32 = null;
         if (singleTail)
         {
             aq32 = ToC32(AQ);
             // 261203Cl 変更前: Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + ToC64(ToC32(HSQ) * aq32)) + ToC64(aq32.ConjugateTransposeThisAndMultiply(ToC32(rq)));
-            Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + ToC64(CbedProduct32(ToC32(HSQ),aq32)),true) + ToC64(CbedProduct32(aq32,ToC32(rq),true));
+            Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + ToC64(CbedProduct32(ToC32(HSQ!),aq32)),true) + ToC64(CbedProduct32(aq32,ToC32(rq),true));
         }
         // 261203Cl 変更前: else Koff = AS.ConjugateTransposeThisAndMultiply(hssOff * AS + HSQ * AQ) + AQ.ConjugateTransposeThisAndMultiply(rq);
-        else Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + CbedProduct(HSQ,AQ),true) + CbedProduct(AQ,rq,true);
+        else Koff = CbedProduct(AS,CbedProduct(hssOff,AS) + CbedProduct(HSQ!,AQ),true) + CbedProduct(AQ,rq,true);
         rq = null;
         var T = new CDense(nB, 5 * nB);
         void Accumulate(Matrix<Complex> A, int[] idx, int r0, int rows, bool single)
@@ -1235,8 +1236,8 @@ public partial class BetheMethod
     //     bool perMode = false) // 261111Cl 変更前
     private static bool[] KeepClusters(MathNet.Numerics.LinearAlgebra.Vector<Complex> gam, Matrix<Complex> R, IEnumerable<Matrix<Complex>> zs, double tau,
         bool perMode = false, // perMode: 組の寄与の代わりにモードごとの |z_j|·‖R_j‖ の最大 (組の誰かが τ 以上なら組ごと残す、保守的)
-        bool[] force = null, // 261111Cl 追加 (codex2 第 38 回): 必ず残すモード (遅いビームの規則)。そのモードを含む近い固有値の組を丸ごと残す
-        int[] forcedOnly = null) // 261111Cl 追加 (codex2 第 39 回): force だけで残したモードの数を [0] に足す (記録用。二重に計算しない)
+        bool[]? force = null, // 261111Cl 追加 (codex2 第 38 回): 必ず残すモード (遅いビームの規則)。そのモードを含む近い固有値の組を丸ごと残す
+        int[]? forcedOnly = null) // 261111Cl 追加 (codex2 第 39 回): force だけで残したモードの数を [0] に足す (記録用。二重に計算しない)
     {
         int n = gam.Count;
         var par = Enumerable.Range(0, n).ToArray();
@@ -1298,7 +1299,7 @@ public partial class BetheMethod
     /// η = max_j η_j (区画の中心で励起されないモードも含める: 晶帯軸では対称で励起されないモードが軸から外れると励起される)</summary>
     private static double CbedPatchIndicator(DressCoreResult cr, BeamSelectionPool pool, Vector3DBase n, double dkMax, double regDepthNm)
     {
-        var (sArr, qArr, AS, AQ, lam, gb, Dc) = (cr.SArr, cr.QArr, cr.Vb, cr.Xt, cr.LamQ, cr.Gb, cr.D);
+        var (sArr, qArr, AS, AQ, lam, gb, Dc) = (cr.SArr, cr.QArr, cr.Vb!, cr.Xt!, cr.LamQ!, cr.Gb!, cr.D);
         int nS = sArr.Length, nQ = qArr.Length, nB = AS.ColumnCount;
         double d2 = 1 / (Math.PI * regDepthNm); d2 *= d2;
         var (nx, ny, nz) = n.Tuple;

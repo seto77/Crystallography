@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Collections.Generic;
@@ -11,7 +12,7 @@ namespace Crystallography;
 public sealed class EbsdOrientationCandidate
 {
     /// <summary>結晶→試料系の回転行列 (Crystal.RotationMatrix と同じ規約。FormMain.SetRotation へ渡せる)</summary>
-    public Matrix3D Rotation;
+    public Matrix3D Rotation = null!;
 
     /// <summary>総合スコア (大きいほど良い)</summary>
     public double Score;
@@ -39,7 +40,7 @@ public sealed class EbsdOrientationCandidate
     /// <summary>260921Cl 追加: この候補に付随する検出器幾何。方位と一緒に幾何も最適化した探索だけが入れる。null なら幾何は動かさない。
     /// ⚠ **候補と別のリストで持たないこと。** 候補一覧を差し替えたときに古い幾何が残り、別の探索 (Radon 等) の候補を
     /// 選んだ瞬間に無関係な幾何が黙って適用される (260921Cl に実際に起きた: buttonFindOrientation_Click が候補だけ差し替えていた)。</summary>
-    public EbsdDetectorGeometry Geometry;
+    public EbsdDetectorGeometry? Geometry;
 
     /// <summary>260921Cl 追加: <see cref="Geometry"/> が元の幾何から動いた距離 [mm] (表示用)</summary>
     public double GeometryShiftMm;
@@ -98,9 +99,9 @@ public static class EbsdIndexer
     /// 同じ反射で幾何だけ変えて何度も指数付けするとき (EbsdRadonIndexer の検出器 X・Z 格子) に 1 回だけ作って使い回す。作成後は読むだけ (スレッド間で共有してよい)</summary>
     internal sealed class PreparedCatalog
     {
-        internal List<PlaneNode> Catalog;
-        internal (int P, int Q, double Angle)[] PairAngles;
-        internal double[] AngleKeys;
+        internal List<PlaneNode> Catalog = null!;
+        internal (int P, int Q, double Angle)[] PairAngles = null!;
+        internal double[] AngleKeys = null!;
     }
 
     /// <summary>261111Cl 追加: <see cref="PreparedCatalog"/> を作る (旧 Index 内の BuildCatalog と理論 pair-angle 表の構築をそのまま移したもの)</summary>
@@ -326,7 +327,7 @@ public static class EbsdIndexer
     //    V3[] predicted, bool[] usedObs, bool[] usedNode, List<(int ObsIdx, int NodeIdx, double Ang)> pairs)
     /// <param name="assigned">261111Cl 追加: 割当を一時記録する作業バッファ (呼び出し元で再利用)</param>
     /// <param name="minAssigned">261111Cl 追加: 割当数がこれ未満なら候補を作らずに null を返す (既定 1 = 従来どおり割当 0 本のときだけ null)</param>
-    static EbsdOrientationCandidate ScoreAndAssign(Matrix3D rot, List<BandObservation> obs, List<PlaneNode> catalog, double waveLength, double assignTol,
+    static EbsdOrientationCandidate? ScoreAndAssign(Matrix3D rot, List<BandObservation> obs, List<PlaneNode> catalog, double waveLength, double assignTol,
         V3[] predicted, bool[] usedObs, bool[] usedNode, List<(int ObsIdx, int NodeIdx, double Ang)> pairs,
         List<(int BandIndex, (int H, int K, int L) Hkl)> assigned, int minAssigned = 1)
     {
@@ -396,7 +397,7 @@ public static class EbsdIndexer
     #region 数学ユーティリティ
 
     /// <summary>Wahba/Kabsch: Σ w·m·gᵀ の SVD から R (g→m) を求める。m=試料系観測、g=結晶系。縮退時は null</summary>
-    internal static Matrix3D SolveWahba((V3 m, V3 g, double w)[] eqs) //260921Cl: EbsdZoneAxisIndexer からも使うので internal 化
+    internal static Matrix3D? SolveWahba((V3 m, V3 g, double w)[] eqs) //260921Cl: EbsdZoneAxisIndexer からも使うので internal 化
     {
         var h = MathNet.Numerics.LinearAlgebra.Double.DenseMatrix.Create(3, 3, 0);
         foreach (var (m, g, w) in eqs)
@@ -425,7 +426,7 @@ public static class EbsdIndexer
     /// <param name="properSymmetries">260921Cl 追加: 結晶点群の proper 回転 (<see cref="EbsdDictionaryIndexer.GetProperRotations"/>、crystal Cartesian 系)。
     ///   渡すと r2·S の最小をとる (対称等価な方位を同一とみなす)。null なら対称考慮なし (従来の動作)</param>
     //旧シグネチャ: public static double MisorientationDeg(Matrix3D r1, Matrix3D r2)
-    public static double MisorientationDeg(Matrix3D r1, Matrix3D r2, Matrix3D[] properSymmetries = null)
+    public static double MisorientationDeg(Matrix3D r1, Matrix3D r2, Matrix3D[]? properSymmetries = null)
     {
         //trace(R1ᵀ·R2)
         static double Angle(in Matrix3D r1, in Matrix3D r2)

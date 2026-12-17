@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,13 +21,13 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
     /// (PDIndexer の査読 C-03: 旧実装は FileMode.Create で先に切り詰めていたので、失敗すると元の内容が消えていた)</summary>
     public static bool SaveReplacing(string fileName, Action<Stream> write)
     {
-        string tmp = null;
+        string? tmp = null;
         bool created = false;
         try
         {
             // 261124Cl (codex2 の査読): 保存先の絶対パスを 1 回だけ決め、一時ファイルと置換の両方に使う (作業フォルダが途中で変わっても別のファイルを置き換えない)
             var full = Path.GetFullPath(fileName);
-            tmp = Path.Combine(Path.GetDirectoryName(full), $".{Guid.NewGuid():N}.tmp");
+            tmp = Path.Combine(Path.GetDirectoryName(full)!, $".{Guid.NewGuid():N}.tmp");
             using (var fs = new FileStream(tmp, FileMode.CreateNew))
             {
                 created = true;
@@ -71,12 +72,12 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         //  名前やコメント中の "pt" まで "Pt" に変わっていた (例: "Sample opt" → "Sample oPt")。
         //  旧書式との互換のための置換はメモリ上だけで行い、ファイルへは書き戻さない。
         //  "pt" → "Pt" は旧版の要素名 <pt> (現 Profile.Pt) を読むためのものなので、要素タグ <pt>, </pt>, <pt /> だけに限る。
-        string xmlText = null; // 261105Cl 追加: 互換の置換を済ませた XML 本文 (ファイルは書き換えない)
+        string? xmlText = null; // 261105Cl 追加: 互換の置換を済ませた XML 本文 (ファイルは書き換えない)
         try//まずXMLのタグを変更
         {
             using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8"));
             var strList = new List<string>();
-            string tempstr;
+            string? tempstr;
             while ((tempstr = reader.ReadLine()) != null)
             {
                 //tempstr = tempstr.Replace("OriginalFormatType", "SrcAxisMode"); // 261111Cl 変更前 (5 行): 1 行ごとに置換していた。下で全文に 1 回だけ掛ける
@@ -102,7 +103,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         catch { };
 
 
-        System.IO.FileStream fs = null;
+        System.IO.FileStream? fs = null;
         try
         {
             if (version == 2)
@@ -111,7 +112,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //fs = new FileStream(fileName, FileMode.Open); // 261105Cl 変更前
                 //DiffractionProfile2[] dp = (DiffractionProfile2[])serializer.Deserialize(fs);
                 //fs.Close();
-                DiffractionProfile2[] dp = (DiffractionProfile2[])serializer.Deserialize(new StringReader(xmlText)); // 261105Cl: 置換済みの本文から読む
+                DiffractionProfile2[] dp = (DiffractionProfile2[])serializer.Deserialize(new StringReader(xmlText!))!; // 261105Cl: 置換済みの本文から読む
                 if (dp.Length > 0)
                     return dp;
                 else
@@ -123,7 +124,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //fs = new FileStream(fileName, FileMode.Open); // 261105Cl 変更前
                 //DiffractionProfile[] dp = (DiffractionProfile[])serializer.Deserialize(fs);
                 //fs.Close();
-                DiffractionProfile[] dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(xmlText)); // 261105Cl: 置換済みの本文から読む
+                DiffractionProfile[] dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(xmlText!))!; // 261105Cl: 置換済みの本文から読む
 
                 if (dp.Length > 0)
                     return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
@@ -161,8 +162,8 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //fs.Close();
                 // 261105Cl 変更: 同じ処理 (各行の行末の '\0' を除く) をメモリ上で行い、そこから読む。元ファイルは書き換えない。
                 //  旧コードは先頭の置換を書き戻した後のファイルを読んでいたので、置換済みの xmlText を使えば同じ内容になる。
-                var trimmed = string.Join(Environment.NewLine, xmlText.Split(Environment.NewLine).Select(s => s.TrimEnd('\0'))); // 261105Cl
-                var dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(trimmed)); // 261105Cl
+                var trimmed = string.Join(Environment.NewLine, xmlText!.Split(Environment.NewLine).Select(s => s.TrimEnd('\0'))); // 261105Cl
+                var dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(trimmed))!; // 261105Cl
                 if (dp.Length > 0)
                     return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
                 else return Array.Empty<DiffractionProfile2>();
@@ -176,7 +177,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                     //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
                     using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
                     var strList = new List<string>();
-                    string tempstr;
+                    string? tempstr;
                     while ((tempstr = reader.ReadLine()) != null)
                         strList.Add(tempstr);
                     reader.Close();
@@ -231,7 +232,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         var strArray = new List<string>();
         //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
         using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
-        string tempstr;
+        string? tempstr;
         while ((tempstr = reader.ReadLine()) != null)
             strArray.Add(tempstr);
         reader.Close();
@@ -279,7 +280,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         var strArray = new List<string>();
         using (var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")))
         {
-            string tempstr;
+            string? tempstr;
             while ((tempstr = reader.ReadLine()) != null)
                 strArray.Add(tempstr);
         }
@@ -287,7 +288,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         // 261124Cl 変更 (PDIndexer の査読 C-02): 空欄を消して詰めてから 2 列ずつ読んでいたので、短い試料の後ろの行 (,,,4,40,,) の値が
         //  先頭の試料に入った。見出し行の X・Y の列の位置で各試料を読み、その試料の 2 欄が両方空の行は飛ばす。
         //  あわせて、データが 1 行だけのファイル、小文字の見出し (IPAnalyzer の結合 CSV の x,y)、空の試料名を受ける
-        List<string> axisHeader = strArray.Count >= 3 ? SplitCsvLine(strArray[1]) : null; // 261124Cl (codex2 の査読): 見出しも引用符を外してから判定する ("X","Y",...)
+        List<string>? axisHeader = strArray.Count >= 3 ? SplitCsvLine(strArray[1]) : null; // 261124Cl (codex2 の査読): 見出しも引用符を外してから判定する ("X","Y",...)
         if (axisHeader != null && axisHeader.Count >= 2 && axisHeader[0].Trim().Equals("X", StringComparison.OrdinalIgnoreCase) && axisHeader[1].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase))
         {
             try
@@ -408,12 +409,12 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
     /// <param name="fileName"></param>
     /// <param name="separater"></param>
     /// <returns></returns>
-    public static DiffractionProfile2 ConvertUnknownFileToProfileData(string fileName, char separater)
+    public static DiffractionProfile2? ConvertUnknownFileToProfileData(string fileName, char separater)
     {
         var strArray = new List<string>();
         //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
         using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
-        string tempstr;
+        string? tempstr;
         while ((tempstr = reader.ReadLine()) != null)
             strArray.Add(tempstr);
         reader.Close();

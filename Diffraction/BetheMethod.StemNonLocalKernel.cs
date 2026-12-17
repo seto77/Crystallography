@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.Integration;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.Integration;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -33,10 +34,10 @@ public partial class BetheMethod
         /// <summary>散乱因子の表 1 つ (元素と電荷) ごとの検出器の節点</summary>
         internal sealed class Species
         {
-            internal AtomStatic.ES Es;
+            internal AtomStatic.ES Es = null!;
             internal int NodeCount;
             /// <summary>節点 κ (nm⁻¹、入射の向きが −z の系。κ_z = k0 cosθ − k0) と重み W = wθ·wφ·sinθ</summary>
-            internal double[] Kx, Ky, Kz, W;
+            internal double[] Kx = null!, Ky = null!, Kz = null!, W = null!;
             /// <summary>この表を使う原子の群の m (= B_iso、nm²、正) の一覧 (重複なし)</summary>
             internal double[] M = [];
         }
@@ -48,11 +49,11 @@ public partial class BetheMethod
             /// <summary>占有率 (研究用の元素ごとの倍率 <see cref="BackscatterSourceScaleForResearch"/> があれば掛けたもの)</summary>
             internal double Coef;
             /// <summary>等価な位置 (分率座標)</summary>
-            internal double[] X, Y, Z;
+            internal double[] X = null!, Y = null!, Z = null!;
         }
 
-        internal Species[] SpeciesList;
-        internal Group[] Groups;
+        internal Species[] SpeciesList = null!;
+        internal Group[] Groups = null!;
         internal AbsorptionElasticModel Model;
         /// <summary>γ/(π V)·(γ k0/2)·0.01 (getU の外側の係数と FactorImaginaryAnnular の係数の積)</summary>
         internal double Prefactor;
@@ -60,7 +61,7 @@ public partial class BetheMethod
 
     /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
     /// (261210Cl 追加: nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則。FactorImaginaryAnnular の IntegratePhi と同じ節点)</summary>
-    internal StemNonLocalKernelPlan CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20)
+    internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20)
     {
         var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // getU と同じ模型 (固定した設定があればそれ)
         var researchScale = BackscatterSourceScaleForResearch;
@@ -75,7 +76,7 @@ public partial class BetheMethod
         var groups = new List<StemNonLocalKernelPlan.Group>();
         foreach (var atoms in Crystal.Atoms)
         {
-            var dsf = atoms.Dsf;
+            var dsf = atoms.Dsf!;
             if (dsf.IsZero) continue; // GetUCore: imag = 0
             if (!dsf.UseIso) return null; // 異方性: 従来の式
             double m = dsf.Biso;
@@ -149,7 +150,7 @@ public partial class BetheMethod
             double hx = vq.X / 2, hy = vq.Y / 2, hz = vq.Z / 2;
             for (int i = 0; i < n; i++)
             {
-                var g = beams[i].Vec;
+                var g = beams[i].Vec!;
                 ab[i] = g.X + hx; ab[n + i] = g.Y + hy; ab[2 * n + i] = g.Z + hz; // a_i = g_i + q/2
                 ab[3 * n + i] = g.X - hx; ab[4 * n + i] = g.Y - hy; ab[5 * n + i] = g.Z - hz; // b_j = g_j − q/2
             }

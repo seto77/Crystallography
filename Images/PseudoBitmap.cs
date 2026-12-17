@@ -1,4 +1,5 @@
-﻿#region using 
+﻿// 261217Cl 変更: null 許容の注釈
+#region using 
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -177,7 +178,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="scaleB"></param>
     /// <param name="normarize"></param>
     /// <param name="realImage"></param>
-    public PseudoBitmap(List<uint> valueGray, int width, byte[] scaleR = null, byte[] scaleG = null, byte[] scaleB = null, bool realImage = true)
+    public PseudoBitmap(List<uint> valueGray, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
         : this(valueGray.Select(a => (double)a).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     { }
 
@@ -189,7 +190,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="scaleG"></param>
     /// <param name="scaleB"></param>
     /// <param name="realImage"></param>
-    public PseudoBitmap(List<uint> valueGray, double scale, int width, byte[] scaleR = null, byte[] scaleG = null, byte[] scaleB = null, bool realImage = true)
+    public PseudoBitmap(List<uint> valueGray, double scale, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
       : this(valueGray.Select(a => a * scale).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     {
     }
@@ -199,7 +200,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="valueG"></param>
     /// <param name="valueB"></param>
     /// <param name="width"></param>
-    public PseudoBitmap(uint[] value, int width, byte[] scaleR = null, byte[] scaleG = null, byte[] scaleB = null, bool realImage = true)
+    public PseudoBitmap(uint[] value, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
         : this(value.Select(a => (double)a).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     { }
 
@@ -210,7 +211,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="scaleG"></param>
     /// <param name="scaleB"></param>
     /// <param name="realImage"></param>
-    public PseudoBitmap(double[] values, int width, byte[] scaleR, byte[] scaleG, byte[] scaleB, bool realImage = true)
+    public PseudoBitmap(double[] values, int width, byte[]? scaleR, byte[]? scaleG, byte[]? scaleB, bool realImage = true)
     {
         if (scaleR == null || scaleG == null || scaleB == null || scaleR.Length != scaleG.Length || scaleG.Length != scaleB.Length || scaleR.Length < 2)
             constructor(values, width, null, realImage);
@@ -230,12 +231,13 @@ public class PseudoBitmap : IDisposable
     /// <param name="scaleG"></param>
     /// <param name="scaleB"></param>
     /// <param name="realImage"></param>
-    public PseudoBitmap(double[] values, int width, (byte R, byte G, byte B)[] scale = null, bool realImage = true)
+    public PseudoBitmap(double[] values, int width, (byte R, byte G, byte B)[]? scale = null, bool realImage = true)
     {
         constructor(values, width, scale, realImage);
     }
 
-    private void constructor(double[] values, int width, (byte R, byte G, byte B)[] scale = null, bool realImage = true)
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(ColorScale))]
+    private void constructor(double[] values, int width, (byte R, byte G, byte B)[]? scale = null, bool realImage = true)
     {
         if (values.Length == 0 || values.Length % width != 0) throw new ArgumentNullException("Invalid input");
         Width = width;
@@ -321,7 +323,7 @@ public class PseudoBitmap : IDisposable
         {
             if (value)
             {
-                SrcValuesGrayOriginal = new double[SrcValuesGray.Length];
+                SrcValuesGrayOriginal = new double[SrcValuesGray!.Length];
                 Array.Copy(SrcValuesGray, SrcValuesGrayOriginal, SrcValuesGray.Length);
             }
             else
@@ -410,10 +412,10 @@ public class PseudoBitmap : IDisposable
     public List<uint> SrcValuesR = [], SrcValuesG = [], SrcValuesB = [];
 
     /// <summary>グレースケールの画像データ (BlurModeが有効の時は、フィルター後のデータ)</summary>
-    public double[] SrcValuesGray;
+    public double[]? SrcValuesGray;
 
     /// <summary>グレースケールのもとの画像データ</summary>
-    public double[] SrcValuesGrayOriginal;
+    public double[]? SrcValuesGrayOriginal;
 
     /// <summary>Blurモードの列挙体</summary>
     public enum BlurModeEnum { Gaussian, Lorentzian, None }
@@ -445,9 +447,9 @@ public class PseudoBitmap : IDisposable
     //public Bitmap SrcBitmap;//実画像のときの元画像
 
     /// <summary>画像に関連付けた情報 (なんでも)</summary>
-    public object Tag { get; set; }
+    public object? Tag { get; set; }
 
-    public Profile FrequencyProfile { get; set; }
+    public Profile? FrequencyProfile { get; set; }
 
     /// <summary>1ピクセルが相当する数値 (単位は PixelUnitで指定)</summary>
     public double PixelScale;
@@ -475,9 +477,9 @@ public class PseudoBitmap : IDisposable
         if (IsSrcGray)
         {
             if (applyToOriginal)
-                SrcValuesGray = ImageProcess.DustAndScratches(SrcValuesGrayOriginal, Width, radius, threshold);
+                SrcValuesGray = ImageProcess.DustAndScratches(SrcValuesGrayOriginal!, Width, radius, threshold);
             else
-                SrcValuesGray = ImageProcess.DustAndScratches(SrcValuesGray, Width, radius, threshold);
+                SrcValuesGray = ImageProcess.DustAndScratches(SrcValuesGray!, Width, radius, threshold);
         }
     }
 
@@ -492,9 +494,9 @@ public class PseudoBitmap : IDisposable
             if (mode == BlurModeEnum.Gaussian)
             {
                 if (applyToOriginal)
-                    SrcValuesGray = ImageProcess.GaussianBlurFast(SrcValuesGrayOriginal, Width, hwhm);
+                    SrcValuesGray = ImageProcess.GaussianBlurFast(SrcValuesGrayOriginal!, Width, hwhm);
                 else
-                    SrcValuesGray = ImageProcess.GaussianBlurFast(SrcValuesGray, Width, hwhm);
+                    SrcValuesGray = ImageProcess.GaussianBlurFast(SrcValuesGray!, Width, hwhm);
             }
             else
                 SrcValuesGray = SrcValuesGrayOriginal;
@@ -610,7 +612,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="zoom"></param>
     /// <param name="destSize"></param>
     /// <returns></returns>
-    public Bitmap GetImage()
+    public Bitmap? GetImage()
     {
         var bmp = GetImage(new RectangleD(0, 0, Width, Height), new Size(Width, Height));
         return bmp;
@@ -621,7 +623,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="zoom"></param>
     /// <param name="destSize"></param>
     /// <returns></returns>
-    public Bitmap GetImage(PointD srcCenter, double zoom, Size destSize) => srcCenter.IsNaN
+    public Bitmap? GetImage(PointD srcCenter, double zoom, Size destSize) => srcCenter.IsNaN
         ? null
         : GetImage(GetDrawingArea(srcCenter, zoom, destSize), destSize);
 
@@ -633,7 +635,7 @@ public class PseudoBitmap : IDisposable
     public static RectangleD GetDrawingArea(PointD srcCenter, double zoom, Size destSize)
         => new(srcCenter.X - destSize.Width / zoom / 2.0, srcCenter.Y - destSize.Height / zoom / 2.0, destSize.Width / zoom, destSize.Height / zoom);
 
-    private Bitmap destBmp;
+    private Bitmap? destBmp;
 
     public delegate Point GetSrcPosition(int x, int y);
 
@@ -643,7 +645,7 @@ public class PseudoBitmap : IDisposable
     /// <param name="srcRect"></param>
     /// <param name="destSize"></param>
     /// <returns></returns>
-    public unsafe Bitmap GetImage(RectangleD srcRect, Size destSize)
+    public unsafe Bitmap? GetImage(RectangleD srcRect, Size destSize)
     {
         //if (Height == 0 || Width == 0 || srcRect.Width == 0 || srcRect.Height == 0 || destSize.Width == 0 || destSize.Height == 0) return null; //260731Cl 変更前
         if (Height <= 0 || Width <= 0 || srcRect.Width <= 0 || srcRect.Height <= 0 || destSize.Width <= 0 || destSize.Height <= 0) return null; //260731Cl 変更: レイアウト過渡で ClientSize 由来の destSize が負になり得る (new Bitmap の ArgumentException 防止)
@@ -674,7 +676,7 @@ public class PseudoBitmap : IDisposable
     /// <summary>261125Cl 追加 (IPAnalyzer の依頼): 指定された範囲のイメージを、呼び出し側が所有する新しい Bitmap で返す (使い終わったら呼び出し側が Dispose する)。
     /// <see cref="GetImage(RectangleD, Size)"/> は内部のキャッシュを貸すので、次の呼び出しで大きさが変わると破棄される。保存・クリップボード・別の画面での表示にはこちらを使う。
     /// 描けないとき (大きさが 0 以下など) は null</summary>
-    public Bitmap CreateImage(RectangleD srcRect, Size destSize)
+    public Bitmap? CreateImage(RectangleD srcRect, Size destSize)
     {
         if (Height <= 0 || Width <= 0 || srcRect.Width <= 0 || srcRect.Height <= 0 || destSize.Width <= 0 || destSize.Height <= 0) return null;
         var bmp = new Bitmap(destSize.Width, destSize.Height, ImagePixelFormat);
@@ -1026,7 +1028,7 @@ public class PseudoBitmap : IDisposable
                                     var tempPosition = i + j * srcWidth;
 
                                     if (isSrcGray)
-                                        bSum += srcGray[tempPosition];
+                                        bSum += srcGray![tempPosition];
                                     else
                                     {
 #pragma warning disable CS0618 // SrcValuesR/G/B は [Obsolete] (4 アプリで未使用)。扱いは従来どおり
@@ -1069,7 +1071,7 @@ public class PseudoBitmap : IDisposable
                         {
                             if (isSrcGray)
                             {
-                                var c = colorScale[toIndex(srcGray[srcPosition], minValue, coeff, length)];
+                                var c = colorScale[toIndex(srcGray![srcPosition], minValue, coeff, length)];
                                 if (grayScale)
                                     g = r = b = c.B;
                                 else

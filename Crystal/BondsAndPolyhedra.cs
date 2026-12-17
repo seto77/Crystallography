@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Collections.Frozen;
 using System.Drawing;
@@ -14,8 +15,8 @@ namespace Crystallography;
 public partial class Bonds
 {
     #region フィールド
-    public string Element1;
-    public string Element2;
+    public string? Element1;
+    public string? Element2;
     public float MinLength;//nm単位
     public float MaxLength;//nm単位
     public float Radius;//nm単位
@@ -36,7 +37,7 @@ public partial class Bonds
     public bool UseFixedColor = false;
 
     //[MemoryPackIgnore]
-    public string[] ElementList;
+    public string[]? ElementList;
 
     //2020/05/11追加 (標準の単位をnmに変更したための対処)
     //[MemoryPackIgnore]
@@ -189,7 +190,7 @@ public partial class Bonds
         if (selectedElements.Overlaps(VestaAnionSet) && selectedElements.Overlaps(VestaCationSet))
         {
             // (260320Ch) 同種結合だけをまとめて除去して探索回数を減らす
-            bonds.RemoveAll(b => b.Element1 == b.Element2 && (VestaAnionSet.Contains(b.Element1) || VestaCationSet.Contains(b.Element1)));
+            bonds.RemoveAll(b => b.Element1 == b.Element2 && (VestaAnionSet.Contains(b.Element1!) || VestaCationSet.Contains(b.Element1!)));
         }
 
         return [.. bonds];

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
@@ -241,7 +242,7 @@ public static class ImageProcess
     /// <param name="width">画像の幅</param>
     /// <param name="fwhm">ピクセル単位の Gaussian の半値全幅</param>
     /// <param name="results">出力バッファ (省略時は新規確保)</param>
-    static public double[] SubtractGaussianBackground(double[] pixels, int width, double fwhm, double[] results = null)
+    static public double[] SubtractGaussianBackground(double[] pixels, int width, double fwhm, double[]? results = null)
     {
         if (results == null || results.Length != pixels.Length) results = GC.AllocateUninitializedArray<double>(pixels.Length);
         if (!(fwhm >= 1)) { Array.Fill(results, 0.0); return results; }
@@ -369,7 +370,8 @@ public static class ImageProcess
     /// <param name="candidateNum"></param>
     /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static public List<(double X, double Y, double Int)> FindSpots(double[] pixels, int width, double distanceOfNearestSpots = 5, int candidateNum = 500, IEnumerable<(double X, double Y)> activeSpots = null)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(pixels))]
+    static public List<(double X, double Y, double Int)>? FindSpots(double[]? pixels, int width, double distanceOfNearestSpots = 5, int candidateNum = 500, IEnumerable<(double X, double Y)>? activeSpots = null)
     {
         if (pixels == null) return null;
         var height = pixels.Length / width;

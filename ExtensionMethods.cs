@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 
 using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
@@ -24,7 +25,7 @@ public static class MathnetEx
     /// <summary>拡張メソッド. 逆行列に変換する。逆行列の計算に失敗した場合は、nullを返す。</summary>
     /// <param name="mat"></param>
     /// <returns></returns>
-    public static Matrix<double> TryInverse(this Matrix<double> mat)
+    public static Matrix<double>? TryInverse(this Matrix<double> mat)
     {
         //if (mat.Determinant() == 0)
         //    return null;
@@ -53,7 +54,7 @@ public static class MathnetEx
     /// <summary>拡張メソッド. 逆行列に変換する。逆行列の計算に失敗した場合は、nullを返す。</summary>
     /// <param name="mat"></param>
     /// <returns></returns>
-    public static Matrix TryInverse(this Matrix mat)
+    public static Matrix? TryInverse(this Matrix mat)
     {
         //if (mat.Determinant() == 0)
         //    return null;
@@ -83,7 +84,7 @@ public static class MathnetEx
     /// <param name="mat"></param>
     /// <param name="matInv"></param>
     /// <returns></returns>
-    public static bool TryInverse(this Matrix<double> mat, out Matrix<double> matInv)
+    public static bool TryInverse(this Matrix<double> mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix<double>? matInv)
     {
         matInv = mat.TryInverse();
         return matInv != null;
@@ -93,9 +94,9 @@ public static class MathnetEx
     /// <param name="mat"></param>
     /// <param name="matInv"></param>
     /// <returns></returns>
-    public static bool TryInverse(this Matrix<double> mat, out Matrix matInv)
+    public static bool TryInverse(this Matrix<double> mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix? matInv)
     {
-        matInv = (Matrix)mat.TryInverse();
+        matInv = (Matrix?)mat.TryInverse();
         //return mat != null;
         return matInv != null; // 260718Cl: mat はレシーバで常に非 null のため、失敗時 (matInv=null) も true を返すバグだった。他 2 オーバーロードと同じ matInv 判定に修正
     }
@@ -104,7 +105,7 @@ public static class MathnetEx
     /// <param name="mat"></param>
     /// <param name="matInv"></param>
     /// <returns></returns>
-    public static bool TryInverse(this Matrix mat, out Matrix matInv)
+    public static bool TryInverse(this Matrix mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix? matInv)
     {
         matInv = mat.TryInverse();
         return matInv != null;
@@ -326,7 +327,7 @@ public static class MemoryPackEx
     /// <summary>MemoryPackでシリアライズされた byte[] 配列からTを返す. 不適切な入力値だった場合は default(T)) 返し。</summary>
     /// <param name="bytes"></param>
     /// <returns></returns>
-    public static T Deserialize<T>(byte[] bytes)
+    public static T? Deserialize<T>(byte[] bytes)
     {
         try
         {

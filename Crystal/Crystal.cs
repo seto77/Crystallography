@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using MathNet.Numerics;
 using System;
 using System.Collections.Frozen;
@@ -35,10 +36,10 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     // (260320Ch) null 比較でも安全に扱えるようにする
-    public int CompareTo(Crystal o) => o is null ? 1 : Residual.CompareTo(o.Residual);
+    public int CompareTo(Crystal? o) => o is null ? 1 : Residual.CompareTo(o.Residual);
 
     #region Equalsオーバーライド
-    public bool Equals(Crystal o)
+    public bool Equals(Crystal? o)
     {
         if (o == null)
             return false;
@@ -55,7 +56,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 return false;
         return true;
     }
-    public override bool Equals(object obj)
+    public override bool Equals(object? obj)
     {
         if (obj is Crystal o)
             return Equals(o);
@@ -70,7 +71,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return HashCode.Combine(A, B, C, Alpha, Beta, Gamma, SymmetrySeriesNumber, Atoms.Length);
     }
 
-    public static bool operator ==(Crystal left, Crystal right)
+    public static bool operator ==(Crystal? left, Crystal? right)
     {
         if (left is null)
             return right is null;
@@ -78,15 +79,15 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return left.Equals(right);
     }
 
-    public static bool operator !=(Crystal left, Crystal right) => !(left == right);
+    public static bool operator !=(Crystal? left, Crystal? right) => !(left == right);
 
-    public static bool operator <(Crystal left, Crystal right) => left is null ? right is not null : left.CompareTo(right) < 0;
+    public static bool operator <(Crystal? left, Crystal? right) => left is null ? right is not null : left.CompareTo(right) < 0;
 
-    public static bool operator <=(Crystal left, Crystal right) => left is null || left.CompareTo(right) <= 0;
+    public static bool operator <=(Crystal? left, Crystal? right) => left is null || left.CompareTo(right) <= 0;
 
-    public static bool operator >(Crystal left, Crystal right) => left is not null && left.CompareTo(right) > 0;
+    public static bool operator >(Crystal? left, Crystal? right) => left is not null && left.CompareTo(right) > 0;
 
-    public static bool operator >=(Crystal left, Crystal right) => left is null ? right is null : left.CompareTo(right) >= 0;
+    public static bool operator >=(Crystal? left, Crystal? right) => left is null ? right is null : left.CompareTo(right) >= 0;
     #endregion
 
     // (260320Ch) Name 未設定時の NullReferenceException を防ぐ
@@ -147,7 +148,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>逆格子点ベクトル (kinematical)のパラレルクエリ。VectorOfGを初期化すると、これもセットで初期化される。</summary>
     [NonSerialized]
     [XmlIgnore]
-    public ParallelQuery<Vector3D> VectorOfG_P;
+    public ParallelQuery<Vector3D>? VectorOfG_P;
 
 
     /// <summary>菊池線ベクトル</summary>
@@ -169,7 +170,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     // 261111Cl 追加: Bethe の裏のフィールド。初回アクセスまで null。Clone でも null に戻す
     [NonSerialized]
-    private BetheMethod bethe;
+    private BetheMethod? bethe;
 
     /// <summary>ベーテ法による動力学回折を提供する。
     /// 261111Cl 変更: フィールドから遅延生成のプロパティへ。初回アクセスで作る (DB の読み込みなどで大量の結晶を作っても、使わない結晶には作らない)。
@@ -177,6 +178,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// BetheMethod のコンストラクタは結晶の参照を持つだけで、格子や原子は計算のたびに読むので、作る時点が遅れても結果は変わらない。
     /// null を代入すると、次のアクセスで作り直す。</summary>
     [XmlIgnore]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public BetheMethod Bethe
     {
         get
@@ -228,32 +230,32 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>a軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase A_Axis;
+    public Vector3DBase? A_Axis;
 
     /// <summary>b軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase B_Axis;
+    public Vector3DBase? B_Axis;
 
     /// <summary>c軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase C_Axis;
+    public Vector3DBase? C_Axis;
 
     /// <summary>a*軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase A_Star;
+    public Vector3DBase? A_Star;
 
     /// <summary>b*軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase B_Star;
+    public Vector3DBase? B_Star;
 
     /// <summary>c*軸ベクトル</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Vector3DBase C_Star;
+    public Vector3DBase? C_Star;
 
     /// <summary>逆格子行列 (1行目にa*, 2行目にb*, 3行目にｃ*)</summary>
     [NonSerialized]
@@ -291,13 +293,13 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>結晶の色</summary>
     public int Argb;
 
-    public string Note = "";
+    public string? Note = "";
 
     public string PublAuthorName = "";
 
     public string PublSectionTitle = "";
 
-    public string Journal;//細かく分けられない場合これをつかう。分けられるときは以下を使う。
+    public string? Journal;//細かく分けられない場合これをつかう。分けられるときは以下を使う。
     public string JournalName = "";
     public string JournalVolume = "";
     public string JournalIssue = "";
@@ -305,7 +307,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     public string JournalPageFirst = "";
     public string JournalPageLast = "";
 
-    public (string Summary, string Name, string Volume, string JIssue, string Year, string PageFirst, string PageLast)
+    public (string? Summary, string Name, string Volume, string JIssue, string Year, string PageFirst, string PageLast)
         JournalInformation => (Journal, JournalName, JournalVolume, JournalIssue, JournalYear, JournalPageFirst, JournalPageLast);
     #endregion
 
@@ -334,12 +336,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>元素名配列</summary>
     [NonSerialized]
     [XmlIgnore]
-    public string[] ElementName;
+    public string[]? ElementName;
 
     /// <summary>元素番号配列</summary>
     [NonSerialized]
     [XmlIgnore]
-    public double[] ElementNum;
+    public double[]? ElementNum;
 
     /// <summary>261025Cl 追加: 化学組成フォーム (酸化物などへの形式的換算) でユーザーが手入力した元素ごとの価数。手入力した元素だけを持つ。
     /// アプリの結晶リスト (XML) にだけ保存し、Crystal2 (アプリ間の送受信・配布データベース) には載せない (作者決定 261025: 古い版との互換のため)。</summary>
@@ -365,16 +367,16 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>原子の情報を取り扱うAtomsクラスのParallelQuery</summary>
     [NonSerialized]
     [XmlIgnore]
-    public ParallelQuery<Atoms> AtomsP;
+    public ParallelQuery<Atoms>? AtomsP;
     #endregion
 
     #region 結合情報、格子面、描画境界の情報　StructureViewerで使用
     /// <summary>結合の情報を取り扱うBondクラスの配列</summary>
-    public Bonds[] Bonds = [];
+    public Bonds[]? Bonds = [];
 
-    public Bound[] Bounds;
+    public Bound[]? Bounds;
 
-    public LatticePlane[] LatticePlanes;
+    public LatticePlane[]? LatticePlanes;
     #endregion
 
     #region 歪みテンソル、応力テンソル、弾性定数
@@ -392,18 +394,18 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     public double HillCoefficient = 0;
 
     /// <summary>弾性定数 (保存用)</summary>
-    public double[] ElasticStiffnessArray = new double[21];
+    public double[]? ElasticStiffnessArray = new double[21];
 
     /// <summary>261106Cl 追加 (作者の決定 C8-3): 弾性コンプライアンス (保存用。上三角の 21 成分を ElasticStiffnessArray と同じ順に、単位 GPa⁻¹)。
     /// 結晶の欄でコンプライアンスを入力・表示していたときだけ持ち (それ以外は null)、入力した値をそのまま保つ。
     /// 逆行列の無いコンプライアンス (一部の欄が 0 など) は剛性に直せず、剛性 (ElasticStiffnessArray) は全部 0 になるので、以前はこの値が失われていた。
     /// 持っているときは計算 (応力 → 歪み) もこちらを使う。剛性 (<see cref="ElasticStiffness"/>) を設定すると消す (剛性と食い違う古い値を残さない)。
     /// 古いデータはこの要素を持たない (null = 従来どおり剛性だけ)。この要素を知らない古い版・姉妹アプリの古い版は読み飛ばす (剛性はそのまま読める)</summary>
-    public double[] ElasticComplianceArray = null;
+    public double[]? ElasticComplianceArray = null;
 
     /// <summary>261106Cl 追加: 弾性コンプライアンスの 6×6 行列 (<see cref="ElasticComplianceArray"/> が無ければ null)。null を設定すると消す</summary>
     [XmlIgnore]
-    public double[,] ElasticCompliance
+    public double[,]? ElasticCompliance
     {
         get
         {
@@ -444,7 +446,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         get
         {
             var mtx = new double[6, 6];
-            mtx[0, 0] = ElasticStiffnessArray[0];
+            mtx[0, 0] = ElasticStiffnessArray![0];
             mtx[0, 1] = mtx[1, 0] = ElasticStiffnessArray[1];
             mtx[0, 2] = mtx[2, 0] = ElasticStiffnessArray[2];
             mtx[0, 3] = mtx[3, 0] = ElasticStiffnessArray[3];
@@ -472,7 +474,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #region EOS関連
     /// <summary>EOSのパラメータ</summary>
-    public EOS EOSCondition = new();
+    public EOS? EOSCondition = new();
 
     /// <summary>EOSを利用するかどうか</summary>
     public bool DoesUseEOS = false;
@@ -482,7 +484,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>方位とサイズを保持したCrystalliteクラス配列 (多結晶体計算時に用いる)</summary>
     [NonSerialized]
     [XmlIgnore]
-    public Crystallite Crystallites;
+    public Crystallite? Crystallites;
 
     public double AngleResolution = 2;
     public int SubDivision = 4;
@@ -581,7 +583,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
       Color col,
       Matrix3D rot,
       Atoms[] atoms,
-      (string Note, string Authors, string Journal, string Title) reference,
+      (string? Note, string Authors, string? Journal, string Title) reference,
       Bonds[] bonds)
       : this(cell, err, symmetrySeriesNumber, name, col)
     {
@@ -607,7 +609,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
       Color col,
       Matrix3D rot,
       Atoms[] atoms,
-      (string Note, string Authors, string Journal, string Title) reference,
+      (string? Note, string Authors, string? Journal, string Title) reference,
       Bonds[] bonds,
       Bound[] bounds,
       LatticePlane[] latticePlane,
@@ -681,6 +683,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #region 各軸のベクトルや補助定数(sigmaなど)を設定
     /// <summary>格子定数から、各軸のベクトルや補助定数(sigmaなど)を設定する</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(A_Axis), nameof(B_Axis), nameof(C_Axis), nameof(A_Star), nameof(B_Star), nameof(C_Star))]
     public void SetAxis()
     {
         #region まず、対称性に即した格子定数になるように強制する
@@ -930,7 +933,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <returns></returns>
     public Vector3D CalcHklVector(int h, int k, int l)
         => new(
-            -h * (B_Axis.Z * C_Axis.Y - B_Axis.Y * C_Axis.Z) - k * (C_Axis.Z * A_Axis.Y - C_Axis.Y * A_Axis.Z) - l * (A_Axis.Z * B_Axis.Y - A_Axis.Y * B_Axis.Z),
+            -h * (B_Axis!.Z * C_Axis!.Y - B_Axis.Y * C_Axis.Z) - k * (C_Axis.Z * A_Axis!.Y - C_Axis.Y * A_Axis.Z) - l * (A_Axis.Z * B_Axis.Y - A_Axis.Y * B_Axis.Z),
             -h * (B_Axis.X * C_Axis.Z - B_Axis.Z * C_Axis.X) - k * (C_Axis.X * A_Axis.Z - C_Axis.Z * A_Axis.X) - l * (A_Axis.X * B_Axis.Z - A_Axis.Z * B_Axis.X),
             -h * (B_Axis.Y * C_Axis.X - B_Axis.X * C_Axis.Y) - k * (C_Axis.Y * A_Axis.X - C_Axis.X * A_Axis.Y) - l * (A_Axis.Y * B_Axis.X - A_Axis.X * B_Axis.Y)
             );
@@ -997,7 +1000,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         if (A_Axis == null) return;
         VectorOfAxis = [];
         foreach (var (U, V, W) in indices)
-            VectorOfAxis.Add(new Vector3D(U * A_Axis + V * B_Axis + W * C_Axis) { Index = (U, V, W) });
+            VectorOfAxis.Add(new Vector3D(U * A_Axis + V * B_Axis! + W * C_Axis!) { Index = (U, V, W) });
     }
 
     /// <summary>引数で指定されたuMax,vMax,wMaxの範囲で軸ベクトルを計算し、VectorOfAxisに格納</summary>
@@ -1034,7 +1037,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         VectorOfPlane = [];
         foreach (var (h, k, l) in indices)
         {
-            var vec = new Vector3D(h * A_Star + k * B_Star + l * C_Star);
+            var vec = new Vector3D(h * A_Star! + k * B_Star! + l * C_Star!);
             vec.F = GetStructureFactor(waveSource, Atoms, (h, k, l), vec.Length2 / 4.0);
             vec.RawIntensity = vec.F.MagnitudeSquared();
             vec.Index = (h, k, l);
@@ -1082,7 +1085,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         double aX, double aY, double aZ, double bX, double bY, double bZ, double cX, double cY, double cZ,
         //double a, double b, double c, double gMax, bool halfSpace) // 261126Cl 変更前
         double a, double b, double c, double gMax, bool halfSpace,
-        Func<int, int, int, bool> betheAllowed = null) // 261126Cl 追加: 指定したら Bethe の列挙 (段 C)。心出しで許す点だけ、Build_gCache と同じ丸めの座標・長さ、(長さ, h, k, l) の順
+        Func<int, int, int, bool>? betheAllowed = null) // 261126Cl 追加: 指定したら Bethe の列挙 (段 C)。心出しで許す点だけ、Build_gCache と同じ丸めの座標・長さ、(長さ, h, k, l) の順
     {
         var list = new List<(int h, int k, int l, double x, double y, double z, double len)>();
         if (!(gMax > 0)) return list;
@@ -1188,8 +1191,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         if (double.IsNaN(MatrixInverse.Column1.X)) return;
 
         double aX = A_Star.X, aY = A_Star.Y, aZ = A_Star.Z;
-        double bX = B_Star.X, bY = B_Star.Y, bZ = B_Star.Z;
-        double cX = C_Star.X, cY = C_Star.Y, cZ = C_Star.Z;
+        double bX = B_Star!.X, bY = B_Star.Y, bZ = B_Star.Z;
+        double cX = C_Star!.X, cY = C_Star.Y, cZ = C_Star.Z;
 
         var gMax = 1 / dMin;
         var gMin = 1 / dMax;
@@ -1304,7 +1307,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             //260605Cl Angle/EnergyXray/d の3ブロック(ほぼ同一・各約25行)を、横軸メトリックの delegate と inclusive(<=)フラグで1ループに統合。
             // 変更前の3ブロックは git 履歴(commit 2b6a29d4)参照。メトリック式は旧と同式・同順、最小ペア選択のタイブレーク(先勝ち)、
             // 終了条件(Angle/EnergyXray は < 、d は <=)、merge後に再sortしない点まで保存。メトリックは旧の2回計算を1回に。
-            Func<double, double> metric = null;
+            Func<double, double>? metric = null;
             bool inclusive = false;//d のみ minDif <= threshold (Angle/EnergyXray は minDif < threshold)
             if (horizontalAxis == HorizontalAxis.Angle && horizontalThreshold > 0 && horizontalParameter > 0)
                 metric = d => Math.Asin(horizontalParameter / d / 2.0) * 2;
@@ -1480,8 +1483,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         if (A_Star == null) SetAxis();
 
         double aX = A_Star.X, aY = A_Star.Y, aZ = A_Star.Z;
-        double bX = B_Star.X, bY = B_Star.Y, bZ = B_Star.Z;
-        double cX = C_Star.X, cY = C_Star.Y, cZ = C_Star.Z;
+        double bX = B_Star!.X, bY = B_Star.Y, bZ = B_Star.Z;
+        double cX = C_Star!.X, cY = C_Star.Y, cZ = C_Star.Z;
 
         double gMax = 1 / dMin, gMax2 = gMax * gMax;
 
@@ -1628,7 +1631,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             for (int k = h == 0 ? 0 : -kMax; k <= kMax; k++)
                 for (int l = (h == 0 && k == 0) ? 1 : -lMax; l <= lMax; l++)
                 {
-                    var temp = (h * A_Star + k * B_Star + l * C_Star).ToVector3D();
+                    var temp = (h * A_Star + k * B_Star! + l * C_Star!).ToVector3D();
                     if ((temp.d = temp.Length) < 1 / d_limit)
                     {
                         temp.d = 1 / temp.Length;
@@ -1665,7 +1668,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>粉末回折線 (d > 0.08 nm) の位置と X 線の強度を、データベースに入れる符号で返す。線が無ければ (原子が無いなど) null。
     /// <para>強度は m|F|²d²/V² (LP を含まない。異常分散なし)。同じ位置の符号になった線は 1 本にまとめる。ln d の幅 0.35 の帯ごとに強い 12 本まで、最強の 0.002 倍より弱い線は帯の強い 4 本までを残す。
     /// 面の列挙に本数の上限はつけない (既定の 8000 では、COD の標本の 23 % の登録が 0.08 nm に届かず打ち切られた)</para></summary>
-    public (ushort[] D, byte[] I) GetPowderLines()
+    public (ushort[]? D, byte[]? I) GetPowderLines()
     {
         const double dMin = 0.08, band = 0.35;
         if (Atoms == null || Atoms.Length == 0) return (null, null);
@@ -1805,7 +1808,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         lock (list)
         {
             list.RemoveAll(w => !w.TryGetTarget(out _));
-            alive = [.. list.Select(w => w.TryGetTarget(out var b) ? b : null).Where(b => b != null)];
+            alive = [.. list.Select(w => w.TryGetTarget(out var b) ? b : null!).Where(b => b != null)];
         }
         foreach (var b in alive) b.ClearUCache();
     }
@@ -1816,7 +1819,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// 菊池と EBSD は**計算用の写し**に対して呼び、元の結晶は変えない。元の結晶に対して呼ぶのは、利用者が明示に選んだときだけ</summary>
     public string FillMissingB()
     {
-        var filled = new List<string>();
+        var filled = new List<string?>();
         foreach (var a in Atoms)
         {
             if (!DiffuseScatteringFactor.IsMissing(a.Dsf)) continue;
@@ -1859,13 +1862,13 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         }
     }
 
-    public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[] isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf)
+    public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf)
     {
         return AddAtoms(label, atomicNumber, subXray, subElectron, isotope, x, y, z, occ, dsf, true);
     }
 
     //引数の原子を加える
-    public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[] isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf, bool RenewFormulaAndDensity)
+    public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf, bool RenewFormulaAndDensity)
     {
         Atoms atoms = new(label, atomicNumber, subXray, subElectron, isotope, SymmetrySeriesNumber, new Vector3D(x, y, z), occ, dsf);
         return AddAtoms(atoms, RenewFormulaAndDensity);
@@ -2010,7 +2013,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 f = atoms.GetAtomicScatteringFactorForNeutron();
 
 
-            if (atoms.Dsf.UseIso)
+            if (atoms.Dsf!.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
                 // if (double.IsNaN(T)) // 261202Cl 変更前
@@ -2044,7 +2047,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <param name="l"></param>
     /// <param name="s2">単位はnm^-2</param>
     /// <returns></returns>
-    private static Complex GetStructureFactor(WaveSource wave, Atoms[] atomsArray, (int h, int k, int l) index, double s2, Complex[] neutronFactors = null, double xrayEnergyKeV = double.NaN, (double fp, double fpp)[] xrayDispFactors = null, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV/xrayDispFactors 追加(X線異常分散用, NaN/null=分散なし。xrayDispFactors は SetVectorOfG が事前計算したループ不変 f'/f'') / anomalousDispersion 追加(既定ON。false で従来動作)
+    private static Complex GetStructureFactor(WaveSource wave, Atoms[] atomsArray, (int h, int k, int l) index, double s2, Complex[]? neutronFactors = null, double xrayEnergyKeV = double.NaN, (double fp, double fpp)[]? xrayDispFactors = null, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV/xrayDispFactors 追加(X線異常分散用, NaN/null=分散なし。xrayDispFactors は SetVectorOfG が事前計算したループ不変 f'/f'') / anomalousDispersion 追加(既定ON。false で従来動作)
     {
         //260605Cl 実数振幅高速パス(Xray/Electron)＋Neutron散乱因子の事前計算対応で再構成。旧構造は直上の public double 版(未最適化)と同形、変更前は commit 87045348 参照。
         // neutronFactors: wave==Neutron のとき呼び出し側(SetVectorOfG)が atomsArray と同順で事前計算した散乱因子(s2非依存)。null なら従来どおり都度計算。
@@ -2095,7 +2098,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             else
                 f = neutronFactors != null ? neutronFactors[n] : atoms.GetAtomicScatteringFactorForNeutron();//s2非依存。事前計算済みなら使い回す
 
-            if (atoms.Dsf.UseIso)
+            if (atoms.Dsf!.UseIso)
             {
                 var T = Math.Exp(-atoms.Dsf.Biso * s2);
                 // if (double.IsNaN(T)) // 261202Cl 変更前
@@ -2140,13 +2143,13 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <returns></returns>
     public Complex GetStructureFactor(WaveSource waveSource, (int h, int k, int l) index, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加 / anomalousDispersion 追加(既定ON。false で従来動作)
     {
-        var vec = index.h * A_Star + index.k * B_Star + index.l * C_Star;
+        var vec = index.h * A_Star! + index.k * B_Star! + index.l * C_Star!;
         return GetStructureFactor(waveSource, Atoms, index, vec.Length2 / 4.0, null, xrayEnergyKeV, null, anomalousDispersion);
     }
 
     /// <summary>粉末回折実験における(h,k,l)の回折強度と位置を計算する</summary>
     /// <param name="ramda">波長</param>
-    public void SetPeakIntensity(WaveSource waveSource, WaveColor waveColor, double ramda, Profile whiteProfile, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV/anomalousDispersion 追加(X線異常分散用, 既定ON。energy 未指定 or false で従来=分散なし)
+    public void SetPeakIntensity(WaveSource waveSource, WaveColor waveColor, double ramda, Profile? whiteProfile, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV/anomalousDispersion 追加(X線異常分散用, 既定ON。energy 未指定 or false で従来=分散なし)
     {
         if (Atoms == null || Atoms.Length == 0 || Plane == null || Plane.Count == 0) return;
 
@@ -2167,7 +2170,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             //Plane[i].F = new Complex[s.Length];
             //Plane[i].eachIntensity = new double[s.Length];
             // 261111Cl 変更: '+' を含まない (結合していない) 面は分割しない (s = null。数は空文字列なら 0、それ以外は 1 で旧の Split と同じ)
-            var strHKL = Plane[i].strHKL;
+            var strHKL = Plane[i].strHKL!;
             var s = strHKL.Contains('+') ? strHKL.Split('+', true) : null;
             var sLength = s?.Length ?? (strHKL.Length == 0 ? 0 : 1);
             Plane[i].F2 = new double[sLength];
@@ -2186,7 +2189,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                     //var hkl = s[j].Split(' ', true); // 261111Cl 変更前 (2 行)
                     //int h = Convert.ToInt32(hkl[0]), k = Convert.ToInt32(hkl[1]), l = Convert.ToInt32(hkl[2]);
                     // 261111Cl 変更: 空白で切るのは span で行う。strHKL は現在のカルチャで書いた "h k l" なので、旧 (Convert.ToInt32) と同じく現在のカルチャで読む
-                    var part = s[j].AsSpan();
+                    var part = s![j].AsSpan();
                     if (part.Split(ranges, ' ', StringSplitOptions.RemoveEmptyEntries) < 3)
                         throw new IndexOutOfRangeException(); // 旧の hkl[2] と同じ例外
                     var culture = System.Globalization.CultureInfo.CurrentCulture;
@@ -2285,7 +2288,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
         for (int i = 0; i < Atoms.Length; i++)
         {
-            var key = Atoms[i].ElementName.Split(' ', true)[1];
+            var key = Atoms[i].ElementName!.Split(' ', true)[1];
             var num = Atoms[i].Multiplicity * Atoms[i].Occ;
             if (!dic.TryAdd(key, num))
                 dic[key] += num;
@@ -2487,12 +2490,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <param name="position">探索の中心 (分率座標)。null なら target の第 1 等価位置 (target.Atom[0])。261105Cl 追加</param>
     /// <returns></returns>
     //public List<(double X, double Y, double Z, double Distance, string Label)> Search(Atoms target, double maxLength) // 261105Cl 変更前のシグネチャ
-    public List<(double X, double Y, double Z, double Distance, string Label)> Search(Atoms target, double maxLength, Vector3DBase position = null)
+    public List<(double X, double Y, double Z, double Distance, string? Label)> Search(Atoms target, double maxLength, Vector3DBase? position = null)
     {
         //Vector3DBase pos = MatrixReal * target.Atom[0]; // 261105Cl 変更前: 常に第 1 等価位置の周り (構造ビューアでダブルクリックした原子が別の等価位置でも)
         Vector3DBase pos = MatrixReal * (position ?? target.Atom[0]); // 261105Cl 変更
         var maxLen2 = maxLength * maxLength;
-        var result = new List<(double X, double Y, double Z, double Distance, string Label)>();
+        var result = new List<(double X, double Y, double Z, double Distance, string? Label)>();
         //まず、隣り合った単位格子の原子位置をすべて探索してresultリストに全部入れる 
         for (int max = 0; max < 8; max++)
         {

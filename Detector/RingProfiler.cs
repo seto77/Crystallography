@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
@@ -38,7 +39,7 @@ public sealed class RingProfiler
     /// <param name="step">ビンの幅 (rad)</param>
     /// <param name="count">ビンの数</param>
     /// <param name="useful">値が必要なビン (null なら全部)。必要なビンに触れない画素は飛ばす (ほかのビンの値は正しくなくなる)</param>
-    public RingProfiler(double[] intensity, int width, bool[] valid, double start, double step, int count, bool[] useful = null)
+    public RingProfiler(double[] intensity, int width, bool[] valid, double start, double step, int count, bool[]? useful = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(step);

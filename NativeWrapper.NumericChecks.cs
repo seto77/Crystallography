@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 261118Cl 新規作成 (codex2 の単位 6・7 の第 1 段): 数値の失敗を C# へ伝える native の入口 (Crystallography.Native/EigenFuncs.cpp の
 //   _NumericChecksAbiVersion・…Checked・…Raw、ABI の版 1)。既存の入口 (_EigenSolver・_Inverse・_PartialPivLuSolve・_CBEDSolver_Eigen・
 //   _CBEDSolver_Eigen2・_EBSDSolver・_EBSDSolverWithTDS) は変えずに残り、旧い DLL でもそちらは動く。新しい入口は、読み込んだ DLL に
@@ -71,7 +72,7 @@ public static partial class NativeWrapper
          "_CBEDSolver_EigenChecked", "_CBEDSolver_Eigen2Checked", "_EBSDSolverRaw", "_EBSDSolverWithTDSRaw"];
 
     /// <summary>261118Cl 追加: probe の判定の本体 (純関数。CI の試験から直接呼べる)。missing = 欠けた入口の名前、abi = 読めた ABI の版 (読めなければ null)</summary>
-    internal static (bool Ok, string Reason) EvaluateNumericChecksProbe(bool enabled, string lastLoadError, IntPtr handle, string library,
+    internal static (bool Ok, string? Reason) EvaluateNumericChecksProbe(bool enabled, string? lastLoadError, IntPtr handle, string? library,
         Func<string, bool> hasExport, Func<int> abiVersion)
     {
         if (!enabled) return (false, "native library is not enabled" + (lastLoadError != null ? $" ({lastLoadError})" : ""));
@@ -83,24 +84,24 @@ public static partial class NativeWrapper
         return (true, null);
     }
 
-    private static readonly Lazy<(bool Ok, string Reason)> numericChecksProbe = new(() =>
+    private static readonly Lazy<(bool Ok, string? Reason)> numericChecksProbe = new(() =>
         EvaluateNumericChecksProbe(Enabled, LastLoadError, LoadedNativeHandle, LoadedNativeLibrary,
             name => NativeLibrary.TryGetExport(LoadedNativeHandle, name, out _), () => _NumericChecksAbiVersion()));
 
     /// <summary>261118Cl 追加: 検査つき・生値の native の入口が使えるか (読み込んだ DLL に 8 本すべてがあり ABI の版が合う)</summary>
     public static bool NumericChecksAvailable => numericChecksProbe.Value.Ok;
     /// <summary>261118Cl 追加: 使えないときの理由 (使えるなら null)</summary>
-    public static string NumericChecksUnavailableReason => numericChecksProbe.Value.Reason;
+    public static string? NumericChecksUnavailableReason => numericChecksProbe.Value.Reason;
 
     private static void RequireNumericChecks()
     {
         if (!NumericChecksAvailable) throw new InvalidOperationException("numeric-check entry points are not available: " + NumericChecksUnavailableReason);
     }
-    private static void RequireLength<T>(T[] a, long n, string name)
+    private static void RequireLength<T>(T[]? a, long n, string name)
     {
         if (a is null || a.LongLength < n) throw new ArgumentException($"{name} must have at least {n} elements (has {a?.LongLength ?? 0})", name);
     }
-    private static void RequireDiag(double[] diag)
+    private static void RequireDiag(double[]? diag)
     {
         if (diag is not null && diag.Length < NumericDiagLength) throw new ArgumentException($"diag must have at least {NumericDiagLength} elements", nameof(diag));
         if (diag is not null) Array.Fill(diag, double.NaN); // 261118Cl 追加 (codex2 第 6 回): 書かれなかった欄を前の呼び出しの値と取り違えない
@@ -109,7 +110,7 @@ public static partial class NativeWrapper
     /// <summary>261118Cl 追加: 検査つきの EVD (<see cref="EigenSolver(int, Complex[], ref Complex[], ref Complex[])"/> と同じ量)。
     /// 出力の配列は呼び出し側が用意する (長さ dim・dim²以上)。失敗のときは出力の [0,dim)・[0,dim²) が NaN になる</summary>
     public static unsafe NativeSolveStatus EigenSolverChecked(int dim, Complex[] mat, Complex[] eigenValues, Complex[] eigenVectors,
-        NumericCheckFlags flags = NumericCheckFlags.None, double[] diag = null)
+        NumericCheckFlags flags = NumericCheckFlags.None, double[]? diag = null)
     {
         RequireNumericChecks();
         RequireLength(mat, (long)dim * dim, nameof(mat)); RequireLength(eigenValues, dim, nameof(eigenValues)); RequireLength(eigenVectors, (long)dim * dim, nameof(eigenVectors)); RequireDiag(diag);
@@ -119,7 +120,7 @@ public static partial class NativeWrapper
     }
 
     /// <summary>261118Cl 追加: 検査つきの逆行列 (<see cref="Inverse(int, Complex[])"/> と同じ量)。diag[0] にピボットの比</summary>
-    public static unsafe NativeSolveStatus InverseChecked(int dim, Complex[] mat, Complex[] inverse, NumericCheckFlags flags = NumericCheckFlags.None, double[] diag = null)
+    public static unsafe NativeSolveStatus InverseChecked(int dim, Complex[] mat, Complex[] inverse, NumericCheckFlags flags = NumericCheckFlags.None, double[]? diag = null)
     {
         RequireNumericChecks();
         RequireLength(mat, (long)dim * dim, nameof(mat)); RequireLength(inverse, (long)dim * dim, nameof(inverse)); RequireDiag(diag);
@@ -130,7 +131,7 @@ public static partial class NativeWrapper
 
     /// <summary>261118Cl 追加: 検査つきの LU 解 (<see cref="PartialPivLuSolve(in int, Complex[], Complex[], ref Complex[])"/> と同じ量)</summary>
     public static unsafe NativeSolveStatus PartialPivLuSolveChecked(int dim, Complex[] mat, Complex[] vec, Complex[] result,
-        NumericCheckFlags flags = NumericCheckFlags.None, double[] diag = null)
+        NumericCheckFlags flags = NumericCheckFlags.None, double[]? diag = null)
     {
         RequireNumericChecks();
         RequireLength(mat, (long)dim * dim, nameof(mat)); RequireLength(vec, dim, nameof(vec)); RequireLength(result, dim, nameof(result)); RequireDiag(diag);
@@ -142,7 +143,7 @@ public static partial class NativeWrapper
     /// <summary>261118Cl 追加: 検査つきの CBED/STEM の伝播 (_CBEDSolver_Eigen と同じ量。result は dim × thickness.Length の列優先)。
     /// <see cref="NativeSolveStatus.NonFiniteOutput"/> のときは計算した値が残る</summary>
     public static unsafe NativeSolveStatus CBEDSolver_EigenChecked(int dim, Complex[] potential, Complex[] psi0, double[] thickness, Complex[] result,
-        NumericCheckFlags flags = NumericCheckFlags.None, double[] diag = null)
+        NumericCheckFlags flags = NumericCheckFlags.None, double[]? diag = null)
     {
         RequireNumericChecks();
         int tDim = thickness?.Length ?? 0;
@@ -154,7 +155,7 @@ public static partial class NativeWrapper
 
     /// <summary>261118Cl 追加: 検査つきの _CBEDSolver_Eigen2 (λ・V・α・Tg)</summary>
     public static unsafe NativeSolveStatus CBEDSolver_Eigen2Checked(int dim, Complex[] potential, Complex[] psi0, double[] thickness,
-        Complex[] values, Complex[] vectors, Complex[] alphas, Complex[] tg, NumericCheckFlags flags = NumericCheckFlags.None, double[] diag = null)
+        Complex[] values, Complex[] vectors, Complex[] alphas, Complex[] tg, NumericCheckFlags flags = NumericCheckFlags.None, double[]? diag = null)
     {
         RequireNumericChecks();
         int tDim = thickness?.Length ?? 0;
@@ -196,7 +197,7 @@ public static partial class NativeWrapper
 
     /// <summary>261118Cl 追加 (codex2 第 6 回): 生値の EBSD の入口が読む入力の長さを、native を呼ぶ前に確かめる (短い非 null の配列は native の null の検査を通ってしまう)。
     /// 固有値・α は bLen、固有ベクトル・muBack は bLen²、位相は nAtoms × bLen (局所の原子が 0 のときは要らない)。tLen == 0 は何も読まない</summary>
-    private static void RequireEbsdInputs(int bLen, int nAtoms, int tLen, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, Complex[] phaseNG, Complex[] muBack, bool withTds)
+    private static void RequireEbsdInputs(int bLen, int nAtoms, int tLen, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, Complex[] phaseNG, Complex[]? muBack, bool withTds)
     {
         if (bLen < 0) throw new ArgumentOutOfRangeException(nameof(bLen), bLen, "bLen must be non-negative");
         if (tLen == 0 || (!withTds && nAtoms == 0)) return; // 何も読まない (局所の源だけで原子 0 は 0 を書いて戻る)

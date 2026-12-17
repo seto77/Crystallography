@@ -1,4 +1,5 @@
-﻿// 261110Cl 新規作成: EBSD のビーム選択の新方式 (着衣つきの裾) の本番の経路。作者の判断 (2026-11-10): 移植の候補 = N300・τ3e−3・一体化した native の解、時間 3.7 倍を許す。
+﻿// 261217Cl 変更: null 許容の注釈
+// 261110Cl 新規作成: EBSD のビーム選択の新方式 (着衣つきの裾) の本番の経路。作者の判断 (2026-11-10): 移植の候補 = N300・τ3e−3・一体化した native の解、時間 3.7 倍を許す。
 //   設計 = .project-guidance/ReciPro/ReciPro_ビーム選択_新方式_移植計画_261110.md (codex2 第 31 回の点検を反映)。
 //   RunEBSDNew の代表方向ごとの解に差し込む (研究用の口 EbsdDressedTailResearch と同じ所・同じ外枠 SolveEbsdDressedTailVoltage)。
 //   1 方向の解き手だけを本番の native (Crystallography.Native/DressedTail.cpp) にし、選択の設定は引数で渡す (研究用の static を使わない)。
@@ -28,11 +29,11 @@ public partial class BetheMethod
     /// <summary>261110Cl 追加: 直前の構築で実際に使った方式</summary>
     public EbsdBeamSelectionMethod EbsdBeamSelectionUsed { get; private set; } = EbsdBeamSelectionMethod.Legacy;
     /// <summary>261110Cl 追加: 新方式を要求したのに従来へ戻したときの理由 (戻さなければ null)</summary>
-    public string EbsdBeamSelectionFallbackReason { get; private set; }
+    public string? EbsdBeamSelectionFallbackReason { get; private set; }
     /// <summary>261110Cl 追加: 直前の構築で新方式が使った作業の数 (並列の数)</summary>
     public int EbsdBeamSelectionWorkers { get; private set; }
     /// <summary>261110Cl 追加: 直前の構築の新方式の資源の見積もり (共有・1 作業・予算・予算で許す作業の数) の文 (表示と記録用)</summary>
-    public string EbsdBeamSelectionDetail { get; private set; }
+    public string? EbsdBeamSelectionDetail { get; private set; }
     /// <summary>261110Cl 追加 (codex2 第 32 回): 新方式を必須にする (研究・q の検証用)。使えない条件なら従来へ戻さず、構築の開始前に例外で止める</summary>
     public bool EbsdBeamSelectionRequireDressedTail { get; set; }
     /// <summary>261110Cl 追加 (codex2 第 32 回): 直前の構築で新方式が使った native の版 (DLL の名前・機能の印・U の bf16 を使ったか)</summary>
@@ -86,7 +87,7 @@ public partial class BetheMethod
     static readonly object s_dressedTailBudgetGate = new();
 
     /// <summary>261110Cl 追加: 構築の開始前に、新方式を使えるか・作業の数を決める。使えなければ (null, 理由)</summary>
-    private (EbsdDressedTailOptions opt, DressedTailNativeRun run, string reason) TryCreateDressedTailProduction(int threads, bool tds)
+    private (EbsdDressedTailOptions? opt, DressedTailNativeRun? run, string? reason) TryCreateDressedTailProduction(int threads, bool tds)
     {
         var set = EbsdDressedTailSettings ?? DressedTailDefaults;
         if (!NativeWrapper.DressedTailAvailable) return (null, null, "native: " + NativeWrapper.DressedTailUnavailableReason);
@@ -185,7 +186,7 @@ public partial class BetheMethod
         readonly long perWorkerBudget; // 261110Cl 追加 (codex2 第 32 回): 1 作業が使ってよい量 [byte]
         readonly long reservedBytes; // 261110Cl 追加: この構築が s_dressedTailReserved に登録した見込み [byte] (Dispose で戻す)
         readonly int workerCount; // 261110Cl 追加: 作業の数 (方向ごとの検査で、そのときの空きを作業で割るため)
-        DressedTailTable curTable; NativeWrapper.DressedTailTablesHandle curNative; int[] curPoolCol;
+        DressedTailTable? curTable; NativeWrapper.DressedTailTablesHandle? curNative; int[]? curPoolCol;
         bool disposed;
 
         // public DressedTailNativeRun(DressedTailProductionSettings s, int workers) // 261110Cl 旧シグネチャ
@@ -212,21 +213,21 @@ public partial class BetheMethod
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (ReferenceEquals(curTable, table) && curNative != null) return (curNative, curPoolCol);
+                if (ReferenceEquals(curTable, table) && curNative != null) return (curNative, curPoolCol!);
                 curNative?.Dispose(); curNative = null; curTable = null;
                 var (dU, dF, dh, dk, dl) = DressedTailDiffTablesResearch(table);
                 var (dHkl, re, im) = DressedTailStencilResearch(table);
                 int h = 0, k = 0, l = 0;
                 foreach (var (a, b, c) in table.Pool.Hkl) { h = Math.Max(h, Math.Abs(a)); k = Math.Max(k, Math.Abs(b)); l = Math.Max(l, Math.Abs(c)); }
                 var (phase, poolCol, w, nSites) = DressedTailQuadTableResearch(table, atomSites, quadAtoms, set.SourceQuadrature);
-                curNative = NativeWrapper.DressedTailCreateTables(dU, dF, dh, dk, dl, dHkl, re, im, h, k, l, phase, nSites, w);
+                curNative = NativeWrapper.DressedTailCreateTables(dU, dF!, dh, dk, dl, dHkl, re, im, h, k, l, phase, nSites, w);
                 curTable = table; curPoolCol = poolCol;
                 return (curNative, curPoolCol);
             }
         }
 
         /// <summary>1 方向を解く (EbsdDressedTailOptions.SingleSolver)。並列で呼ばれる</summary>
-        public DressedTailSolution Solve(BetheMethod bm, DressedTailTable table, Vector3DBase k0, Vector3DBase n, (double x, double y, double z)[] atomSites, (double weight, double sigmaNm)[] quadAtoms, bool tds)
+        public DressedTailSolution Solve(BetheMethod bm, DressedTailTable table, Vector3DBase k0, Vector3DBase n, (double x, double y, double z)[] atomSites, (double weight, double sigmaNm)[]? quadAtoms, bool tds)
         {
             if (!tds || quadAtoms == null) throw new NotSupportedException("The dressed-tail native solve supports only the TDS backscatter source");
             var (tables, poolCol) = GetTables(table, atomSites, quadAtoms);
@@ -247,7 +248,7 @@ public partial class BetheMethod
                 throw new InvalidOperationException("Dressed-tail beam selection: no idle workspace (more parallel solves than workers)");
             try
             {
-                var (gamma, source) = NativeWrapper.DressedTailSolve(tables, ws, nset, sHkl, qHkl, ds, dq, b.HSS.Values, b.LamQ, qCol, Math.Sqrt(b.P[0]));
+                var (gamma, source) = NativeWrapper.DressedTailSolve(tables, ws, nset, sHkl, qHkl, ds, dq, b.HSS!.Values, b.LamQ!, qCol, Math.Sqrt(b.P[0]));
                 return new DressedTailSolution { Pool = table.Pool, Gamma = gamma, SourceMatrix = source, NExplicit = nS, NSelected = b.NSelected, PoolIndices = new int[nS + nQ] };
             }
             finally { idle.Add(ws); }

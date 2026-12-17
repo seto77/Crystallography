@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
@@ -101,7 +102,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
 
     //CrystalListを読み込むとき
-    public static Crystal[] ConvertToCrystalList(string filename)
+    public static Crystal[]? ConvertToCrystalList(string filename)
     {
         var cry = Array.Empty<Crystal>();
         //if (filename.ToLower().EndsWith("xml", Ord))//XML形式のリストを読み込んだとき // 261111Cl 変更前
@@ -126,7 +127,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 //var reader = new StreamReader(filename, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
                 var reader = new StreamReader(filename, Encoding.UTF8); // 261111Cl 変更: 同じ UTF-8 (読み込みは BOM の有無を問わない)
                 var strList = new List<string>();
-                string tempstr;
+                string? tempstr;
                 while ((tempstr = reader.ReadLine()) != null)
                 {
                     tempstr = tempstr.Replace("Kprime0", "Kp0");
@@ -173,7 +174,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 #endregion
                 // 261111Cl 変更: Task で読み、終わるまで (上限 30 秒) 待つ。読込の例外はその場で Wait から上がり、下の catch で従来どおり空の配列を返す。
                 // 0 件のリストもすぐ返る (従来は 0 件を「未完了」と区別できず、上限まで待っていた)。30 秒を過ぎたら TimeoutException → 空の配列
-                var task = System.Threading.Tasks.Task.Run(() => (Crystal[])serializer.Deserialize(fs));
+                var task = System.Threading.Tasks.Task.Run(() => (Crystal[]?)serializer.Deserialize(fs));
                 if (!task.Wait(TimeSpan.FromSeconds(30)))
                     throw new TimeoutException();
                 //cry = task.Result;// 261112Cl 変更前: Deserialize が null を返す (ルートが nil など) と、下の cry.Where / cry.Length で NullReferenceException
@@ -188,7 +189,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         else if (filename.EndsWith("out", StringComparison.OrdinalIgnoreCase))//SMAP形式を読み込んだとき // 261105Cl 変更 (監査 A21): 大文字の ".OUT" も読む (xml の判定と同じく大文字小文字を区別しない)
         {
             var stringList = new List<string>();
-            string strTemp;
+            string? strTemp;
             var reader = new StreamReader(filename);
             while ((strTemp = reader.ReadLine()) != null)
                 stringList.Add(strTemp);
@@ -334,11 +335,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
     #region AMCとCIFの読み込みインターフェース ConvertCrystal(filename)  
 
-    public static Crystal2 ConvertToCrystal2(string fileName)
+    public static Crystal2? ConvertToCrystal2(string fileName)
     {
         try
         {
-            Crystal2 c2 = null;
+            Crystal2? c2 = null;
             //if (fileName.EndsWith("amc", Ord)) // 261105Cl 変更前 (4 行)
             //    c2 = ConvertFromAmc(fileName);
             //else if (fileName.EndsWith("cif", Ord))
@@ -365,7 +366,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
     }
 
-    public static Crystal ConvertToCrystal(string fileName)
+    public static Crystal? ConvertToCrystal(string fileName)
     {
         try
         {
@@ -394,7 +395,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
     /// <summary>260805Cl 追加: CIF テキスト (ファイル内容そのもの) から Crystal を生成する。失敗時は null。ReciPro マクロ Crystal.LoadCifText 用。</summary>
-    public static Crystal ConvertToCrystalFromCifText(string cifText)
+    public static Crystal? ConvertToCrystalFromCifText(string cifText)
     {
         try { return ConvertFromCifText(cifText)?.ToCrystal(); }
         catch (Exception e)
@@ -407,11 +408,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     #endregion
 
     #region amcファイルの読み込み
-    private static Crystal2 ConvertFromAmc(string fileName)
+    private static Crystal2? ConvertFromAmc(string fileName)
     {
         using var reader = new StreamReader(fileName);
         var stringList = new List<string>();
-        string strTemp;
+        string? strTemp;
         while ((strTemp = reader.ReadLine()) != null)
             if (strTemp != "")
                 stringList.Add(strTemp);
@@ -422,7 +423,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     /// <summary>amcファイルの読み込み</summary>
     /// <param name="str"></param>
     /// <returns></returns>
-    public static Crystal2 ConvertFromAmc(string[] str)
+    public static Crystal2? ConvertFromAmc(string[] str)
     {
         var n = 0;
         if (str[n].Length == 0)
@@ -448,8 +449,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         n++; if (str.Length <= n) return null;
 
         //ここで格子定数、対称性とタイトル
-        Crystal2 crystal;
-        string extra;
+        Crystal2? crystal;
+        string? extra;
         while (((crystal,extra) = CellParamForAmc(str[n])) == (null,null))
         {
             if (str[n].Length > 0 && char.IsLower(str[n][0]))
@@ -477,7 +478,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
 
         //2ndセッティングにもかかわらず、shift量がゼロでないときは、1stセッティングに戻す。
-        if ((xShift != 0 || yShift != 0 || zShift != 0) && SymmetryStatic.SpaceGroupListWithoutSpace[crystal.sym].EndsWith("(2)", Ord))
+        if ((xShift != 0 || yShift != 0 || zShift != 0) && SymmetryStatic.SpaceGroupListWithoutSpace[crystal!.sym].EndsWith("(2)", Ord))
             crystal.sym--;
 
 
@@ -632,7 +633,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
             }
         }
-        crystal.name = Name;
+        crystal!.name = Name;
         crystal.sect = Title;
         crystal.auth = AuthorName;
         crystal.jour = Reference;
@@ -660,8 +661,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             foreach (var a in c.Atoms)
             {
                 foreach (var (X, Y, Z) in translation) 
-                    atomsEx.Add(new Atoms(a.Label,a.AtomicNumber,a.SubNumberXray,a.SubNumberElectron,a.Isotope,a.SymmetrySeriesNumber,
-                        new Vector3DBase( a.X+X,a.Y+Y,a.Z+Z ), a.PositionError,a.Occ,a.Occ_err,a.Dsf,a.Material,a.Radius,true,false));
+                    atomsEx.Add(new Atoms(a.Label!,a.AtomicNumber,a.SubNumberXray,a.SubNumberElectron,a.Isotope,a.SymmetrySeriesNumber,
+                        new Vector3DBase( a.X+X,a.Y+Y,a.Z+Z ), a.PositionError,a.Occ,a.Occ_err,a.Dsf!,a.Material,a.Radius,true,false));
             }
             c.Atoms = [.. atomsEx];
             crystal = c.ToCrystal2();
@@ -680,7 +681,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     ///     同じ軌道の別の席の値が書かれているもの (その席の対称性を満たす) を、代表の席の値に直す。それでも残る原子は、Atoms を作るときに席の対称操作で平均する。
     /// 席の対称操作の回転部は長さの等しい軸どうしだけを混ぜるので、β と U の違い (a*ᵢ a*ⱼ の因子) は判定に効かない。</summary>
     /// <param name="anisoColumn13Before23">見出しで 13 が 23 より前か (読み込みで 4 と 5 を入れ替えたか)</param>
-    private static string FixAmcAnisoColumnOrder(Crystal2 crystal, bool anisoColumn13Before23)
+    private static string? FixAmcAnisoColumnOrder(Crystal2 crystal, bool anisoColumn13Before23)
     {
         if (AdpSiteSymmetry.Operations(crystal.sym).Length == 0) return null;
 
@@ -705,7 +706,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var headerOrder = anisoColumn13Before23 ? orders[0].Order : orders[1].Order;
 
         var targets = new List<(Atoms2 Atom, double[] Position, string[] Columns, double[] Values, double Tolerance, List<double[,]> SiteR)>();
-        foreach (var a in crystal.atoms)
+        foreach (var a in crystal.atoms!)
         {
             if (a.IsIso || a.AnisoTexts is not { Length: 6 } texts || a.PositionTexts is not { Length: 3 } pos) continue;
             var x = pos.Select(Value).ToArray();
@@ -743,19 +744,19 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         List<string> filled = [], moved = [];
         foreach (var t in targets)
         {
-            var s = t.Atom.AnisoTexts.Select(Value).ToArray();
+            var s = t.Atom.AnisoTexts!.Select(Value).ToArray();
             var m = Tensor(s);
             if (AdpSiteSymmetry.Residual(t.SiteR, m, t.Tolerance) <= 1) continue;
-            double[,] repaired;
+            double[,]? repaired;
             if ((repaired = AdpSiteSymmetry.FillOmitted(t.SiteR, m, t.Tolerance)) != null)
-                filled.Add(t.Atom.Label);
+                filled.Add(t.Atom.Label!);
             else if ((repaired = AdpSiteSymmetry.FromOrbitMember(crystal.sym, t.Position[0], t.Position[1], t.Position[2], m, t.Tolerance)) != null)
-                moved.Add(t.Atom.Label);
+                moved.Add(t.Atom.Label!);
             else
                 continue;
             var c = AdpSiteSymmetry.Components(repaired);
             // 変わらない成分は原本の文字列のまま。変わった成分は 7 桁で書く
-            t.Atom.AnisoTexts = [.. Enumerable.Range(0, 6).Select(k => Math.Abs(c[k] - s[k]) <= t.Tolerance * 1e-6 ? t.Atom.AnisoTexts[k] : c[k].ToString("0.#######", Inv))];
+            t.Atom.AnisoTexts = [.. Enumerable.Range(0, 6).Select(k => Math.Abs(c[k] - s[k]) <= t.Tolerance * 1e-6 ? t.Atom.AnisoTexts![k] : c[k].ToString("0.#######", Inv))];
         }
         if (filled.Count > 0)
             notes.Add($"ReciPro: anisotropic components written as 0 were completed from the site symmetry for {string.Join(", ", filled)}.");
@@ -765,9 +766,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         return notes.Count == 0 ? null : string.Join("\r\n", notes);
     }
 
-    private static (Crystal2, string) CellParamForAmc(string str)
+    private static (Crystal2?, string?) CellParamForAmc(string str)
     {
-        string extra = null;
+        string? extra = null;
 
         double A, B, C, Alpha, Beta, Gamma;
         int symmetrySeriesNumber = -1;
@@ -1071,7 +1072,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     static readonly FrozenSet<string> ignoreWords2 = ["_shelx_hkl_", "_shelx_fab_", "_shelx_res_"];//語尾に fileかchecksumがつく
 
     static readonly FrozenSet<string> ignoreWords3 = ["_refln", "_geom", "_platon", "_diffrn_refln"];
-    private static Crystal2 ConvertFromCIF(string fileName)
+    private static Crystal2? ConvertFromCIF(string fileName)
     {
         //260805Cl 変更: 本文をテキスト版 ConvertFromCifText へ抽出 (ReciPro マクロ Crystal.LoadCifText 用)。処理内容は不変
         using var reader = new StreamReader(fileName);
@@ -1081,7 +1082,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     /// <summary>260805Cl 追加: CIF ファイルの内容 (テキストそのもの) から Crystal2 を生成する。ReciPro マクロ Crystal.LoadCifText 用の入口。</summary>
     // public static Crystal2 ConvertFromCifText(string cifText) // 261211Cl 変更前
     /// <param name="skippedSites">261211Cl 追加: 元素を決められずに落とした席のラベルを入れる (null なら集めない)。MCP の import_input が、席の脱落を黙って通さないために使う</param>
-    public static Crystal2 ConvertFromCifText(string cifText, List<string> skippedSites = null)
+    public static Crystal2? ConvertFromCifText(string cifText, List<string>? skippedSites = null)
     {
         string[] str;
         {
@@ -1176,7 +1177,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                         while (last < lines.Count - 1 && !lines[last].StartsWith(';'))
                             last++;
                     }
-                    else if (next < lines.Count && lines[tag].Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Length == 1
+                    else if (next < lines.Count && lines[tag].Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length == 1
                         && !lines[next].TrimStart().StartsWith('_') && !lines[next].TrimStart().StartsWith("loop_", Ord) && !lines[next].StartsWith("data_", Ord))
                         last = next; // タグだけの行で、値が次の (コメントでない) 行にあるとき
                     lines.RemoveRange(tag, last - tag + 1);
@@ -1193,7 +1194,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     /// <param name="str"></param>
     /// <returns></returns>
     // private static Crystal2 ConvertFromCIF(string[] str) // 261211Cl 変更前
-    private static Crystal2 ConvertFromCIF(string[] str, List<string> skippedSites = null) // 261211Cl 変更: skippedSites を追加
+    private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null) // 261211Cl 変更: skippedSites を追加
     {
         //まず ;と; で囲まれている複数にわたる行を一行にする
         //var str = new List<string>();
@@ -1539,7 +1540,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             // 261111Cl 変更: DynamicExpresso (CIF ごとに new Interpreter、1 操作につき 3 回 Expression.Compile) をやめ、AffineGen.Parse で読む。
             //   小文字にしてから読むので、大文字の X, Y, Z の操作も確認する (以前は DynamicExpresso が読めず、確認を飛ばしていた。作者承認の挙動の変化)。
             //   "x+0.5" のような小数も読む (allowDecimal)。x,y,z・数字・+-/. 以外 ("2*x" や括弧など) を含む操作は読まず、従来の読めないときと同じく確認を飛ばす
-            Func<double, double, double, V3> func(string sExpr)
+            Func<double, double, double, V3>? func(string sExpr)
             {
                 #region 261111Cl 変更前 (DynamicExpresso)
                 //try
@@ -1599,7 +1600,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                             if (!match)
                             {
                                 // var target = funcs.Select(f => f(p.X + sX, p.Y + sY, p.Z + sZ)).Select(r => norm(new V3(r.X - sX, r.Y - sY, r.Z - sY))).ToList(); // 260427Ch 旧: Z 成分から sY を引いていた
-                                var target = funcs.Select(f => f(p.X + sX, p.Y + sY, p.Z + sZ)).Select(r => norm(new V3(r.X - sX, r.Y - sY, r.Z - sZ))).ToList(); // (260427Ch)
+                                var target = funcs.Select(f => f!(p.X + sX, p.Y + sY, p.Z + sZ)).Select(r => norm(new V3(r.X - sX, r.Y - sY, r.Z - sZ))).ToList(); // (260427Ch)
                                 target.Sort((o1, o2) => Math.Abs(o1.X - o2.X) > th ? o1.X.CompareTo(o2.X) : (Math.Abs(o1.Y - o2.Y) > th ? o1.Y.CompareTo(o2.Y) : o1.Z.CompareTo(o2.Z)));
                                 if (source.All(o => (o.pos - target[o.i]).Length < th))
                                 {
@@ -1852,7 +1853,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     //private static int SearchSGseriesNumberForCIF(string SgNameHM, string SgNameHall, int SpaceGroupNumber, bool isRhomboShape, bool isAlpha90, bool isBeta90, bool isGamma90) // 261105Cl 変更前
     /// <param name="operations">261105Cl 追加: CIF の対称操作 (_space_group_symop_operation_xyz / _symmetry_equiv_pos_as_xyz)。
     /// 空白なしの Hall 記号が違う群の複数の設定に当たるとき、どれを採るかの判定に使う。null や空なら使わない。</param>
-    private static int SearchSGseriesNumberForCIF(string SgNameHM, string SgNameHall, int SpaceGroupNumber, bool isRhomboShape, bool isAlpha90, bool isBeta90, bool isGamma90, IEnumerable<string> operations = null) // 261105Cl operations を追加
+    private static int SearchSGseriesNumberForCIF(string SgNameHM, string SgNameHall, int SpaceGroupNumber, bool isRhomboShape, bool isAlpha90, bool isBeta90, bool isGamma90, IEnumerable<string>? operations = null) // 261105Cl operations を追加
     {
         int symmetrySeriesNumber = -1;
         if (SgNameHall != "")
@@ -1892,7 +1893,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             var p = (X: 0.111, Y: 0.234, Z: 0.457); // 261105Cl 追加 (下の対称操作の確認と同じ一般位置)
             static bool covers(IEnumerable<(double X, double Y, double Z)> a, IEnumerable<(double X, double Y, double Z)> b) // 261105Cl 追加: a の各点が b のどれかと格子併進を除いて一致
                 => a.All(u => b.Any(v => Math.Abs(Math.IEEERemainder(u.X - v.X, 1)) < 1e-6 && Math.Abs(Math.IEEERemainder(u.Y - v.Y, 1)) < 1e-6 && Math.Abs(Math.IEEERemainder(u.Z - v.Z, 1)) < 1e-6));
-            (double X, double Y, double Z)[] cifOrbit = null; // 261105Cl 追加
+            (double X, double Y, double Z)[]? cifOrbit = null; // 261105Cl 追加
             try // 261105Cl 追加
             { // 261105Cl 追加
                 var ops = operations?.Select(o => o.ToLowerInvariant().Replace(" ", "").Split(',')).ToArray(); // 261105Cl 追加
@@ -2472,14 +2473,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             //var u = double.IsNaN(a.Dsf.Uiso) ? 0 : a.Dsf.Uiso * 100; // 261105Cl 変更前
             // 261105Cl 変更: 異方性の原子は、テンソルから求めた等価な等方 U (U_eq = B_eq/8π²、Hamilton / Fischer & Tillmanns) を書く。
             // 以前は保存されている Iso をそのまま書いたため、異方性だけ入力した原子 (Iso=0) では 0 になっていた
-            var uRaw = a.Dsf.UseIso ? a.Dsf.Uiso : a.Dsf.BisoEffective / (8 * Math.PI * Math.PI);
+            var uRaw = a.Dsf!.UseIso ? a.Dsf.Uiso : a.Dsf.BisoEffective / (8 * Math.PI * Math.PI);
             var u = double.IsNaN(uRaw) ? 0 : uRaw * 100;
             //sb.AppendLine($" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更前
             sb.AppendLine(ci, $" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更: InvariantCulture
         }
 
 
-        if (crystal.Atoms.Any(a => !a.Dsf.UseIso))
+        if (crystal.Atoms.Any(a => !a.Dsf!.UseIso))
         {
             sb.AppendLine("loop_");
             sb.AppendLine("_atom_site_aniso_label");
@@ -2489,9 +2490,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             sb.AppendLine("_atom_site_aniso_U_23");
             sb.AppendLine("_atom_site_aniso_U_13");
             sb.AppendLine("_atom_site_aniso_U_12");
-            foreach (var a in crystal.Atoms.Where(e => !e.Dsf.UseIso))
+            foreach (var a in crystal.Atoms.Where(e => !e.Dsf!.UseIso))
             {
-                var u11 = double.IsNaN(a.Dsf.U11) ? 0 : a.Dsf.U11 * 100;
+                var u11 = double.IsNaN(a.Dsf!.U11) ? 0 : a.Dsf.U11 * 100;
                 var u22 = double.IsNaN(a.Dsf.U22) ? 0 : a.Dsf.U22 * 100;
                 var u33 = double.IsNaN(a.Dsf.U33) ? 0 : a.Dsf.U33 * 100;
                 var u23 = double.IsNaN(a.Dsf.U23) ? 0 : a.Dsf.U23 * 100;
@@ -2512,7 +2513,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     {
         foreach (Atoms a in c.Atoms)
             a.ResetVesta();
-        c.Bonds = Bonds.GetVestaBonds(c.Atoms.Select(a => a.ElementName).Distinct());
+        c.Bonds = Bonds.GetVestaBonds(c.Atoms.Select(a => a.ElementName!).Distinct());
     }
     #endregion
 }

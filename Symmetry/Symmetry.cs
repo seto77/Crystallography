@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -41,9 +42,9 @@ public readonly struct Symmetry
     public byte CrystalSystemNumber { get; }
 
     //[XmlIgnoreAttribute]
-    public string[] ExtinctionRuleStr { get; }
+    public string[]? ExtinctionRuleStr { get; }
 
-    public List<Func<int, int, int, string>> CheckExtinctionFunc { get; }
+    public List<Func<int, int, int, string?>>? CheckExtinctionFunc { get; }
     #endregion
 
     #region コンストラクタ
@@ -119,7 +120,7 @@ public readonly struct Symmetry
 
         // 260605Cl 消滅則に1つもヒットしない反射(大多数)で List と zero-length 配列を毎回確保していたのを回避。
         // 最初のヒットまで List を作らず、ヒット0なら Array.Empty<string>() ([]) を返す。
-        List<string> result = null;
+        List<string>? result = null;
         foreach (var check in CheckExtinctionFunc)
         {
             var rule = check(h, k, l);
@@ -134,7 +135,7 @@ public readonly struct Symmetry
     public readonly bool HasExtinction(int h, int k, int l) => GetFirstExtinctionRule(h, k, l) is not null;
 
     /// <summary>最初に抵触した消滅則の文字列を返す(なければ null)。割り当てなし。CheckExtinctionRule(h,k,l) の先頭要素に相当。260605Cl 追加</summary>
-    public readonly string GetFirstExtinctionRule(int h, int k, int l)
+    public readonly string? GetFirstExtinctionRule(int h, int k, int l)
     {
         if (CheckExtinctionFunc is not { Count: > 0 })
             return null;
@@ -152,10 +153,10 @@ public readonly struct Symmetry
     /// <summary>禁制則に抵触する指数を判定するFuncのリストを返す</summary>
     /// <param name="sym"></param>
     /// <returns></returns>
-    public static List<Func<int, int, int, string>> SetExtinctionFunc(Symmetry sym)
+    public static List<Func<int, int, int, string?>> SetExtinctionFunc(Symmetry sym)
     {
         #region
-        var func = new List<Func<int, int, int, string>>();
+        var func = new List<Func<int, int, int, string?>>();
 
         switch (sym.LatticeTypeStr)
         {

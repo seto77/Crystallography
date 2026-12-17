@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -12,7 +13,7 @@ namespace Crystallography
         public int Z;
 
         /// <summary>原子名</summary>
-        public string AtomicName;
+        public string? AtomicName;
 
         /// <summary>存在度</summary>
         public double MolarAbundance;
@@ -47,7 +48,7 @@ namespace Crystallography
         /// <summary>この元素が100%存在した場合の強度 (マトリックス効果を考慮)</summary>
         public double IdealFullCPS;
 
-        public string StandardName;
+        public string? StandardName;
 
         public double S;
         public double R;
@@ -75,7 +76,7 @@ namespace Crystallography
 
         public override string ToString()
         {
-            string s = AtomicName;
+            string? s = AtomicName;
             if (Line == XrayLine.Ka || Line == XrayLine.Ka1 || Line == XrayLine.Ka2)
                 s += " Ka";
             else
@@ -97,9 +98,9 @@ namespace Crystallography
         public double MolarWeight;
 
         /// <summary>構成元素リスト</summary>
-        public List<Element> Elements;
+        public List<Element>? Elements;
 
-        public string Formula;
+        public string? Formula;
 
         public double MolarAbundance;
         public double WeightRatio;
@@ -177,13 +178,13 @@ namespace Crystallography
         /// <returns></returns>
         public int Contain(int z)
         {
-            for (int i = 0; i < Elements.Count; i++)
+            for (int i = 0; i < Elements!.Count; i++)
                 if (Elements[i].Z == z)
                     return i;
             return -1;
         }
 
-        public override string ToString()
+        public override string? ToString()
         {
             return Formula;
         }
@@ -227,12 +228,12 @@ namespace Crystallography
                 // 260718Cl: 括弧判定を「文字数>2」から「大文字2個以上(=多元素)」に変更。旧判定は "OH"(2文字2元素) を素通しし Mg(OH)₂ が "MgOH2" になっていた。
                 //           OH→(OH)、CO3→(CO3)、Cl→Cl(単元素は括弧なし) が正しく出る。
                 //if (a != 1 && m1.Formula.Length > 2) formula += "(" + m1.Formula + ")";
-                if (a != 1 && m1.Formula.Count(char.IsAsciiLetterUpper) >= 2) formula += "(" + m1.Formula + ")";
+                if (a != 1 && m1.Formula!.Count(char.IsAsciiLetterUpper) >= 2) formula += "(" + m1.Formula + ")";
                 else formula += m1.Formula;
                 if (a != 1) formula += a.ToString();
 
                 //if (b != 1 && m2.Formula.Length > 2) formula += "(" + m2.Formula + ")";
-                if (b != 1 && m2.Formula.Count(char.IsAsciiLetterUpper) >= 2) formula += "(" + m2.Formula + ")";
+                if (b != 1 && m2.Formula!.Count(char.IsAsciiLetterUpper) >= 2) formula += "(" + m2.Formula + ")";
                 else formula += m2.Formula;
                 if (b != 1) formula += b.ToString();
             }
@@ -424,7 +425,7 @@ namespace Crystallography
                 Elements[i].WeightRatio = 0;
                 Elements[i].MolarAbundance = 0;
                 Elements[i].StandardName = this.Name;
-                if (!Molecules.Any(m => m.Elements.Any(e => e.Z == Elements[i].Z)))
+                if (!Molecules.Any(m => m.Elements!.Any(e => e.Z == Elements[i].Z)))
                     Elements.RemoveAt(i--);
             }
 
@@ -448,7 +449,7 @@ namespace Crystallography
             }
 
             foreach (Molecule m in Molecules)
-                foreach (Element e in m.Elements)
+                foreach (Element e in m.Elements!)
                 {
                     int j = Elements.FindIndex(e1 => e1.Z == e.Z);
                     if (j >= 0)//見つかったら
@@ -538,7 +539,7 @@ namespace Crystallography
                         int k = Molecules[j].Contain(Elements[i].Z);
                         if (k >= 0)//見つかったら
                         {
-                            Molecules[j].WeightRatio = Molecules[j].MolarWeight / (Molecules[j].Elements[k].MolarWeight * Molecules[j].Elements[k].MolarAbundance) * Elements[i].XrayCPS / Elements[i].ApparentFullCPS;
+                            Molecules[j].WeightRatio = Molecules[j].MolarWeight / (Molecules[j].Elements![k].MolarWeight * Molecules[j].Elements![k].MolarAbundance) * Elements[i].XrayCPS / Elements[i].ApparentFullCPS;
                             break;
                         }
                     }
@@ -569,7 +570,7 @@ namespace Crystallography
                             if (k >= 0)//見つかったら
                             {
                                 double zaf = Elements[i].R / Elements[i].S * Elements[i].A * (1 + Elements[i].FchGamma + Elements[i].FcoGamma);
-                                Molecules[j].WeightRatio = Molecules[j].MolarWeight / (Molecules[j].Elements[k].MolarWeight * Molecules[j].Elements[k].MolarAbundance) * Elements[i].XrayCPS / Elements[i].IdealFullCPS / zaf;
+                                Molecules[j].WeightRatio = Molecules[j].MolarWeight / (Molecules[j].Elements![k].MolarWeight * Molecules[j].Elements![k].MolarAbundance) * Elements[i].XrayCPS / Elements[i].IdealFullCPS / zaf;
                                 break;
                             }
                         }

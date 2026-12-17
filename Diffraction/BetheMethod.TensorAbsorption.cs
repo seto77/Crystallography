@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.Integration;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.Integration;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -32,12 +33,12 @@ public partial class BetheMethod
     public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.Tensor; // 261201Cl 変更
 
     /// <summary>261201Cl 追加 (B1): 散乱因子の角度展開の記憶。結晶の構造 (原子・ADP・占有率・格子) に依らない値だけを持つので、原子の編集・ClearUCache・向きの変更では捨てなくてよい (電圧・吸収の模型が変われば作り直す)</summary>
-    private AngularFactors angularFactors;
+    private AngularFactors? angularFactors;
 
     /// <summary>261201Cl 追加 (B1): 今の原子から作った、その 1 回の計算だけで使う吸収の計算器。異方性の原子が無い結晶では null (従来の経路をそのまま使う)</summary>
-    private TensorAbsorption GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
+    private TensorAbsorption? GetTensorAbsorption(double kV, ElasticIonModel ion, AbsorptionElasticModel model)
     {
-        if (Crystal.Atoms.All(a => a.Dsf.UseIso || a.Dsf.IsZero || a.Occ == 0)) return null;
+        if (Crystal.Atoms.All(a => a.Dsf!.UseIso || a.Dsf.IsZero || a.Occ == 0)) return null;
         var f = angularFactors;
         if (f == null || f.KV != kV || f.Model != model) angularFactors = f = new AngularFactors(kV, model);
         var t = new TensorAbsorption(Crystal, ion, f);
@@ -86,7 +87,7 @@ public partial class BetheMethod
         private readonly int[] deltaIndex; // 行列の要素 [row + col n] → Δ の番号
         private readonly Complex[] elastic; // 弾性の部分 (N²、対角は 0)
         private readonly Dictionary<(int I, int J), Complex[]> nodes = []; // 節点 → Δ ごとの U′
-        private readonly Complex[] center; // 円盤の公称の中心の向き n₀ の U′ (Δ ごと)
+        private readonly Complex[] center = null!; // 円盤の公称の中心の向き n₀ の U′ (Δ ごと)
         /// <summary>作った節点の数</summary>
         public int NodeCount => nodes.Count;
         /// <summary>true = 表が予算を超えたので、全部の方向で U′ を直接求める</summary>
@@ -101,7 +102,7 @@ public partial class BetheMethod
             n = beams.Length; this.tensor = tensor;
             n0 = Unit(axis0);
             // 接平面の軸: 実験室の x を結晶へ戻して n₀ に直交化 (画素の格子と節点の格子の向きをそろえる)。平行に近ければ実験室の y
-            var lab = owner.BaseRotation.Inverse();
+            var lab = owner.BaseRotation!.Inverse();
             var t = Unit(lab * new Vector3DBase(1, 0, 0));
             if (Math.Abs(Dot(t, n0)) > 0.9) t = Unit(lab * new Vector3DBase(0, 1, 0));
             double d = Dot(t, n0);
@@ -161,7 +162,7 @@ public partial class BetheMethod
 
         /// <summary>方向 a (単位) を囲む 4 節点と双線形の重み (0 の重みは除く)。U′(n) = U′(−n) なので、中心と反対の半球の向きは裏返して扱う
         /// (局所法線では、屈折の後の内部入射方向の符号が中心と画素で揃わないことがある)。心射の範囲の外 (中心の向きとの内積の絶対値 ≤ <see cref="GnomonicLimit"/>) なら null</summary>
-        private List<((int, int) Key, double W)> Weights(double[] a)
+        private List<((int, int) Key, double W)>? Weights(double[] a)
         {
             double c = Dot(a, n0), z = Math.Abs(c), sgn = c < 0 ? -1 : 1;
             if (!(z > GnomonicLimit)) return null;
@@ -320,8 +321,8 @@ public partial class BetheMethod
         private sealed class Group
         {
             public int Element, Sub;
-            public double[,] U; // デカルトの変位テンソル [nm²]。null = 従来の扱い (異方性の成分の欠測・負の主値のあるサイト)
-            public Atoms Atoms; public Vector3D First; // 従来の扱いのときに使う
+            public double[,]? U; // デカルトの変位テンソル [nm²]。null = 従来の扱い (異方性の成分の欠測・負の主値のあるサイト)
+            public Atoms Atoms = null!; public Vector3D First = null!; // 従来の扱いのときに使う
             public readonly List<(Vector3D Atom, double Occ)> Sites = [];
         }
 
@@ -341,7 +342,7 @@ public partial class BetheMethod
             var gs = new List<Group>(); bool anisotropic = false;
             foreach (var atoms in c.Atoms)
             {
-                var dsf = atoms.Dsf;
+                var dsf = atoms.Dsf!;
                 if (atoms.Occ == 0 || dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // 占有率 0、または B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
                 int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
                 foreach (var atom in atoms.Atom)
@@ -371,7 +372,7 @@ public partial class BetheMethod
                 var (x, y, z) = atom.Operation.ApplyMatrix(j == 0 ? 1.0 : 0, j == 1 ? 1.0 : 0, j == 2 ? 1.0 : 0);
                 (r[0, j], r[1, j], r[2, j]) = (x, y, z);
             }
-            double[,] a = { { c.A_Axis.X, c.B_Axis.X, c.C_Axis.X }, { c.A_Axis.Y, c.B_Axis.Y, c.C_Axis.Y }, { c.A_Axis.Z, c.B_Axis.Z, c.C_Axis.Z } };
+            double[,] a = { { c.A_Axis!.X, c.B_Axis!.X, c.C_Axis!.X }, { c.A_Axis.Y, c.B_Axis.Y, c.C_Axis.Y }, { c.A_Axis.Z, c.B_Axis.Z, c.C_Axis.Z } };
             var m = new double[3, 3]; var u = new double[3, 3];
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) m[i, j] += a[i, k] * r[k, j];
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) for (int l = 0; l < 3; l++) u[i, j] += m[i, k] * s[k, l] * m[j, l];
@@ -410,7 +411,7 @@ public partial class BetheMethod
             double ax = tx - td * nx, ay = ty - td * ny, az = -td * nz, al = Math.Sqrt(ax * ax + ay * ay + az * az); ax /= al; ay /= al; az /= al;
             double bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax;
             var radial = new double[groups.Length][];
-            Parallel.For(0, groups.Length, g => { if (groups[g].U != null) radial[g] = RadialMoments(groups[g].U, (ax, ay, az), (bx, by, bz), (nx, ny, nz)); });
+            Parallel.For(0, groups.Length, g => { if (groups[g].U != null) radial[g] = RadialMoments(groups[g].U!, (ax, ay, az), (bx, by, bz), (nx, ny, nz)); });
 
             var half = deltas.Select(Half).Distinct().ToArray();
             var f = new double[half.Length][];
@@ -450,7 +451,7 @@ public partial class BetheMethod
                         // 異方性の成分の欠測・有意に負の主値のサイト: 従来の式 (getU と同じ)
                         foreach (int q in members)
                         {
-                            double s2 = gVec[q].Length2 / 4, mB = LegacyB(grp.Atoms.Dsf, grp.First, half[q], s2);
+                            double s2 = gVec[q].Length2 / 4, mB = LegacyB(grp.Atoms.Dsf!, grp.First, half[q], s2);
                             f[q][g] = mB == 0 ? 0 : FactorImaginaryMemo(AtomStatic.ElectronScatteringPeng[grp.Element][grp.Sub], grp.Element, grp.Sub, factors.KV, s2, mB, factors.Model) * Math.Exp(-mB * s2);
                         }
                         continue;

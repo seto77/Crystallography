@@ -1,4 +1,5 @@
-﻿using MemoryPack;
+﻿// 261217Cl 変更: null 許容の注釈
+using MemoryPack;
 using MemoryPack.Compression;
 using System;
 using System.Buffers;
@@ -55,7 +56,7 @@ public static class CrystalDatabaseReader
         {
             stream.ReadExactly(buffer, 0, length);
             using var decompressor = new BrotliDecompressor();
-            return MemoryPackSerializer.Deserialize<Crystal2[]>(decompressor.Decompress(buffer.AsSpan(0, length)));
+            return MemoryPackSerializer.Deserialize<Crystal2[]>(decompressor.Decompress(buffer.AsSpan(0, length)))!;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }

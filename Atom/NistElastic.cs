@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -215,8 +216,8 @@ internal static class NistElasticPchipResource
     private const int Magic = 0x3350454E; // "NEP3"
 
     //private static byte[] _blob;
-    private static volatile byte[] _blob; // 260718Cl: double-checked locking の publish フィールド。volatile なしでは弱メモリモデル (win-arm64) で _blob 非 null を観測しつつ _index 等の先行 store が未可視になり得るため volatile 化 (writer は _blob を最後に代入している)
-    private static Dictionary<int, (int Offset, int Length)> _index;
+    private static volatile byte[]? _blob; // 260718Cl: double-checked locking の publish フィールド。volatile なしでは弱メモリモデル (win-arm64) で _blob 非 null を観測しつつ _index 等の先行 store が未可視になり得るため volatile 化 (writer は _blob を最後に代入している)
+    private static Dictionary<int, (int Offset, int Length)>? _index;
     private static int _codec, _method, _energyCount, _knotCount, _payloadStart;
     //private static readonly object _sync = new(); // 261111Cl 変更前
     private static readonly System.Threading.Lock _sync = new(); // 261111Cl 変更: System.Threading.Lock (Monitor.Wait/Pulse は使っていない)
@@ -263,15 +264,15 @@ internal static class NistElasticPchipResource
     }
 
     /// <summary>原子番号 atomicNumber の PCHIP データを展開する。存在しない元素は null。</summary>
-    public static NistElasticPchipElementData TryDecode(int atomicNumber)
+    public static NistElasticPchipElementData? TryDecode(int atomicNumber)
     {
         EnsureLoaded();
-        if (!_index.TryGetValue(atomicNumber, out var entry))
+        if (!_index!.TryGetValue(atomicNumber, out var entry))
             return null;
 
         int ec = _energyCount, kc = _knotCount, nx = ec * kc;
         byte[] raw;
-        using (var compressed = new MemoryStream(_blob, _payloadStart + entry.Offset, entry.Length, writable: false))
+        using (var compressed = new MemoryStream(_blob!, _payloadStart + entry.Offset, entry.Length, writable: false))
         using (Stream decompressor = _codec == 1
             ? new BrotliStream(compressed, CompressionMode.Decompress)
             : new GZipStream(compressed, CompressionMode.Decompress))
@@ -366,7 +367,7 @@ public static class NistElasticSamplerPchipGenerator
     private const int BasinHopAttemptCount = 2; // (260401Ch)
     private const int BasinHopRemovalCount = 3; // (260401Ch)
 
-    public static string TryFindRepositoryRoot(string startPath)
+    public static string? TryFindRepositoryRoot(string startPath)
     {
         foreach (var candidate in EnumerateCandidateDirectories(startPath))
         {
@@ -403,7 +404,7 @@ public static class NistElasticSamplerPchipGenerator
     }
 
     public static NistElasticCompressionRunResult GenerateCompressedSourcesToRepository(
-        IEnumerable<string> sourcePaths, string repositoryRoot, IProgress<NistElasticCompressionProgress> progress = null)
+        IEnumerable<string> sourcePaths, string repositoryRoot, IProgress<NistElasticCompressionProgress>? progress = null)
     {
         ValidateRepositoryRoot(repositoryRoot);
         var normalizedSources = NormalizeSourcePaths(sourcePaths); // (260401Ch) UI 側に正規化ロジックを持ち込まない
@@ -419,7 +420,7 @@ public static class NistElasticSamplerPchipGenerator
         };
     }
 
-    public static IReadOnlyList<string> GenerateCompressedSources(IEnumerable<string> sourcePaths, string repositoryRoot, IProgress<NistElasticCompressionProgress> progress = null)
+    public static IReadOnlyList<string> GenerateCompressedSources(IEnumerable<string> sourcePaths, string repositoryRoot, IProgress<NistElasticCompressionProgress>? progress = null)
     {
         ValidateRepositoryRoot(repositoryRoot);
         var normalizedSources = NormalizeSourcePaths(sourcePaths);
@@ -498,11 +499,11 @@ public static class NistElasticSamplerPchipGenerator
         return atomicNumber;
     }
 
-    private static NistElasticPchipCompressedElement CompressElement(string sourcePath, int atomicNumber, int fileIndex, int fileCount, IProgress<NistElasticCompressionProgress> progress)
+    private static NistElasticPchipCompressedElement CompressElement(string sourcePath, int atomicNumber, int fileIndex, int fileCount, IProgress<NistElasticCompressionProgress>? progress)
     {
         var table = ReadTextTable(sourcePath);
         var blocks = new NistElasticPchipCompressedBlock[NistElasticPchip.EnergyCount];
-        ushort[] previousPhiKnotIndices = null;
+        ushort[]? previousPhiKnotIndices = null;
 
         for (int blockIndex = 0; blockIndex < NistElasticPchip.EnergyCount; blockIndex++)
         {
@@ -549,7 +550,7 @@ public static class NistElasticSamplerPchipGenerator
         };
     }
 
-    private static NistElasticPchipCompressedBlock CompressBlock(double[] phiOfX, double sigmaA0Squared, double energyEv, ushort[] previousPhiKnotIndices)
+    private static NistElasticPchipCompressedBlock CompressBlock(double[] phiOfX, double sigmaA0Squared, double energyEv, ushort[]? previousPhiKnotIndices)
     {
         var stopwatch = Stopwatch.StartNew();
         var exactX = new double[NistElasticPchip.EvaluationCount];
@@ -583,7 +584,7 @@ public static class NistElasticSamplerPchipGenerator
         };
     }
 
-    private static int[] TryCreateWarmStart(ushort[] previousPhiKnotIndices)
+    private static int[]? TryCreateWarmStart(ushort[]? previousPhiKnotIndices)
     {
         if (previousPhiKnotIndices == null || previousPhiKnotIndices.Length != NistElasticPchip.KnotCount)
             return null;
@@ -947,7 +948,7 @@ public static class NistElasticSamplerPchipGenerator
         return line.Trim();
     }
 
-    private static IEnumerable<DirectoryInfo> EnumerateCandidateDirectories(string startPath)
+    private static IEnumerable<DirectoryInfo?> EnumerateCandidateDirectories(string startPath)
     {
         if (!string.IsNullOrWhiteSpace(startPath))
         {
@@ -982,7 +983,7 @@ public static class NistElasticSamplerPchipGenerator
 
 public static partial class AtomStatic
 {
-    private static readonly Dictionary<int, NistElasticPchipElementData> GeneratedNistElasticPchipElements = []; // (260401Ch)
+    private static readonly Dictionary<int, NistElasticPchipElementData?> GeneratedNistElasticPchipElements = []; // (260401Ch)
     private static readonly Dictionary<int, NistElasticPchipRuntimeElement> GeneratedNistElasticPchipRuntimeElements = []; // (260401Ch)
     //private static readonly object GeneratedNistElasticPchipRuntimeSync = new(); // (260401Ch) // 261111Cl 変更前
     private static readonly System.Threading.Lock GeneratedNistElasticPchipRuntimeSync = new(); // (260401Ch) // 261111Cl 変更: System.Threading.Lock (Monitor.Wait/Pulse は使っていない)
@@ -990,7 +991,7 @@ public static partial class AtomStatic
     // 260604Cl: 旧 RegisterGeneratedNistElasticPchip(96 個の生成 .cs の静的配列を cctor で一括登録) を廃止。
     //           PCHIP データは埋め込みリソース NistElasticPchip.bin から元素単位で lazy decode + キャッシュする。
     //           GeneratedNistElasticPchipElements は decode 済み要素のキャッシュ (値 null = リソースに存在しない元素)。
-    private static NistElasticPchipElementData GetGeneratedNistElasticPchipElement(int atomicNumber) // 260604Cl 追加
+    private static NistElasticPchipElementData? GetGeneratedNistElasticPchipElement(int atomicNumber) // 260604Cl 追加
     {
         lock (GeneratedNistElasticPchipRuntimeSync)
         {
@@ -1002,13 +1003,13 @@ public static partial class AtomStatic
         }
     }
 
-    public static bool TryGetGeneratedNistElasticPchipElement(int atomicNumber, out NistElasticPchipElementData element)
+    public static bool TryGetGeneratedNistElasticPchipElement(int atomicNumber, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NistElasticPchipElementData? element)
     {
         element = GetGeneratedNistElasticPchipElement(atomicNumber); // 260604Cl lazy decode
         return element is not null;
     }
 
-    internal static bool TryGetGeneratedNistElasticPchipRuntimeElement(int atomicNumber, out NistElasticPchipRuntimeElement runtimeElement)
+    internal static bool TryGetGeneratedNistElasticPchipRuntimeElement(int atomicNumber, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NistElasticPchipRuntimeElement? runtimeElement)
     {
         lock (GeneratedNistElasticPchipRuntimeSync)
         {
@@ -1070,7 +1071,7 @@ public static partial class AtomStatic
         return true;
     }
 
-    private static NistElasticPchipRuntimeElement BuildGeneratedNistElasticPchipRuntimeElement(NistElasticPchipElementData generatedElement)
+    private static NistElasticPchipRuntimeElement? BuildGeneratedNistElasticPchipRuntimeElement(NistElasticPchipElementData generatedElement)
     {
         if (generatedElement is null
             || generatedElement.SigmaA0Squared is null

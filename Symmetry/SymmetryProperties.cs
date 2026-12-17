@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260704Cl 追加: 空間群 1 つの群論的性質を算出する。FormSymmetryInformation の Properties タブ (Phase 1-E/G)。
 // 反転心・掌性(Sohncke)・極性(方向)・物性(焦電/圧電/SHG/旋光)の許容を「点群操作の整数線形部」から計算し、
 // symmorphic / enantiomorphic / arithmetic crystal class / Patterson 等は小テーブルで補う。Cartesian 変換に非依存。
@@ -84,8 +85,8 @@ public sealed class SymmetryProperties
         PolarDirectionStr = dim switch
         {
             >= 3 => "any",
-            2 => $"any in ({Miller(Cross(n1, n2))})",  // 鏡映面など 2 次元 → 面内自由
-            1 => $"[{Uvw(n1)}]",
+            2 => $"any in ({Miller(Cross(n1!, n2!))})",  // 鏡映面など 2 次元 → 面内自由
+            1 => $"[{Uvw(n1!)}]",
             _ => "none",
         };
 
@@ -140,7 +141,7 @@ public sealed class SymmetryProperties
 
     /// <summary>全 R について R·v = v を満たす v の部分空間 (∩ ker(R−I)) の次元と基底を返す。
     /// 各 (R−I) を行として積み上げ、rank r を求め dim = 3 − r。dim=1 は null ベクトル、dim=2 は 2 基底。</summary>
-    private static (int Dim, double[] N1, double[] N2) FixedSubspace(List<int[,]> mats)
+    private static (int Dim, double[]? N1, double[]? N2) FixedSubspace(List<int[,]> mats)
     {
         var rows = new List<double[]>();
         foreach (var m in mats)
@@ -150,7 +151,7 @@ public sealed class SymmetryProperties
     }
 
     /// <summary>m×3 行列 (double) の零空間を求める。返り値は (次元, 基底1, 基底2)。次元 0..3。</summary>
-    private static (int Dim, double[] N1, double[] N2) NullSpace(List<double[]> rows)
+    private static (int Dim, double[]? N1, double[]? N2) NullSpace(List<double[]> rows)
     {
         const double eps = 1e-9;
         var a = rows.Select(r => (double[])r.Clone()).ToList();
@@ -233,7 +234,7 @@ public sealed class SymmetryProperties
     /// <summary>261105Cl 追加: IT 番号 (1..230) から算術結晶類 (73 類) の記号を返す。範囲外は null。
     /// 記号は標準設定の点群 + 格子 (ITA の表記)。向きで分かれる 6 組 (312P/321P, 3m1P/31mP, -31mP/-3m1P, -6m2P/-62mP, -42mP/-4m2P, -42mI/-4m2I)
     /// を区別し、非標準設定 (A2/m, I2/a, Bmm2 など) も標準設定の記号にする。Amm2 型 (38–41) は mm2A (ITA の 2mmC と同じ類)。</summary>
-    private static string ArithmeticCrystalClass(int itno) => itno switch
+    private static string? ArithmeticCrystalClass(int itno) => itno switch
     {
         1 => "1P", 2 => "-1P",
         3 or 4 => "2P", 5 => "2C", 6 or 7 => "mP", 8 or 9 => "mC", 10 or 11 or 13 or 14 => "2/mP", 12 or 15 => "2/mC",

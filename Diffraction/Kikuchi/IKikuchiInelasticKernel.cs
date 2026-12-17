@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260805Cl 新規作成: 菊池線動力学化 Phase 0-1 (設計正本 = ReciPro_菊池線動力学化設計.md §3)。
 // TDS 源カーネルの抽象境界。v1 は「伝播 = getU 虚部 / 源 = 独立構成の Q」の暫定運用 (設計 §3「吸収と源の整合」)。
 // 将来の整合カーネル (EvaluateSource/EvaluateLoss を同居させ ∫Q dΩdE ↔ −2 Im H の収支を取る) は
@@ -60,7 +61,7 @@ public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
             _factor[i] = BetheMethod.ElasticFactorTable == ElasticFactorTable.Kirkland && sub == 0
                 ? AtomStatic.ElectronScatteringKirkland[atoms.AtomicNumber].Factor
                 : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor;
-            var dsf = atoms.Dsf;
+            var dsf = atoms.Dsf!;
             //var b = double.IsNaN(dsf.Biso) ? dsf.Biso000 : dsf.Biso; // v1 は等方 ADP のみ (設計 §3) // 261105Cl 変更前
             var b = dsf.BisoEffective; // v1 は等方 ADP のみ (設計 §3)。261105Cl 変更: 非等方で Iso が 0 以下のときも B_eq (選択規則は Dsf.BisoEffective に集約)
             // if (double.IsNaN(b) || b <= 1e-6) // 261212Cl 変更前 (5 行)

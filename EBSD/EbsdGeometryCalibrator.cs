@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -121,7 +122,7 @@ public static class EbsdGeometryCalibrator
     const int JointRestarts = 3;
 
     /// <summary>260920Cl 追加: 1 つの比較解像度。Reference は正規化済み (ZNCC の参照)、FlattenFwhm はシミュレーション側に掛ける高域通過の半値幅 [この解像度の px]</summary>
-    sealed class Scale { public int W, H; public double[] Reference; public double FlattenFwhm; }
+    sealed class Scale { public int W, H; public double[] Reference = null!; public double FlattenFwhm; }
 
     /// <summary>260920Cl 追加 (作者指示): 幾何を固定して方位だけ動かすときの採点器。較正の**最終段とまったく同じ**
     /// 参照 (表示中の実測値をフル解像度で正規化)・同じ高域通過・同じ ZNCC を使う。
@@ -192,7 +193,7 @@ public static class EbsdGeometryCalibrator
     //旧シグネチャ: public static EbsdCalibrationResult Run(EbsdMatchingContext context, double detectorWidthMm, double detectorHeightMm,
     //    CancellationToken cancel = default, Action<double, string> progress = null)
     public static EbsdCalibrationResult Run(EbsdMatchingContext context, double detectorWidthMm, double detectorHeightMm,
-        CancellationToken cancel = default, Action<double, string> progress = null, int startCount = StartCount, int maxStages = 0)
+        CancellationToken cancel = default, Action<double, string?>? progress = null, int startCount = StartCount, int maxStages = 0)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (!(detectorWidthMm > 0) || !double.IsFinite(detectorWidthMm)) throw new ArgumentOutOfRangeException(nameof(detectorWidthMm));

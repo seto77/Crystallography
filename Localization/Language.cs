@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿// 261217Cl 変更: null 許容の注釈
+using System.ComponentModel;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -8,7 +9,7 @@ public enum Languages { English, Japanese };
 
 public static class Language
 {
-    public static void Change(object obj, ComponentResourceManager resources = null)
+    public static void Change(object obj, ComponentResourceManager? resources = null)
     {
         if (obj is Form form)
         {
@@ -20,13 +21,13 @@ public static class Language
         }
         else if (obj is ToolStripItem item)
         {
-            resources.ApplyResources(item, item.Name, Thread.CurrentThread.CurrentUICulture);
+            resources!.ApplyResources(item, item.Name!, Thread.CurrentThread.CurrentUICulture);
             if (item is ToolStripDropDownItem dditem)
                 foreach (ToolStripItem tsi in dditem.DropDownItems) { Change(tsi, resources); }
         }
         else if (obj is Control ctrl)
         {
-            resources.ApplyResources(ctrl, ctrl.Name, Thread.CurrentThread.CurrentUICulture);
+            resources!.ApplyResources(ctrl, ctrl.Name, Thread.CurrentThread.CurrentUICulture);
             foreach (Control c in ctrl.Controls) { Change(c, resources); }
             if (ctrl is ToolStrip ts)
                 foreach (ToolStripItem tsi in ts.Items) { Change(tsi, resources); }

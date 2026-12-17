@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;// 261111Cl 追加
@@ -38,9 +39,9 @@ namespace Crystallography
         /// <summary>sampling along Z axis of unit cell</summary>
         public int MZ { get; set; }
         /// <summary>cell dimensions in angstroms</summary>
-        public double[] CELLA { get; set; }
+        public double[]? CELLA { get; set; }
         /// <summary>cell angles in degrees</summary>
-        public double[] CELLB { get; set; }
+        public double[]? CELLB { get; set; }
 
         /// <summary>axis corresp to cols (1,2,3 for X,Y,Z)</summary>
         public int MAPC { get; set; }
@@ -67,17 +68,17 @@ namespace Crystallography
         public int EXTLA { get; set; }
 
         /// <summary>code for the type of extended header</summary>
-        public string EXTTYP { get; set; }
+        public string? EXTTYP { get; set; }
         /// <summary>version of the MRC format</summary>
         public int NVERSION { get; set; }
 
         /// <summary>phase origin (pixels) or origin of subvolume (A)</summary>
-        public double[] ORIGIN { get; set; }
+        public double[]? ORIGIN { get; set; }
 
         /// <summary>character string 'MAP ' to identify file type</summary>
-        public string MAP { get; set; }
+        public string? MAP { get; set; }
         /// <summary>machine stamp encoding byte ordering of data</summary>
-        public string MACHST { get; set; }
+        public string? MACHST { get; set; }
 
         /// <summary>rms deviation of map from mean density</summary>
         public double RMS { get; set; }
@@ -86,7 +87,7 @@ namespace Crystallography
         public int NLABEL { get; set; }
 
         /// <summary>10 80-character text labels</summary>
-        public string LABEL { get; set; }
+        public string? LABEL { get; set; }
 
         #endregion
 
@@ -118,19 +119,19 @@ namespace Crystallography
         /// 20; 0x0014; 16 chars; Bitmask 1 – #1; 
         /// Identifier for microscope type (Krios, Talos, Titan, Metrios, etc.)
         /// </summary>
-        public string Microscope_type { get; set; }// 
+        public string? Microscope_type { get; set; }// 
         /// <summary>
         ///  36; 0x0024; 16 chars; Bitmask 1 – #2;
         ///  Microscope identifier
         /// </summary>
-        public string D_Number { get; set; }//
+        public string? D_Number { get; set; }//
         /// <summary>
         ///  52; 0x0034; 16 chars; Bitmask 1 – #3;
         ///  Application name
         /// </summary>
-        public string Application { get; set; }//
+        public string? Application { get; set; }//
         /// <summary>68; 0x0044; 16 chars; Bitmask 1 – #4;</summary>
-        public string Application_version { get; set; }//
+        public string? Application_version { get; set; }//
 
         //電子銃 
         /// <summary>
@@ -223,12 +224,12 @@ namespace Crystallography
         /// 252 0x00FC 16 chars Bitmask 1 – #27;
         /// LM, HM, Lorentz
         /// </summary>
-        public string Objective_lens_mode { get; set; }// 
+        public string? Objective_lens_mode { get; set; }// 
         /// <summary>
         /// 268 0x010C 16 chars Bitmask 1 – #28;
         /// Mi, SA, Mh
         /// </summary>
-        public string High_magnification_mode { get; set; }// 
+        public string? High_magnification_mode { get; set; }// 
         /// <summary>
         /// 284 0x011C Int32 Bitmask 1 – #29;
         /// 1 = micro, 2 = nano 
@@ -275,7 +276,7 @@ namespace Crystallography
         /// 337 0x0151 16 chars Bitmask 2 – #5;
         /// None, Parallel, Probe, Free, Undefined on 2 lens condenser systems
         /// </summary>
-        public string Illumination_mode { get; set; }// 
+        public string? Illumination_mode { get; set; }// 
         /// <summary>
         ///  353 0x0161 Bool Bitmask 2 – #6;
         ///  Undefined on 2 lens condenser systems
@@ -346,7 +347,7 @@ namespace Crystallography
         /// 435 0x01B3 16 chars Bitmask 2 – #19;
         /// TEM: Name of the camera; STEM imaging: <empty>
         /// </summary>
-        public string Camera_name { get; set; }//
+        public string? Camera_name { get; set; }//
 
         /// <summary>451 0x01C3 Int32 Bitmask 2 – #20 -</summary>
         public int Readout_area_left { get; set; }// 
@@ -383,7 +384,7 @@ namespace Crystallography
         /// <summary>506 0x01FA Int32 Bitmask 3 – #3 -</summary>
         public int Camera_param_reserved_7 { get; set; }// 
         /// <summary>519 0x0207 16 chars Bitmask 3 – #7 -</summary>
-        public string STEM_Detector_name { get; set; }// 
+        public string? STEM_Detector_name { get; set; }// 
         /// <summary>535 0x0217 Float64 Bitmask 3 – #8 -</summary>
         public double Gain { get; set; }// 
         /// <summary>543 0x021F Float64 Bitmask 3 – #9 -</summary>
@@ -426,7 +427,7 @@ namespace Crystallography
 
         //EDS元素マップ
         /// <summary>619 0x026B 16 chars Bitmask 3 – #23 -</summary>
-        public string Element { get; set; }
+        public string? Element { get; set; }
         /// <summary>635 0x027B Float64 Bitmask 3 – #24 -</summary>
         public double Energy_interval_lower { get; set; }
         /// <summary>643 0x0283 Float64 Bitmask 3 – #25 -</summary>
@@ -447,7 +448,7 @@ namespace Crystallography
 
         //再構築
         /// <summary>668 0x029C 80 chars Bitmask 3 – #31 -</summary>
-        string Input_stack_filename { get; set; }
+        string? Input_stack_filename { get; set; }
 
         /// <summary>748 0x02EC UInt32 NA. Individual bits indicate which metadata fields are set.</summary>
         uint Bitmask_4 { get; set; }
@@ -461,7 +462,7 @@ namespace Crystallography
         double Alpha_tilt_max { get; set; }
         #endregion
 
-        public List<List<double>> Images { get; set; }
+        public List<List<double>>? Images { get; set; }
 
 
         /// <summary>コンストラクタ 引数のファイル名で初期化</summary>

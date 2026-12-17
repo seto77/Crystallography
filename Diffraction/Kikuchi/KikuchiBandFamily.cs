@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260805Cl 新規作成: 菊池線動力学化 Phase 0 (設計正本 = ReciPro_菊池線動力学化設計.md §2, §5, §7)。
 // g/−g 面族ペアリングと帯幾何。設計の3分離 (幾何 = バンド幅 2θ_B / 動力学強度プロファイル / 表示線幅) のうち
 // 「幾何」の静的部分を担う。強度は KikuchiProfileCalculator、表示は ReciPro 側 renderer。
@@ -15,13 +16,13 @@ public sealed class KikuchiBandFamily
     public (int H, int K, int L) Index { get; init; }
 
     /// <summary>canonical 側の逆格子ベクトル (結晶固定系, nm⁻¹)。回転は使用時に掛ける</summary>
-    public Vector3DBase Vec { get; init; }
+    public Vector3DBase Vec { get; init; } = null!;
 
     /// <summary>|g| [nm⁻¹]。260806Cl /simplify: 導出値 (Vec と食い違い得る init フィールドを廃止)</summary>
     public double GLength => Vec.Length;
 
     /// <summary>ラベル (例 "1 1 1")</summary>
-    public string Text { get; init; }
+    public string Text { get; init; } = null!;
 
     /// <summary>運動学相対強度 (静的候補順位用)</summary>
     public double RelativeIntensity { get; init; }

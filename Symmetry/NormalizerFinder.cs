@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260709Cl 新規 (Phase N1): affine normalizer エンジン。
 // 目的: isomorphic (IIc) 部分群の「ITA A1 流の系列表示」に向けた基盤 — 現在の G-共役類別では P1 の
 // index≤8 で 108 行に爆発する (codex R7 で保留)。N_Aff(G) の軌道で束ねるための normalizer データ
@@ -25,20 +26,20 @@ namespace Crystallography;
 public sealed class TranslationNormalizerKernel
 {
     /// <summary>離散生成元 (primitive 座標、mod 1 代表)。位数は対応する <see cref="DiscreteInvariantFactors"/>。</summary>
-    public Fraction[][] DiscreteGenerators { get; init; }
+    public Fraction[][] DiscreteGenerators { get; init; } = null!;
     /// <summary>離散生成元の位数 d_i (>1 のもののみ)。</summary>
-    public int[] DiscreteInvariantFactors { get; init; }
+    public int[] DiscreteInvariantFactors { get; init; } = null!;
     /// <summary>連続並進方向の基底 (primitive 座標)。polar 群でのみ非空。</summary>
-    public Fraction[][] ContinuousBasis { get; init; }
+    public Fraction[][] ContinuousBasis { get; init; } = null!;
 }
 
 /// <summary>N_Aff(G) の (G と純並進核を法として) 非自明な線形部を持つ生成元 1 つ。260709Cl 追加。</summary>
 public sealed class NormalizerGenerator
 {
     /// <summary>線形部 U ∈ GL(3,Z) (primitive 基底、row-major 9 要素)。</summary>
-    public int[] LinearPrimitive { get; init; }
+    public int[] LinearPrimitive { get; init; } = null!;
     /// <summary>particular shift a (primitive 座標、mod 1 代表)。他の有効 shift は a + K で尽くされる。</summary>
-    public Fraction[] ShiftPrimitive { get; init; }
+    public Fraction[] ShiftPrimitive { get; init; } = null!;
     /// <summary>det(U) の符号。full affine (±) を保持し、proper (向き保存) への制限は利用側で行う (codex R9)。</summary>
     public int DetSign { get; init; }
 }
@@ -61,10 +62,10 @@ public sealed class AffineNormalizerData
     public int SeriesNumber { get; init; }
     /// <summary>conventional → primitive の基底行列 B (行列 P: (a′b′c′)=(abc)B、KSubgroupFinder.GetPrimitiveBasis)。
     /// LinearPrimitive の conventional 表現は B·U·B⁻¹ (有理) で得る。</summary>
-    public Fraction[] PrimitiveBasis { get; init; }
+    public Fraction[] PrimitiveBasis { get; init; } = null!;
     /// <summary>非自明線形部の生成元 (P_G 左剰余で重複除去済み)。空 = 線形部は P_G で尽きる (例: Pm-3m)。</summary>
-    public NormalizerGenerator[] Generators { get; init; }
-    public TranslationNormalizerKernel TranslationKernel { get; init; }
+    public NormalizerGenerator[] Generators { get; init; } = null!;
+    public TranslationNormalizerKernel TranslationKernel { get; init; } = null!;
     public NormalizerCompleteness Completeness { get; init; }
 }
 
@@ -162,7 +163,7 @@ public static class NormalizerFinder
 
     /// <summary>U·A_i·U⁻¹ = A_{π(i)} となる置換 π を求める (無ければ null = U は P_G を正規化しない)。
     /// 260709Cl: Phase 2 (KSubgroupFinder.GetNormalizerOrbits の軌道作用) からも使うため private → internal。</summary>
-    internal static int[] FindConjugationPermutation(KSubgroupFinder.PointGroupData pg, int[] u)
+    internal static int[]? FindConjugationPermutation(KSubgroupFinder.PointGroupData pg, int[] u)
     {
         int det = u[0] * (u[4] * u[8] - u[5] * u[7]) - u[1] * (u[3] * u[8] - u[5] * u[6]) + u[2] * (u[3] * u[7] - u[4] * u[6]);
         var uInv = KSubgroupFinder.AdjTimesDet(u, det);
@@ -181,13 +182,13 @@ public static class NormalizerFinder
     /// <summary>P_G 左剰余 {A_j·U | j} の辞書順最小行列 (剰余の正準代表)。</summary>
     private static int[] CosetCanonical(KSubgroupFinder.PointGroupData pg, int[] u)
     {
-        int[] best = null;
+        int[]? best = null;
         foreach (var a in pg.A)
         {
             var cand = KSubgroupFinder.MatMulInt(a, u);
             if (best == null || CompareIntVec(cand, best) < 0) best = cand;
         }
-        return best;
+        return best!;
     }
 
     private static int CompareIntVec(int[] a, int[] b)
@@ -201,7 +202,7 @@ public static class NormalizerFinder
     #region 連立合同式 (SNF ソルバ)
     /// <summary>合同式系 stack(I − A_{π(i)})·a ≡ t_{π(i)} − U·t_i (mod Z³) の係数行列 (3m×3, long) と右辺を組む。
     /// u = null は斉次系 (核の計算、右辺 0 用に rhs は捨てる)。</summary>
-    private static (long[,] Rows, Fraction[] Rhs) BuildCongruenceRows(KSubgroupFinder.PointGroupData pg, int[] u, int[] perm)
+    private static (long[,] Rows, Fraction[] Rhs) BuildCongruenceRows(KSubgroupFinder.PointGroupData pg, int[]? u, int[] perm)
     {
         int m = pg.A.Length;
         var rows = new long[3 * m, 3];
@@ -232,10 +233,10 @@ public static class NormalizerFinder
 
     private sealed class CongruenceSolution
     {
-        public Fraction[] Particular;             // mod 1 代表
-        public Fraction[][] DiscreteKernelGenerators; // 位数 >1 の離散核生成元 (mod 1)
-        public int[] DiscreteKernelOrders;
-        public Fraction[][] ContinuousKernelBasis;    // 連続方向
+        public Fraction[] Particular = null!;             // mod 1 代表
+        public Fraction[][] DiscreteKernelGenerators = null!; // 位数 >1 の離散核生成元 (mod 1)
+        public int[] DiscreteKernelOrders = null!;
+        public Fraction[][] ContinuousKernelBasis = null!;    // 連続方向
     }
 
     /// <summary>M·a ≡ b (mod Z^rows) を Smith 標準形で解く。不能なら null。
@@ -243,7 +244,7 @@ public static class NormalizerFinder
     ///   d_j·y_j ≡ c_j (d_j≠0: 常に可解、y_j = c_j/d_j、核 (1/d_j)Z/Z ≅ Z/d_j)
     ///   0·y_j ≡ c_j  (c_j ∈ Z が可解条件。j&lt;3 なら y_j 自由 = 連続方向)
     /// a = V·y。成分は I−R 由来で小さく (±2)、行数 ≤ 144 のため long で桁あふれしない。260709Cl 追加。</summary>
-    private static CongruenceSolution SolveCongruence(long[,] mIn, Fraction[] bIn)
+    private static CongruenceSolution? SolveCongruence(long[,] mIn, Fraction[] bIn)
     {
         int rows = mIn.GetLength(0);
         var M = (long[,])mIn.Clone();

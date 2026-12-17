@@ -1,4 +1,5 @@
-﻿// 260502Cl: 空間群の対称要素 (反転中心 / 回転螺旋軸 / 鏡映映進面) を事前計算してキャッシュするテーブル。
+﻿// 261217Cl 変更: null 許容の注釈
+// 260502Cl: 空間群の対称要素 (反転中心 / 回転螺旋軸 / 鏡映映進面) を事前計算してキャッシュするテーブル。
 // SymmetryStatic.WyckoffPositions と PositionOperations から空間群番号 1 つにつき 1 度だけ計算し、
 // 結晶座標系 (a, b, c) のままの fractional 座標で全要素を保持する。射影方向には非依存。
 // 利用側 (描画コード等) は射影方向ごとに perpendicular / in-plane を分類して用いる。
@@ -74,7 +75,7 @@ public sealed class SymmetryElementsTable
     /// <summary>seriesNumber に対応する事前計算テーブルを取得。
     /// 三方晶系 Rho 設定は同一空間群の Hex 設定にリダイレクトされる。
     /// 範囲外もしくは PositionOperations が null の場合は null を返す。</summary>
-    public static SymmetryElementsTable Get(int seriesNumber)
+    public static SymmetryElementsTable? Get(int seriesNumber)
     {
         int resolved = ResolveRhoToHex(seriesNumber);
         lock (_lock)
@@ -103,7 +104,7 @@ public sealed class SymmetryElementsTable
         return seriesNumber;
     }
 
-    private static SymmetryElementsTable Compute(int seriesNumber)
+    private static SymmetryElementsTable? Compute(int seriesNumber)
     {
         if (seriesNumber <= 0 || seriesNumber >= SymmetryStatic.TotalSpaceGroupNumber) return null;
         var baseOps = SymmetryStatic.WyckoffPositions[seriesNumber][0].PositionOperations;
@@ -138,7 +139,7 @@ public sealed class SymmetryElementsTable
     /// <see cref="ExpandWithCentering"/> は呼ばない (二重展開回避)。反転中心は Wyckoff ではなく操作 (Order==-1) から
     /// 直接列挙する。キャッシュしない (呼び出し側が保持する)。
     /// 用途は主に translationengleiche (t-) 部分群で、H の格子が親と同一 (T_H = T_G) のとき厳密に正しい。</summary>
-    public static SymmetryElementsTable FromOperations(SymmetryOperation[] operations, int settingSeriesNumber)
+    public static SymmetryElementsTable? FromOperations(SymmetryOperation[]? operations, int settingSeriesNumber)
     {
         if (operations == null || operations.Length == 0) return null;
         if (settingSeriesNumber <= 0 || settingSeriesNumber >= SymmetryStatic.TotalSpaceGroupNumber) return null;

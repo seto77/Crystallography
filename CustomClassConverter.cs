@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.ComponentModel;
 
 namespace Crystallography
@@ -6,12 +7,12 @@ namespace Crystallography
     /// <summary>変換を行う</summary>
     public class ConverterBase : ExpandableObjectConverter
     {
-        public override bool CanConvertFrom(ITypeDescriptorContext context, Type sourceType)
+        public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
         {
             return sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);// stringからなら変換可能
         }
 
-        public override bool CanConvertTo(ITypeDescriptorContext context, Type destinationType)
+        public override bool CanConvertTo(ITypeDescriptorContext? context, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Type? destinationType)
         {
             return destinationType == typeof(string) || base.CanConvertTo(context, destinationType);// stringへなら変換可能
         }
@@ -19,7 +20,7 @@ namespace Crystallography
         /// <summary>261111Cl 追加: 値を、引数の culture (null なら現在のカルチャ) の区切り (TextInfo.ListSeparator + 空白) と数値の書式で並べる
         /// (System.Drawing.PointConverter と同じ方式)。旧来は culture を無視して現在のカルチャの数値を ", " で並べていた
         /// (日本語・英語の環境では区切りが ',' なので結果は同じ)</summary>
-        protected static string JoinValues(System.Globalization.CultureInfo culture, params double[] values)
+        protected static string JoinValues(System.Globalization.CultureInfo? culture, params double[] values)
         {
             culture ??= System.Globalization.CultureInfo.CurrentCulture;
             var texts = new string[values.Length];
@@ -30,7 +31,7 @@ namespace Crystallography
 
         /// <summary>261111Cl 追加: JoinValues の逆。culture (null なら現在のカルチャ) の区切りの最初の文字で最大 maxParts 個に切り、先頭の count 個を
         /// その culture で読む (旧来は ',' で切って現在のカルチャで読んでいたので、小数点がカンマの環境では読めなかった)</summary>
-        protected static double[] SplitValues(string text, System.Globalization.CultureInfo culture, int count, int maxParts)
+        protected static double[] SplitValues(string text, System.Globalization.CultureInfo? culture, int count, int maxParts)
         {
             culture ??= System.Globalization.CultureInfo.CurrentCulture;
             var ss = text.Split(culture.TextInfo.ListSeparator[0], maxParts);
@@ -43,12 +44,12 @@ namespace Crystallography
 
     public class RectangleDConverter : ConverterBase
     {
-        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext context, object value, Attribute[] filter)
+        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? filter)
         {
             return TypeDescriptor.GetProperties(value, filter).Sort(new[] { "X", "Y", "Width", "Height" });
         }
 
-        public override object ConvertTo(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value, Type destinationType)
+        public override object? ConvertTo(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object? value, Type destinationType)
         {
             if (destinationType == typeof(string) && value is RectangleD d)
             {
@@ -58,7 +59,7 @@ namespace Crystallography
             return base.ConvertTo(context, culture, value, destinationType);
         }
 
-        public override object ConvertFrom(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value)
+        public override object? ConvertFrom(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
         {
             if (value is string @string)
             {
@@ -74,12 +75,12 @@ namespace Crystallography
 
     public class PointDConverter : ConverterBase
     {
-        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext context, object value, Attribute[] filter)
+        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? filter)
         {
             return TypeDescriptor.GetProperties(value, filter).Sort(new[] { "X", "Y" });
         }
 
-        public override object ConvertTo(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value, Type destinationType)
+        public override object? ConvertTo(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object? value, Type destinationType)
         {
             if (destinationType == typeof(string) && value is PointD g)
                 //return $"{g.X}, {g.Y}"; //260317Cl string.Format → 文字列補間 // 261111Cl 変更前
@@ -87,7 +88,7 @@ namespace Crystallography
             return base.ConvertTo(context, culture, value, destinationType);
         }
 
-        public override object ConvertFrom(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value)
+        public override object? ConvertFrom(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
         {
             if (value is string s) //260317Cl パターンマッチング + char リテラル
             {
@@ -102,12 +103,12 @@ namespace Crystallography
 
     public class SizeDConverter : ConverterBase
     {
-        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext context, object value, Attribute[] filter)
+        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? filter)
         {
             return TypeDescriptor.GetProperties(value, filter).Sort(new[] { "Width", "Height" });
         }
 
-        public override object ConvertTo(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value, Type destinationType)
+        public override object? ConvertTo(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object? value, Type destinationType)
         {
             if (destinationType == typeof(string) && value is SizeD d)
                 //return $"{d.Width}, {d.Height}"; //260317Cl string.Format → 文字列補間 // 261111Cl 変更前
@@ -115,7 +116,7 @@ namespace Crystallography
             return base.ConvertTo(context, culture, value, destinationType);
         }
 
-        public override object ConvertFrom(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value)
+        public override object? ConvertFrom(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
         {
             if (value is string s) //260317Cl パターンマッチング + char リテラル
             {
@@ -130,12 +131,12 @@ namespace Crystallography
 
     public class Vector3DConverter : ConverterBase
     {
-        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext context, object value, Attribute[] filter)
+        public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? filter)
         {
             return TypeDescriptor.GetProperties(value, filter).Sort(new[] { "X", "Y", "Z" });
         }
 
-        public override object ConvertTo(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value, Type destinationType)
+        public override object? ConvertTo(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object? value, Type destinationType)
         {
             if (destinationType != typeof(string) || value is not Vector3DBase g) //260317Cl パターンマッチング
                 return base.ConvertTo(context, culture, value, destinationType);
@@ -147,7 +148,7 @@ namespace Crystallography
             return JoinValues(culture, g.X, g.Y, g.Z); // 261111Cl 変更: 引数の culture の区切りと書式で
         }
 
-        public override object ConvertFrom(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value)
+        public override object? ConvertFrom(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
         {
             if (value is string s) //260317Cl パターンマッチング + char リテラル
             {

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Numerics;
 
 namespace Crystallography;
@@ -38,16 +39,16 @@ public class Plane : IComparable, IComparable<Plane>
     public double XObs;
     public double XCalc;
     public double Weight;
-    public string strHKL, strD;
+    public string? strHKL, strD;
     public string[] strCondition = [];
-    public string str;
+    public string? str;
     public int num;
 
     public double CosExpFactor;
     public double SinExpFactor;
 
     // (260320Ch) Generic IComparable を追加し、null/型違いでも安全に比較できるようにする
-    public int CompareTo(Plane obj)
+    public int CompareTo(Plane? obj)
     {
         if (obj is null)
             return 1;
@@ -61,7 +62,7 @@ public class Plane : IComparable, IComparable<Plane>
         return h == obj.h && k == obj.k && l == obj.l ? 0 : 1;
     }
 
-    public int CompareTo(object obj) => obj is Plane plane ? CompareTo(plane) : 1;
+    public int CompareTo(object? obj) => obj is Plane plane ? CompareTo(plane) : 1;
 
     public override string ToString()
     {

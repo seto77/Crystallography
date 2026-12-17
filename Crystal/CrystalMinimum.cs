@@ -1,4 +1,5 @@
-﻿using MemoryPack;
+﻿// 261217Cl 変更: null 許容の注釈
+using MemoryPack;
 using MemoryPack.Compression;
 using System;
 using System.Collections.Frozen;
@@ -20,39 +21,39 @@ public partial class Crystal2
 
 
     [MemoryPackInclude]
-    private byte[][] cellBytes;
+    private byte[][]? cellBytes;
 
     public int argb;
 
     public float density;
 
-    public string name;
+    public string? name;
 
-    public string note;
+    public string? note;
 
-    public string jour;
+    public string? jour;
 
-    public string auth;
+    public string? auth;
 
-    public string sect;
+    public string? sect;
 
-    public string formula;//計算可能な場合は。
+    public string? formula;//計算可能な場合は。
 
     public short sym;
 
-    public List<Atoms2> atoms;
+    public List<Atoms2>? atoms;
 
     // public float[] d;//強度8位までのd値 // 261201Cl 廃止 (cdb4): lineD・lineI に置き替えた
 
-    public string fileName;
+    public string? fileName;
 
     public byte datatype; //DatabaseType (AMCSD, CODなど) の値を格納する
 
     /// <summary>261201Cl 追加 (cdb4): 粉末回折線の位置 (d の大きい順)。d = <see cref="LineToD"/>(値)。計算していない・線が無いときは null</summary>
-    public ushort[] lineD;
+    public ushort[]? lineD;
 
     /// <summary>261201Cl 追加 (cdb4): 粉末回折線の X 線の強度 (lineD と同じ順・同じ本数)。m|F|²d²/V² を登録の最大で割った値 = <see cref="LineToIntensity"/>(値)、0 が最強。LP を含まないので、どの波長でも使える</summary>
-    public byte[] lineI;
+    public byte[]? lineI;
 
     #endregion
 
@@ -65,7 +66,7 @@ public partial class Crystal2
 
     /// <summary>a,b,c,alpha,beta,gammaの順番. 単位はAと度. エラーは 「9.726|5|」のような形式で表現</summary>
     [MemoryPackIgnore]
-    public string[] CellTexts
+    public string[]? CellTexts
     {
         get => cellBytes == null ? null : Array.ConvertAll(cellBytes, ToString);
         // (260320Ch) null 指定時も内部状態を同期して古い値を残さない
@@ -79,7 +80,7 @@ public partial class Crystal2
     {
         get
         {
-            var c = CellTexts.Select(t => Decompose(t)).ToArray();
+            var c = CellTexts!.Select(t => Decompose(t)).ToArray();
             return ((c[0].Value, c[1].Value, c[2].Value, c[3].Value, c[4].Value, c[5].Value),
                      (c[0].Error, c[1].Error, c[2].Error, c[3].Error, c[4].Error, c[5].Error));
         }
@@ -96,7 +97,7 @@ public partial class Crystal2
             //    DecomposeOnlyValue(cellTexts[0]), DecomposeOnlyValue(cellTexts[1]), DecomposeOnlyValue(cellTexts[2]),
             //    DecomposeOnlyValue(cellTexts[3]), DecomposeOnlyValue(cellTexts[4]), DecomposeOnlyValue(cellTexts[5]));
             // 261111Cl 変更: 6 本の文字列を作らず、4bit 符号を stackalloc の文字列へ直接展開して読む (値はビット一致)
-            var cb = cellBytes;
+            var cb = cellBytes!;
             return (
                 ValueFromBytes(cb[0]), ValueFromBytes(cb[1]), ValueFromBytes(cb[2]),
                 ValueFromBytes(cb[3]), ValueFromBytes(cb[4]), ValueFromBytes(cb[5]));
@@ -114,7 +115,7 @@ public partial class Crystal2
             //    (float)DecomposeOnlyValue(cellTexts[0]), (float)DecomposeOnlyValue(cellTexts[1]), (float)DecomposeOnlyValue(cellTexts[2]),
             //    (float)DecomposeOnlyValue(cellTexts[3]), (float)DecomposeOnlyValue(cellTexts[4]), (float)DecomposeOnlyValue(cellTexts[5]));
             // 261111Cl 変更: 上の CellOnlyValue と同じく文字列を作らない
-            var cb = cellBytes;
+            var cb = cellBytes!;
             return (
                 (float)ValueFromBytes(cb[0]), (float)ValueFromBytes(cb[1]), (float)ValueFromBytes(cb[2]),
                 (float)ValueFromBytes(cb[3]), (float)ValueFromBytes(cb[4]), (float)ValueFromBytes(cb[5]));
@@ -152,7 +153,8 @@ public partial class Crystal2
 
     public Crystal ToCrystal() => GetCrystal(this);
 
-    public static Crystal GetCrystal(Crystal2 c)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(c))]
+    public static Crystal? GetCrystal(Crystal2? c)
     {
         if (c == null)
             return null;
@@ -165,9 +167,9 @@ public partial class Crystal2
         if (c.atoms != null)
             foreach (Atoms2 a in c.atoms)
             {
-                var pos = a.PositionTexts.Select(x => Decompose(x, c.sym)).ToArray();
-                var occ = Decompose(a.OccText);
-                var iso = Decompose(a.IsoText);
+                var pos = a.PositionTexts!.Select(x => Decompose(x, c.sym)).ToArray();
+                var occ = Decompose(a.OccText!);
+                var iso = Decompose(a.IsoText!);
                 //Atoms2の単位はA^2なので、nm^2に変換
                 iso = (iso.Value / 100, double.IsNaN(iso.Error) ? iso.Error : iso.Error / 100);
 
@@ -177,7 +179,7 @@ public partial class Crystal2
                 var anisoValues = a.IsU ? aniso.Select(an => an.Value / 100).ToArray() : aniso.Select(an => an.Value).ToArray();
                 var anisoErrors = a.IsU ? aniso.Select(an => an.Error / 100).ToArray() : aniso.Select(an => an.Error).ToArray();
                 var _atom = new Atoms(
-                        a.Label, a.AtomNo, a.SubXray, a.SubElectron, null, c.sym,
+                        a.Label!, a.AtomNo, a.SubXray, a.SubElectron, null, c.sym,
                         new Vector3DBase(pos[0].Value, pos[1].Value, pos[2].Value),
                         new Vector3DBase(pos[0].Error, pos[1].Error, pos[2].Error),
                         occ.Value, occ.Error,
@@ -197,10 +199,11 @@ public partial class Crystal2
 
         var bonds = Bonds.GetVestaBonds(atom.Select(a => a.AtomicNumber));
 
-        return new Crystal(cell.Values, cell.Errors, c.sym, c.name, System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth, c.jour, c.sect), bonds);
+        return new Crystal(cell.Values, cell.Errors, c.sym, c.name!, System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth!, c.jour, c.sect!), bonds);
     }
 
-    public static Crystal2 FromCrystal(Crystal c)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(c))]
+    public static Crystal2? FromCrystal(Crystal? c)
     {
         if (c == null) return null;
         var c2 = new Crystal2
@@ -230,7 +233,7 @@ public partial class Crystal2
                 SubElectron = (byte)a.SubNumberElectron,
                 PositionTexts = [Compose(a.X, a.X_err), Compose(a.Y, a.Y_err), Compose(a.Z, a.Z_err)],
                 OccText = Compose(a.Occ, a.Occ_err),
-                IsIso = a.Dsf.UseIso,
+                IsIso = a.Dsf!.UseIso,
                 IsU = a.Dsf.OriginalType == DiffuseScatteringFactor.Type.U,
                 IsoText = Compose(a.Dsf.Iso * 100, a.Dsf.Iso_err * 100),
             };
@@ -271,7 +274,7 @@ public partial class Crystal2
     /// <summary>MemoryPackでシリアライズされた byte[] 配列からCrystal2を返す. 不適切な入力値だった場合は null 返し。</summary>
     /// <param name="bytes"></param>
     /// <returns></returns>
-    public static Crystal2 Deserialize(byte[] bytes)
+    public static Crystal2? Deserialize(byte[] bytes)
     {
         try
         {

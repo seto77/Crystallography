@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra.Double;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -24,25 +25,25 @@ public class Crystallite
     private Matrix3D gTilt = Matrix3D.IdentityMatrix;
 
     [XmlIgnoreAttribute]
-    public Crystal BaseCrystal = null;
+    public Crystal? BaseCrystal;
 
     /// <summary>角度分解能 Degree単位</summary>
     [XmlIgnoreAttribute]
-    public double AngleResolution { get => BaseCrystal.AngleResolution; set => BaseCrystal.AngleResolution = value; }
+    public double AngleResolution { get => BaseCrystal!.AngleResolution; set => BaseCrystal!.AngleResolution = value; }
 
     /// <summary>一つの結晶子が受け持つ角度を分割する数</summary>
     [XmlIgnoreAttribute]
-    public int SubDiv { get => BaseCrystal.SubDivision; set => BaseCrystal.SubDivision = value; }
+    public int SubDiv { get => BaseCrystal!.SubDivision; set => BaseCrystal!.SubDivision = value; }
 
     /// <summary>結晶子のサイズ</summary>
     [XmlIgnoreAttribute]
-    public double GrainSize { get => BaseCrystal.GrainSize; set => BaseCrystal.GrainSize = value; }
+    public double GrainSize { get => BaseCrystal!.GrainSize; set => BaseCrystal!.GrainSize = value; }
 
     /// <summary>多結晶体全体のRotation</summary>
     public Matrix3D WholeRotation = Matrix3D.IdentityMatrix;
 
-    public int SquareDiv => (int)(90.0 / BaseCrystal.AngleResolution);
-    public int RotationDiv => (int)(360.0 / BaseCrystal.AngleResolution);
+    public int SquareDiv => (int)(90.0 / BaseCrystal!.AngleResolution);
+    public int RotationDiv => (int)(360.0 / BaseCrystal!.AngleResolution);
 
     /// <summary>全結晶子の数</summary>
     public int TotalCrystalline => 6 * SquareDiv * SquareDiv * RotationDiv;
@@ -51,7 +52,7 @@ public class Crystallite
     public int ImageHeight { get; set; }
 
     /// <summary>[n][] n番目の結晶方位について、エワルド球に近い逆格子ベクトルの番号</summary>
-    public int[][] ValidIndex;
+    public int[]?[]? ValidIndex;
 
     /// <summary>[n][m][] n番目の結晶方位の、m番目の逆格子ベクトルが、考慮すべきSubRotation番号</summary>
     //public ushort[][][] ValidSubRotNum;
@@ -60,10 +61,10 @@ public class Crystallite
     /// Pixel[n].Keys:ｎ番目の角度範囲の結晶子が寄与する画素の番号
     /// Pixel[n].Values:ｎ番目の角度範囲の結晶子が寄与する画素の強度
     /// </summary>
-    public (int Index, double Intensity)[][] Pixel;
+    public (int Index, double Intensity)[]?[]? Pixel;
 
     /// <summary>ｎ番目の角度範囲の結晶子が受け持つ立体角</summary>
-    public double[] SolidAngle;
+    public double[]? SolidAngle;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double Dot3(double a1, double b1, double a2, double b2, double a3, double b3)
@@ -71,27 +72,27 @@ public class Crystallite
         => Math.FusedMultiplyAdd(a1, b1, Math.FusedMultiplyAdd(a2, b2, a3 * b3));
 
     /// <summary>ｎ番目の角度範囲の結晶子の濃度</summary>
-    public double[] Density;
+    public double[]? Density;
 
     //[n][angle][] n番目の逆格子ベクトルが ある回転角(angle)でエワルド球に一致したとき、そのピクセルを原点とした、強度順で並び替えたピクセル位置
-    public int[][][] SpotShapesSortedIndex;
+    public int[][][]? SpotShapesSortedIndex;
 
     //SpotShapesSortedIndexにおける一周(360°)の分割数
     public int SpotShapesAngleDivision = 360;
 
-    public double[] DeviationThreshold;
+    public double[]? DeviationThreshold;
 
     /// <summary>結晶子の回転行列</summary>
-    public Matrix3D[] Rotations = null;
+    public Matrix3D[]? Rotations;
 
-    private Matrix3D[] Rotations1 = null;
-    private Matrix3D[] Rotations2 = null;
+    private Matrix3D[] Rotations1 = null!;
+    private Matrix3D[] Rotations2 = null!;
 
     /// <summary>結晶子の回転行列の前半 (z軸の方向に対応)</summary>
-    private Matrix3D[] SubRot1;
+    private Matrix3D[] SubRot1 = null!;
 
     /// <summary>結晶の回転行列の後半 (Z軸の回転に対応)</summary>
-    private Matrix3D[] SubRot2;
+    private Matrix3D[] SubRot2 = null!;
 
     /// <summary>全逆格子ベクトルの数</summary>
     public int G_VectorNumber => G != null ? G.Length : -1;
@@ -101,11 +102,11 @@ public class Crystallite
     /// Hk1, Hk2, Hk3: 逆格子ベクトルの半値幅
     /// Intensity: 逆格子ベクトルの強度
     /// </summary>
-    public (double X, double Y, double Z, double Hk1, double Hk2, double Hk3, double Intensity, double Intensity2)[] G;
+    public (double X, double Y, double Z, double Hk1, double Hk2, double Hk3, double Intensity, double Intensity2)[]? G;
 
     #endregion フィールド、プロパティ
 
-    public event ProgressChangedEventHandler ProgressChanged;
+    public event ProgressChangedEventHandler? ProgressChanged;
 
     [XmlIgnoreAttribute]
     readonly Stopwatch stopwatch = new Stopwatch();
@@ -222,7 +223,7 @@ public class Crystallite
 
             double ewaldR = 1 / detector.WaveLength, ewaldR2 = ewaldR * ewaldR;
             double monochromaticity2 = detector.Monochromaticity * detector.Monochromaticity;
-            double reciprocalPointSize = 1 / BaseCrystal.GrainSize / 2, reciprocalPointSize2 = reciprocalPointSize * reciprocalPointSize;
+            double reciprocalPointSize = 1 / BaseCrystal!.GrainSize / 2, reciprocalPointSize2 = reciprocalPointSize * reciprocalPointSize;
             double vol = BaseCrystal.GrainSize * BaseCrystal.GrainSize * BaseCrystal.GrainSize;
 
             //半値幅を保存
@@ -250,7 +251,7 @@ public class Crystallite
     /// <param name="detector"></param>
     public void setSpotShapes(AreaDetector detector)
     {
-        SpotShapesSortedIndex = new int[G.Length][][];
+        SpotShapesSortedIndex = new int[G!.Length][][];
 
         Parallel.For(0, G.Length, gNum =>
         {
@@ -288,7 +289,7 @@ public class Crystallite
                         double temp2 = x * v.Y - y * v.X;
                         double temp3 = z - v.Z;
                         double dev2 = temp1 * temp1 / xyLength2 / G[gNum].Hk1 + temp2 * temp2 / xyLength2 / G[gNum].Hk2 + temp3 * temp3 / G[gNum].Hk3;
-                        if (dev2 < DeviationThreshold[gNum] * 1.5)
+                        if (dev2 < DeviationThreshold![gNum] * 1.5)
                             // 260712Cl 修正: 行ストライドに ImageHeight を使っていたが、加算先 startPosition(L754) は imageWidth ストライド。
                             // 非正方検出器(ImageWidth≠ImageHeight)でスポット形状が誤位置に散乱する。ストライドを ImageWidth に統一。
                             // pixels.Add(devY * detector.ImageHeight + devX, -dev2); // 260712Cl 変更前
@@ -395,8 +396,9 @@ public class Crystallite
     #endregion お蔵入り中
 
     /// <summary>近い方位を計算するためのプライベート変数</summary>
-    private Vector3DBase[][][] vec;
+    private Vector3DBase[][][]? vec;
 
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(vec))]
     private void initializeVec()
     {
         Vector3DBase v = new Vector3DBase(0, 0, 1);
@@ -408,7 +410,7 @@ public class Crystallite
             {
                 vec[plane][y] = new Vector3DBase[SquareDiv];
                 for (int x = 0; x < SquareDiv; x++)
-                    vec[plane][y][x] = Rotations[GetIndex(plane, x, y, 0)] * v;
+                    vec[plane][y][x] = Rotations![GetIndex(plane, x, y, 0)] * v;
             }
         }
     }
@@ -421,7 +423,7 @@ public class Crystallite
         if (vec == null || vec[0].Length != SquareDiv)
             initializeVec();
 
-        Matrix3D baseRotation = Rotations[n].Inverse();
+        Matrix3D baseRotation = Rotations![n].Inverse();
         double thresholdMax = Math.Cos(range * 3);
         double threshold = 1 + 2 * Math.Cos(range * 2);
 
@@ -540,7 +542,7 @@ public class Crystallite
             }
         });
 
-        SubRot1 = new Matrix3D[BaseCrystal.SubDivision * BaseCrystal.SubDivision * SquareDiv * SquareDiv];
+        SubRot1 = new Matrix3D[BaseCrystal!.SubDivision * BaseCrystal.SubDivision * SquareDiv * SquareDiv];
         Parallel.For(0, SquareDiv * BaseCrystal.SubDivision, y =>
         {
             double b = Math.Tan(((y + 0.5) / SquareDiv / BaseCrystal.SubDivision - 0.5) * Math.PI / 2);
@@ -649,7 +651,7 @@ public class Crystallite
         //           応力が非ゼロになるため全結晶子で偽の Hill 歪みが常時適用され物理的に誤り+低速だった。ユーザー設定の BaseCrystal 値をそのまま使う (同型の clean 版が GetSimulatedPattern 側に既存)。
         //var elasticity = new Elasticity(DenseMatrix.OfArray(BaseCrystal.ElasticStiffness), Elasticity.Mode.Stiffness); // 261106Cl 変更前
         // 261106Cl 変更 (作者の決定 C8-3): コンプライアンスで入力した結晶はその値をそのまま使う (逆行列の無い値は剛性が全部 0 で、以前は応力からの歪みが 0 になっていた)
-        var elasticity = BaseCrystal.ElasticCompliance is { } compliance
+        var elasticity = BaseCrystal!.ElasticCompliance is { } compliance
             ? new Elasticity(DenseMatrix.OfArray(compliance), Elasticity.Mode.Compliance)
             : new Elasticity(DenseMatrix.OfArray(BaseCrystal.ElasticStiffness), Elasticity.Mode.Stiffness);
 
@@ -681,14 +683,14 @@ public class Crystallite
         #region  エワルド球に近い(回折条件に引っ掛かる)逆格子ベクトルを探索するローカル関数
         int[] searchValidIndex(int num)
         {
-            var baseRot = new Matrix3D(Rotations[num]);
+            var baseRot = new Matrix3D(Rotations![num]);
             //if (!strainFree) baseRot = (elasticity.GetStrainByHill(BaseCrystal.Symmetry, baseRot, BaseCrystal.Stress, BaseCrystal.Strain, BaseCrystal.HillCoefficient) + new Matrix3D()).Inverse() * baseRot; // 261105Cl 変更前
             // 261105Cl 変更: G は TiltMatrix で傾けてあるので、結晶 (弾性定数の座標) の向きは baseRot * gTilt。旧は弾性定数が格子から 5° ずれた向きで使われていた
             if (!strainFree) baseRot = (elasticity.GetStrainByHill(BaseCrystal.Symmetry, baseRot * gTilt, BaseCrystal.Stress, BaseCrystal.Strain, BaseCrystal.HillCoefficient) + new Matrix3D()).Inverse() * baseRot;
             if (!rotationFree) baseRot = WholeRotation * baseRot;
             var rot = baseRot.ToArrayRowMajorOrder();
             var result = new List<int>();
-            for (int n = 0; n < G.Length; n++)
+            for (int n = 0; n < G!.Length; n++)
             {
                 // var Z = rot[6] * G[n].X + rot[7] * G[n].Y + rot[8] * G[n].Z;
                 var Z = Dot3(rot[6], G[n].X, rot[7], G[n].Y, rot[8], G[n].Z);
@@ -738,9 +740,9 @@ public class Crystallite
 
             var rotArray = rotations.Select(r => r.ToArrayRowMajorOrder()).ToArray();
 
-            foreach (int gNum in ValidIndex[num])
+            foreach (int gNum in ValidIndex[num]!)
             {
-                (var gX, var gY, var gZ, var Hk1, var Hk2, var Hk3, var Intensity, var Intensity2) = G[gNum];
+                (var gX, var gY, var gZ, var Hk1, var Hk2, var Hk3, var Intensity, var Intensity2) = G![gNum];
                 foreach (var rot in rotArray)
                 {
                     // var X = rot[0] * gX + rot[1] * gY + rot[2] * gZ;
@@ -763,21 +765,21 @@ public class Crystallite
                     double startY = Math.Truncate(Math.FusedMultiplyAdd(-d, Y, cY + 0.5)), startX = Math.Truncate(Math.FusedMultiplyAdd(d, X, cX + 0.5));
                     if (!(Math.Abs(startX) < int.MaxValue / 2 && Math.Abs(startY * imageWidth + startX) < int.MaxValue / 2)) continue;
                     var startPosition = (int)startY * imageWidth + (int)startX;
-                    var tempIntensity = Intensity2 / subDiv3 * SolidAngle[num];
+                    var tempIntensity = Intensity2 / subDiv3 * SolidAngle![num];
 
                     var angle = (int)((Math.Atan2(Y, X) / Math.PI + 1.0) * SpotShapesAngleDivision / 2);
                     if (angle >= SpotShapesAngleDivision) angle = 0; // 260718Cl: Atan2==π ちょうどのとき angle==SpotShapesAngleDivision となり配列範囲外 (2π 周期なので 0 と同値)
-                    foreach (var index in SpotShapesSortedIndex[gNum][angle]) //現在のピクセル位置から、周辺強度を計算していって、半値幅の2倍以上になったら終了
+                    foreach (var index in SpotShapesSortedIndex![gNum][angle]) //現在のピクセル位置から、周辺強度を計算していって、半値幅の2倍以上になったら終了
                     {
                         int pos = startPosition + index;
                         if ((uint)pos < imageLength)
                         {
-                            var (vec, area) = detector.Reciprocal[pos];
+                            var (vec, area) = detector.Reciprocal![pos];
                             var temp1 = X * vec.X + Y * vec.Y - xyLength2;
                             var temp2 = X * vec.Y - Y * vec.X;
                             var temp3 = Z - vec.Z;
                             var dev2 = temp1 * temp1 / xyLength2 / Hk1 + temp2 * temp2 / xyLength2 / Hk2 + temp3 * temp3 / Hk3;
-                            if (dev2 > DeviationThreshold[gNum] * 1.5)
+                            if (dev2 > DeviationThreshold![gNum] * 1.5)
                                 break;
                             else if (dev2 < DeviationThreshold[gNum])
                             {
@@ -815,7 +817,7 @@ public class Crystallite
                 if (ValidIndex[num] == null)
                     ValidIndex[num] = searchValidIndex(num);
 
-                if (ValidIndex[num].Length > 0)
+                if (ValidIndex[num]!.Length > 0)
                     Pixel[num] = calculatePixel(num);
             });
         }
@@ -841,7 +843,7 @@ public class Crystallite
 
         var list = new List<Vector3D>();
         //エワルド球に近い(回折条件に引っ掛かる)逆格子ベクトルを探索
-        for (int n = 0; n < G.Length; n++)
+        for (int n = 0; n < G!.Length; n++)
         {
             double gX = G[n].X, gY = G[n].Y, gZ = G[n].Z;
             // double z = m.E31 * gX + m.E32 * gY + m.E33 * gZ;
@@ -882,7 +884,7 @@ public class Crystallite
 
                         // list.Add(new Vector3D(d * x + detector.Center.X, -d * y + detector.Center.Y, intensity));
                         list.Add(new Vector3D(Math.FusedMultiplyAdd(d, x, detector.Center.X), Math.FusedMultiplyAdd(-d, y, detector.Center.Y), intensity));
-                        list[^1].Index = BaseCrystal.VectorOfG[n].Index;
+                        list[^1].Index = BaseCrystal!.VectorOfG[n].Index;
                     }
                 }
             }
@@ -898,16 +900,16 @@ public class Crystallite
     /// <param name="detector"></param>
     /// <param name="density"></param>
     /// <returns></returns>
-    public double[] GetSimulatedPattern(AreaDetector detector, double[] density = null)
+    public double[] GetSimulatedPattern(AreaDetector detector, double[]? density = null)
     {
         if (density == null)
             density = Density;
 
         var pixels = new double[detector.ImageLength];
         for (int i = 0; i < TotalCrystalline; i++)
-            if (Pixel[i] != null)
-                foreach ((var Index, var Intensity) in Pixel[i])
-                    pixels[Index] += Intensity * density[i];
+            if (Pixel![i] != null)
+                foreach ((var Index, var Intensity) in Pixel[i]!)
+                    pixels[Index] += Intensity * density![i];
         return pixels;
     }
 
@@ -922,8 +924,8 @@ public class Crystallite
     {
         var pixels = new double[detector.ImageLength];
         for (int i = 0; i < densityIndex.Length; i++)
-            if (Pixel[densityIndex[i]] != null)
-                foreach ((var Index, var Intensity) in Pixel[densityIndex[i]])
+            if (Pixel![densityIndex[i]] != null)
+                foreach ((var Index, var Intensity) in Pixel[densityIndex[i]]!)
                     pixels[Index] += Intensity * densityValue[i];
         return pixels;
     }
@@ -972,7 +974,7 @@ public static class Powder
     // private PointD beforeCenter = new PointD(double.NaN, double.NaN);
 
     public static double[] GetSimulatedPattern
-        (Crystal crystal, Crystallite crystallites, bool resetIndex, AreaDetector detector, YusaGonio gonio = null)
+        (Crystal crystal, Crystallite crystallites, bool resetIndex, AreaDetector detector, YusaGonio? gonio = null)
     {
         return Array.Empty<double>();
     }

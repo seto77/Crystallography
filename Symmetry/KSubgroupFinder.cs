@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260705Cl 新規: klassengleiche (k-) 部分群の実行時計算エンジン (Phase 2c)。
 // TSubgroupFinder (t-) とは別クラス (計画書 §4.2: 列挙対象が異なるため共有しない。
 // 型同定・操作集合完全一致検証・格子ユーティリティは今後の共通化候補)。
@@ -196,12 +197,12 @@ public static class KSubgroupFinder
     /// 内部データ (T′ に依存しない部分、Step2 で繰り返し使う)。260705Cl 追加。</summary>
     internal sealed class PointGroupData // 260709Cl: NormalizerFinder と共有するため private → internal
     {
-        public int[][] LinKeys { get; init; }
-        public int[,] Mul { get; init; }
-        public int[] Inv { get; init; }
+        public int[][] LinKeys { get; init; } = null!;
+        public int[,] Mul { get; init; } = null!;
+        public int[] Inv { get; init; } = null!;
         public int E { get; init; }
-        public int[][] A { get; init; }
-        public Fraction[][] T0 { get; init; }
+        public int[][] A { get; init; } = null!;
+        public Fraction[][] T0 { get; init; } = null!;
     }
 
     /// <summary>指定 T′ (HNF hnf) に対する有限商 Q=G/T′ の代数データ (coset 代表・正準ラベル・乗積表)。
@@ -209,10 +210,10 @@ public static class KSubgroupFinder
     private sealed class QuotientData
     {
         public int N { get; init; }
-        public long[][] Reps { get; init; }
-        public Fraction[][] Labels { get; init; }
+        public long[][] Reps { get; init; } = null!;
+        public Fraction[][] Labels { get; init; } = null!;
         /// <summary>フラット化した乗積表 [qa*(m*N)+qb]。qa/qb = 線形部index*N + coset index。</summary>
-        public int[] MulQ { get; init; }
+        public int[] MulQ { get; init; } = null!;
     }
 
     // 260708Cl 追加: PointGroupData は純関数の結果で不変。IdentifyK がクラスごとに呼ぶため
@@ -548,11 +549,11 @@ public static class KSubgroupFinder
     /// 恒等線形部の中心化並進 (centering cosets) をまとめたキャッシュ。260705Cl 追加。</summary>
     private sealed class CandidateData
     {
-        public int[][] LinKeys { get; init; }
-        public Fraction[] CInv { get; init; }
-        public int[][] ACand { get; init; }         // C⁻¹ R C (整数、candidate primitive 座標)
-        public Fraction[][] Rt { get; init; }        // LinKeys[i] に対応する実際の並進 (candidate 慣用胞座標、代表1つ、無還元)
-        public Fraction[][] Centering { get; init; } // 恒等線形部の中心化並進 (candidate 慣用胞座標、mod1、重複無し)
+        public int[][] LinKeys { get; init; } = null!;
+        public Fraction[] CInv { get; init; } = null!;
+        public int[][] ACand { get; init; } = null!;         // C⁻¹ R C (整数、candidate primitive 座標)
+        public Fraction[][] Rt { get; init; } = null!;        // LinKeys[i] に対応する実際の並進 (candidate 慣用胞座標、代表1つ、無還元)
+        public Fraction[][] Centering { get; init; } = null!; // 恒等線形部の中心化並進 (candidate 慣用胞座標、mod1、重複無し)
         public int CDetSign { get; init; }           // 260708Cl 追加: sign(det C)。det(P)=det(S)·det(U)·det(C⁻¹) の符号事前判定用
     }
 
@@ -622,10 +623,10 @@ public static class KSubgroupFinder
     /// <summary>親空間群 parentSn の complement (T′=hnf, σ=sigma) を型同定する。
     /// 成功時 (childSn, P, p)（x_parent = P·x_child + p、親慣用胞座標、Fraction）、失敗時 (-1, null, null)。
     /// 260705Cl 追加 (Phase 2c Step3)。</summary>
-    public static (int Child, Fraction[] P, Fraction[] Shift) IdentifyK(int parentSn, int[] hnf, int[] sigma)
+    public static (int Child, Fraction[]? P, Fraction[]? Shift) IdentifyK(int parentSn, int[] hnf, int[] sigma)
         => IdentifyK(parentSn, hnf, sigma, null);
 
-    private static readonly ConcurrentDictionary<(int From, int To), (Fraction[] P, Fraction[] Shift)> _settingTransformCache = new(); // 261105Cl 追加
+    private static readonly ConcurrentDictionary<(int From, int To), (Fraction[]? P, Fraction[]? Shift)> _settingTransformCache = new(); // 261105Cl 追加
 
     /// <summary>261105Cl 追加: 同じ空間群タイプの 2 つの設定 fromSn・toSn の間の座標変換 (x_from = P·x_to + p、基底は (a,b,c)_to = (a,b,c)_from·P)
     /// を求める。toSn の対称操作は fromSn の対称操作をこの変換で写したものとちょうど一致する。型が違う・見つからないときは (null, null)。
@@ -634,12 +635,12 @@ public static class KSubgroupFinder
     /// 検証されるので誤った変換は返らない。Minimal supergroups の関係 (子 = 逆引きで見つかった設定) を、閲覧中の設定の軸に換算するのに使う (監査 B14)。
     /// 変換は一意でない (toSn の正規化群の分だけある) ので、総当たりのときは scorePrefix (合成する相手の行列 M) を渡すと M·P が最も簡明になるものを選ぶ
     /// (scorePrefix を渡したときはキャッシュしない)。</summary>
-    public static (Fraction[] P, Fraction[] Shift) GetSettingTransform(int fromSn, int toSn, Fraction[] scorePrefix = null)
+    public static (Fraction[]? P, Fraction[]? Shift) GetSettingTransform(int fromSn, int toSn, Fraction[]? scorePrefix = null)
     {
         if (fromSn <= 0 || toSn <= 0 || fromSn >= SymmetryStatic.TotalSpaceGroupNumber || toSn >= SymmetryStatic.TotalSpaceGroupNumber
             || SymmetryStatic.Symmetries[fromSn].SpaceGroupNumber != SymmetryStatic.Symmetries[toSn].SpaceGroupNumber)
             return (null, null);
-        (Fraction[] P, Fraction[] Shift) Compute((int From, int To) key)
+        (Fraction[]? P, Fraction[]? Shift) Compute((int From, int To) key)
         {
             // まず t-エンジンの慣用胞の変換の表 (軸の入れ替え・中心化の変換・単斜晶の胞の取り方) で探す (群自身 = 指数 1 の t-部分群として toSn に同定)。
             // 表の変換は簡明なので、合成した行列も読みやすい。見つからないときだけ下の primitive 基底での総当たりに回る
@@ -652,7 +653,7 @@ public static class KSubgroupFinder
             }
             var (c1, p1, s1) = TSubgroupFinder.Identify(key.From, ops, lin, key.To);
             if (c1 == key.To)
-                return ([.. p1.Select(d => Fraction.FromDouble(d))], [.. s1.Select(d => Fraction.FromDouble(d))]);
+                return ([.. p1!.Select(d => Fraction.FromDouble(d))], [.. s1!.Select(d => Fraction.FromDouble(d))]);
 
             int m = BuildPointGroupData(key.From).LinKeys.Length;
             var (child, p, shift) = IdentifyK(key.From, [1, 0, 0, 0, 1, 0, 0, 0, 1], new int[m], null, key.To, scorePrefix); // 恒等 HNF: 部分格子 = 元の格子、σ = 0 (並進は元のまま)
@@ -666,7 +667,7 @@ public static class KSubgroupFinder
     /// 261105Cl: targetSn (>= 0) を渡すと候補をその設定 1 つに絞る (同じ型の設定どうしの変換 <see cref="GetSettingTransform"/> 用)。
     /// scorePrefix を渡すと、P の簡明さを scorePrefix·P (合成後の変換) で評価する。</summary>
     //private static (int Child, Fraction[] P, Fraction[] Shift) IdentifyK(int parentSn, int[] hnf, int[] sigma, QuotientData q) // 261105Cl 変更前のシグネチャ
-    private static (int Child, Fraction[] P, Fraction[] Shift) IdentifyK(int parentSn, int[] hnf, int[] sigma, QuotientData q, int targetSn = -1, Fraction[] scorePrefix = null) // 261105Cl 変更
+    private static (int Child, Fraction[]? P, Fraction[]? Shift) IdentifyK(int parentSn, int[] hnf, int[] sigma, QuotientData? q, int targetSn = -1, Fraction[]? scorePrefix = null) // 261105Cl 変更
     {
         var pg = BuildPointGroupData(parentSn);
         q ??= BuildQuotient(pg, hnf); // 260708Cl (旧: var q = BuildQuotient(pg, hnf);)
@@ -724,7 +725,7 @@ public static class KSubgroupFinder
             // 対角 P=2I で書ける Pm-3m→Fm-3m が [[0,2,0],[2,0,0],[0,0,2]] のような置換込みの P で表示され得た
             // (det>0 は 260708Cl の 2 パス化で保証済みだが最簡形は未保証だった)。バケット単位なので
             // det(P)>0 優先・k 小優先のフォールバック構造は変わらない。
-            (int Child, Fraction[] P, Fraction[] Shift) best = (-1, null, null);
+            (int Child, Fraction[]? P, Fraction[]? Shift) best = (-1, null, null);
             var bestScore = (int.MaxValue, int.MaxValue, double.MaxValue);
             foreach (var u in SmallUnimodular(k))
             {
@@ -827,7 +828,7 @@ public static class KSubgroupFinder
     /// <summary>子基準系の操作集合 (rChild,tChild、無還元) が候補設定と原点シフト q で一致するかを検証し、
     /// 一致すれば q (candidate 座標系) を返す。既存 TSubgroupFinder.SolveOriginShift の Fraction 厳密版
     /// (k- は index 2/3/4 由来の分数が 1/24 格子スナップに乗りにくいため厳密演算が必要)。260705Cl 追加。</summary>
-    private static Fraction[] SolveOriginShiftK(int[][] rChild, Fraction[][] tChild, CandidateData cand)
+    private static Fraction[]? SolveOriginShiftK(int[][] rChild, Fraction[][] tChild, CandidateData cand)
     {
         int m = rChild.Length;
         var setB = new HashSet<string>();
@@ -1193,9 +1194,9 @@ public static class KSubgroupFinder
 
     private sealed class RawComplement
     {
-        public int[] Hnf;
+        public int[] Hnf = null!;
         public int Index;
-        public int[] Sigma;
+        public int[] Sigma = null!;
         public bool IsMaximal = true;
     }
 
@@ -1255,7 +1256,7 @@ public static class KSubgroupFinder
     /// <summary>k-部分群列挙の本体 (260709Cl: ComputeMaximalK から一般化)。
     /// enumIndices = HNF/complement を列挙する index の集合 (極大性判定の coarse も含めること)。
     /// targetIndices = GroupRelation を構築する index (null = enumIndices 全部)。</summary>
-    private static (GroupRelation[] Rels, (int[] Hnf, List<int[]> Members)[] RawClasses) ComputeMaximalKCore(int sn, int[] enumIndices, int[] targetIndices)
+    private static (GroupRelation[] Rels, (int[] Hnf, List<int[]> Members)[] RawClasses) ComputeMaximalKCore(int sn, int[] enumIndices, int[]? targetIndices)
     {
         var pg = BuildPointGroupData(sn);
         int m = pg.LinKeys.Length;
@@ -1361,7 +1362,7 @@ public static class KSubgroupFinder
 
     /// <summary>1 つの complement (T′=hnf, σ=sigma) から GroupRelation (Kind=K または Isomorphic) を構築する。260705Cl 追加。
     /// 260708Cl: 呼び出し元 (ComputeMaximalK) が memo 化した QuotientData を q で渡せる (null なら構築)。</summary>
-    private static GroupRelation BuildGroupRelation(int sn, PointGroupData pg, int[] hnf, int[] sigma, int classId, int conjugateCount, QuotientData q = null)
+    private static GroupRelation BuildGroupRelation(int sn, PointGroupData pg, int[] hnf, int[] sigma, int classId, int conjugateCount, QuotientData? q = null)
     {
         q ??= BuildQuotient(pg, hnf); // 260708Cl (旧: var q = BuildQuotient(pg, hnf);)
         int m = pg.LinKeys.Length;
@@ -1383,13 +1384,13 @@ public static class KSubgroupFinder
             var repI = q.Reps[sigma[i]];
             var targetPrim = RationalMatrix.AddVec(pg.T0[i], [new Fraction(repI[0]), new Fraction(repI[1]), new Fraction(repI[2])]);
             var targetConv = RationalMatrix.MulVec(basis, targetPrim);
-            var baseOp = baseOpByLin[i].Value;
+            var baseOp = baseOpByLin[i]!.Value;
             var baseT = baseOp.SeitzTranslation;
             reps[i] = new SymmetryOperation(baseOp, sn, ToDouble(targetConv[0]) - baseT.U, ToDouble(targetConv[1]) - baseT.V, ToDouble(targetConv[2]) - baseT.W);
         }
 
         // CosetRepresentatives: T/T′ の非自明な coset (恒等 coset=T′自身を除く) を代表する純並進操作。
-        var identityOp = baseOpByLin[pg.E].Value;
+        var identityOp = baseOpByLin[pg.E]!.Value;
         var identityT = identityOp.SeitzTranslation;
         var cosetReps = new List<SymmetryOperation>();
         for (int c = 1; c < q.N; c++)
@@ -1398,11 +1399,11 @@ public static class KSubgroupFinder
             cosetReps.Add(new SymmetryOperation(identityOp, sn, ToDouble(targetConv[0]) - identityT.U, ToDouble(targetConv[1]) - identityT.V, ToDouble(targetConv[2]) - identityT.W));
         }
 
-        double[] pDouble = null, shiftDouble = null;
+        double[]? pDouble = null, shiftDouble = null;
         if (pFrac != null)
         {
             pDouble = [.. pFrac.Select(ToDouble)];
-            shiftDouble = [.. shiftFrac.Select(ToDouble)];
+            shiftDouble = [.. shiftFrac!.Select(ToDouble)];
         }
         string pointGroupHM = SymmetryStatic.Symmetries[sn].PointGroupHMStr switch { "2mm" or "m2m" => "mm2", var t2 => t2 };
 

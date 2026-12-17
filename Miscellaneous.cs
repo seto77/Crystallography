@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -126,7 +127,7 @@ public static class Miscellaneous
        
         if (File.Exists(path))
         {
-            FileStream stream = null;
+            FileStream? stream = null;
 
             try
             {
@@ -168,7 +169,7 @@ public static class Miscellaneous
 /// <summary>プロパティグリッドのプロパティの並び順をソート</summary>
 public class DefinitionOrderTypeConverter : TypeConverter
 {
-    public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext context, object value, Attribute[] attributes)
+    public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes)
     {
         // TypeDescriptorを使用してプロパティ一覧を取得する
         var pdc = TypeDescriptor.GetProperties(value, attributes);
@@ -183,5 +184,5 @@ public class DefinitionOrderTypeConverter : TypeConverter
     }
 
     /// <summary>GetPropertiesをサポートしていることを表明する。</summary>
-    public override bool GetPropertiesSupported(ITypeDescriptorContext context) => true;
+    public override bool GetPropertiesSupported(ITypeDescriptorContext? context) => true;
 }

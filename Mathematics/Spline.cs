@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
@@ -128,21 +129,21 @@ namespace Crystallography
             //
         }
 
-        public Spline(double[] p, double[] c)
+        public Spline(double[]? p, double[]? c)
         {
             this.p = p;
             this.c = c;
         }
 
-        public Spline(double[] p, double[] c, double T)
+        public Spline(double[]? p, double[]? c, double T)
         {
             this.p = p;
             this.c = c;
             this.T = T;
         }
 
-        public double[] p;
-        public double[] c;
+        public double[]? p;
+        public double[]? c;
         public double T = 0;
 
         // a * x * x * x + b * x * x + c * x + d
@@ -153,7 +154,7 @@ namespace Crystallography
         {
             if (c == null || c.Length < 8) return 0;
 
-            if (x <= p[0])
+            if (x <= p![0])
                 return EvaluateCubic(c[0], c[1], c[2], c[3], x);
             else if (x >= p[^1])
                 return EvaluateCubic(c[^4], c[^3], c[^2], c[^1], x);
@@ -223,7 +224,7 @@ namespace Crystallography
             m[4 * length + 2, 4 * length + 0] = 1;
             m[4 * length + 3, 4 * length + 1] = 1;
 
-            if (!DenseMatrix.OfArray(m).TryInverse(out Matrix<double> mInverse))//逆行列もとめる
+            if (!DenseMatrix.OfArray(m).TryInverse(out Matrix<double>? mInverse))//逆行列もとめる
                 return new Profile();
 
             double[] c = new double[length * 4 + 4];//係数の配列
@@ -307,7 +308,7 @@ namespace Crystallography
             m[4 * length + 2, 4 * length + 0] = 1;
             m[4 * length + 3, 4 * length + 1] = 1;
 
-            if (!DenseMatrix.OfArray(m).TryInverse(out Matrix mInverse))//逆行列もとめる
+            if (!DenseMatrix.OfArray(m).TryInverse(out Matrix? mInverse))//逆行列もとめる
                 return new Spline(null, null);
 
             var c = new double[length * 4 + 4];//係数の配列

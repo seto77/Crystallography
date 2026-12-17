@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Xml.Serialization;
@@ -19,7 +20,7 @@ namespace Crystallography
         /// <summary>261106Cl 追加 (作者決定 D5): 境界の面。(X, Y, Z) は面の単位法線 n、D は投影中心から面までの距離 (nm)。
         /// 面は投影中心から n の向きの距離 D にあり、残る (描かれる) 側は n·r ≤ D (r は投影中心からの座標)。
         /// ReciPro の Structure Viewer は内側を「n·r + D ≥ 0」で扱うので、(−n, D) にして使う</summary>
-        public (double X, double Y, double Z, double D)[] PlaneParams { get; set; }
+        public (double X, double Y, double Z, double D)[]? PlaneParams { get; set; }
         public double Distance { get; set; }
         public double MultipleOfD { get; set; }
 
@@ -55,7 +56,7 @@ namespace Crystallography
 
         public void Reset(Crystal crystal)
         {
-            var gBase = Index.H * crystal.A_Star + Index.K * crystal.B_Star + Index.L * crystal.C_Star;
+            var gBase = Index.H * crystal.A_Star! + Index.K * crystal.B_Star! + Index.L * crystal.C_Star!;
             MultipleOfD = Distance * gBase.Length;
 
             (int H, int K, int L)[] planes = Equivalency ? SymmetryStatic.GenerateEquivalentPlanes(Index, crystal.Symmetry, false) : [Index];
@@ -91,7 +92,7 @@ namespace Crystallography
             var n0 = gBase.Length > 0 ? gBase / gBase.Length : gBase; // 261105Cl 追加 (Index が (0,0,0) なら 0 ベクトル。描画側で除外される)
             PlaneParams = planes.Select(p =>
             {
-                var g = p.H * crystal.A_Star + p.K * crystal.B_Star + p.L * crystal.C_Star;
+                var g = p.H * crystal.A_Star! + p.K * crystal.B_Star! + p.L * crystal.C_Star!;
                 g.NormarizeThis();
                 return (g.X, g.Y, g.Z, Distance + Translation * (g.X * n0.X + g.Y * n0.Y + g.Z * n0.Z)); // 261106Cl 変更 (作者決定 D5): 約束 nᵢ·r ≤ D で、正の T で +ĝ 側へ
             }).ToArray();
@@ -130,7 +131,7 @@ namespace Crystallography
 
         public void Reset(Crystal crystal)
         {
-            var g = Index.H * crystal.A_Star + Index.K * crystal.B_Star + Index.L * crystal.C_Star;
+            var g = Index.H * crystal.A_Star! + Index.K * crystal.B_Star! + Index.L * crystal.C_Star!;
             var d = 1 / g.Length;
             g.NormarizeThis();
             PlaneParam = (g.X, g.Y, g.Z, d);

@@ -1,4 +1,5 @@
-﻿// 261110Cl 新規作成: EBSD のビーム選択の新方式 (着衣つきの裾) の native の入口 (Crystallography.Native/DressedTail.cpp、ABI の版 1)。
+﻿// 261217Cl 変更: null 許容の注釈
+// 261110Cl 新規作成: EBSD のビーム選択の新方式 (着衣つきの裾) の native の入口 (Crystallography.Native/DressedTail.cpp、ABI の版 1)。
 //   表 (エネルギーごと) と作業領域 (作業ごと) は明示の手綱 (SafeHandle) で持ち、使い終わったら Dispose で返す (codex2 第 31 回)。
 using System;
 using System.Numerics;
@@ -37,7 +38,7 @@ public static partial class NativeWrapper
         int nS, int nQ, int* sHkl, int* qHkl, double* Ds, double* Dq, double* hss, double* lamQ, int* qPhaseCol, double sqrtP0,
         double* gammaOut, double* sourceOut, int capacity, int* nM, double* seconds);
 
-    private static readonly Lazy<(bool ok, string reason, int caps)> dressedTailProbe = new(() =>
+    private static readonly Lazy<(bool ok, string? reason, int caps)> dressedTailProbe = new(() =>
     {
         if (!Enabled) return (false, "native library is not enabled" + (LastLoadError != null ? $" ({LastLoadError})" : ""), 0);
         if (LoadedNativeHandle == IntPtr.Zero || !NativeLibrary.TryGetExport(LoadedNativeHandle, "_DressedTailSolve", out _))
@@ -50,7 +51,7 @@ public static partial class NativeWrapper
     /// <summary>261110Cl 追加: 着衣つきの裾の native の入口が使えるか (ロードした DLL に入口があり ABI の版が合う)</summary>
     public static bool DressedTailAvailable => dressedTailProbe.Value.ok;
     /// <summary>261110Cl 追加: 使えないときの理由 (使えるなら null)</summary>
-    public static string DressedTailUnavailableReason => dressedTailProbe.Value.reason;
+    public static string? DressedTailUnavailableReason => dressedTailProbe.Value.reason;
     /// <summary>261110Cl 追加: bit 0 = AVX-512 の版、bit 1 = U の bf16 が使える、bit 2 = AVX2 の版</summary>
     public static int DressedTailCapabilities => dressedTailProbe.Value.caps;
 
@@ -104,7 +105,7 @@ public static partial class NativeWrapper
 
     /// <summary>261110Cl 追加: 1 方向を解く。成功なら (γ, B = Z†F_W Z (nM × nM、列優先))、失敗なら例外 (理由つき)</summary>
     internal static unsafe (Complex[] gamma, Complex[] source) DressedTailSolve(DressedTailTablesHandle tables, DressedTailWorkspaceHandle workspace, in DressedTailNativeSettings settings,
-        int[] sHkl, int[] qHkl, double[] ds, double[] dq, Complex[] hss, Complex[] lamQ, int[] qPhaseCol, double sqrtP0, double[] seconds = null)
+        int[] sHkl, int[] qHkl, double[] ds, double[] dq, Complex[] hss, Complex[] lamQ, int[] qPhaseCol, double sqrtP0, double[]? seconds = null)
     {
         int nS = ds.Length, nQ = dq.Length;
         // 261110Cl 追加 (codex2 第 32 回): 配列の長さを検査する (native は長さを知らない)

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -98,7 +99,7 @@ public static class AdpSiteSymmetry
     /// <summary>0 と書かれた成分を、席の対称性の制約から埋める (従属する成分を書かずに 0 とした記録の直し)。
     /// 0 でない成分は固定し、0 の成分だけを動かして席の対称性を満たす行列を探す (交互の射影)。
     /// 満たせて正定値になるときだけ返し、それ以外は null</summary>
-    public static double[,] FillOmitted(List<double[,]> siteR, double[,] m, double absolute)
+    public static double[,]? FillOmitted(List<double[,]> siteR, double[,] m, double absolute)
     {
         var known = Components(m).Select(v => v != 0).ToArray();
         if (known.All(k => k)) return null;
@@ -116,7 +117,7 @@ public static class AdpSiteSymmetry
     }
 
     /// <summary>同じ軌道の別の席 g·x の値が書かれている記録の直し: g·x の席の対称性を満たすなら、代表の席 x の値 R⁻¹ m R⁻ᵀ を返す。無ければ null</summary>
-    public static double[,] FromOrbitMember(int sym, double x, double y, double z, double[,] m, double absolute)
+    public static double[,]? FromOrbitMember(int sym, double x, double y, double z, double[,] m, double absolute)
     {
         foreach (var op in Operations(sym))
         {

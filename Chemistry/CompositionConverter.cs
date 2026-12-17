@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Globalization; // 261026Cl 追加: 小数の添字は文化圏によらず "." で書く
 using System.Linq;
@@ -59,7 +60,7 @@ public static class CompositionConverter
     /// <param name="WeightPercent">結晶の質量に対する重量% (再規格化しない)</param>
     /// <param name="AtomPercent">原子% (元素モードだけ。換算モードは NaN)</param>
     /// <param name="Atoms">規格化した原子数 (倍率が NaN なら NaN)</param>
-    public sealed record Row(RowKind Kind, int Z, double Valence, string Formula, double WeightPercent, double AtomPercent, double Atoms);
+    public sealed record Row(RowKind Kind, int Z, double Valence, string? Formula, double WeightPercent, double AtomPercent, double Atoms);
 
     /// <summary>換算の結果</summary>
     public sealed class Result
@@ -263,7 +264,7 @@ public static class CompositionConverter
     /// 電荷の釣り合い a·v = b·k から a = rq/g, b = sp/g, g = gcd(rq, sp) (k が整数なら従来どおり)。</para>
     /// </summary>
     //public static string ComponentFormula(string e, double v, string b, int k) // 261025Cl 変更前 (k は整数だった)
-    public static string ComponentFormula(string e, double v, string b, double k)
+    public static string? ComponentFormula(string e, double v, string b, double k)
     {
         //if (!(v > 0) || double.IsInfinity(v) || k <= 0) // 261025Cl 変更前
         //    return null;

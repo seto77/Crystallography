@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using OpenTK;
 using System;
 using System.Collections.Generic;
@@ -233,7 +234,7 @@ public class Matrix3D : ICloneable
     };
 
     public static Vector3D operator *(Matrix3D m, Vector3D v) => m == null || v == null
-            ? null
+            ? null!
             : new Vector3D(
                 // m.E11 * v.X + m.E12 * v.Y + m.E13 * v.Z
                 Dot3(m.E11, v.X, m.E12, v.Y, m.E13, v.Z),
@@ -742,7 +743,7 @@ public class Vector3DBase : ICloneable
 
     public static double operator *(Vector3DBase v1, in (double X, double Y, double Z) v2) => v1.X * v2.X + v1.Y * v2.Y + v1.Z * v2.Z;
 
-    public static Vector3D operator *(Matrix<double> m, Vector3DBase v)
+    public static Vector3D? operator *(Matrix<double> m, Vector3DBase v)
     {
         if (m.RowCount == 3 && m.ColumnCount == 3)
             return new Vector3D(
@@ -885,7 +886,7 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     public new object Clone() => (Vector3D)this.MemberwiseClone();
 
     public double d { get; set; }
-    public string Text { get; set; }
+    public string? Text { get; set; }
 
     /// <summary>初期値は false</summary>
     public bool Flag1 { get; set; } = false;
@@ -898,7 +899,7 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     // (消滅則は反転に対し中心対称・先頭要素=格子型 "A/B/C/I/F/R")。Vector3D は [Serializable] のため backing field を NonSerialized 化。
     [XmlIgnore]
     [field: NonSerialized]
-    public string ExtinctionRule { get; set; }
+    public string? ExtinctionRule { get; set; }
 
     // 260605Cl 後方互換の委譲プロパティ(旧 string[] Extinction)。消費側移行後に [Obsolete]/削除予定。
     [XmlIgnore]
@@ -919,7 +920,7 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     public Complex F { get; set; }
 
     [XmlIgnore]
-    public object Tag { get; set; }
+    public object? Tag { get; set; }
 
     [XmlIgnore]
     public SymmetryOperation Operation { get; set; }
@@ -927,9 +928,9 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     [XmlIgnore]
     public Vector3DBase Coordinates { get => new(X, Y, Z); set { X = value.X; Y = value.Y; Z = value.Z; } }
 
-    public int CompareTo(Vector3D v)
+    public int CompareTo(Vector3D? v)
     {
-        if (d != v.d)
+        if (d != v!.d)
             return -d.CompareTo(v.d);
         else if (X != v.X)
             return -X.CompareTo(v.X);

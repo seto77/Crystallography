@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
@@ -41,9 +42,9 @@ public class PeakFunction : IComparable
     /// <summary>Fitting時に、PeakTop(X値)を探すか。falseの場合は、初期X値をそのまま使う</summary>
     public bool SearchPeakTop { get; set; } = false;
 
-    public int CompareTo(object o)
+    public int CompareTo(object? o)
     {
-        return X.CompareTo(((PeakFunction)o).X);
+        return X.CompareTo(((PeakFunction)o!).X);
     }
 
     public PeakFunction()
@@ -119,7 +120,7 @@ public class PeakFunction : IComparable
         return y;
     }
 
-    public double[] GetDifferentialValue(double x, bool IsNewParamNeeded)
+    public double[]? GetDifferentialValue(double x, bool IsNewParamNeeded)
     {
         int n = GetParamNumber();
         if (n < 0) { if (IsNewParamNeeded) RenewParameter(); return null; }

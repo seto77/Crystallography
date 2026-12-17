@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 
 namespace Crystallography;
@@ -81,7 +82,7 @@ public class EOS
     public int N { get; set; }
 
     /// <summary>Note</summary>
-    public string Note { get; set; }
+    public string? Note { get; set; }
 
     /// <summary>Temperature in Kelvin</summary>
     public double Temperature { get; set; } = 300;
@@ -788,7 +789,7 @@ new( [-0.01,-0.005,0,0.005,0.01,0.015,0.02,0.025,0.03,0.035,0.04,0.045,0.05,0.05
             [0.26, 92.37, 92.63, 93.01, 93.46, 93.95, 94.46, 94.99, 95.53, 96.08, 96.64, 97.20, 97.76, 98.33, 98.90]];
 
     #endregion
-    private static Spline[] SplineMgOJamieson;
+    private static Spline[]? SplineMgOJamieson;
 
     public static double MgO_Jamieson(double v, double v0, double T)
     {
@@ -1260,7 +1261,7 @@ new([4.5, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], [0, 0, -438.37
     //   スプライン係数は初回呼び出し時にこの InitializeSpline で実行時構築される（per-material lazy）。
     //   旧来の deveropper()+Clipboard で係数文字列を生成して貼り戻す焼き込み作業は廃止した（260604Cl）。
     //与えられたパラメータから温度ごとのスプライン曲線を設定する関数
-    private static void InitializeSpline(ref Spline[] Splines, double[][] param)
+    private static void InitializeSpline([System.Diagnostics.CodeAnalysis.NotNull] ref Spline[]? Splines, double[][] param)
     {
         // 260718Cl: ref 先の static フィールドへ new 直後に代入すると、lazy 初期化 (MgO_Jamieson) の並行初回呼び出しで
         //           他スレッドが null 要素・T 未設定の配列を観測し得るため、ローカルで充填してから最後に一括 publish する (数値・順序は不変)

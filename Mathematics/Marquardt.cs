@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra.Double;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -58,10 +59,10 @@ public class Marquardt
         #region プロパティ
 
         /// <summary>関数の表式. Func内の1番目は座標値, 2番目はパラメータ, 3番目は返り値</summary>
-        public Func<double[], double[], double> Formula { get; set; }
+        public Func<double[], double[], double> Formula { get; set; } = null!;
 
         /// <summary>複数の座標値に対する関数の表式. Func内の1番目は座標値の, 2番目はパラメータ, 3番目は返り値</summary>
-        public Func<double[][], double[], double[]> FormulaEx { get; set; }
+        public Func<double[][], double[], double[]>? FormulaEx { get; set; }
 
         /// <summary>パラメータ配列</summary>
         public double[] Prms { get; set; }
@@ -73,10 +74,10 @@ public class Marquardt
         public int PrmLength { get; }
 
         /// <summary>制約条件. double[] をdouble[]に変換する. nullでもよい.</summary>
-        public Func<double[], double[]> Constraints { get; set; }
+        public Func<double[], double[]>? Constraints { get; set; }
 
         /// <summary>微分値が解析的にわかっている場合のみ設定. nullでもよい.</summary>
-        public Func<double[], double[], double[]> Derivatives { get; set; }
+        public Func<double[], double[], double[]>? Derivatives { get; set; }
 
         public int Length { get => Prms.Length; }
         #endregion プロパティ
@@ -92,7 +93,7 @@ public class Marquardt
         /// <param name="parameters"></param>
         /// <param name="constraints"></param>
         /// <param name="derivatives"></param>
-        public Function(Func<double[], double[], double> formula, double[] parameters, Func<double[], double[]> constraints = null, Func<double[], double[], double[]> derivatives = null)
+        public Function(Func<double[], double[], double> formula, double[] parameters, Func<double[], double[]>? constraints = null, Func<double[], double[], double[]>? derivatives = null)
         {
             Formula = formula;
             Prms = parameters;
@@ -277,7 +278,7 @@ public class Marquardt
     /// <param name="functions">Functinクラスの配列.</param>
     /// <returns>Prms[i][j]はi番目のFunctionのj番目の最適パラメータ. Errorはまだ未実装. Rは残差</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static (double[][] Prms, double[][] Error, double R)
+    public static (double[][]? Prms, double[][]? Error, double R)
         Solve(in (double[] x, double y, double w)[] obsValues, Function[] functions, in Precision precision = Precision.Medium)
     {
         #region 計算精度をセット
@@ -348,7 +349,7 @@ public class Marquardt
             }
 
             var alphaTemp = alpha + DMat.OfDiagonalVector(alpha.Diagonal() * rambda);//alphaの対角成分に1+rambdaを掛ける。
-            if (!alphaTemp.TryInverse(out Matrix alphaInv))//逆行列を計算
+            if (!alphaTemp.TryInverse(out Matrix? alphaInv))//逆行列を計算
                 return (null, null, double.PositiveInfinity); //失敗した場合は終了
 
             //deltaベクトルを計算

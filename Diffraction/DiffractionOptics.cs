@@ -1,11 +1,12 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.IO;
 
 namespace Crystallography;
 
 public static class DiffractionOptics
 {
-    public static Parameter Read(string filename)
+    public static Parameter? Read(string filename)
     {
         try
         {
@@ -52,7 +53,7 @@ public static class DiffractionOptics
             //fs.Close();
             //using var fs = new FileStream(filename, FileMode.Open); // 260718Cl: Deserialize 例外時 (不正XML) に FileStream がリークし、ユーザーがファイル修正後に再読込できなくなるため using 化 // 261105Cl 変更前
             using var fs = new StringReader(str); // 261105Cl 変更: 置き換えた本文から読む
-            var prm = (Parameter)serializer.Deserialize(fs);
+            var prm = (Parameter?)serializer.Deserialize(fs);
 
             return prm;
         }
@@ -87,77 +88,77 @@ public static class DiffractionOptics
     public class Parameter
     {
         /// <summary>"FlatPanel" か "Gandolfi"</summary>
-        public string cameraMode;
+        public string? cameraMode;
 
         public string FootMode = "False";// 以前は SACLA_EH5 TrueであればFootモード、FalseであればDirectSpotモード
 
-        public string DirectSpotX;//以前は centerX
-        public string DirectSpotY;//以前は centerY
-        public string CameraLength1;//以前は cameraLength
+        public string? DirectSpotX;//以前は centerX
+        public string? DirectSpotY;//以前は centerY
+        public string? CameraLength1;//以前は cameraLength
 
-        public string FootX;//以前は SACLA_EH5_FootX
-        public string FootY;//以前は SACLA_EH5_FootY
-        public string CameraLength2;//以前は SACLA_EH5_CameraLength2
+        public string? FootX;//以前は SACLA_EH5_FootX
+        public string? FootY;//以前は SACLA_EH5_FootY
+        public string? CameraLength2;//以前は SACLA_EH5_CameraLength2
 
-        public string SACLA_EH5_PixelWidth;//廃止予定
-        public string SACLA_EH5_PixelHeight;//廃止予定
-        public string SACLA_EH5_PixleSize;//廃止予定
-        public string SACLA_EH5_TwoTheta;//=Tau 廃止予定
-        public string SACLA_EH5_Tau;//=Tau 廃止予定
-        public string SACLA_EH5_Phi;//=Phi 廃止予定
-        public string SACLA_EH5_Distance;//＝CameraLength2 廃止予定
-        public string pixSize;//廃止予定
-        public string aspectRatio;//廃止予定
+        public string? SACLA_EH5_PixelWidth;//廃止予定
+        public string? SACLA_EH5_PixelHeight;//廃止予定
+        public string? SACLA_EH5_PixleSize;//廃止予定
+        public string? SACLA_EH5_TwoTheta;//=Tau 廃止予定
+        public string? SACLA_EH5_Tau;//=Tau 廃止予定
+        public string? SACLA_EH5_Phi;//=Phi 廃止予定
+        public string? SACLA_EH5_Distance;//＝CameraLength2 廃止予定
+        public string? pixSize;//廃止予定
+        public string? aspectRatio;//廃止予定
 
-        public string waveSource;
-        public string electronEnergy;
+        public string? waveSource;
+        public string? electronEnergy;
 
-        public string xRayElement;
-        public string xRayLine;
-        public string waveLength;
+        public string? xRayElement;
+        public string? xRayLine;
+        public string? waveLength;
 
-        public string pixSizeX;
-        public string pixSizeY;
-        public string pixKsi;
+        public string? pixSizeX;
+        public string? pixSizeY;
+        public string? pixKsi;
 
-        public string tiltPhi;
-        public string tiltTau;
+        public string? tiltPhi;
+        public string? tiltTau;
 
-        public string sphericalRadiusInverse;
-        public string GandolfiRadius;
+        public string? sphericalRadiusInverse;
+        public string? GandolfiRadius;
 
         /// <summary>Concentric か Radial</summary>
-        public string IntegrationMode;
+        public string? IntegrationMode;
 
-        public string ConcentricStart;
-        public string ConcentricEnd;
-        public string ConcentricStep;
+        public string? ConcentricStart;
+        public string? ConcentricEnd;
+        public string? ConcentricStep;
 
         /// <summary>Angle, Length, d-spacing</summary>
-        public string ConcentricUnit;
+        public string? ConcentricUnit;
 
-        public string RadialRadius;
-        public string RadialWidth;
-        public string RadialStep;
+        public string? RadialRadius;
+        public string? RadialWidth;
+        public string? RadialStep;
 
         /// <summary>Angle, d-spacing</summary>
-        public string RadialUnit;
+        public string? RadialUnit;
 
         //Rectangle or Sector
-        public string RegionMode;
+        public string? RegionMode;
 
-        public string RectangleDirection;
-        public string RectangleBandWidth;
-        public string RectangleBothSide;
-        public string RectangleAngle;
+        public string? RectangleDirection;
+        public string? RectangleBandWidth;
+        public string? RectangleBothSide;
+        public string? RectangleAngle;
 
-        public string SectorStart;
-        public string SectorEnd;
+        public string? SectorStart;
+        public string? SectorEnd;
 
-        public string ExceptMaskedSpots;
-        public string ExceptEdges;
-        public string ExceptOver;
-        public string ExceptUnder;
+        public string? ExceptMaskedSpots;
+        public string? ExceptEdges;
+        public string? ExceptOver;
+        public string? ExceptUnder;
 
         public Parameter()
         {

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Serialization;
@@ -41,7 +42,7 @@ public readonly struct WyckoffPosition
     public string[] PositionStr { get; }
 
     /// <summary>等価位置の対称操作をSymmetryOperationクラスとして格納したもの</summary>
-    public SymmetryOperation[] PositionOperations { get; }
+    public SymmetryOperation[]? PositionOperations { get; }
 
     /// <summary>自由度 (このワイコフ位置がx,y,zなどの変数を含む場合はtrue, 含まない場合はfalse)</summary>
     public (bool X, bool Y, bool Z) Free { get; }
@@ -54,7 +55,7 @@ public readonly struct WyckoffPosition
     public WyckoffPosition(int symSeries, string latticeType, string wykLetter, int wykNum, string siteSym,
         string[] coordStr,
         AffineGen[] generators,
-        SymmetryOperation[] operations = null)
+        SymmetryOperation[]? operations = null)
     {
         SymmetrySeriesNumber = (ushort)symSeries;
         LatticeType = latticeType;

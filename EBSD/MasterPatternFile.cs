@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Collections.Generic; // 261031Cl 追加 (ReadElectronChunks の IEnumerable)
@@ -79,7 +80,7 @@ public sealed class MasterPatternFileInfo
     public MasterPatternFileInfo Clone() => (MasterPatternFileInfo)MemberwiseClone();
 
     /// <summary>261124Cl 追加: 同梱の結晶 (<see cref="CrystalData"/>) を復元する。無い・読めないときは null</summary>
-    public Crystal GetCrystal()
+    public Crystal? GetCrystal()
     {
         if (string.IsNullOrEmpty(CrystalData)) return null;
         try { return Crystal2.Deserialize(Convert.FromBase64String(CrystalData))?.ToCrystal(); }
@@ -90,7 +91,7 @@ public sealed class MasterPatternFileInfo
     /// <summary>構築リクエストから作成条件を作る</summary>
     // public static MasterPatternFileInfo FromBuildRequest(EBSD.MasterPatternBuildRequest request, double beamEnergyKeV, string creator = "") // 261110Cl 旧シグネチャ
     public static MasterPatternFileInfo FromBuildRequest(EBSD.MasterPatternBuildRequest request, double beamEnergyKeV, string creator = "",
-        MasterPattern result = null) // 261110Cl result 追加: 構築の結果 (実際のビーム選択の方式を写す。null なら要求だけ)
+        MasterPattern? result = null) // 261110Cl result 追加: 構築の結果 (実際のビーム選択の方式を写す。null なら要求だけ)
     {
         ArgumentNullException.ThrowIfNull(request);
         return new MasterPatternFileInfo
@@ -199,7 +200,7 @@ public static class MasterPatternFile
     /// <param name="backscatteredElectrons">一緒に保存する MC の後方散乱電子 (null なら保存しない)。
     ///   入れるときは info の McSampleTiltRad / McEnergyThresholdKeV / McIncidentCount も埋めること</param>
     public static void Save(MasterPattern masterPattern, string path, MasterPatternFileInfo info,
-        EbsdBackscatteredElectron[] backscatteredElectrons = null, CompressionLevel compression = CompressionLevel.Fastest)
+        EbsdBackscatteredElectron[]? backscatteredElectrons = null, CompressionLevel compression = CompressionLevel.Fastest)
     {
         ArgumentNullException.ThrowIfNull(masterPattern);
         ArgumentNullException.ThrowIfNull(path);
@@ -216,7 +217,7 @@ public static class MasterPatternFile
         if (masterPattern.GridSize <= 0 || (long)masterPattern.GridSize * masterPattern.GridSize > Array.MaxLength / sizeof(float) || !System.Enum.IsDefined(masterPattern.GridType)) // 261124Cl (3 往復目 中 2): 読む側 (ValidateBlocks) と同じ検査
             throw new ArgumentException("GridSize or GridType is not valid.", nameof(masterPattern));
         int planeCount = masterPattern.PlaneCount;
-        var jobs = new List<(int Kind, int Index, float[] Plane, int ElectronStart, int ElectronCount)>();
+        var jobs = new List<(int Kind, int Index, float[]? Plane, int ElectronStart, int ElectronCount)>();
         long hemi = (long)masterPattern.GridSize * masterPattern.GridSize; // 261124Cl 追加 (codex2 査読 中 1): 平面の長さは正方・六方とも GridSize²
         foreach (var (kind, planes) in new[] { (KindPlanePositive, masterPattern.PositivePlanes), (KindPlaneNegative, masterPattern.NegativePlanes) })
             for (int k = 0; k < planeCount; k++)
@@ -264,7 +265,7 @@ public static class MasterPatternFile
                         var j = jobs[i];
                         if (j.Kind == KindElectrons)
                         {
-                            var raw = EncodeElectrons(backscatteredElectrons, j.ElectronStart, j.ElectronCount);
+                            var raw = EncodeElectrons(backscatteredElectrons!, j.ElectronStart, j.ElectronCount);
                             encoded[i - start] = EncodeBlock(raw, quality);
                         }
                         else encoded[i - start] = EncodeBlock(j.Plane is { Length: > 0 } ? MemoryMarshal.AsBytes(j.Plane.AsSpan()) : [], quality);
@@ -318,7 +319,7 @@ public static class MasterPatternFile
     }
 
     /// <summary>261124Cl 追加: 保存する MasterPattern から見出しの記録を埋める (v2 の <see cref="Save"/> と v1 の <see cref="SaveVersion1"/> で共用)</summary>
-    static MasterPatternFileInfo FillInfo(MasterPattern masterPattern, MasterPatternFileInfo info, EbsdBackscatteredElectron[] backscatteredElectrons, int formatVersion)
+    static MasterPatternFileInfo FillInfo(MasterPattern masterPattern, MasterPatternFileInfo info, EbsdBackscatteredElectron[]? backscatteredElectrons, int formatVersion)
     {
         ValidateDepthAxis(masterPattern.Depths, writing: true); // 261126Cl 追加: info を書き換える前・一時ファイルを作る前に
         info ??= new MasterPatternFileInfo();
@@ -338,7 +339,7 @@ public static class MasterPatternFile
     /// <summary>261124Cl 変更: 旧形式 (v1) で保存する。261124Cl までの <see cref="Save"/> そのもの (版の数を 1 に固定しただけ)。
     /// v1 のファイルを読めることを試験で確かめるために残す。普段の保存は <see cref="Save"/> (v2)</summary>
     internal static void SaveVersion1(MasterPattern masterPattern, string path, MasterPatternFileInfo info,
-        EbsdBackscatteredElectron[] backscatteredElectrons = null, CompressionLevel compression = CompressionLevel.Fastest)
+        EbsdBackscatteredElectron[]? backscatteredElectrons = null, CompressionLevel compression = CompressionLevel.Fastest)
     {
         ArgumentNullException.ThrowIfNull(masterPattern);
         ArgumentNullException.ThrowIfNull(path);
@@ -424,8 +425,8 @@ public static class MasterPatternFile
         var depths = new double[nD]; for (int i = 0; i < nD; i++) depths[i] = r.ReadDouble();
         ValidateDepthAxis(depths); // 261126Cl 追加 (v1 の Load)
         int planeCount = nE * nD;
-        var pos = new float[planeCount][];
-        var neg = new float[planeCount][];
+        var pos = new float[]?[planeCount];
+        var neg = new float[]?[planeCount];
         foreach (var planes in new[] { pos, neg })
             for (int k = 0; k < planeCount; k++)
             {
@@ -570,8 +571,8 @@ public static class MasterPatternFile
         var blocks = ReadBlockTable(fs, info);
         ValidateBlocks(blocks, info, fs.Position, fs.Length); // 261124Cl 追加 (codex2 査読 高 2・3): 番号・本数・長さ・位置を確かめてから確保する
         int planeCount = nE * nD; // ValidateBlocks が Array.MaxLength 以下を確かめた
-        var pos = new float[planeCount][];
-        var neg = new float[planeCount][];
+        var pos = new float[]?[planeCount];
+        var neg = new float[]?[planeCount];
         ReadBlocks(fs, blocks.Where(b => b.Kind is KindPlanePositive or KindPlaneNegative), (b, raw) =>
         {
             if ((uint)b.Index >= (uint)planeCount || raw.Length % 4 != 0) throw new InvalidDataException("Corrupt MasterPattern file (bad plane block).");
@@ -606,7 +607,7 @@ public static class MasterPatternFile
         var blocks = ReadBlockTable(fs, info);
         ValidateBlocks(blocks, info, fs.Position, fs.Length); // 261124Cl 追加 (codex2 査読 高 2): 連番・本数を確かめる (総数も見出しと照合)
         long remaining = info.BackscatteredElectronCount;
-        EbsdBackscatteredElectron[] chunk = null;
+        EbsdBackscatteredElectron[]? chunk = null;
         int filled = 0;
         foreach (var b in blocks.Where(b => b.Kind == KindElectrons).OrderBy(b => b.Index))
         {
@@ -876,8 +877,8 @@ public static class MasterPatternFile
     // public static string CheckCompatibility(MasterPatternFileInfo info, Crystal crystal, double beamEnergyKeV) // 261110Cl 旧シグネチャ
     /// <param name="beamCandidateCut">261118Cl 追加 (codex2 第 15 回): null 以外なら、従来のビーム選択の候補の打ち切り方 (Legacy・Shell) の一致も求める。記録の無い ("") ファイルは一致としない</param>
     // public static string CheckCompatibility(MasterPatternFileInfo info, Crystal crystal, double beamEnergyKeV, string beamSelectionUsed = null, string beamSelectionSettingsVersion = null) // 261118Cl 旧シグネチャ
-    public static string CheckCompatibility(MasterPatternFileInfo info, Crystal crystal, double beamEnergyKeV, string beamSelectionUsed = null, string beamSelectionSettingsVersion = null,
-        string beamCandidateCut = null)
+    public static string? CheckCompatibility(MasterPatternFileInfo info, Crystal crystal, double beamEnergyKeV, string? beamSelectionUsed = null, string? beamSelectionSettingsVersion = null,
+        string? beamCandidateCut = null)
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(crystal);

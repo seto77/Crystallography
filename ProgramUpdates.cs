@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -10,7 +11,7 @@ namespace Crystallography;
 
 public static class ProgramUpdates
 {
-    private static readonly string UserAppDataPath = new DirectoryInfo(Application.UserAppDataPath).Parent.FullName + @"\";
+    private static readonly string UserAppDataPath = new DirectoryInfo(Application.UserAppDataPath).Parent!.FullName + @"\";
 
     //260317Cl HttpClientはstaticで再利用するのがベストプラクティス
     private static readonly HttpClient httpClient = new();

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Buffers;// 261111Cl 追加
 using System.Collections.Generic;
 using System.IO;
@@ -138,7 +139,7 @@ public class Tiff
         }
     }
 
-    public static void Writer(string filename, double[] srcData, int sampleFormat, int imageWidth, IFD[] additionalIFD = null)
+    public static void Writer(string filename, double[] srcData, int sampleFormat, int imageWidth, IFD[]? additionalIFD = null)
     {
         if (additionalIFD != null)
             //Writer(filename, [srcData], sampleFormat, imageWidth, [additionalIFD]); // 261124Cl 変更前 (codex2 の査読): タグの配列をフレームの配列として包んでいたので、タグが 1 個以外だとフレーム数の検査で黙って保存しなかった
@@ -153,7 +154,7 @@ public class Tiff
     /// <param name="imageWidth"></param>
     /// <param name="filename"></param>
     /// <param name="sampleFormat">1のときは整数(byte, ushort, uint)、3の時はfloat, 1と3以外: 全て整数の場合は整数, そうでなければfloatに変換</param>
-    public static void Writer(string filename, double[][] srcData, int sampleFormat, int imageWidth, IFD[][] additionalIFD = null)
+    public static void Writer(string filename, double[][] srcData, int sampleFormat, int imageWidth, IFD[][]? additionalIFD = null)
     {
         double pixelSizeX = 1;
         double pixelSizeY = 1;
@@ -365,22 +366,22 @@ public class Tiff
             /// <summary>1: 単位なし, 2:inch,  3:cm</summary>
             public int ResolutionUnit = 2;
 
-            public int[] ColorMapRed;
-            public int[] ColorMapGreen;
-            public int[] ColorMapBlue;
+            public int[]? ColorMapRed;
+            public int[]? ColorMapGreen;
+            public int[]? ColorMapBlue;
 
             public bool IsGray;
 
-            public int[] StripOffsets;
-            public int[] RowsPerStrip;
-            public int[] StripByteCounts;
+            public int[]? StripOffsets;
+            public int[]? RowsPerStrip;
+            public int[]? StripByteCounts;
 
             //public uint[] ValueGray;
-            public uint[] ValueRed;
+            public uint[]? ValueRed;
 
-            public uint[] ValueGreen;
-            public uint[] ValueBlue;
-            public double[] Value;
+            public uint[]? ValueGreen;
+            public uint[]? ValueBlue;
+            public double[]? Value;
 
             public string ImageDescription = "";
 
@@ -802,7 +803,7 @@ public class Tiff
                 int stripRows = image.RowsPerStrip is { Length: > 0 } rps && rps[0] > 0 ? Math.Min(rps[0], image.ImageLength) : image.ImageLength;
                 //for (int i = 0, n = 0; i < image.StripByteCounts.Length; i++) // 261126Cl 変更前
                 int pixelsRead = 0; // 261126Cl 変更: 読めた画素数をループの後で確かめる
-                if (image.StripOffsets == null || image.StripOffsets.Length < image.StripByteCounts.Length) // 261126Cl 追加: 位置の表が長さの表より短い
+                if (image.StripOffsets == null || image.StripOffsets.Length < image.StripByteCounts!.Length) // 261126Cl 追加: 位置の表が長さの表より短い
                     throw new EndOfStreamException("This TIFF file is truncated or damaged (incomplete strip table).");
                 for (int i = 0; i < image.StripByteCounts.Length; i++)
                 {
@@ -830,7 +831,7 @@ public class Tiff
                     {
                         //int count = Math.Max(0, image.StripByteCounts[i] / bytePerPixel); // 261124Cl 変更前
                         int count = Math.Max(0, stripBytes / bytePerPixel); // 261124Cl 変更: 展開した後のバイト数で数える
-                        int fit = Math.Min(count, image.Value.Length - pixelsRead);
+                        int fit = Math.Min(count, image.Value!.Length - pixelsRead);
                         var dst = image.Value.AsSpan(pixelsRead, fit);
                         ReadSamples(src, dst, kind, bigEndian); // 261124Cl 変更 (旧 br.BaseStream)
                         if (image.SampleFormat != 3 && image.MDFileTag == 2)//gelファイルの時
@@ -844,7 +845,7 @@ public class Tiff
                     {
                         //int count = Math.Max(0, image.StripByteCounts[i] / bytePerPixel / bitsPerSampleLength); // 261124Cl 変更前
                         int count = Math.Max(0, stripBytes / bytePerPixel / bitsPerSampleLength); // 261124Cl 変更
-                        int fit = Math.Min(count, image.ValueRed.Length - pixelsRead);
+                        int fit = Math.Min(count, image.ValueRed!.Length - pixelsRead);
                         const int chunk = 1 << 14;
                         var tmp = ArrayPool<double>.Shared.Rent(Math.Min(fit, chunk) * bitsPerSampleLength);
                         try
@@ -857,8 +858,8 @@ public class Tiff
                                 for (int k = 0, q = pixelsRead + p; k < m; k++, q++)
                                 {
                                     image.ValueRed[q] = (uint)t[k * bitsPerSampleLength];
-                                    image.ValueGreen[q] = (uint)t[k * bitsPerSampleLength + 1];
-                                    image.ValueBlue[q] = (uint)t[k * bitsPerSampleLength + 2];
+                                    image.ValueGreen![q] = (uint)t[k * bitsPerSampleLength + 1];
+                                    image.ValueBlue![q] = (uint)t[k * bitsPerSampleLength + 2];
                                 }
                             }
                         }
@@ -869,7 +870,7 @@ public class Tiff
                     }
                 }
                 // 261126Cl 追加: ストリップの宣言バイト数や展開後のバイト数が足りず、画素が埋まらなかったら失敗にする (以前は残りが 0 のまま成功していた)
-                int totalPixels = image.Value?.Length ?? image.ValueRed.Length;
+                int totalPixels = image.Value?.Length ?? image.ValueRed!.Length;
                 if (pixelsRead < totalPixels)
                     throw new EndOfStreamException($"This TIFF file is truncated or damaged: only {pixelsRead} of {totalPixels} pixels could be read.");
 
@@ -880,7 +881,7 @@ public class Tiff
                     var lum = new double[image.ColorMapRed.Length];
                     for (int k = 0; k < lum.Length; k++)
                     {
-                        int r = image.ColorMapRed[k], g = image.ColorMapGreen[k], b = image.ColorMapBlue[k];
+                        int r = image.ColorMapRed[k], g = image.ColorMapGreen![k], b = image.ColorMapBlue![k];
                         lum[k] = (r == g && g == b ? r : 0.299 * r + 0.587 * g + 0.114 * b) / 257.0;
                     }
                     var v = image.Value;

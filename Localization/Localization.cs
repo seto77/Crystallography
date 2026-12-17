@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 namespace Crystallography;
 
 // 260620Cl 追加: 方式② コード側多言語化ヘルパー。
@@ -61,7 +62,7 @@ public static class Localization
         public string Resolve() => Loc(En, Ja, De, Fr, Es, Pt, It, Ru, ZhHans, ZhHant, Ko);
     }
 
-    private static System.Collections.Generic.Dictionary<string, Entry[]> _registry;
+    private static System.Collections.Generic.Dictionary<string, Entry[]>? _registry;
 
     // 260625Cl 追加: アプリ固有の Localizable=false 訳テーブルを登録する拡張点 (multi-app 対応)。
     //   共有 LocalizationData.Populate (ReciPro/共有UC・自動生成) の後に各アプリのプロバイダを merge する。
@@ -105,7 +106,7 @@ public static class Localization
     }
 
     /// <summary>型名 (root.GetType().FullName または Name) に対応するローカライズ項目を返す。未登録なら null。</summary>
-    public static Entry[] Get(string typeName)
+    public static Entry[]? Get(string? typeName)
     {
         //EnsureRegistry(); // 261111Cl 変更前 (2 行)
         //return typeName != null && _registry.TryGetValue(typeName, out var e) ? e : null;

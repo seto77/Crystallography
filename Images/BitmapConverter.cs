@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -135,7 +136,7 @@ public static class BitmapConverter
     /// <summary>32bitビットマップ画像から、BGRAの順で各ピクセルの情報をもつbyte配列を返す。Lengthは width * height * 4 となる。</summary>
     /// <param name="bmp"></param>
     /// <returns></returns>
-    public static byte[] ToByteBGRA(Bitmap bmp)
+    public static byte[]? ToByteBGRA(Bitmap bmp)
     {
         if (bmp.PixelFormat == PixelFormat.Format32bppArgb || bmp.PixelFormat == PixelFormat.Format32bppPArgb)
         {
@@ -158,7 +159,7 @@ public static class BitmapConverter
             return null;
     }
 
-    public static byte[] ToByteRGBA(Bitmap bmp)
+    public static byte[]? ToByteRGBA(Bitmap bmp)
     {
         var argbValues = ToByteBGRA(bmp);
         if (argbValues != null)
@@ -169,7 +170,7 @@ public static class BitmapConverter
         return argbValues;
     }
 
-    public static byte[] ToByteGray(Bitmap Bmp)
+    public static byte[]? ToByteGray(Bitmap Bmp)
     {
         var bmpData = Bmp.LockBits(new Rectangle(0, 0, Bmp.Width, Bmp.Height), ImageLockMode.ReadOnly, Bmp.PixelFormat);
         byte[] rgbValues = GC.AllocateUninitializedArray<byte>(bmpData.Stride * Bmp.Height);

@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260705Cl 新規: k-部分群エンジン (KSubgroupFinder, Phase 2c) の有理数演算基盤。
 //
 // t-エンジン (TSubgroupFinder) は double + 1/24 格子スナップで足りたが、k- は指数 2/3/4 の分数
@@ -70,7 +71,7 @@ public readonly struct Fraction : IEquatable<Fraction>
     public bool IsInteger => Den.IsOne;
 
     public bool Equals(Fraction other) => this == other;
-    public override bool Equals(object obj) => obj is Fraction f && Equals(f);
+    public override bool Equals(object? obj) => obj is Fraction f && Equals(f);
     public override int GetHashCode() => HashCode.Combine(Num, Den);
     public override string ToString() => Den.IsOne ? Num.ToString() : $"{Num}/{Den}";
 
@@ -119,7 +120,7 @@ public static class RationalMatrix
         => m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 
     /// <summary>逆行列 (余因子 / det)。特異なら null。</summary>
-    public static Fraction[] Invert3(Fraction[] m)
+    public static Fraction[]? Invert3(Fraction[] m)
     {
         var det = Det3(m);
         if (det.IsZero) return null;
@@ -142,7 +143,7 @@ public static class RationalMatrix
     }
 
     /// <summary>各成分が整数ならその int[9] を返す。1 つでも非整数なら null。</summary>
-    public static int[] ToIntOrNull(Fraction[] m)
+    public static int[]? ToIntOrNull(Fraction[] m)
     {
         var r = new int[9];
         for (int i = 0; i < 9; i++)
@@ -185,7 +186,7 @@ public static class IntegerLattice
     /// <summary>整数生成元集合 (行ベクトル、3 要素) が張る格子の基底 (3 本、行ベクトル) を抽出する。
     /// 列ごとに gcd 結合で 1 本に絞り込む標準的な手法 (行 HNF の簡易版、正準形までは求めない)。
     /// 生成元がランク 3 を張らない (退化) 場合は null。</summary>
-    public static long[][] BasisFromGenerators(IReadOnlyList<long[]> generators)
+    public static long[][]? BasisFromGenerators(IReadOnlyList<long[]> generators)
     {
         var pool = generators.Select(g => (long[])g.Clone()).ToList();
         var basis = new long[3][];

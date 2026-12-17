@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra.Double;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
 
@@ -42,7 +43,7 @@ public class Smoothing
             for (int i = 0; i < order + 1; i++)
                 m1[j, i] = Math.Pow(j - pointNum / 2, i);
 
-        if (!m1.TransposeThisAndMultiply(m1).TryInverse(out Matrix inv))
+        if (!m1.TransposeThisAndMultiply(m1).TryInverse(out Matrix? inv))
             return pt;
 
         var m2 = inv * m1.Transpose();
@@ -96,7 +97,7 @@ public class Smoothing
                     m[j, i] = Math.Pow(c1 * tempPt[j].X + c2, i);
             }
             //if (!(m.TransposeThisAndMultiply(m)).TryInverse(out Matrix inv))
-            if ((m.TransposeThisAndMultiply(m)).TryInverse(out Matrix inv)) // 260718Cl: 条件が反転しており、逆行列が求まると本体をスキップ (=平滑化が no-op)・失敗時に null の inv を使う状態だった。TryInverse(out Matrix) が常に true を返すバグ (ExtensionMethods.cs) と相殺して例外だけは出ていなかった。成功時にフィット・失敗時は当該点を元の Y のまま残す本来の意図に修正
+            if ((m.TransposeThisAndMultiply(m)).TryInverse(out Matrix? inv)) // 260718Cl: 条件が反転しており、逆行列が求まると本体をスキップ (=平滑化が no-op)・失敗時に null の inv を使う状態だった。TryInverse(out Matrix) が常に true を返すバグ (ExtensionMethods.cs) と相殺して例外だけは出ていなかった。成功時にフィット・失敗時は当該点を元の Y のまま残す本来の意図に修正
             {
                 var a = inv * m.TransposeThisAndMultiply(y);
 

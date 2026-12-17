@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Collections.Generic;
@@ -17,9 +18,9 @@ public readonly record struct EbsdZoneAxisPick(double Col, double Row, (int U, i
 public sealed class EbsdZoneAxisSolution
 {
     /// <summary>結晶 → 試料系の回転 (Crystal.RotationMatrix と同じ規約)</summary>
-    public Matrix3D Rotation;
+    public Matrix3D Rotation = null!;
     /// <summary>幾何も最適化した場合は更新後の幾何。していなければ入力と同じ</summary>
-    public EbsdDetectorGeometry Geometry;
+    public EbsdDetectorGeometry Geometry = null!;
     /// <summary>拾った点ごとの割当 [uvw] (未割当は null)</summary>
     public (int U, int V, int W)?[] Assignments = [];
     /// <summary>割り当てられた点の数</summary>
@@ -105,7 +106,7 @@ public static class EbsdZoneAxisIndexer
                 var (h, k, l) = g.Index;
                 if (h * u + k * v + l * w == 0) weight += g.RelativeIntensity;
             }
-            var real = u * crystal.A_Axis + v * crystal.B_Axis + w * crystal.C_Axis;
+            var real = u * crystal.A_Axis! + v * crystal.B_Axis! + w * crystal.C_Axis!;
             double len = Math.Sqrt(real.X * real.X + real.Y * real.Y + real.Z * real.Z);
             if (len < 1E-12) continue;
             nodes.Add(new ZoneNode { Dir = new V3(real.X / len, real.Y / len, real.Z / len), Index = (u, v, w), Weight = weight });
@@ -140,7 +141,7 @@ public static class EbsdZoneAxisIndexer
     public static List<EbsdZoneAxisSolution> Index(
         IReadOnlyList<EbsdZoneAxisPick> picks, EbsdDetectorGeometry geometry, Crystal crystal,
         double toleranceDeg = 2.0, int maxNodes = 300, int maxCandidates = 10,
-        bool refineGeometry = false, Matrix3D[] properSymmetries = null,
+        bool refineGeometry = false, Matrix3D[]? properSymmetries = null,
         int maxIndex = 4, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(picks);
@@ -161,17 +162,17 @@ public static class EbsdZoneAxisIndexer
             obs[i] = -geometry.PixelToSampleDirection(picks[i].Col, picks[i].Row);
 
         //手入力された指数は、その点で許すカタログ添字を限定する
-        var allowed = new List<int>[picks.Count];
+        var allowed = new List<int>?[picks.Count];
         for (int i = 0; i < picks.Count; i++)
         {
             if (picks[i].FixedIndex is not { } fx) { allowed[i] = null; continue; }
             allowed[i] = [];
             for (int c = 0; c < catalog.Count; c++)
-                if (SameAxis(catalog[c].Index, fx)) allowed[i].Add(c);
+                if (SameAxis(catalog[c].Index, fx)) allowed[i]!.Add(c);
             //カタログに無い指数を入力された場合はその場で作る (作者が高指数を知っている場合)
-            if (allowed[i].Count == 0)
+            if (allowed[i]!.Count == 0)
             {
-                var real = fx.U * crystal.A_Axis + fx.V * crystal.B_Axis + fx.W * crystal.C_Axis;
+                var real = fx.U * crystal.A_Axis! + fx.V * crystal.B_Axis! + fx.W * crystal.C_Axis!;
                 double len = Math.Sqrt(real.X * real.X + real.Y * real.Y + real.Z * real.Z);
                 if (len > 1E-12)
                 {
@@ -274,7 +275,7 @@ public static class EbsdZoneAxisIndexer
 
     /// <summary>回転 r について全点を採点し、割当と残差を詰めた解を返す。手入力の指数に反すれば null。</summary>
     /// <param name="rotated">回転済みカタログを書き込む作業バッファ (長さ = catalog.Count)。呼び出し側で 1 本確保して使い回す</param>
-    static EbsdZoneAxisSolution Evaluate(Matrix3D r, V3[] obs, List<ZoneNode> catalog, List<int>[] allowed,
+    static EbsdZoneAxisSolution? Evaluate(Matrix3D r, V3[] obs, List<ZoneNode> catalog, List<int>?[] allowed,
         double tol, double maxWeight, EbsdDetectorGeometry geometry, IReadOnlyList<EbsdZoneAxisPick> picks, V3[] rotated)
     {
         var assign = new (int U, int V, int W)?[obs.Length];
@@ -352,7 +353,7 @@ public static class EbsdZoneAxisIndexer
 
     /// <summary>方位 3 + 検出器中心 3 を Nelder-Mead で同時に最適化し、ピクセル残差を最小にする。
     /// 割当は固定したまま動かす。点が 4 点未満なら幾何は動かさない (自由度が足りない)。</summary>
-    static EbsdZoneAxisSolution RefineWithGeometry(EbsdZoneAxisSolution s, IReadOnlyList<EbsdZoneAxisPick> picks,
+    static EbsdZoneAxisSolution? RefineWithGeometry(EbsdZoneAxisSolution s, IReadOnlyList<EbsdZoneAxisPick> picks,
         List<ZoneNode> catalog, EbsdDetectorGeometry geom0)
     {
         if (s.Assigned < 4) return null;
@@ -430,7 +431,7 @@ public static class EbsdZoneAxisIndexer
         => (a.U == b.U && a.V == b.V && a.W == b.W) || (a.U == -b.U && a.V == -b.V && a.W == -b.W);
 
     /// <summary>対称操作を考慮した misorientation [deg]。symmetries が null なら素の値</summary>
-    static double Misorientation(Matrix3D r1, Matrix3D r2, Matrix3D[] symmetries)
+    static double Misorientation(Matrix3D r1, Matrix3D r2, Matrix3D[]? symmetries)
     {
         double best = EbsdIndexer.MisorientationDeg(r1, r2);
         if (symmetries == null) return best;

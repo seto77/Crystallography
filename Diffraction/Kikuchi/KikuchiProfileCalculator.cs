@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260805Cl 新規作成: 菊池線動力学化 Phase 0-1 (設計正本 = ReciPro_菊池線動力学化設計.md §3-§5)。
 // 2ビーム (2×2) 複素 Bethe 行列 + 完全な TDS 源密度行列 Q + 既存 EBSD と同型の modal 厚み積分で
 // 1D 動力学バンドプロファイル c_g(x) を計算する。
@@ -62,7 +63,7 @@ public sealed class KikuchiPotentialSnapshot
     internal readonly (double X, double Y, double Z, int AtomsIndex, double Occ)[] Sites;
 
     /// <summary>snapshot を生成し、原子サイト・カーネル・U(0)・内容ハッシュを凍結する (UI スレッドで呼ぶこと。260806Cl /simplify2)</summary>
-    public KikuchiPotentialSnapshot(Crystal crystal, double kV, IKikuchiInelasticKernel kernel = null, bool absorptionOff = false)
+    public KikuchiPotentialSnapshot(Crystal crystal, double kV, IKikuchiInelasticKernel? kernel = null, bool absorptionOff = false)
     {
         Crystal = crystal;
         KV = kV;
@@ -114,7 +115,7 @@ public sealed class KikuchiPotentialSnapshot
         foreach (var atoms in c.Atoms)
         {
             h.Add(atoms.AtomicNumber); h.Add(atoms.SubNumberElectron); h.Add(atoms.Occ);
-            var dsf = atoms.Dsf;
+            var dsf = atoms.Dsf!;
             h.Add(dsf.Biso);
             //260806Cl /simplify2: 異方 ADP 編集でも snapshot が失効するようフィールドを網羅 (kernel は Biso000 へ fallback するため)
             h.Add(dsf.Biso000); h.Add(dsf.B11); h.Add(dsf.B22); h.Add(dsf.B33); h.Add(dsf.B12); h.Add(dsf.B23); h.Add(dsf.B31);
@@ -134,13 +135,13 @@ public sealed class KikuchiPotentialSnapshot
 public sealed class KikuchiBandProfile
 {
     /// <summary>このプロファイルが属する g/−g 面族</summary>
-    public KikuchiBandFamily Family { get; init; }
+    public KikuchiBandFamily Family { get; init; } = null!;
     /// <summary>sinθ_B (このバンド・この kV)</summary>
     public double SinThetaB { get; init; }
     /// <summary>無次元プロファイル座標 x = sinθ'/sinθ_B (x = ±1 が両 Bragg 線, x = 0 がバンド中心)</summary>
-    public double[] X { get; init; }
+    public double[] X { get; init; } = null!;
     /// <summary>無次元コントラスト c_g(x) = (I − I_ref)/max(I_ref, ε) (設計 §4)</summary>
-    public double[] C { get; init; }
+    public double[] C { get; init; } = null!;
     /// <summary>動力学順位 C_g = RMS_x(c) (設計 §4 の二段階選定の2段目)</summary>
     public double DynamicalRank { get; init; }
     /// <summary>幾何退化 (バンド法線が視軸とほぼ平行) のとき false</summary>
@@ -148,15 +149,15 @@ public sealed class KikuchiBandProfile
 
     /// <summary>261118Cl 追加 (codex2 第 7 回・実験 (b)): 各サンプル点の I・I_ref の生値 (非有限・負を 0 にする前) の集計の途中。
     /// I と I_ref は列ごとに観測し、尺度はこのプロファイルの I_ref の正の最大 (参照強度)。見える値 (C) は変えない</summary>
-    internal NumericStatsAccumulator RawAccumulator { get; init; }
+    internal NumericStatsAccumulator? RawAccumulator { get; init; }
     /// <summary>261118Cl 追加: 積分の経路 (managed-2beam / managed-row)</summary>
     internal string RawBackend { get; init; } = "";
     /// <summary>261118Cl 追加 (codex2 第 8 回): 固有値の経路 (2 ビームは managed-closed-form、系統列は native-legacy-unchecked か managed-MathNet)</summary>
     internal string RawEvdBackend { get; init; } = "";
-    private NumericRunStats numericStats;
+    private NumericRunStats? numericStats;
     /// <summary>261118Cl 追加: I・I_ref の生値の集計 (初めて読んだときに作る。無効のプロファイルは null)。
     /// 261118Cl (codex2 第 8 回): 観測した生値に NaN・±∞ があれば run の状態は Failed で、最初の失敗の場所 (サンプル点 = 深さの番号) を持つ (見える値 C は従来どおり 0 にする)</summary>
-    public NumericRunStats NumericStats => RawAccumulator == null ? null
+    public NumericRunStats? NumericStats => RawAccumulator == null ? null
         : numericStats ??= new NumericRunStats("Kikuchi", RawAccumulator.FirstFailure is null ? NumericRunState.Completed : NumericRunState.Failed, RawBackend, RawEvdBackend, true, RawAccumulator);
 
     //260806Cl /simplify2 削除: Interpolate(double)。renderer が補間をインライン化して以降呼び出しゼロで、
@@ -258,7 +259,7 @@ public static class KikuchiProfileCalculator
     /// rotation = 結晶回転 (lab: ビームは −z へ進む)、thickness [nm]。
     /// </summary>
     public static KikuchiBandProfile ComputeProfile(KikuchiPotentialSnapshot snap, KikuchiBandFamily family,
-        Matrix3D rotation, double thickness, Options opt = null)
+        Matrix3D rotation, double thickness, Options? opt = null)
     {
         opt ??= new Options();
         int n = Math.Max(3, opt.SampleCount);
@@ -307,7 +308,7 @@ public static class KikuchiProfileCalculator
                 iArr[i] = dP.I + dM.I;
                 irefArr[i] = dP.IRef; // I_ref は直進チャネルのみで member 非依存 (dM.IRef と同値)
                 // rawI[i] = dP.RawI + dM.RawI; rawIRef[i] = dP.RawIRef; // 261118Cl 追加 (1 時間より前の版)
-                rawI[i] = dP.RawI; rawIMinus[i] = dM.RawI; rawIRef[i] = dP.RawIRef; // 261118Cl 変更 (第 8 回): +g と −g を別々に
+                rawI[i] = dP.RawI; rawIMinus![i] = dM.RawI; rawIRef[i] = dP.RawIRef; // 261118Cl 変更 (第 8 回): +g と −g を別々に
                 guardedP[i] = dP.Guarded; guardedM[i] = dM.Guarded; // 261118Cl 追加
             }
             maxIref = Math.Max(maxIref, irefArr[i]);
@@ -357,7 +358,7 @@ public static class KikuchiProfileCalculator
 
     /// <summary>1 サンプル点・1 メンバー (member = ±1 = ±g 系) の内部量を返す (単体テスト・golden 用)</summary>
     public static KikuchiPointDiagnostics ComputePointDiagnostics(KikuchiPotentialSnapshot snap, KikuchiBandFamily family,
-        Matrix3D rotation, double thickness, double x, int member = +1, Options opt = null)
+        Matrix3D rotation, double thickness, double x, int member = +1, Options? opt = null)
     {
         opt ??= new Options();
         var geo = new BandGeometry(snap, family, rotation);
@@ -372,7 +373,7 @@ public static class KikuchiProfileCalculator
     /// (厚み変更などでの順位境界の点滅防止。設計 §4: 10–20%)。
     /// </summary>
     public static List<KikuchiBandProfile> ComputeProfiles(KikuchiPotentialSnapshot snap, IReadOnlyList<KikuchiBandFamily> candidates,
-        Matrix3D rotation, double thickness, int topN, Options opt = null, ISet<(int, int, int)> previousSelection = null)
+        Matrix3D rotation, double thickness, int topN, Options? opt = null, ISet<(int, int, int)>? previousSelection = null)
     {
         opt ??= new Options();
         //260807Cl (設計 Phase 2.5): row 計算を使うときは候補を row の生成元へ畳む。

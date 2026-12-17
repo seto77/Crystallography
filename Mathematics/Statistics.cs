@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -276,7 +277,7 @@ public class Statistics
     /// <param name="values"></param>
     /// <param name="division">指定した分割数になるように、データを丸める (0の時は丸めなし)</param>
     /// <returns></returns>
-    public static SortedList<double, int> GetFrequency(double[] values, int divisions = 1000)
+    public static SortedList<double, int>? GetFrequency(double[]? values, int divisions = 1000)
     {
         if (values == null || values.Length == 0) return null;
 
@@ -385,7 +386,7 @@ public class Statistics
             foreach (var atom in items)
             {
                 // atom よりも前のものを除く （順列と組み合わせの違い)
-                var templist = items.SkipWhile(e => !e.Equals(atom)).ToList();
+                var templist = items.SkipWhile(e => !e!.Equals(atom)).ToList();
                 if (!withRedandant)
                     templist.Remove(atom);// 重複を許さない場合は、atom そのものも取り除く
 

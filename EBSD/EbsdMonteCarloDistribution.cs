@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks; // 260602Cl: Parallel.For (ビンごとのフィットの並列化。260921Cl: 旧 64 ビン → 射出半球 18×18)
 using V3 = OpenTK.Mathematics.Vector3d;
@@ -63,7 +64,7 @@ public sealed class EbsdMonteCarloDistribution
     /// <summary>260923Cl 追加: Bloch 波の平均吸収長 λ_abs(E) [nm] (エネルギー格子上、経路長)。null なら深さの重みの補正なし。
     /// 源の深さを「最後のコヒーレンス破壊事象」で取るモード (dec) で、MC の生存確率とマスターパターンの平均吸収の二重計上を
     /// 取り除くために <see cref="FillPathLengthWeights"/> へ渡す (ctor の doc)。</summary>
-    public double[] AbsorptionLengthNm { get; }
+    public double[]? AbsorptionLengthNm { get; }
 
     /// <summary>260921Cl 追加 (深さ写像 A2): ビンごとの射出エネルギー分布 G(E) (エネルギー格子上、総和 1)。電子の無いビンにも全体の分布を入れてある。</summary>
     public double[,][] BinEnergyDistribution { get; }
@@ -97,7 +98,7 @@ public sealed class EbsdMonteCarloDistribution
     internal int[] BinElectronStart { get; }
     /// <summary>260927Cl 追加 (電子ごとの A): <see cref="ComputeElectronWiseCoherence"/> が作る A 重み付きヒストグラム G_A (<see cref="FlatEnergyDistribution"/> と同じ並び nBins × eLen、
     /// プレーンな G と同じ規格化定数で割ってある → 節点ごとの G_A/G = その節点に配られた電子の A の重み付き平均、0 ≤ G_A ≤ G)。null なら合成器は節点の A を使う (従来)。</summary>
-    internal double[] FlatEnergyDistributionA { get; private set; }
+    internal double[]? FlatEnergyDistributionA { get; private set; }
     /// <summary>260927Cl 追加 (電子ごとの A): 合成器が内挿する場で「電子をそのまま使う」ビン (被覆率 ≥ MinBinCoverage) の印。縁のビンは false で、
     /// ctor は <see cref="ExtendFieldOutward"/> で内側の隣から延長した値に置き換える。G_A の場も同じ印・同じ延長で作る (G と G_A の比を崩さないため)。</summary>
     internal bool[] BinMeasured { get; }
@@ -114,9 +115,9 @@ public sealed class EbsdMonteCarloDistribution
     public bool HasAmorphousLayer => AmorphousLayerNm > 0; // 260919Cl (/simplify) 派生値にする
     /// <summary>260919Cl 追加: 全ビン合算の λ(E) による深さ重み (エネルギー因子は 1、添字 ei*DepthCount+di、model 0/1 用の累積形)。
     /// 非晶質層内の源の基準強度 ⟨M⟩(e) をエネルギーごとに作るのに使い、ビンごとの深さフィットの揺らぎが一様成分のムラにならないようにする。非晶質層が無い (厚さ 0) ときは null。</summary>
-    public double[] GlobalDepthWeights { get; }
+    public double[]? GlobalDepthWeights { get; }
     /// <summary>260919Cl 追加: 同上の depth-slice 区間質量形 (model 2 用)。非晶質層が無いときは null。</summary>
-    public double[] GlobalDepthSliceWeights { get; }
+    public double[]? GlobalDepthSliceWeights { get; }
 
     /// <summary>この分布を作った MasterPattern の energy 数。260727Cl 追加</summary>
     public int EnergyCount { get; }
@@ -162,7 +163,7 @@ public sealed class EbsdMonteCarloDistribution
     //  (A2 以降は検出器が見ない表面すれすれの方向の長い経路まで混ざるので、検出器があるときは渡すこと)。
     //旧: public (float[] Pos, float[] Neg) ComposeGlobalWeightedPattern(MasterPattern mp, double beamEnergyKeV = double.NaN, double coherenceLossDecayKeV = double.NaN)
     public (float[] Pos, float[] Neg) ComposeGlobalWeightedPattern(MasterPattern mp, double beamEnergyKeV = double.NaN, double coherenceLossDecayKeV = double.NaN,
-        double[] sliceWeights = null)
+        double[]? sliceWeights = null)
     {
         ArgumentNullException.ThrowIfNull(mp); //260725Ch: null を後段の不明瞭な参照例外にしない
         if (mp.GridSize < 2) throw new ArgumentException("MasterPattern.GridSize must be at least 2.", nameof(mp)); //260725Ch
@@ -231,8 +232,8 @@ public sealed class EbsdMonteCarloDistribution
         */
         //260725Ch: 有効スライス参照を先に集め、半球ごとに Parallel.ForEach を 1 回だけ起動する。
         //各画素内のスライス加算順と float 丸めは旧実装と同じなので結果はビット一致する。
-        var posSlices = new List<(float[] Plane, float[] Previous, double Weight)>();
-        var negSlices = new List<(float[] Plane, float[] Previous, double Weight)>();
+        var posSlices = new List<(float[] Plane, float[]? Previous, double Weight)>();
+        var negSlices = new List<(float[] Plane, float[]? Previous, double Weight)>();
         //260726Cl 追加 (正本 §1.4): plane は厚さ t までの累積 M(t) なので、隣接差は区間積分。
         //区間平均 R̄ = ΔM/Δt にするため区間幅で割る。MC 側の重みは区間の「質量」なので割らない (質量 × 平均応答が正しい寄与)。
         //等間隔グリッドでは全体が定数倍になるだけだが、不等間隔では区間ごとの重み比が変わる
@@ -262,7 +263,7 @@ public sealed class EbsdMonteCarloDistribution
         Accumulate(neg, negSlices);
         return (pos, neg);
 
-        static void Accumulate(float[] destination, List<(float[] Plane, float[] Previous, double Weight)> sliceList)
+        static void Accumulate(float[] destination, List<(float[] Plane, float[]? Previous, double Weight)> sliceList)
         {
             if (sliceList.Count == 0) return;
             var slices = sliceList.ToArray();
@@ -337,7 +338,7 @@ public sealed class EbsdMonteCarloDistribution
         //double energyFilterMinKeV = double.NaN) // 260922Cl 追加 (作者指示): エネルギーフィルター。E ≤ この値の電子は像に寄与させない。NaN = 無し //260923Cl 変更前
         double energyFilterMinKeV = double.NaN, // 260922Cl 追加 (作者指示): エネルギーフィルター。E ≤ この値の電子は像に寄与させない。NaN = 無し
         //double[] absorptionLengthNm = null) // 260923Cl 追加: Bloch 波の平均吸収長 λ_abs(E) [nm] (energies と同じ長さ、経路長)。null = 補正なし (下の AbsorptionLengthNm) //260925Cl 変更前
-        double[] absorptionLengthNm = null, // 260923Cl 追加: Bloch 波の平均吸収長 λ_abs(E) [nm] (energies と同じ長さ、経路長)。null = 補正なし (下の AbsorptionLengthNm)
+        double[]? absorptionLengthNm = null, // 260923Cl 追加: Bloch 波の平均吸収長 λ_abs(E) [nm] (energies と同じ長さ、経路長)。null = 補正なし (下の AbsorptionLengthNm)
         bool energyHistogram = false) // 260925Cl 追加: ビンごとのエネルギー分布を MC の生のヒストグラムで (false = 従来の非対称ガウス)
     {
         EnergyHistogram = energyHistogram; // 260925Cl 追加
@@ -750,7 +751,7 @@ public sealed class EbsdMonteCarloDistribution
 
     /// <summary>261111Cl 追加: <see cref="ComputeElectronWiseCoherence"/> の前回の結果 (キー = 確定した E0 と E_c)</summary>
     private sealed record ElectronWiseMemo(double E0, double Ec, double[] Flat);
-    private ElectronWiseMemo _electronWiseMemo; //261111Cl 追加
+    private ElectronWiseMemo? _electronWiseMemo; //261111Cl 追加
 
     /// <summary>260921Cl 追加: 総和 1 に正規化した新しい配列を返す (総和が 0 なら一様)。</summary>
     static double[] NormalizeToUnitSum(double[] v)
@@ -1351,7 +1352,7 @@ public sealed class EbsdMonteCarloDistribution
     /// 渡さないときは μ ≥ <see cref="MinMuWithoutDetector"/> のもの。該当が無いときは垂直深さの 99 % 点 / 0.5。</para>
     /// <para>⚠ 表示の視野を検出器より広げると、T が足りない方向 (μ の小さい方向) が出る。そこは近似 (尾部の配り直し) になる。</para></summary>
     public static double ComputePathLengthUpperBound((double Depth, V3 Vec, double Energy)[] bseList, double sampleTilt,
-        EbsdDetectorGeometry detector = null, double amorphousLayerNm = 0, double quantile = 0.999)
+        EbsdDetectorGeometry? detector = null, double amorphousLayerNm = 0, double quantile = 0.999)
     {
         if (bseList == null || bseList.Length == 0) return 50.0;
         double a = amorphousLayerNm > 0 && double.IsFinite(amorphousLayerNm) ? amorphousLayerNm : 0;

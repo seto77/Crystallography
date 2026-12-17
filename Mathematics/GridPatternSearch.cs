@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -54,7 +55,7 @@ public sealed class GridPatternSearch
 
     /// <summary>格子と外挿を 1 巡する。最良点が動いたら true</summary>
     /// <param name="progress">格子点を 1 つ評価するたびに呼ばれる (複数のスレッドから)</param>
-    public bool Cycle(CancellationToken token = default, Action progress = null)
+    public bool Cycle(CancellationToken token = default, Action? progress = null)
     {
         if (double.IsPositiveInfinity(BestScore)) BestScore = score([Best], token)[0];
         var first = Best;
@@ -123,7 +124,7 @@ public sealed class GridPatternSearch
     /// <param name="fromLocal">toLocal の逆</param>
     /// <param name="localSteps">微調整の座標での最初の刻み (0 の座標は動かさない)</param>
     /// <param name="tolerance">刻みが、最初の刻みのこの割合より小さくなったら終える</param>
-    public void Polish(Func<double[], double[]> toLocal = null, Func<double[], double[]> fromLocal = null, double[] localSteps = null, double tolerance = 1e-3, int maxIterations = 60, CancellationToken token = default)
+    public void Polish(Func<double[], double[]>? toLocal = null, Func<double[], double[]>? fromLocal = null, double[]? localSteps = null, double tolerance = 1e-3, int maxIterations = 60, CancellationToken token = default)
     {
         toLocal ??= p => p;
         fromLocal ??= p => p;
@@ -218,7 +219,7 @@ public sealed class GridPatternSearch
     }
 
     /// <summary>点を評価する。点が多ければ点どうしを並列に、少なければ 1 点の評価の中を並列にする</summary>
-    private double[] score(double[][] points, CancellationToken token = default, Action progress = null)
+    private double[] score(double[][] points, CancellationToken token = default, Action? progress = null)
     {
         var result = new double[points.Length];
         var todo = new List<(int Index, Key Key)>();
@@ -262,7 +263,7 @@ public sealed class GridPatternSearch
             hash = h.ToHashCode();
         }
         public bool Equals(Key other) => values.AsSpan().SequenceEqual(other.values);
-        public override bool Equals(object obj) => obj is Key k && Equals(k);
+        public override bool Equals(object? obj) => obj is Key k && Equals(k);
         public override int GetHashCode() => hash;
     }
 }

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -42,10 +43,10 @@ namespace Crystallography
         public PointD Center { get; set; }
 
         /// <summary>マスクされたピクセル</summary>
-        public bool[] MaskedArea { get; set; }
+        public bool[]? MaskedArea { get; set; }
 
         /// <summary>ピクセルが対応する逆空間ベクトルと面積</summary>
-        public ((double X, double Y, double Z) Vec, double Area)[] Reciprocal { get; set; }
+        public ((double X, double Y, double Z) Vec, double Area)[]? Reciprocal { get; set; }
 
         /// <summary>逆空間における最大Z値</summary>
         public double MaxReciproZ { get; set; }

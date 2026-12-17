@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260807Cl 新規作成: ALCHEMI の **1D forward orientation engine** (A1′、設計 §5.3 / §5.4)。
 //
 // BetheMethod の partial として置いてあるのは、方位ループが AccVoltage / Crystal / BaseRotation /
@@ -46,7 +47,7 @@ public partial class BetheMethod
     /// <param name="request">run 要求 (呼び出し後に書き換えても影響しないよう内部で必要分をコピーする)</param>
     /// <param name="progress">進捗通知 (null 可)。呼ばれるスレッドは不定</param>
     /// <param name="cancel">キャンセル</param>
-    public AlchemiResult RunAlchemi(AlchemiRequest request, Action<AlchemiProgress> progress = null, CancellationToken cancel = default)
+    public AlchemiResult RunAlchemi(AlchemiRequest request, Action<AlchemiProgress>? progress = null, CancellationToken cancel = default)
         => PrepareAlchemi(request).Run(progress, cancel);
 
     /// <summary>261118Cl 追加 (単位 4): 入力を確定した ALCHEMI の run。<see cref="PrepareAlchemi"/> で作り、<see cref="Run"/> で計算する。
@@ -61,7 +62,7 @@ public partial class BetheMethod
         public Crystal Crystal => worker.Crystal;
         internal AlchemiRun(BetheMethod worker, AlchemiRequest request) { this.worker = worker; Request = request; }
         /// <summary>確定した入力で計算する</summary>
-        public AlchemiResult Run(Action<AlchemiProgress> progress = null, CancellationToken cancel = default) => worker.RunAlchemiCore(Request, progress, cancel);
+        public AlchemiResult Run(Action<AlchemiProgress>? progress = null, CancellationToken cancel = default) => worker.RunAlchemiCore(Request, progress, cancel);
     }
 
     /// <summary>261118Cl 追加 (単位 4): ALCHEMI の入力を確定する。要求を深く複製して検査し、結晶の写し (<c>new Crystal(Crystal)</c>) の上に専用の
@@ -82,14 +83,14 @@ public partial class BetheMethod
     /// 深く複製できないので、run の間は変えないこと (診断専用の口)</summary>
     private static AlchemiRequest SnapshotAlchemiRequest(AlchemiRequest r)
     {
-        static Vector3DBase V(Vector3DBase v) => v is null ? null : new Vector3DBase(v.X, v.Y, v.Z);
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(v))] static Vector3DBase? V(Vector3DBase? v) => v is null ? null : new Vector3DBase(v.X, v.Y, v.Z);
         return r with
         {
-            BaseRotation = r.BaseRotation is null ? null : new Matrix3D(r.BaseRotation),
-            Orientations = r.Orientations?.Select(o => o is null ? null : o with { BeamDirection = V(o.BeamDirection) }).ToArray(),
-            ThicknessesNm = r.ThicknessesNm?.ToArray(),
-            Sites = r.Sites?.Select(s => s is null ? null : s with { AtomsIndices = s.AtomsIndices?.ToArray() }).ToArray(),
-            Channels = r.Channels?.ToArray(),
+            BaseRotation = r.BaseRotation is null ? null! : new Matrix3D(r.BaseRotation),
+            Orientations = r.Orientations?.Select(o => o is null ? null! : o with { BeamDirection = V(o.BeamDirection) }).ToArray()!,
+            ThicknessesNm = r.ThicknessesNm?.ToArray()!,
+            Sites = r.Sites?.Select(s => s is null ? null! : s with { AtomsIndices = s.AtomsIndices?.ToArray()! }).ToArray()!,
+            Channels = r.Channels?.ToArray()!,
             Surface = V(r.Surface),
             ChannelDataOverride = r.ChannelDataOverride?.ToArray(),
             BasisOrientationIndices = r.BasisOrientationIndices?.ToArray(),
@@ -100,7 +101,7 @@ public partial class BetheMethod
     /// BetheMethod の上で、確定した要求 (<see cref="SnapshotAlchemiRequest"/> の写し、UseNativeSolver は実際に使う値) で呼ぶ。
     /// この BetheMethod の共有の状態を書き換えるので、所有元の BetheMethod では呼ばない (テストの照合だけは例外)</summary>
     // 261118Cl 旧シグネチャ: public AlchemiResult RunAlchemi(AlchemiRequest request, Action<AlchemiProgress> progress = null, CancellationToken cancel = default)
-    internal AlchemiResult RunAlchemiCore(AlchemiRequest request, Action<AlchemiProgress> progress, CancellationToken cancel)
+    internal AlchemiResult RunAlchemiCore(AlchemiRequest request, Action<AlchemiProgress>? progress, CancellationToken cancel)
     {
         // ArgumentNullException.ThrowIfNull(request); // 261118Cl 変更前: 検査は PrepareAlchemi が複製した入力に対して行う
         // Validate(request);
@@ -211,7 +212,7 @@ public partial class BetheMethod
             //中心方位は基底に入らなくても CenterOnlyBeamCount の報告のため常に Find_gVectors する
             var isBasisSource = request.BasisOrientationIndices == null || Array.IndexOf(request.BasisOrientationIndices, i) >= 0;
             if (!isBasisSource && i != centerIndex) continue;
-            var beams = Find_gVectors(BaseRotation, getVecK0(kvac, u0, orientations[i].BeamDirection, surface), surface, maxNumOfBloch);
+            var beams = Find_gVectors(BaseRotation!, getVecK0(kvac, u0, orientations[i].BeamDirection, surface), surface, maxNumOfBloch);
             if (i == centerIndex) centerOnly = beams.Length;
             if (!isBasisSource) continue;//260812Cl
             foreach (var b in beams)
@@ -222,7 +223,7 @@ public partial class BetheMethod
 
         //決定的な順序: |g|² → h → k → l。000 は |g|=0 なので必ず先頭に来る (psi0 = e0 の前提)
         var union = map.Values
-            .OrderBy(b => b.Vec.Length2).ThenBy(b => b.Index.H).ThenBy(b => b.Index.K).ThenBy(b => b.Index.L)
+            .OrderBy(b => b.Vec!.Length2).ThenBy(b => b.Index.H).ThenBy(b => b.Index.K).ThenBy(b => b.Index.L)
             .ToArray();
 
         //走査内 min|s| (union が無駄に太っていないかの指標)。P ≤ 0 はここで捕まえる
@@ -234,7 +235,7 @@ public partial class BetheMethod
             var vecK0 = getVecK0(kvac, u0, o.BeamDirection, surface);
             for (int g = 0; g < union.Length; g++)
             {
-                var (q, p) = getQP(union[g].Vec, vecK0, surface);
+                var (q, p) = getQP(union[g].Vec!, vecK0, surface);
                 if (p <= 0) { nonPositiveP = true; continue; }
                 var s = Math.Abs(Math.Sqrt(p * p / 4 + q) - p / 2);
                 if (s < minS[g]) minS[g] = s;
@@ -245,7 +246,7 @@ public partial class BetheMethod
         //⚠小さい単位胞 × 系統反射列では Find_gVectors が長い 1 次元の列を選ぶので、ビーム数が
         //  穏やかでも |g| が線形に伸びてテーブル上限 (s ≤ 8 Å⁻¹) を越え得る。実測: β-AlCo (a=0.286nm)
         //  250 keV の h00 列は 250 beams で s = 8.00 Å⁻¹ に達し、tail 未収録の Co-L2 が hard fail した
-        var maxSAngstrom = union.Max(b => b.Vec.Length) * 0.1;
+        var maxSAngstrom = union.Max(b => b.Vec!.Length) * 0.1;
 
         var tiltSpan = orientations.Max(o => o.TiltRad) - orientations.Min(o => o.TiltRad);
         var warnings = new List<string>();
@@ -279,7 +280,7 @@ public partial class BetheMethod
     private (double[] Dyn, double[] Dech, double[] Lcoh, double[] Mu00) SolveOrientations(
         AlchemiRequest request, IonizationData[] chData, Beam[] union, AlchemiOrientation[] orientations,
         AlchemiTensorShape shape, Vector3DBase surface, double kvac, double u0,
-        Action<AlchemiProgress> progress, CancellationToken cancel)
+        Action<AlchemiProgress>? progress, CancellationToken cancel)
     {
         int bLen = union.Length, tLen = request.ThicknessesNm.Length;
         int nSite = request.Sites.Length, nCh = request.Channels.Length;
@@ -290,7 +291,7 @@ public partial class BetheMethod
         var muBuilder = new AlchemiMuBuilder(Crystal, [.. union.Select(b => b.Index)]);
         var mu = new Complex[nSite * nCh][];
         var mu00 = new double[nSite * nCh];
-        var maxSAngstrom = union.Max(b => b.Vec.Length) * 0.1;
+        var maxSAngstrom = union.Max(b => b.Vec!.Length) * 0.1;
         for (int s = 0; s < nSite; s++)
             for (int c = 0; c < nCh; c++)
             {
@@ -333,7 +334,7 @@ public partial class BetheMethod
             var beams = System.Buffers.ArrayPool<Beam>.Shared.Rent(bLen);
             try
             {
-                reset_gVectors(bLen, union, BaseRotation, vecK0, surface, ref beams);
+                reset_gVectors(bLen, union, BaseRotation!, vecK0, surface, ref beams);
                 getEigenMatrix(bLen, beams, ref eigenMatrix, potentialMatrix);
 
                 Complex[] eigenValues, eigenVectors, alpha;

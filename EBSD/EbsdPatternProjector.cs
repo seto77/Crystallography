@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Linq;
@@ -55,7 +56,7 @@ public sealed class EbsdPatternProjector
     }
 
     /// <summary>公開投影APIの共通バッファ前提をホット画素ループの外で一度だけ検証する。260725Ch 追加</summary>
-    int ValidateProjectionBuffers(MasterPattern mp, float[] posPlane, float[] negPlane, double[] output)
+    int ValidateProjectionBuffers(MasterPattern mp, float[]? posPlane, float[]? negPlane, double[] output)
     {
         ArgumentNullException.ThrowIfNull(mp);
         ArgumentNullException.ThrowIfNull(output);
@@ -107,7 +108,7 @@ public sealed class EbsdPatternProjector
     //260725Cl (/simplify) 変更: ①sector 判定を q0−pc の正規化角で除算なし化 (s∈[−6,2] なので (s+8)&3 = 整数一致の mod4)
     //②両半球あり (通常ケース) は半球 active チェックと InterpolatePlaneSquare のループ不変ガード・呼び出しを除去した特化ループ
     //(バイリニアは同一演算のインライン、step 除算は invStep 乗算化)。片半球欠けのみ従来形。数値は ULP 差 (等価群 — dict 回帰で検証)
-    public void ProjectInPlane(MasterPattern mp, double phi, float[] posPlane, float[] negPlane, double[] q0, double[] ra, double[] rb, bool[] neg, double[] output)
+    public void ProjectInPlane(MasterPattern mp, double phi, float[]? posPlane, float[]? negPlane, double[] q0, double[] ra, double[] rb, bool[] neg, double[] output)
     {
         int gs = ValidateProjectionBuffers(mp, posPlane, negPlane, output); //260725Ch
         ArgumentNullException.ThrowIfNull(q0); ArgumentNullException.ThrowIfNull(ra); //260725Ch
@@ -145,7 +146,7 @@ public sealed class EbsdPatternProjector
                 double fw = wf - w0, fh = hf - h0;
                 int w1 = Math.Clamp(w0 + 1, 0, gs - 1), h1 = Math.Clamp(h0 + 1, 0, gs - 1);
                 w0 = Math.Clamp(w0, 0, gs - 1); h0 = Math.Clamp(h0, 0, gs - 1);
-                output[i] = (float)((1 - fw) * (1 - fh) * plane[h0 * gs + w0] + fw * (1 - fh) * plane[h0 * gs + w1]
+                output[i] = (float)((1 - fw) * (1 - fh) * plane![h0 * gs + w0] + fw * (1 - fh) * plane[h0 * gs + w1]
                                   + (1 - fw) * fh * plane[h1 * gs + w0] + fw * fh * plane[h1 * gs + w1]);
             }
         }
@@ -177,7 +178,7 @@ public sealed class EbsdPatternProjector
     //260724Cl 旧: public void Project(MasterPattern mp, Matrix3D rotation, float[] posPlane, float[] negPlane, double[] output)
     //260920Cl: 視線の計算をこのループへ融合する版も試したが、フル解像度の較正で 86.6 s → 93.5 s と遅くなったので採らない
     //  (raysSample 33 MB の往復を省くより、ホットループに分岐と PixelToSampleDirection が入る分が上回る)。視線は Rebuild で別に作る
-    public void Project(MasterPattern mp, Matrix3D rotation, float[] posPlane, float[] negPlane, double[] output, bool parallel = true)
+    public void Project(MasterPattern mp, Matrix3D rotation, float[]? posPlane, float[]? negPlane, double[] output, bool parallel = true)
     {
         //int gs = mp.GridSize; //260725Ch 変更前
         int gs = ValidateProjectionBuffers(mp, posPlane, negPlane, output); //260725Ch
@@ -202,7 +203,7 @@ public sealed class EbsdPatternProjector
                 double dz = ri.E31 * d.X + ri.E32 * d.Y + ri.E33 * d.Z;
 
                 bool posZ = dz >= 0;
-                float[] plane = posZ ? posPlane : negPlane;
+                float[]? plane = posZ ? posPlane : negPlane;
                 if (posZ ? !hasPos : !hasNeg) { output[i] = 0; continue; }
 
                 if (isHex) //六方格子 (EbsdPatternComposer.BuildLookupTable と同式)
@@ -210,7 +211,7 @@ public sealed class EbsdPatternProjector
                     double invLen = 1.0 / Math.Sqrt(dx * dx + dy * dy + dz * dz);
                     var (hx, hy) = MasterPattern.SphereToRoscaLambertHex(dx * invLen, dy * invLen, Math.Abs(dz) * invLen);
                     MasterPattern.GetHexBarycentricLookup(hx, hy, gs, out int idx0, out int idx1, out int idx2, out float bw0, out float bw1, out float bw2);
-                    output[i] = bw0 * plane[idx0] + bw1 * plane[idx1] + bw2 * plane[idx2];
+                    output[i] = bw0 * plane![idx0] + bw1 * plane[idx1] + bw2 * plane[idx2];
                 }
                 else //正方格子 (同式)
                 {
@@ -376,7 +377,7 @@ public static class EbsdPatternScorer
         for (; i < n; i++) data[i] = Math.Tanh((data[i] - mean) / std / 3);
     }
 
-    [ThreadStatic] static double[] box3Scratch; //260724Cl: RobustPreprocessFast の第 4 バッファ (スレッドローカル再利用)
+    [ThreadStatic] static double[]? box3Scratch; //260724Cl: RobustPreprocessFast の第 4 バッファ (スレッドローカル再利用)
 
     /// <summary>260920Cl 追加: data から自身の広域背景 (box blur 3 連 = ガウシアン近似、半値全幅 fwhm) を差し引く。
     /// 表示側の <see cref="ImageProcess.SubtractGaussianBackground"/> と同じ高域通過だが、直接畳み込みでなく O(1)/画素 の box 近似なので
@@ -471,7 +472,7 @@ public static class EbsdPatternScorer
         });
     }
 
-    [ThreadStatic] static double[] box3ScratchH; //260725Cl: BoxPassSeq 横パス出力の一時 (スレッドローカル再利用)
+    [ThreadStatic] static double[]? box3ScratchH; //260725Cl: BoxPassSeq 横パス出力の一時 (スレッドローカル再利用)
 
     /// <summary>running box 平均 1 回分 (横+縦、境界は有効画素数で正規化、完全逐次)。src → dst (src 不変)。260724Cl 追加</summary>
     //260725Cl シグネチャ変更 (invX/invY/tmpH 追加): ①sum/n 除算 → sum·(1/n) 乗算 (テーブルは Box3Seq が事前計算)

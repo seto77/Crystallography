@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 
 namespace Crystallography
@@ -10,8 +11,8 @@ namespace Crystallography
             Stiffness, Compliance
         }
 
-        public Matrix<double> Compliance = new DenseMatrix(6, 6);
-        public Matrix<double> Stiffness = new DenseMatrix(6, 6);
+        public Matrix<double>? Compliance = new DenseMatrix(6, 6);
+        public Matrix<double>? Stiffness = new DenseMatrix(6, 6);
 
         public Elasticity()
         {
@@ -201,7 +202,7 @@ namespace Crystallography
         /// 回転した結晶子の応力では誤るので <see cref="GetStrain(Symmetry, Matrix3D)"/> からは使わない。</summary>
         public Matrix3D GetStrainTrigonal(Matrix3D stress)
         {
-            double sigma11 = Compliance[0, 0] * stress.E11 + Compliance[0, 1] * stress.E22 + Compliance[0, 2] * stress.E33 + Compliance[0, 3] * stress.E23;
+            double sigma11 = Compliance![0, 0] * stress.E11 + Compliance[0, 1] * stress.E22 + Compliance[0, 2] * stress.E33 + Compliance[0, 3] * stress.E23;
             double sigma22 = Compliance[1, 0] * stress.E11 + Compliance[1, 1] * stress.E22 + Compliance[1, 2] * stress.E33 + Compliance[1, 3] * stress.E23;
             double sigma33 = Compliance[2, 0] * (stress.E11 + stress.E22) + Compliance[2, 2] * stress.E33;
             double sigma23 = Compliance[3, 0] * (stress.E11 - stress.E22) + Compliance[3, 3] * stress.E23;
@@ -213,7 +214,7 @@ namespace Crystallography
 
         public Matrix3D GetStrainOrthorhombic(Matrix3D stress)
         {
-            double sigma11 = Compliance[0, 0] * stress.E11 + Compliance[0, 1] * stress.E22 + Compliance[0, 2] * stress.E33;
+            double sigma11 = Compliance![0, 0] * stress.E11 + Compliance[0, 1] * stress.E22 + Compliance[0, 2] * stress.E33;
             double sigma22 = Compliance[1, 0] * stress.E11 + Compliance[1, 1] * stress.E22 + Compliance[1, 2] * stress.E33;
             double sigma33 = Compliance[2, 0] * stress.E11 + Compliance[2, 1] * stress.E22 + Compliance[2, 2] * stress.E33;
             double sigma23 = Compliance[3, 3] * stress.E23 / 2;
@@ -225,7 +226,7 @@ namespace Crystallography
 
         public Matrix3D GetStrainCubic(Matrix3D stress)
         {
-            double sigma11 = Compliance[0, 0] * stress.E11 + Compliance[0, 1] * (stress.E22 + stress.E33);
+            double sigma11 = Compliance![0, 0] * stress.E11 + Compliance[0, 1] * (stress.E22 + stress.E33);
             double sigma22 = Compliance[0, 0] * stress.E22 + Compliance[0, 1] * (stress.E33 + stress.E11);
             double sigma33 = Compliance[0, 0] * stress.E33 + Compliance[0, 1] * (stress.E11 + stress.E22);
             double sigma23 = Compliance[3, 3] * stress.E23 / 2;

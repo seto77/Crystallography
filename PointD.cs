@@ -1,4 +1,5 @@
-﻿using MemoryPack;
+﻿// 261217Cl 変更: null 許容の注釈
+using MemoryPack;
 using System;
 using System.ComponentModel;
 using System.Drawing;
@@ -110,7 +111,7 @@ public struct SizeD
 
     public override readonly int GetHashCode() => HashCode.Combine(Width, Height);
 
-    public override readonly bool Equals(object obj) => obj is SizeD d && Equals(d);
+    public override readonly bool Equals(object? obj) => obj is SizeD d && Equals(d);
 
     public readonly bool Equals(in SizeD other) => Width == other.Width && Height == other.Height;
 
@@ -144,7 +145,7 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
     public double Y { get; set; }
 
     [MemoryPackIgnore]
-    public object Tag { get; set; }
+    public object? Tag { get; set; }
 
     [MemoryPackIgnore]
     public readonly bool IsNaN => double.IsNaN(X) || double.IsNaN(Y);
@@ -181,12 +182,12 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
 
     public readonly PointF ToPointF() => new((float)X, (float)Y);
 
-    public readonly int CompareTo(object obj)
+    public readonly int CompareTo(object? obj)
     {
-        int value = X.CompareTo(((PointD)obj).X);
+        int value = X.CompareTo(((PointD)obj!).X);
         if (value != 0)
             return value;
-        else return Y.CompareTo(((PointD)obj).Y);
+        else return Y.CompareTo(((PointD)obj!).Y);
     }
 
     /// <summary>261111Cl 追加: ボックス化しない比較。順序は CompareTo(object) と同じ (X、同じなら Y)</summary>
@@ -202,7 +203,7 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
     /// <returns></returns>
     public override readonly string ToString() => $"({X}, {Y})"; //260317Cl string.Format → 文字列補間
 
-    public override readonly bool Equals(object obj) => obj is PointD d && Equals(d);
+    public override readonly bool Equals(object? obj) => obj is PointD d && Equals(d);
 
     public readonly bool Equals(PointD other) => X == other.X && Y == other.Y;
 

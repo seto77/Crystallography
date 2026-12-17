@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260704Cl 追加: translationengleiche (t-) 最大部分群の実行時厳密計算エンジン。FormGroupRelations (Phase 2) のデータ源。
 //
 // 原理: t-部分群は並進格子を保つため、空間群 G の t-部分群は点群 P_G の部分群と 1:1 対応する。
@@ -47,35 +48,35 @@ public sealed class GroupRelation
     /// <summary>この共役類に属する部分群の個数 (方位バリアント数)。</summary>
     public int ConjugateCount { get; init; }
     /// <summary>H の点群の HM 記号 (正規化済み: 2mm/m2m→mm2 等)。</summary>
-    public string PointGroupHM { get; init; }
+    public string PointGroupHM { get; init; } = null!;
     /// <summary>H の全対称操作 (親基準系、中心化展開済み)。</summary>
-    public SymmetryOperation[] Operations { get; init; }
+    public SymmetryOperation[] Operations { get; init; } = null!;
     /// <summary>H の coset 代表 (線形部が相異なる代表操作、恒等を含む)。</summary>
-    public SymmetryOperation[] Representatives { get; init; }
+    public SymmetryOperation[] Representatives { get; init; } = null!;
     /// <summary>G の H に対する coset 代表 (恒等 coset を除く)。ドメインを結ぶ操作 = 双晶則。</summary>
-    public SymmetryOperation[] CosetRepresentatives { get; init; }
+    public SymmetryOperation[] CosetRepresentatives { get; init; } = null!;
     /// <summary>同定された標準設定の通し番号。未同定なら -1。</summary>
     public int ChildSeriesNumber { get; init; } = -1;
     /// <summary>基底変換 P (row-major 9 要素、(a′,b′,c′)=(a,b,c)·P)。未同定なら null。</summary>
-    public double[] TransformP { get; init; }
+    public double[]? TransformP { get; init; }
     /// <summary>原点シフト p (親座標系)。未同定なら null。</summary>
-    public double[] TransformShift { get; init; }
+    public double[]? TransformShift { get; init; }
     /// <summary>部分格子基底 T′ (k- のみ、t- では null)。260705Cl 追加 (Phase 2c KSubgroupFinder 用の予約)。</summary>
-    public double[] SublatticeBasis { get; init; }
+    public double[]? SublatticeBasis { get; init; }
 
     /// <summary>同定済みなら子設定の HM 記号 (sub 表記含む生文字列)、未同定なら点群 HM。</summary>
     public string ChildLabel => ChildSeriesNumber >= 0 ? SymmetryStatic.Symmetries[ChildSeriesNumber].SpaceGroupHMStr : PointGroupHM;
 
     /// <summary>(P,p) の逆変換 (P⁻¹, −P⁻¹·p) を返す。Minimal supergroups 側 (Child から Parent を見る向き) の
     /// Matrix タブ表示用 (260705Cl 追加, Phase 2e)。未同定 (TransformP=null) なら (null, null)。</summary>
-    public (double[] P, double[] Shift) GetInverseTransform()
+    public (double[]? P, double[]? Shift) GetInverseTransform()
     {
         if (TransformP == null) return (null, null);
         var pinv = TSubgroupFinder.Invert3(TransformP);
         if (pinv == null) return (null, null); // 特異行列は理論上発生しない (P は基底変換で正則) が防御的に
         var shift = new double[]
         {
-            -(pinv[0] * TransformShift[0] + pinv[1] * TransformShift[1] + pinv[2] * TransformShift[2]),
+            -(pinv[0] * TransformShift![0] + pinv[1] * TransformShift[1] + pinv[2] * TransformShift[2]),
             -(pinv[3] * TransformShift[0] + pinv[4] * TransformShift[1] + pinv[5] * TransformShift[2]),
             -(pinv[6] * TransformShift[0] + pinv[7] * TransformShift[1] + pinv[8] * TransformShift[2]),
         };
@@ -132,7 +133,7 @@ public sealed class GroupRelation
             }
             var (child, p1, shift1) = TSubgroupFinder.Identify(ParentSeriesNumber, Operations, mLin, childSeries);
             if (child == childSeries)
-                return With(p1, shift1);
+                return With(p1!, shift1!);
         }
         Fraction[] pNew, shiftNew;
         try
@@ -143,10 +144,10 @@ public sealed class GroupRelation
             if (q == null)
                 return this;
             pNew = RationalMatrix.Mul(p, q);
-            shiftNew = RationalMatrix.AddVec(RationalMatrix.MulVec(p, qShift), [.. TransformShift.Select(d => Fraction.FromDouble(d))]);
+            shiftNew = RationalMatrix.AddVec(RationalMatrix.MulVec(p, qShift!), [.. TransformShift.Select(d => Fraction.FromDouble(d))]);
             // 合成で子の基準系の原点のずれ −P⁻¹p に整数の部分が入ることがあるので、子の格子の並進 (常に許される) で 0 の側へ寄せる
             var pInv = RationalMatrix.Invert3(pNew);
-            var s = RationalMatrix.MulVec(pInv, shiftNew); // = P⁻¹p
+            var s = RationalMatrix.MulVec(pInv!, shiftNew); // = P⁻¹p
             var n = s.Select(f => new Fraction(System.Numerics.BigInteger.Divide(f.Num, f.Den))).ToArray(); // 0 に向けた切り捨て
             shiftNew = RationalMatrix.SubVec(shiftNew, RationalMatrix.MulVec(pNew, n));
         }
@@ -162,11 +163,11 @@ public readonly struct OrbitPart
     /// <summary>親の慣用胞内での軌道点数。</summary>
     public int CountInParentCell { get; init; }
     /// <summary>子設定での Wyckoff 文字 (同定済みのときのみ、それ以外 null)。</summary>
-    public string ChildWyckoffLetter { get; init; }
+    public string? ChildWyckoffLetter { get; init; }
     /// <summary>子設定での多重度 (子の慣用胞基準)。未同定なら 0。</summary>
     public int ChildMultiplicity { get; init; }
     /// <summary>子設定でのサイト対称性。未同定なら null。</summary>
-    public string ChildSiteSymmetry { get; init; }
+    public string? ChildSiteSymmetry { get; init; }
 }
 
 /// <summary>t-最大部分群の列挙・型同定・軌道分裂・消滅則差分 (260704Cl 追加)。結果は空間群ごとにキャッシュされる。</summary>
@@ -249,7 +250,7 @@ public static class TSubgroupFinder
         var wycks = SymmetryStatic.WyckoffPositions[parentSeries];
         var parentOps = GetExpandedOps(parentSeries);
         var result = new OrbitPart[wycks.Length][];
-        var inv = sub.ChildSeriesNumber >= 0 ? Invert3(sub.TransformP) : null; // 260705Cl: 不変値を軌道ループ外へ
+        var inv = sub.ChildSeriesNumber >= 0 ? Invert3(sub.TransformP!) : null; // 260705Cl: 不変値を軌道ループ外へ
 
         for (int w = 0; w < wycks.Length; w++)
         {
@@ -266,14 +267,14 @@ public static class TSubgroupFinder
                         if (!used[j] && Near(orbit[j], p))
                             used[j] = true;
 
-                string letter = null, siteSym = null;
+                string? letter = null, siteSym = null;
                 int childMult = 0;
                 if (sub.ChildSeriesNumber >= 0)
                 {
                     // x_child = P⁻¹(x_parent − p)
                     //var inv = Invert3(sub.TransformP); // 260705Cl: ループ外へ hoist
-                    double px = orbit[i].X - sub.TransformShift[0], py = orbit[i].Y - sub.TransformShift[1], pz = orbit[i].Z - sub.TransformShift[2];
-                    var cx = inv[0] * px + inv[1] * py + inv[2] * pz;
+                    double px = orbit[i].X - sub.TransformShift![0], py = orbit[i].Y - sub.TransformShift[1], pz = orbit[i].Z - sub.TransformShift[2];
+                    var cx = inv![0] * px + inv[1] * py + inv[2] * pz;
                     var cy = inv[3] * px + inv[4] * py + inv[5] * pz;
                     var cz = inv[6] * px + inv[7] * py + inv[8] * pz;
                     var atoms = WyckoffPosition.GetEquivalentAtomsPosition((cx, cy, cz), sub.ChildSeriesNumber);
@@ -335,8 +336,8 @@ public static class TSubgroupFinder
         var parentOps = GetExpandedOps(parentSeries);
         var childOps = GetExpandedOps(sub.ChildSeriesNumber);
         var P = sub.TransformP;
-        var inv = Invert3(P); // x_child = P⁻¹(x_parent − p)
-        var p = sub.TransformShift;
+        var inv = Invert3(P)!; // x_child = P⁻¹(x_parent − p)
+        var p = sub.TransformShift!;
 
         // 子胞は親胞の |det P| 倍の体積なので、親操作を generic 点へ作用させただけでは 1 親胞分しか埋まらない。
         // 子胞を満たすには親格子並進 n のコピーが要る。子座標での並進コセット Frac(P⁻¹·n) を列挙する
@@ -406,7 +407,7 @@ public static class TSubgroupFinder
         var parentOps = GetExpandedOps(parentSeries);
         var parentSym = SymmetryStatic.Symmetries[parentSeries];
         var childOps = GetExpandedOps(sub.ChildSeriesNumber);
-        var inv = Invert3(sub.TransformP); // (h,k,l) = (h',k',l')·P⁻¹
+        var inv = Invert3(sub.TransformP)!; // (h,k,l) = (h',k',l')·P⁻¹
         var seen = new HashSet<(int, int, int)>();
         var list = new List<(int, int, int, int, string)>();
 
@@ -518,7 +519,7 @@ public static class TSubgroupFinder
             var cls = classes[classIdx];
             // 同定は類内のどの共役でも等価 (型は共通)。カタログの向きに合う共役があれば拾えるよう全共役を試す。
             int child = -1;
-            double[] bestP = null, bestShift = null;
+            double[]? bestP = null, bestShift = null;
             SortedSet<int> reprM = cls[0];
             foreach (var m in cls)
             {
@@ -747,7 +748,7 @@ public static class TSubgroupFinder
     /// <summary>H (親基準系の操作集合) の空間群型を同定する。成功時 (childSeries, P, p)、失敗時 (-1, null, null)。</summary>
     /// <remarks>261105Cl: targetSn (>= 0) を渡すと候補の設定をそれ 1 つに絞る (<see cref="GroupRelation.WithChildSetting"/> で、閲覧中の設定として同定し直す)。</remarks>
     //private static (int Child, double[] P, double[] Shift) Identify(int parentSn, SymmetryOperation[] hOps, List<int[]> mLin) // 261105Cl 変更前のシグネチャ
-    internal static (int Child, double[] P, double[] Shift) Identify(int parentSn, SymmetryOperation[] hOps, List<int[]> mLin, int targetSn = -1) // 261105Cl 変更 (private → internal、targetSn 追加)
+    internal static (int Child, double[]? P, double[]? Shift) Identify(int parentSn, SymmetryOperation[] hOps, List<int[]> mLin, int targetSn = -1) // 261105Cl 変更 (private → internal、targetSn 追加)
     {
         string sig = Signature(mLin);
 
@@ -863,7 +864,7 @@ public static class TSubgroupFinder
         });
 
     /// <summary>親格子 (整数基底+中心化) を P⁻¹ で子基準系へ写し、[0,1)³ の剰余類集合 (加法閉) を返す。桁が合わないときは null。</summary>
-    private static List<double[]> LatticeCosets(double[] Pinv, List<double[]> parentCentering)
+    private static List<double[]>? LatticeCosets(double[] Pinv, List<double[]> parentCentering)
     {
         var gens = new List<double[]>();
         for (int i = 0; i < 3; i++)
@@ -894,7 +895,7 @@ public static class TSubgroupFinder
     }
 
     /// <summary>子基準系での原点シフト q を求め、H と候補設定の操作集合が (子格子法で) 完全一致するか検証する。</summary>
-    private static double[] SolveOriginShift(SymmetryOperation[] hOps, double[] P, double[] Pinv, List<(int[] R, double[] T)> cand, List<double[]> lattice)
+    private static double[]? SolveOriginShift(SymmetryOperation[] hOps, double[] P, double[] Pinv, List<(int[] R, double[] T)> cand, List<double[]> lattice)
     {
         // H を子基準系へ (q=0): (R_c, t_c0)
         var hChild = new List<(int[] R, double[] T)>();
@@ -903,7 +904,7 @@ public static class TSubgroupFinder
             var R = LinKey(op);
             var rc = ConjugateInt(Pinv, R, P);
             var t = op.SeitzTranslation;
-            hChild.Add((rc, new[]
+            hChild.Add((rc!, new[]
             {
                 Pinv[0] * t.U + Pinv[1] * t.V + Pinv[2] * t.W,
                 Pinv[3] * t.U + Pinv[4] * t.V + Pinv[5] * t.W,
@@ -956,7 +957,7 @@ public static class TSubgroupFinder
 
     /// <summary>(R, t) を 1/24 格子スナップの文字列キーへ。スナップに乗らなければ null (= 不一致扱い)。
     /// 260705Cl: VerifySetEqual のローカル関数から昇格 (BuildKeySet と共用)。</summary>
-    private static string OpKey(int[] R, double x, double y, double z)
+    private static string? OpKey(int[] R, double x, double y, double z)
     {
         int qx = (int)Math.Round(Frac(x) * 24), qy = (int)Math.Round(Frac(y) * 24), qz = (int)Math.Round(Frac(z) * 24);
         if (Math.Abs(Frac(x) * 24 - qx) > 1e-3 || Math.Abs(Frac(y) * 24 - qy) > 1e-3 || Math.Abs(Frac(z) * 24 - qz) > 1e-3)
@@ -965,7 +966,7 @@ public static class TSubgroupFinder
     }
 
     /// <summary>操作集合を格子剰余類で展開したキー集合を作る。スナップに乗らない操作があれば null。260705Cl 追加。</summary>
-    private static HashSet<string> BuildKeySet(List<(int[] R, double[] T)> ops, List<double[]> lattice)
+    private static HashSet<string>? BuildKeySet(List<(int[] R, double[] T)> ops, List<double[]> lattice)
     {
         var set = new HashSet<string>();
         foreach (var (R, T) in ops)
@@ -1055,7 +1056,7 @@ public static class TSubgroupFinder
         => m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 
     /// <summary>3×3 (row-major) の逆行列。特異なら null。260705Cl: GroupRelation.GetInverseTransform から使うため internal 化。</summary>
-    internal static double[] Invert3(double[] m)
+    internal static double[]? Invert3(double[] m)
     {
         double det = Det3(m);
         if (Math.Abs(det) < 1e-12) return null;
@@ -1068,7 +1069,7 @@ public static class TSubgroupFinder
     }
 
     /// <summary>P⁻¹ · R · P。結果が整数行列でなければ null。</summary>
-    private static int[] ConjugateInt(double[] Pinv, int[] R, double[] P)
+    private static int[]? ConjugateInt(double[] Pinv, int[] R, double[] P)
     {
         var Rd = new double[9];
         for (int i = 0; i < 9; i++) Rd[i] = R[i];

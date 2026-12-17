@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Buffers;// 261111Cl 追加
 using System.Buffers.Binary;// 261111Cl 追加
 using System.Collections.Generic;
@@ -317,7 +318,7 @@ public static partial class ImageIO
         {
             using var reader = new StreamReader(str[..^3] + "inf");
             var lines = new List<string>();
-            string line;
+            string? line;
             while ((line = reader.ReadLine()) != null)
                 lines.Add(line);
             if (lines.Count == 0 || !lines[0].Contains("BAS_IMAGE_FILE", StringComparison.Ordinal))
@@ -461,7 +462,7 @@ public static partial class ImageIO
                 if (sr.ReadLine() != "{")
                     return false;
                 var str = sr.ReadLine();
-                if (!str.StartsWith("HEADER_BYTES="))
+                if (!str!.StartsWith("HEADER_BYTES="))
                     return false;
                 headersize = Convert.ToInt32(str.Split(['=', ';'])[1]);
             }
@@ -546,7 +547,7 @@ public static partial class ImageIO
                 if (sr.ReadLine() != "{")
                     return false;
                 var str = sr.ReadLine();
-                if (!str.StartsWith("HEADER_BYTES="))
+                if (!str!.StartsWith("HEADER_BYTES="))
                     return false;
                 headersize = Convert.ToInt32(str.Split(['=', ';'])[1]);
             }
@@ -844,12 +845,12 @@ public static partial class ImageIO
             Ring.Comments = "";
             var t = new DigitalMicrograph.Loader(str);
 
-            double pixelScale = (float)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag["Dimension"].Tag["0"].Tag["Scale"].Values[0];
+            double pixelScale = (float)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag["Dimension"].Tag["0"].Tag["Scale"].Values![0]!;
 
             double accVol = 200000;
             try
             {
-                var test = t.Tag["ImageList"].Tag["1"].Tag["ImageTags"].Tag["Microscope Info"].Tag["Voltage"].Values[0];
+                var test = t.Tag["ImageList"].Tag["1"].Tag["ImageTags"].Tag["Microscope Info"].Tag["Voltage"].Values![0];
                 if (test is float accF)
                     accVol = (double)accF;
                 else if (test is double accD)
@@ -859,13 +860,13 @@ public static partial class ImageIO
 
             var pixelSize = 0.1;
             //CCDカメラの場合
-            if (t.Tag["ImageList"].Tag["1"].Tag["ImageTags"].Tag.TryGetValue("Acquisition", out DigitalMicrograph.TagInfo value1))
-                pixelSize = (float)(value1.Tag["Device"].Tag["CCD"].Tag["Pixel Size (um)"].Values[0]);
+            if (t.Tag["ImageList"].Tag["1"].Tag["ImageTags"].Tag.TryGetValue("Acquisition", out DigitalMicrograph.TagInfo? value1))
+                pixelSize = (float)(value1.Tag["Device"].Tag["CCD"].Tag["Pixel Size (um)"].Values![0]!);
             //DigiScanの場合
-            else if (t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag.TryGetValue("Dimension", out DigitalMicrograph.TagInfo value2))
-                pixelSize = (float)value2.Tag["0"].Tag["Scale"].Values[0];
+            else if (t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag.TryGetValue("Dimension", out DigitalMicrograph.TagInfo? value2))
+                pixelSize = (float)value2.Tag["0"].Tag["Scale"].Values![0]!;
 
-            var temp = t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag["Dimension"].Tag["0"].Tag["Units"].Values.Select(c => (ushort)c).ToArray();
+            var temp = t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag["Dimension"].Tag["0"].Tag["Units"].Values!.Select(c => (ushort)c!).ToArray();
             var units = new string([.. temp.Select(c => (char)c)]);
             var unit = LengthUnitEnum.None;
             if (units == "1/nm")
@@ -877,8 +878,8 @@ public static partial class ImageIO
 
             Ring.DigitalMicrographProperty = new DigitalMicrograph.Property(accVol, pixelSize, pixelScale, unit);
 
-            int imageWidth = (int)(uint)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag["0"].Values[0];
-            int imageHeight = (int)(uint)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag["1"].Values[0];
+            int imageWidth = (int)(uint)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag["0"].Values![0]!;
+            int imageHeight = (int)(uint)t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag["1"].Values![0]!;
             Ring.SrcImgSize = new Size(imageWidth, imageHeight);
        
             #region 261111Cl 変更前: 画素データを object[] (1 画素ずつボックス化) から型付き配列へ取り出していた
@@ -915,21 +916,21 @@ public static partial class ImageIO
             var obj = dataTag.Values;
             if (data == null && obj != null && obj.Length != 0)
             {
-                var t0 = obj[0].GetType();//旧式と同じく obj[0].GetType() で判定 (null なら例外)
-                if (t0 == typeof(float)) data = obj.Select(v => (float)v).ToArray();
-                else if (t0 == typeof(uint)) data = obj.Select(v => (uint)v).ToArray();
-                else if (t0 == typeof(int)) data = obj.Select(v => (int)v).ToArray();
-                else if (t0 == typeof(ushort)) data = obj.Select(v => (ushort)v).ToArray();
-                else if (t0 == typeof(short)) data = obj.Select(v => (short)v).ToArray();
-                else if (t0 == typeof(double)) data = obj.Select(v => (double)v).ToArray();
-                else if (t0 == typeof(byte)) data = obj.Select(v => (byte)v).ToArray();
+                var t0 = obj[0]!.GetType();//旧式と同じく obj[0].GetType() で判定 (null なら例外)
+                if (t0 == typeof(float)) data = obj.Select(v => (float)v!).ToArray();
+                else if (t0 == typeof(uint)) data = obj.Select(v => (uint)v!).ToArray();
+                else if (t0 == typeof(int)) data = obj.Select(v => (int)v!).ToArray();
+                else if (t0 == typeof(ushort)) data = obj.Select(v => (ushort)v!).ToArray();
+                else if (t0 == typeof(short)) data = obj.Select(v => (short)v!).ToArray();
+                else if (t0 == typeof(double)) data = obj.Select(v => (double)v!).ToArray();
+                else if (t0 == typeof(byte)) data = obj.Select(v => (byte)v!).ToArray();
                 else
                     return false;
             }
             //261111Cl 追加 (作者承認・挙動が変わる): 画像データが 3 次元 (Dimensions が w, h, n の 3 つ) で、要素数が w×h×n のスタックなら、先頭フレーム (先頭の w×h 個) を読む (2 枚目以降は使わない)。
             //  従来は要素数が w×h と合わないため、float は FFT と誤認して例外、ushort / short / byte / double は false になっていた (uint / int は要素数を確かめず、もともと先頭の w×h 個を読んでいた)。
             var dimensions = t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Dimensions"].Tag;
-            long frames = dimensions.Count == 3 && dimensions.TryGetValue("2", out var dimension2) ? Convert.ToInt64(dimension2.Values[0]) : 1;
+            long frames = dimensions.Count == 3 && dimensions.TryGetValue("2", out var dimension2) ? Convert.ToInt64(dimension2.Values![0]) : 1;
             bool isStack = frames > 1 && data != null && data.Length == (long)imageWidth * imageHeight * frames;
             if (data != null && data.Length != 0)
             {
@@ -1094,7 +1095,7 @@ public static partial class ImageIO
         {
             var mrc = new MRC(str);
             Ring.SrcImgSize = new Size(mrc.NX, mrc.NY);
-            Ring.Intensity = [.. mrc.Images[0]];
+            Ring.Intensity = [.. mrc.Images![0]];
             Ring.MRC = mrc;
             Ring.ImageType = Ring.ImageTypeEnum.MRC;
 
@@ -1204,7 +1205,7 @@ public static partial class ImageIO
             Ring.SrcImgSize = new Size(t.ImageWidth, t.ImageLength);
 
             //Ring.Intensity = [.. t.Images[0].Value];
-            Ring.Intensity = t.Images[0].Value;// 261111Cl 変更 (T9): t はこの関数内だけのローカルで、読み込んだ配列は他から参照されないので複製せずに受け取る
+            Ring.Intensity = t.Images[0].Value!;// 261111Cl 変更 (T9): t はこの関数内だけのローカルで、読み込んだ配列は他から参照されないので複製せずに受け取る
 
             Ring.BitsPerPixels = t.BitsPerSampleGray;
             Ring.ImageType = Ring.ImageTypeEnum.RayonixSX200;
@@ -1233,7 +1234,7 @@ public static partial class ImageIO
             if (Ring.Intensity.Length != t.ImageWidth * t.ImageLength)//前回と同じサイズではないとき
                 Ring.Intensity = new double[t.ImageWidth * t.ImageLength];
             for (int i = 0; i < t.ImageLength * t.ImageWidth; i++)
-                Ring.Intensity[i] = t.Images[0].Value[i] * t.Images[0].MDScaleFactor;
+                Ring.Intensity[i] = t.Images[0].Value![i] * t.Images[0].MDScaleFactor;
 
             Ring.BitsPerPixels = t.BitsPerSampleGray;
             //Ring.ImageType = Ring.ImageTypeEnum.MCCD; // 261124Cl 変更前
@@ -1289,7 +1290,7 @@ public static partial class ImageIO
             Ring.SrcImgSize = new Size(t.ImageWidth, t.ImageLength);
 
             //Ring.Intensity = [.. t.Images[0].Value];
-            Ring.Intensity = t.Images[0].Value;// 261111Cl 変更 (T9): t はローカルなので複製せずに受け取る
+            Ring.Intensity = t.Images[0].Value!;// 261111Cl 変更 (T9): t はローカルなので複製せずに受け取る
 
             Ring.BitsPerPixels = t.BitsPerSampleGray;
             Ring.ImageType = Ring.ImageTypeEnum.MCCD;
@@ -1315,16 +1316,16 @@ public static partial class ImageIO
 
         var data = hdf.GetDataset(header + "data");
 
-        int num = (int)data.Space.Dimensions[0], height = (int)data.Space.Dimensions[1], width = (int)data.Space.Dimensions[2];
+        int num = (int)data!.Space.Dimensions[0], height = (int)data.Space.Dimensions[1], width = (int)data.Space.Dimensions[2];
 
         if (num == 1)
-            Ring.Intensity = data.ReadAsDoubleArray();
+            Ring.Intensity = data.ReadAsDoubleArray()!;
         else
         {
             int[] blocks = [1, height, width];
             Ring.SequentialImageIntensities = [];
             for (int i = 0; i < num; i++)
-                Ring.SequentialImageIntensities.Add(data.ReadAsDoubleArray([i, 0, 0], blocks));
+                Ring.SequentialImageIntensities.Add(data.ReadAsDoubleArray([i, 0, 0], blocks)!);
 
             //260317Cl 変更: Enumerable.Range → ValueEnumerable.Range
             //260712Cl off-by-one 修正: Range 第2引数は要素数なので num+1 だとフレーム数 num より1個多い名前が生成されていた
@@ -1815,7 +1816,7 @@ public static partial class ImageIO
 
     #region RAXIS4
 
-    public static bool Raxis4(string str, uint[] convertTable = null)
+    public static bool Raxis4(string str, uint[]? convertTable = null)
     {
         try
         {
@@ -1919,7 +1920,7 @@ public static partial class ImageIO
     #endregion
 
     #region Unrolled image from Rigaku RINT-RAPID II
-    public static bool RintRapid2Unroll(string str, uint[] convertTable = null)
+    public static bool RintRapid2Unroll(string str, uint[]? convertTable = null)
     {
         try
         {
@@ -2164,7 +2165,7 @@ public static partial class ImageIO
     {
         //260712Cl Image.FromFile は Dispose まで元ファイルをロックし続ける GDI+ の既知挙動。読込後にファイルを削除/上書きできない実害があったため、
         //         loaded を using で確実に解放し、Clone/new Bitmap の中間 Bitmap もリークしないよう try/finally で破棄する。
-        Bitmap loaded = null;
+        Bitmap? loaded = null;
         try
         {
             loaded = (Bitmap)Image.FromFile(str);
@@ -2350,7 +2351,7 @@ public static partial class ImageIO
             //var reader = new StreamReader(str[..^3] + "tem");// (260715Ch) 旧: 正常終了・例外のどちらでもテンプレートファイルを解放しない
             using var reader = new StreamReader(str[..^3] + "tem");// (260715Ch)
             var strList = new List<string>();
-            string tempstr;
+            string? tempstr;
             while ((tempstr = reader.ReadLine()) != null)
                 strList.Add(tempstr);
 
@@ -2407,9 +2408,9 @@ public static partial class ImageIO
                 {
                     //t.Images[j].Value = [.. t.Images[j].ValueRed.Select(intValue => (double)intValue)];
                     //261111Cl 変更 (T9): LINQ をやめ、赤の値を double 配列へ直接変換する
-                    var red = t.Images[j].ValueRed;
-                    var green = t.Images[j].ValueGreen; // 261112Cl 追加
-                    var blue = t.Images[j].ValueBlue; // 261112Cl 追加
+                    var red = t.Images[j].ValueRed!;
+                    var green = t.Images[j].ValueGreen!; // 261112Cl 追加
+                    var blue = t.Images[j].ValueBlue!; // 261112Cl 追加
                     var value = GC.AllocateUninitializedArray<double>(red.Length);
                     for (int i = 0; i < red.Length; i++)
                         //value[i] = red[i]; // 261112Cl 変更前: 赤だけを強度にしていた
@@ -2431,7 +2432,7 @@ public static partial class ImageIO
                 Ring.SequentialImageIntensities.Add([]);
                 if (t.Images[j].Value != null)
                     //Ring.SequentialImageIntensities[j] = [.. t.Images[j].Value];
-                    Ring.SequentialImageIntensities[j] = t.Images[j].Value;// 261111Cl 変更 (T9): t はローカルで、各フレームの配列は別々に確保されているので複製せずに受け取る
+                    Ring.SequentialImageIntensities[j] = t.Images[j].Value!;// 261111Cl 変更 (T9): t はローカルで、各フレームの配列は別々に確保されているので複製せずに受け取る
 
                 //hdfファイルに埋め込まれた情報の処理
                 //if (!double.IsNaN(t.Images[j].XrayEnergy)) // 261124Cl 変更前 (値のあるフレームだけを詰めて入れていたので、欠けがあるとフレーム番号と添字がずれた)
@@ -2567,7 +2568,7 @@ public static partial class ImageIO
         var serializer = new XmlSerializer(typeof(IPAImage));
         //260712Cl using化 + FileAccess.Read (旧: Deserialize が例外時に fs が閉じられずファイルロック残留、書込権限も不要)
         using var fs = new FileStream(fileName, FileMode.Open, FileAccess.Read);
-        return (IPAImage)serializer.Deserialize(fs);
+        return (IPAImage)serializer.Deserialize(fs)!;
     }
 
     [Serializable()]

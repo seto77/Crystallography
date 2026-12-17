@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Numerics;
 using System.Threading.Tasks;
 // 261111Cl: 1D/2D FFT を MathNet.Numerics.IntegralTransforms.Fourier へ置き換え (自前実装は下の #region にコメントで保存)
@@ -80,7 +81,7 @@ public static class Fourier
 
     public delegate void ProgressEventDelegate();
 
-    public static event ProgressEventDelegate ProgressEvent;
+    public static event ProgressEventDelegate? ProgressEvent;
 
     private static readonly int ThreadTotal = 128;
     //private static readonly int MaxDenominator = 8000;//必ず偶数
@@ -154,7 +155,7 @@ public static class Fourier
     /// <param name="values"></param>
     /// <param name="wide"></param>
     /// <returns></returns>
-    public static Complex[][] FFT(byte[][] values)
+    public static Complex[][]? FFT(byte[][] values)
     {
         Complex[][] src = new Complex[values.Length][];
         for (int y = 0; y < src.Length; y++)
@@ -170,7 +171,7 @@ public static class Fourier
     /// <param name="values"></param>
     /// <param name="wide"></param>
     /// <returns></returns>
-    public static Complex[][] FFT(double[][] values)
+    public static Complex[][]? FFT(double[][] values)
     {
         Complex[][] src = new Complex[values.Length][];
         for (int y = 0; y < src.Length; y++)
@@ -182,7 +183,7 @@ public static class Fourier
         return FFT(src, FourierDirectionEnum.Forward);
     }
 
-    public static Complex[][] FFT(Complex[][] src, FourierDirectionEnum direction)
+    public static Complex[][]? FFT(Complex[][] src, FourierDirectionEnum direction)
     {
         return FFT(src, null, direction);
     }
@@ -191,7 +192,7 @@ public static class Fourier
     /// <param name="src"></param>
     /// <param name="direction"></param>
     /// <returns></returns>
-    public static Complex[][] FFT(Complex[][] src, double[][] filter, FourierDirectionEnum direction)
+    public static Complex[][]? FFT(Complex[][]? src, double[][]? filter, FourierDirectionEnum direction)
     {
         if (src == null || src.Length == 0 || src[0] == null || src[0].Length == 0) return null;
         int centerX = src[0].Length / 2, centerY = src.Length / 2;
@@ -255,7 +256,7 @@ public static class Fourier
         #endregion 261111Cl 変更前
         // 261111Cl 変更: Parallel.For で各行・各列の 1D FFT を計算する。ThreadTotal 本ずつ区切り、区切りごとに呼び出し元スレッドで ProgressEvent を行数分だけ発行する (旧と同じ回数・同じスレッド)
         //まず各行ごとにFFT
-        Complex[][] dest1 = new Complex[src2.Length][];
+        Complex[][]? dest1 = new Complex[src2.Length][];
         for (int i0 = 0; i0 < dest1.Length; i0 += ThreadTotal)
         {
             int i1 = Math.Min(dest1.Length, i0 + ThreadTotal);
@@ -265,7 +266,7 @@ public static class Fourier
         }
 
         //次に各列ごとにFFT
-        Complex[][] dest2 = new Complex[src2[0].Length][];
+        Complex[][]? dest2 = new Complex[src2[0].Length][];
         for (int i = 0; i < dest2.Length; i++)
         {
             dest2[i] = new Complex[src2.Length];

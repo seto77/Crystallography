@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -33,7 +34,7 @@ public sealed record RunConditions
     /// <summary>今の条件を記録する。<paramref name="settings"/> は計算が使う設定 (受理のときに固定したもの)、
     /// <paramref name="netCharge"/> は単位胞の正味の電荷 (<see cref="BetheMethod.NetCellCharge"/>)、<paramref name="environment"/> は読み取り済みの研究用の環境変数、<paramref name="notDefault"/> は計算の種類ごとの「既定と違う設定」</summary>
     internal static RunConditions Create(string method, Crystal crystal, double voltageKv, int requestedBeams, Matrix3D rotation, BetheMethod.RunSettings settings,
-        double netCharge, AnisotropicAbsorptionModel anisotropicAbsorption, IEnumerable<string> parameters, IReadOnlyDictionary<string, string> environment = null, IEnumerable<string> notDefault = null)
+        double netCharge, AnisotropicAbsorptionModel anisotropicAbsorption, IEnumerable<string> parameters, IReadOnlyDictionary<string, string>? environment = null, IEnumerable<string>? notDefault = null)
     {
         var (s, r) = (settings, rotation.Tuple);
         var differ = new List<string>();
@@ -88,9 +89,9 @@ public sealed record RunConditions
 /// <param name="Absorption">異方性の原子に変位テンソルの吸収を使ったときの説明 (使わなければ "")</param>
 /// <param name="Basis">実際に使った基底の選びと TDS の核 (STEM。ほかは "")</param>
 /// <param name="BasisNotDefault">そのうち既定と違うもの。状態の欄では <see cref="StemBasisSummary.ShortText"/> が示すので、<see cref="ShortText"/> には入れない</param>
-public sealed record RunInfo(RunConditions Conditions, int BeamCount, string BeamListId, string Solver, string Absorption = "", string Basis = "", IReadOnlyList<string> BasisNotDefault = null)
+public sealed record RunInfo(RunConditions Conditions, int BeamCount, string BeamListId, string Solver, string Absorption = "", string Basis = "", IReadOnlyList<string>? BasisNotDefault = null)
 {
-    internal static RunInfo Create(RunConditions conditions, BetheMethod.Beam[] beams, string solver, string absorption = "", string basis = "", string[] basisNotDefault = null) =>
+    internal static RunInfo Create(RunConditions conditions, BetheMethod.Beam[] beams, string solver, string absorption = "", string basis = "", string[]? basisNotDefault = null) =>
         new(conditions, beams.Length, RunConditions.Id(string.Join(";", beams.Select(b => FormattableString.Invariant($"{b.H},{b.K},{b.L}")))), solver, absorption, basis, Array.AsReadOnly([.. basisNotDefault ?? []]));
 
     /// <summary>状態の欄の短い句 (既定だけなら "")。例: "Absorption: displacement tensor  Not default: ionic scattering factors"</summary>

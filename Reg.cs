@@ -1,4 +1,5 @@
-﻿using MemoryPack;
+﻿// 261217Cl 変更: null 許容の注釈
+using MemoryPack;
 using MemoryPack.Compression;
 using Microsoft.Win32;
 using System;
@@ -25,7 +26,7 @@ public static class Reg
     // Expression.Lambda().Compile() は 1 呼び出しあたり数 ms かかる。
     // レジストリ読み書きは FormMain.Registry(mode) で 70+ 回連続呼び出しされるため、
     // Compile を避けて MemberExpression チェーンを手で辿る。
-    private static object EvaluateExpression(Expression expr)
+    private static object? EvaluateExpression(Expression? expr)
     {
         return expr switch
         {
@@ -41,7 +42,7 @@ public static class Reg
         };
     }
 
-    public static void RW<T>(RegistryKey key, Mode mode, object owner, string propName)
+    public static void RW<T>(RegistryKey key, Mode mode, object? owner, string propName)
     {
         if (owner == null)
             return;
@@ -59,18 +60,18 @@ public static class Reg
             if (c.TopLevelControl != null && c.TopLevelControl.Name != c.Name)
                 regName = c.TopLevelControl.Name + "." + c.Name + "." + propName;
             else
-                regName = c.TopLevelControl.Name + "." + propName;
+                regName = c.TopLevelControl!.Name + "." + propName;
         }
         else if (owner is ToolStripItem t)
             regName = t.Name + "." + propName;
         else
-            regName = $"{(prop?.ReflectedType ?? field.ReflectedType).FullName}.{propName}";
+            regName = $"{(prop?.ReflectedType ?? field!.ReflectedType)!.FullName}.{propName}";
 
         if (mode == Mode.Read)
         {//読込の時
             try
             {
-                var buffer = (byte[])key.GetValue(regName);
+                var buffer = (byte[]?)key.GetValue(regName);
 
                 if (buffer == null)
                     return;
@@ -81,14 +82,14 @@ public static class Reg
                     if (prop != null)
                         prop.SetValue(owner, val);
                     else
-                        field.SetValue(owner, val);
+                        field!.SetValue(owner, val);
                 }
                 else
                 {
                     // 260617Cl 変更: 二値 ja/en 潰しを廃止し、SupportedCultures の allow-list で復元する
                     //   (新言語を選んでも再起動で英語に戻ってしまうバグの修正。Phase 0)。
                     // 旧: Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(val.ToString().ToLower().StartsWith("ja") ? "ja" : "en");
-                    Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(SupportedCultures.Resolve(val?.ToString()).Name);
+                    Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(SupportedCultures.Resolve(val?.ToString()!).Name);
                 }
             }
             catch { return; }
@@ -97,7 +98,7 @@ public static class Reg
         else
         {//書込の時
             using var compressor = new BrotliCompressor(System.IO.Compression.CompressionLevel.Optimal);
-            var value = prop != null ? (T)prop.GetValue(owner) : (T)field.GetValue(owner);
+            var value = prop != null ? (T?)prop.GetValue(owner) : (T?)field!.GetValue(owner);
             MemoryPackSerializer.Serialize(compressor, value);
             key.SetValue(regName, compressor.ToArray());
         }

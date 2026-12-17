@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿// 261217Cl 変更: null 許容の注釈
+using System.IO;
 using System.Xml.Serialization;
 
 namespace Crystallography
@@ -15,7 +16,7 @@ namespace Crystallography
             {
                 b.Serialize(mem, target);
                 mem.Position = 0;
-                result = (T)b.Deserialize(mem);
+                result = (T)b.Deserialize(mem)!;
             }
             finally
             {

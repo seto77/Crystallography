@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using SO = Crystallography.SymmetryOperation;
@@ -54,7 +55,7 @@ public static class SymmetryStatic
     {
         using var r = OpenSymCsv(name);
         var rows = new System.Collections.Generic.List<T[]>();
-        for (string line; (line = r.ReadLine()) != null;)
+        for (string? line; (line = r.ReadLine()) != null;)
         {
             if (line.StartsWith('#')) continue;
             if (line.Length == 0) { rows.Add([]); continue; }
@@ -88,18 +89,18 @@ public static class SymmetryStatic
     {
         using var r = OpenSymCsv(name);
         var outers = new System.Collections.Generic.List<ushort[][]>();
-        System.Collections.Generic.List<ushort[]> cur = null;
-        for (string line; (line = r.ReadLine()) != null;)
+        System.Collections.Generic.List<ushort[]>? cur = null;
+        for (string? line; (line = r.ReadLine()) != null;)
         {
             //if (line.StartsWith("##")) continue; // 261111Cl 変更前 (現在のカルチャで比べていた)
             if (line.StartsWith("##", StringComparison.Ordinal)) continue; // 261111Cl 変更: Ordinal
             if (line.StartsWith('#')) { if (cur != null) outers.Add([.. cur]); cur = []; continue; }
-            if (line.Length == 0) { cur.Add([]); continue; }
+            if (line.Length == 0) { cur!.Add([]); continue; }
             //var p = ParseCsvLine(line); // 261111Cl 変更前 (4 行)
             //var row = new ushort[p.Length];
             //for (int i = 0; i < p.Length; i++) row[i] = ushort.Parse(p[i], System.Globalization.CultureInfo.InvariantCulture);
             //cur.Add(row);
-            cur.Add(ParseNumericCsvLine(line, static s => ushort.Parse(s, System.Globalization.CultureInfo.InvariantCulture))); // 261111Cl 変更: span で読む (値は同じ)
+            cur!.Add(ParseNumericCsvLine(line, static s => ushort.Parse(s, System.Globalization.CultureInfo.InvariantCulture))); // 261111Cl 変更: span で読む (値は同じ)
         }
         if (cur != null) outers.Add([.. cur]);
         return [.. outers];
@@ -108,7 +109,7 @@ public static class SymmetryStatic
     {
         using var r = OpenSymCsv(name);
         var rows = new System.Collections.Generic.List<string[]>();
-        for (string line; (line = r.ReadLine()) != null;)
+        for (string? line; (line = r.ReadLine()) != null;)
         {
             if (line.StartsWith('#')) continue;
             rows.Add(ParseCsvLine(line));
@@ -131,7 +132,7 @@ public static class SymmetryStatic
             using var r = OpenSymCsv("PositionStringList"); // 260605Cl リソース展開を OpenSymCsv ヘルパーに集約 (旧: GetManifestResourceStream インライン再実装)
             var strs = new System.Collections.Generic.List<string>(2000);
             var gens = new System.Collections.Generic.List<AffineGen>(2000);
-            for (string line; (line = r.ReadLine()) != null;)
+            for (string? line; (line = r.ReadLine()) != null;)
             {
                 if (line.Length == 0 || line[0] == '#') continue; // 空行 / コメント(##・列見出し)をスキップ
                 var p = line.Split(',');                          // 座標式にカンマは含まれない → 3 成分

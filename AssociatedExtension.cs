@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿// 261217Cl 変更: null 許容の注釈
+using Microsoft.Win32;
 
 namespace Crystallography;
 
@@ -79,7 +80,7 @@ public class AssociatedExtension
     {
         try
         {
-            var result = (string)Registry.ClassesRoot.OpenSubKey(extension).GetValue("");
+            var result = (string?)Registry.ClassesRoot.OpenSubKey(extension)!.GetValue("");
             if (result == null)
                 return false;
             else if (result is string str)

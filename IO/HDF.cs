@@ -1,4 +1,5 @@
-﻿using PureHDF;
+﻿// 261217Cl 変更: null 許容の注釈
+using PureHDF;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -153,7 +154,7 @@ public class HDF : IDisposable// (260715Ch)
 
         /// <summary>数値配列(1次元)データを読み込み、double配列に変換して返す</summary>
         /// <returns></returns>
-        public double[] ReadAsDoubleArray()// 261111Cl 変更: 変換を ToDouble に一本化
+        public double[]? ReadAsDoubleArray()// 261111Cl 変更: 変換を ToDouble に一本化
         {
             if (DataType == typeof(sbyte))
                 return ToDouble(Read<sbyte[]>());
@@ -181,7 +182,7 @@ public class HDF : IDisposable// (260715Ch)
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
         /// <returns></returns>
-        public double[] ReadAsDoubleArray(ulong[] starts, ulong[] blocks)// 261111Cl 変更: 変換を ToDouble に一本化
+        public double[]? ReadAsDoubleArray(ulong[] starts, ulong[] blocks)// 261111Cl 変更: 変換を ToDouble に一本化
         {
             if (DataType == typeof(sbyte))
                 return ToDouble(Read<sbyte[]>(starts, blocks));
@@ -209,7 +210,7 @@ public class HDF : IDisposable// (260715Ch)
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
         /// <returns></returns>
-        public double[] ReadAsDoubleArray(int[] starts, int[] blocks)
+        public double[]? ReadAsDoubleArray(int[] starts, int[] blocks)
             =>ReadAsDoubleArray([.. starts.Select(s => (ulong)s)], [.. blocks.Select(b => (ulong)b)]);
 
         /// <summary>データ読み込み (文字列専用)</summary>
@@ -253,7 +254,7 @@ public class HDF : IDisposable// (260715Ch)
     /// <summary>pathで指定したデータセットを取得する</summary>
     /// <param name="path"></param>
     /// <returns></returns>
-    public H5DatasetAdv GetDataset(string path)
+    public H5DatasetAdv? GetDataset(string path)
     {
         var dataset = Datasets.FirstOrDefault(d => d.Path == path);
         return (dataset!=null && path == dataset.Path) ? dataset : null;

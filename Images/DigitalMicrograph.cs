@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -91,12 +92,12 @@ public class DigitalMicrograph
     {
         public string TagName;
         public Dictionary<string, TagInfo> Tag = [];
-        public object[] Values;
+        public object?[]? Values;
         public long TotalBytes;
 
         /// <summary>要素数が <see cref="TypedArrayThreshold"/> 以上の単純な数値型の配列タグ (画像データなど) の値。型付きの配列 (float[], int[], ushort[] など) で持ち、このとき <see cref="Values"/> は null。
         /// 小さな配列や数値以外のタグは従来どおり <see cref="Values"/> (object[]) に入り、このフィールドは null。261111Cl 追加</summary>
-        public Array TypedValues;
+        public Array? TypedValues;
 
         /// <summary>型付きの配列 (<see cref="TypedValues"/>) で持つ配列タグの要素数の下限。261111Cl 追加</summary>
         public const int TypedArrayThreshold = 4096;
@@ -191,7 +192,7 @@ public class DigitalMicrograph
                         Values = new object[Info[Ninfo - 1]];
                         for (int j = 0; j < Values.Length; j++)
                         {
-                            var v = new object[NumberOfValuesInGroup];
+                            var v = new object?[NumberOfValuesInGroup];
                             for (int i = 0; i < NumberOfValuesInGroup; i++)
                                 v[i] = GetValue(br, (TagDataTypes)Info[i * 2 + 5]);
                             Values[j] = v;
@@ -217,7 +218,7 @@ public class DigitalMicrograph
             return array;
         }
 
-        public static object GetValue(BinaryReader br, TagDataTypes type)
+        public static object? GetValue(BinaryReader br, TagDataTypes type)
         {
             return type switch
             {

@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Collections.Generic;
@@ -27,7 +28,7 @@ public sealed record EbsdMatchingContext(
     //  DisplayReference はユーザーの「背景を平坦化」設定がそのまま反映された値 (生 or 平坦化後)。
     //  SimFlattenFwhmPx > 0 のとき、較正はシミュレーション側にも同じ半値幅の高域通過を掛けて比べる。
     //  ⚠単位は **DisplayWidth と同じ実測画像 px** (呼び出し側で検出器 px から換算して渡すこと)。
-    double[] DisplayReference = null,
+    double[]? DisplayReference = null,
     int DisplayWidth = 0,
     int DisplayHeight = 0,
     double SimFlattenFwhmPx = 0);
@@ -174,10 +175,10 @@ public static class EbsdOrientationSearch
     public static List<EbsdOrientationCandidate> Run(
         double[] image, int width, int height,
         EbsdDetectorGeometry geometry, Vector3D[] reflections, double waveLength,
-        bool useDictionary, EbsdMatchingContext context,
-        Matrix3D[] properSymmetries = null, int maxCandidates = 10,
-        CancellationToken cancel = default, Action<double> progress = null,
-        EbsdSearchOptions options = null)
+        bool useDictionary, EbsdMatchingContext? context,
+        Matrix3D[]? properSymmetries = null, int maxCandidates = 10,
+        CancellationToken cancel = default, Action<double>? progress = null,
+        EbsdSearchOptions? options = null)
     {
         var o = options ?? EbsdSearchOptions.Default; //260921Cl 追加
         ArgumentNullException.ThrowIfNull(image);
@@ -197,7 +198,7 @@ public static class EbsdOrientationSearch
         EbsdMatchingContext CtxOf(EbsdOrientationCandidate c) => c.Geometry == null ? context : context with { Geometry = c.Geometry };
         double[] RadonZ(IReadOnlyList<Matrix3D> rots, EbsdDetectorGeometry g)
             => EbsdRadonIndexer.ScoreOrientations(map, g, reflections, rots, o.SaturateCap, o.RadonWeightExponent, o.RadonMaxNodes);
-        List<EbsdOrientationCandidate> RadonIndex(bool withZ, Action<double> prog)
+        List<EbsdOrientationCandidate> RadonIndex(bool withZ, Action<double>? prog)
             => EbsdRadonIndexer.Index(map, geometry, reflections, waveLength, maxCandidates: maxCandidates,
                 coarseStepDeg: o.RadonCoarseStepDeg, maxNodes: o.RadonMaxNodes, coarseNodes: o.RadonCoarseNodes,
                 saturateCap: refineByZncc ? o.SaturateCap : 0, weightExponent: o.RadonWeightExponent, cancel: cancel, progress: prog,
@@ -212,7 +213,7 @@ public static class EbsdOrientationSearch
             //Z を探すときは、先に Radon で Z の仮説を立てる (互いに DictionaryZSeparationMm 以上離れた Z を上位から。0 も保険として必ず含める)。
             //  Radon 首位の Z 1 つに固定すると、Radon が外れたとき辞書も巻き添えになる (Codex 助言)
             //260922Cl: 仮説は Radon 候補の幾何そのもの (X, Y も精密化していればそれも含む)。元の幾何 (ずれ 0) は保険として必ず含める
-            var gHyp = new List<EbsdDetectorGeometry> { context.Geometry };
+            var gHyp = new List<EbsdDetectorGeometry> { context!.Geometry };
             List<EbsdOrientationCandidate> radonCands = searchZ ? RadonIndex(true, null) : [];
             if (searchZ)
                 foreach (var c in radonCands)
@@ -249,7 +250,7 @@ public static class EbsdOrientationSearch
 
         if (refineByZncc && cands.Count > 0)
         {
-            var buf = new double[context.RasterWidth * context.RasterHeight];
+            var buf = new double[context!.RasterWidth * context.RasterHeight];
             var (refRobust, _, _) = EbsdPatternScorer.PrepareReferenceRobust(image, width, height, 160);
             var projectors = new Dictionary<EbsdDetectorGeometry, EbsdPatternProjector>(ReferenceEqualityComparer.Instance);
             //260727Cl (/simplify): 「投影 → robust ZNCC」を 1 本にまとめたもの。260922Cl: 幾何を引数にとる (候補ごとの幾何で投影する)

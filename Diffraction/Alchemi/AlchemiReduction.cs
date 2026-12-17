@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260807Cl 新規作成: ALCHEMI の **modal 縮約カーネル** (A2′、設計 §3.2 / §3.4)。
 // 1 方位ぶんの固有系 (γ_j, C_g^{(j)}, α_j) を受け取り、(サイト × チャネル) の μ 行列を
 // 解析的厚み積分まで畳み込む。方位ループの内側で回る唯一の O(b³) がここ。
@@ -74,9 +75,9 @@ public sealed class AlchemiReduction
     private readonly Complex[] _eigen;
     private readonly double[] _t;
     private readonly AbsorptionSource _absorption;// 虚部の出所 (再注入してよいのは TDS だけ)
-    private readonly double[] _pOverP0;     // 260829Cl 追加: L_coh の流束重み P_g/P_0 (null = 重みなし)
+    private readonly double[]? _pOverP0;     // 260829Cl 追加: L_coh の流束重み P_g/P_0 (null = 重みなし)
     private readonly bool _useNative;       // 261111Cl 追加: S = D†μD の行列積を native (Eigen) で組むか
-    private double[] _lcoh;                 // L_coh(t) の遅延キャッシュ (方位ごとに 1 回で足りる)
+    private double[]? _lcoh;                 // L_coh(t) の遅延キャッシュ (方位ごとに 1 回で足りる)
 
     /// <summary>厚み一覧 [nm] (構築時に渡したもの)。</summary>
     public double[] ThicknessesNm => _t;
@@ -103,7 +104,7 @@ public sealed class AlchemiReduction
     //public AlchemiReduction(int bLen, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, double[] thicknessesNm,
     //    AbsorptionSource absorption = AbsorptionSource.TdsRedistributable, double[] pOverP0 = null)
     public AlchemiReduction(int bLen, Complex[] eigenValues, Complex[] eigenVectors, Complex[] alpha, double[] thicknessesNm,
-        AbsorptionSource absorption = AbsorptionSource.TdsRedistributable, double[] pOverP0 = null, bool? useNative = null)
+        AbsorptionSource absorption = AbsorptionSource.TdsRedistributable, double[]? pOverP0 = null, bool? useNative = null)
     {
         ArgumentNullException.ThrowIfNull(eigenValues);
         ArgumentNullException.ThrowIfNull(eigenVectors);

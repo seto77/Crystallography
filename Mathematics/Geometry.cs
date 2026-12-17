@@ -1,4 +1,5 @@
-﻿using MathNet.Numerics.LinearAlgebra;
+﻿// 261217Cl 変更: null 許容の注釈
+using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Double;
 using System;
 using System.Collections.Generic;
@@ -37,7 +38,7 @@ public static class Geometry
         var A = new DenseVector(pt.Length);
         for (int i = 0; i < pt.Length; i++)
             A[i] = 1000000;
-        if (!(Q.Transpose() * Q).TryInverse(out Matrix<double> inv))
+        if (!(Q.Transpose() * Q).TryInverse(out Matrix<double>? inv))
             return new PointD(double.NaN, double.NaN);
         var C = inv * Q.Transpose() * A;
 
@@ -50,7 +51,7 @@ public static class Geometry
     /// <summary>与えられたPointD[]にもっとも近い楕円の方程式 a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 の a,b,c,d,eの5つのパラメータを返す</summary>
     /// <param name="point"></param>
     /// <returns></returns>
-    public static double[] GetParameterOfCurveOfSecondaryDegree(PointD[] point)
+    public static double[]? GetParameterOfCurveOfSecondaryDegree(PointD[] point)
     {
         //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 という a,b,c,d,eの5つのパラメータを最小２乗法から求める
         var pt = new List<PointD>();
@@ -72,7 +73,7 @@ public static class Geometry
         for (int i = 0; i < pt.Count; i++)
             A[i] = 1000000;
 
-        if (!(Q.Transpose() * Q).TryInverse(out Matrix inv))
+        if (!(Q.Transpose() * Q).TryInverse(out Matrix? inv))
             return null;
 
         var C = inv * Q.Transpose() * A;
@@ -446,9 +447,9 @@ public static class Geometry
         {
             ellipse[i].SetCoeff();
             //RがRになるように調節する
-            ellipse[i].Coeff[0] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
-            ellipse[i].Coeff[1] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
-            ellipse[i].Coeff[2] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+            ellipse[i].Coeff![0] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+            ellipse[i].Coeff![1] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
+            ellipse[i].Coeff![2] *= ellipse[i].millimeterCalc * ellipse[i].millimeterCalc / 1000000;
         }
 
         //半径Rの円 X^2 + Y^2 = R^2　がアフィン変換 { { A, B} , { 0 , C } } という行列で変換されると
@@ -464,9 +465,9 @@ public static class Geometry
         double A, B, C;
         for (int i = 0; i < ellipse.Length; i++)
         {
-            A = Math.Sqrt(1.0 / ellipse[i].Coeff[0]);
-            B = -ellipse[i].Coeff[1] / Math.Sqrt(ellipse[i].Coeff[0] * (4 * ellipse[i].Coeff[0] * ellipse[i].Coeff[2] - ellipse[i].Coeff[1] * ellipse[i].Coeff[1]));
-            C = 2 * Math.Sqrt(ellipse[i].Coeff[0] / (4 * ellipse[i].Coeff[0] * ellipse[i].Coeff[2] - ellipse[i].Coeff[1] * ellipse[i].Coeff[1]));
+            A = Math.Sqrt(1.0 / ellipse[i].Coeff![0]);
+            B = -ellipse[i].Coeff![1] / Math.Sqrt(ellipse[i].Coeff![0] * (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
+            C = 2 * Math.Sqrt(ellipse[i].Coeff![0] / (4 * ellipse[i].Coeff![0] * ellipse[i].Coeff![2] - ellipse[i].Coeff![1] * ellipse[i].Coeff![1]));
             //{ { A, B} , { 0 , C } } * {x, y} = { { PixX , PixY SinKsi } , { 0 , PixelY } } * {X,Y} // ただし {x,y}は真の円上の座標, {X,Y}はピクセル座標
             //だから　newPixX = PixX /A, newPixY = PixY /C, tan(newKsi) = C (tanKsi-B) /A
             tempPixX.Add(PixX / A);
@@ -588,7 +589,8 @@ public static class Geometry
     /// <summary>与えられた点pt(右回りか左回り)で構成される多角形と、ある直線(ax+by>c)で囲まれる多角形を返す  (ax+by＜c)の時は全ての係数の符号を逆転</summary>
     /// <param name="pt"></param>
     /// <returns></returns>
-    public static (double X, double Y)[] GetPolygonDividedByLine((double X, double Y)[] pt, double a, double b, double c)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(pt))]
+    public static (double X, double Y)[]? GetPolygonDividedByLine((double X, double Y)[]? pt, double a, double b, double c)
     {
         //ptが2点以下ならそのまま返す
         if (pt == null || pt.Length < 3) return pt;
@@ -880,7 +882,7 @@ public static class Geometry
     /// <param name="p2"></param>
     /// <param name="rect"></param>
     /// <returns></returns>
-    private static PointD[] getCrossPoint(PointD p1, PointD p2, RectangleD rect)
+    private static PointD[]? getCrossPoint(PointD p1, PointD p2, RectangleD rect)
     {
         //方程式は y= a x + b
         var a = (p2.Y - p1.Y) / (p2.X - p1.X);
@@ -1033,7 +1035,7 @@ public static class Geometry
 
         for (int i = 0; i < bounds.Length; i++)
         {
-            var n = GetClippedPolygon(i, bounds).Length;
+            var n = GetClippedPolygon(i, bounds)!.Length;
             if (n >= 3)
                 //countList.Add(GetClippedPolygon(i, bounds).Length);
                 countList.Add(n); // 261111Cl 変更: 同じ i で GetClippedPolygon を 2 回計算していたので 1 回目の結果を使う
@@ -1048,7 +1050,7 @@ public static class Geometry
     /// <param name="p">切り取られる面 (double[4],  a x + b y + c z + d = 0) </param>
     /// <param name="bounds">境界面 (double[4],  a x + b y + c z + d >= 0 ) </param>
     /// <returns></returns>
-    public static double[][] GetClippedPolygon(double[] p, double[][] bounds)
+    public static double[][]? GetClippedPolygon(double[] p, double[][] bounds)
     {
         if (bounds.Length == 0) return null;
 
@@ -1130,7 +1132,7 @@ public static class Geometry
     /// <param name="i">切り取られる面のインデックス</param>
     /// <param name="bounds">境界面 (ただしiは除く) (double[4],  a x + b y + c z + d >= 0 ) </param>
     /// <returns></returns>
-    public static double[][] GetClippedPolygon(int i, double[][] bounds) => GetClippedPolygon(bounds[i], bounds);
+    public static double[][]? GetClippedPolygon(int i, double[][] bounds) => GetClippedPolygon(bounds[i], bounds);
 
     /// <summary>ベクトルa1 => ベクトルb1 かつ ベクトルa2 => ベクトルb2に写すような回転行列を求める. a1,a2,b1,b2の長さは1でなくても構わない（関数中で規格化する）</summary>
     /// <param name="a1"></param>

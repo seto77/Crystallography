@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Numerics;
 using System.Xml.Serialization;
 
@@ -14,11 +15,11 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         Atoms atoms = (Atoms)this.MemberwiseClone();
         atoms.Atom = Atom is null ? [] : new Vector3D[Atom.Length];
         for (int i = 0; i < atoms.Atom.Length; i++)
-            atoms.Atom[i] = Atom[i] is null ? null : (Vector3D)Atom[i].Clone();
+            atoms.Atom[i] = Atom![i] is null ? null! : (Vector3D)Atom[i].Clone();
         // 261105Cl 追加: 温度因子と同位体組成も複製する (以前は MemberwiseClone のまま共有していたため、複製した結晶の格子に合わせて
         // Dsf.Cell を設定すると、元の結晶の温度因子の係数まで変わった)
         atoms.Dsf = Dsf?.Clone();
-        atoms.Isotope = (double[])Isotope?.Clone();
+        atoms.Isotope = (double[]?)Isotope?.Clone();
         return atoms;
     }
 
@@ -27,13 +28,13 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         return $"{Label}\t{ElementName}\t{GetStringFromDouble(X)}\t{GetStringFromDouble(Y)}\t{GetStringFromDouble(Z)}\t{GetStringFromDouble(Occ)}\t{Multiplicity}\t{WyckoffLeter}\t{SiteSymmetry}";
     }
 
-    public bool Equals(Atoms obj)
+    public bool Equals(Atoms? obj)
     {
         // (260320Ch) null 安全化して比較条件を明示する
         return ReferenceEquals(this, obj) || obj is not null && obj.Label == Label && obj.X == X && obj.Y == Y && obj.Z == Z && obj.Occ == Occ;
     }
 
-    public override bool Equals(object obj)
+    public override bool Equals(object? obj)
     {
         // (260320Ch) as による中間代入を避けて型判定を明示する
         return obj is Atoms atoms && Equals(atoms);
@@ -83,14 +84,14 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     public int SubNumberXray = 0;
     public int SubNumberElectron = 0;
-    public double[] Isotope = null;
+    public double[]? Isotope = null;
 
-    public string Label;
+    public string? Label;
 
-    public string ElementName;
+    public string? ElementName;
 
     [XmlIgnore]
-    public string WyckoffLeter, SiteSymmetry;
+    public string? WyckoffLeter, SiteSymmetry;
 
     [XmlIgnore]
     public int WyckoffNumber;
@@ -98,7 +99,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     [XmlIgnore]
     public int Multiplicity;
 
-    public DiffuseScatteringFactor Dsf;
+    public DiffuseScatteringFactor? Dsf;
 
     [XmlIgnore]
     public int SymmetrySeriesNumber;
@@ -168,7 +169,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     /// <summary>ワイコフポジションだけ指定して、原子位置は実態のないコンストラクタ</summary>
     /// <param name="wyk"></param>
-    public Atoms(WyckoffPosition wyk, string label, int atomicNumber, int subXray, int subElectron, double[] isotope,
+    public Atoms(WyckoffPosition wyk, string label, int atomicNumber, int subXray, int subElectron, double[]? isotope,
          double occ, DiffuseScatteringFactor dsf)
     {
         SymmetrySeriesNumber = wyk.SymmetrySeriesNumber;
@@ -208,7 +209,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     /// <param name="pos"></param>
     /// <param name="occ"></param>
     /// <param name="dsf"></param>
-    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[] isotope, int symmetrySeriesNumber,
+    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
         Vector3DBase pos, double occ, DiffuseScatteringFactor dsf)
     {
         SymmetrySeriesNumber = symmetrySeriesNumber;
@@ -249,7 +250,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     /// <param name="occ"></param>
     /// <param name="occ_err"></param>
     /// <param name="dsf"></param>
-    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[] isotope, int symmetrySeriesNumber,
+    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
        Vector3DBase pos, Vector3DBase pos_err, double occ, double occ_err, DiffuseScatteringFactor dsf)
         : this(label, atomicNumber, subXray, subElectron, isotope, symmetrySeriesNumber, pos, occ, dsf)
     {
@@ -274,7 +275,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     /// <param name="dsf"></param>
     /// <param name="mat"></param>
     /// <param name="radius"></param>
-    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[] isotope, int symmetrySeriesNumber,
+    public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
        Vector3DBase pos, Vector3DBase pos_err, double occ, double occ_err,
         DiffuseScatteringFactor dsf, Material mat, float radius, bool glEnabled = true, bool showLabel = false)
         : this(label, atomicNumber, subXray, subElectron, isotope, symmetrySeriesNumber, pos, pos_err, occ, occ_err, dsf)
@@ -506,7 +507,7 @@ public class DiffuseScatteringFactor
     /// <summary>261212Cl 追加 (Q3): B が未設定とみなす席か。等方なら B が実質 0 (負・値なしを含む)、異方性なら 0 でも NaN (CIF の "?") でもない成分が 1 つも無い席。
     /// 成分を入れた異方性の席は、等価な B が 0 以下でも未設定とは言わない (補うと入力した値が消える)。「静止した原子」を意図した 0 とは区別できない。
     /// 実質 0 の線 5×10⁻⁷ nm² (5×10⁻⁵ Å²) は、マスターパターンの指紋 (小数 6 桁) で 0 と書かれる範囲に合わせた (未設定の席とそうでない席が同じ指紋にならない)</summary>
-    public static bool IsMissing(DiffuseScatteringFactor dsf) => dsf == null || (dsf.UseIso ? dsf.BisoEffective <= 5E-7
+    public static bool IsMissing([System.Diagnostics.CodeAnalysis.NotNullWhen(false)] DiffuseScatteringFactor? dsf) => dsf == null || (dsf.UseIso ? dsf.BisoEffective <= 5E-7
         : !Array.Exists([dsf.B11, dsf.B22, dsf.B33, dsf.B12, dsf.B23, dsf.B31], b => double.IsFinite(b) && b != 0));
 
     /// <summary>unit: nm^2. g=000の時のBiso. Acta Cryst. (1959). 12, 609 , Hamilton の式に従って、Bisoを計算</summary>

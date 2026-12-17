@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 261108Cl 新規作成 (研究用): ebsdsim 型のビーム選択 (作者 11-08「ebsdsim の方法を軸にして、他の方法のいいところを取り入れつつ、
 //   高精度で高速なビーム選択アルゴリズムを構築しましょう」)。設計 = .project-guidance/ReciPro/ReciPro_ビーム選択の改善_研究計画_261108.md §4.1
 //   (codex2 第 14 回)、仕様 = ReciPro_ビーム選択_新方式_仕様書_261108.md。既定の経路 (Find_gVectors、CBED・STEM・PED・HRTEM・ALCHEMI・EBSD で共有) は変えない。
@@ -35,7 +36,7 @@ public partial class BetheMethod
     /// <summary>261108Cl 追加 (研究用の口。既定 null = 従来の Find_gVectors): EBSD の MasterPattern 経路 (RunEBSDNew) のビーム選択だけを差し替える。
     /// 引数 = (この BetheMethod、屈折後の k0、局所の表面の法線、MaxNumOfBloch)。複数のスレッドから同時に呼ばれる。
     /// プロセス全体に効く静的な値なので、研究用の道具だけが設定する。本体の GUI は使わない。</summary>
-    public static Func<BetheMethod, Vector3DBase, Vector3DBase, int, Beam[]> EbsdBeamSelectionResearchHook { get; set; } = null;
+    public static Func<BetheMethod, Vector3DBase, Vector3DBase, int, Beam[]>? EbsdBeamSelectionResearchHook { get; set; } = null;
 
     /// <summary>261108Cl 追加 (研究用): 選択 1 回の記録 (<see cref="SelectBeamsResearch"/> に渡すと書き込む)。</summary>
     public sealed class BeamSelectionTrace
@@ -58,7 +59,7 @@ public partial class BetheMethod
     /// 材料・占有率・温度因子・模型・半径・相手の数・方位 (BaseRotation) ごとに作る。方向やエネルギー、呼び出しの順・並列度に依らない。</summary>
     public sealed class BeamSelectionPool
     {
-        internal BetheMethod Owner;
+        internal BetheMethod Owner = null!;
         internal (double, double, double, double, double, double, double, double, double) Mat;
         /// <summary>候補の半径 R [nm⁻¹]</summary>
         public double RadiusNm { get; internal set; }
@@ -67,40 +68,40 @@ public partial class BetheMethod
         /// <summary>差の表を作った電圧 [kV] (表は U/γ で持つのでエネルギーに依らない)</summary>
         public double ReferenceKV { get; internal set; }
         /// <summary>centering の消滅に使った格子の型 (隠れた centering を足したものは + で続ける)</summary>
-        public string CenteringRule { get; internal set; }
+        public string CenteringRule { get; internal set; } = null!;
 
         /// <summary>候補の hkl (先頭は 000)</summary>
-        public (int h, int k, int l)[] Hkl { get; internal set; }
+        public (int h, int k, int l)[] Hkl { get; internal set; } = null!;
         /// <summary>候補の逆格子ベクトル (BaseRotation·Crystal.MatrixInverseTransposed·hkl) [nm⁻¹]</summary>
-        public double[] GX { get; internal set; }
-        public double[] GY { get; internal set; }
-        public double[] GZ { get; internal set; }
+        public double[] GX { get; internal set; } = null!;
+        public double[] GY { get; internal set; } = null!;
+        public double[] GZ { get; internal set; } = null!;
         public int Count => Hkl.Length;
 
         /// <summary>候補の hkl の範囲 (|h| ≤ BoundH など)</summary>
         public int BoundH { get; internal set; }
         public int BoundK { get; internal set; }
         public int BoundL { get; internal set; }
-        internal int[] poolIndexBox; // (h + BoundH, k + BoundK, l + BoundL) → 候補の番号 (無ければ −1)
+        internal int[] poolIndexBox = null!; // (h + BoundH, k + BoundK, l + BoundL) → 候補の番号 (無ければ −1)
 
         /// <summary>差の表の hkl の範囲 (= 2 × 候補の範囲)</summary>
         public int DiffBoundH { get; internal set; }
         public int DiffBoundK { get; internal set; }
         public int DiffBoundL { get; internal set; }
-        internal Complex[] diffU; // (d + DiffBound) → U^el_d / γ [nm⁻²] (|d| > 2R・centering で消える d は 0)
+        internal Complex[] diffU = null!; // (d + DiffBound) → U^el_d / γ [nm⁻²] (|d| > 2R・centering で消える d は 0)
         /// <summary>差の表で値を求めた d の数</summary>
         public int DiffEntries { get; internal set; }
         /// <summary>数値の 0 とみなす |U| の閾値 (d ≠ 0 の最大の |U| × 1e-12)。これ未満は 0 に置いた</summary>
         public double ZeroThreshold { get; internal set; }
 
         /// <summary>E1 の相手の集合 (000 を含む)</summary>
-        public (int h, int k, int l)[] StrongSet { get; internal set; }
+        public (int h, int k, int l)[] StrongSet { get; internal set; } = null!;
         /// <summary>結合の尺度 M_g / γ (E0・E1)。000 は 0</summary>
-        public double[] CouplingE0 { get; internal set; }
-        public double[] CouplingE1 { get; internal set; }
+        public double[]? CouplingE0 { get; internal set; }
+        public double[] CouplingE1 { get; internal set; } = null!;
         /// <summary>M_g を与えた相手の候補の番号 (E0・E1、無ければ −1)</summary>
-        public int[] PartnerE0 { get; internal set; }
-        public int[] PartnerE1 { get; internal set; }
+        public int[]? PartnerE0 { get; internal set; }
+        public int[] PartnerE1 { get; internal set; } = null!;
 
         /// <summary>準備の時間 [s] (候補・差の表・E1・E0)</summary>
         public double SecondsEnumerate, SecondsDiffTable, SecondsE1, SecondsE0;
@@ -310,7 +311,7 @@ public partial class BetheMethod
     /// <param name="partners">結合の相手の集合 (E0 対照 / E1 主候補)</param>
     /// <param name="depthNm">有限深さの正則化の T [nm] (ソルバーで評価する伝播座標の最大。EBSD 170 nm)</param>
     /// <param name="trace">記録 (null なら書かない)</param>
-    public Beam[] SelectBeamsResearch(BeamSelectionPool pool, Vector3DBase vecK0, Vector3DBase surface, int n, BeamPartnerSet partners = BeamPartnerSet.E1StrongSet, double depthNm = 170, BeamSelectionTrace trace = null)
+    public Beam[] SelectBeamsResearch(BeamSelectionPool pool, Vector3DBase vecK0, Vector3DBase surface, int n, BeamPartnerSet partners = BeamPartnerSet.E1StrongSet, double depthNm = 170, BeamSelectionTrace? trace = null)
     {
         // 261109Cl: 選択の本体 (点数と境界の同点の組) を SelectIndicesResearch へ移した (処理は同じ。着衣つきの解 (DressedTailResearch) と共有する)
         var chosenIdx = SelectIndicesResearch(pool, vecK0, surface, n, partners, depthNm, out var threshold, out var m);
@@ -415,7 +416,7 @@ public partial class BetheMethod
     /// 重み w_h = min(1, e1_h)、K2sum_g = Σ_{h ≠ g} |V_{g−h}|·w_h / den_g。K2sum の大きい n 本 (000 を含む) を採り、境界が同点の組 (相対 1e-6) を割るなら組を丸ごと落とす。
     /// 返り値の先頭は 000、以下は K2sum の降順 (同点は hkl の辞書順)。候補の窓まで変えたものは「共通候補版 K2sum」と別名にすること (計画 §4.1)。</summary>
     public Beam[] SelectBeamsK2sumResearch(BeamSelectionPool pool, Vector3DBase vecK0, Vector3DBase surface, int n, double depthNm = 45, int hubCount = 50,
-        double gMaxNm = 40, double sWindowNm = 6, BeamSelectionTrace trace = null)
+        double gMaxNm = 40, double sWindowNm = 6, BeamSelectionTrace? trace = null)
     {
         if (pool.Owner != this)
             throw new ArgumentException("The pool was built for another BetheMethod", nameof(pool));

@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 #region using
 using System;
 using System.Threading.Tasks;
@@ -46,11 +47,11 @@ public sealed class EbsdPatternComposer
 
     /// <summary>261107Cl 追加: 継ぎ目の画素 (検索表の添字が負 = ~((h0+1)(gs+1) + (w0+1))、BuildLookupTable) の双一次補間。
     /// 隅が辺を越えたら反対の半球の平面の鏡映のセルを読む (<see cref="MasterPattern.SeamCorner"/>)。反対の平面が無ければ端止め (従来と同じ値)</summary>
-    private static double SeamBilinear(float[] plane, float[] other, int code, int gs, float fw, float fh)
+    private static double SeamBilinear(float[] plane, float[]? other, int code, int gs, float fw, float fh)
     {
         int w0 = code % (gs + 1) - 1, h0 = code / (gs + 1) - 1;
         bool has = other != null && other.Length >= gs * gs;
-        double V(int hh, int ww) { int k = MasterPattern.SeamCorner(hh, ww, gs, out bool o); return (o && has ? other : plane)[k]; }
+        double V(int hh, int ww) { int k = MasterPattern.SeamCorner(hh, ww, gs, out bool o); return (o && has ? other! : plane)[k]; }
         return (1 - fw) * (1 - fh) * V(h0, w0) + fw * (1 - fh) * V(h0, w0 + 1) + (1 - fw) * fh * V(h0 + 1, w0) + fw * fh * V(h0 + 1, w0 + 1);
     }
 
@@ -244,7 +245,7 @@ public sealed class EbsdPatternComposer
     //260727Cl (/simplify): 本文は ApplySingleSliceModel1 の planeScaleFactor=1.0 と 1 文字違い (scaleFactor 乗算の有無) の
     //  完全な写しだったので委譲に置き換えた。float 式の結果に 1.0 (double) を掛けても値は不変なのでビット一致。
     //  旧実装は約 45 行 (欠損スライスガード・hex 3 近傍バリセントリック・square バイリニアの 2 パス) — ApplySingleSliceModel1 を参照。
-    public unsafe void ApplySingleSliceModel0(double[] values, int totalPixels, float[] posPlane, float[] negPlane) // 260325Cl: unsafe 化
+    public unsafe void ApplySingleSliceModel0(double[] values, int totalPixels, float[]? posPlane, float[]? negPlane) // 260325Cl: unsafe 化
         => ApplySingleSliceModel1(values, totalPixels, posPlane, negPlane);
 
     /// <summary>260727Cl 追加: weighted 合成の前提 — 分布の重み配列が mp と同じ (energy × depth) 格子であること — を検査する。
@@ -265,10 +266,10 @@ public sealed class EbsdPatternComposer
 
     /// <summary>260718Cl 追加: 全 energy×depth の plane 参照をピクセルループ外で一括取得する (Weighted 3 モデル共通)。
     /// 旧実装はピクセル×energy×depth 回 GetPlane を呼んでいた。</summary>
-    static (float[][] pos, float[][] neg) GetAllPlanes(MasterPattern mp, int eLen, int dLen)
+    static (float[]?[] pos, float[]?[] neg) GetAllPlanes(MasterPattern mp, int eLen, int dLen)
     {
-        var pos = new float[eLen * dLen][];
-        var neg = new float[eLen * dLen][];
+        var pos = new float[]?[eLen * dLen];
+        var neg = new float[]?[eLen * dLen];
         int requiredPlaneLength = checked(mp.GridSize * mp.GridSize); //260725Ch
         for (int ei = 0; ei < eLen; ei++)
             for (int di = 0; di < dLen; di++)
@@ -286,9 +287,9 @@ public sealed class EbsdPatternComposer
 
     /// <summary>260919Cl 追加: 各 (energy, depth) 平面の方向平均 (全セルの単純平均)。depthWidths を渡すと model 2 と同じ差分 max(0, M_d − M_{d−1})/Δt の平均。
     /// 表面非晶質層に源を持つ電子 (菊池変調なし・電子 1 本あたりの強度は結晶内の源と同じ) の寄与に使う。</summary>
-    static (double[] pos, double[] neg) GetPlaneMeans(float[][] posPlanes, float[][] negPlanes, int dLen, double[] depthWidths)
+    static (double[] pos, double[] neg) GetPlaneMeans(float[]?[] posPlanes, float[]?[] negPlanes, int dLen, double[]? depthWidths)
     {
-        double[] Means(float[][] planes)
+        double[] Means(float[]?[] planes)
         {
             var m = new double[planes.Length];
             Parallel.For(0, planes.Length, w =>
@@ -315,7 +316,7 @@ public sealed class EbsdPatternComposer
 
     /// <summary>260919Cl 追加: 各 (energy, depth) の平面平均を、全ビン合算の深さ重み g で d 方向に平均した「エネルギーごとの基準値」(長さ eLen) にする。
     /// 非晶質層内の源の強度は「同じエネルギーの結晶内の源の平均強度」と定義し、ビンごとの深さフィットには依存させない (依存させると電子数の少ないビンで一様成分がムラになる)。</summary>
-    static double[] CollapseToEnergyReference(double[] means, int dLen, double[] g)
+    static double[] CollapseToEnergyReference(double[] means, int dLen, double[]? g)
     {
         int eLen = means.Length / dLen;
         var o = new double[eLen]; // (/simplify2) d 方向に複製せず、エネルギーごとの値だけ返す (消費側は [ei] で引く)
@@ -531,7 +532,7 @@ public sealed class EbsdPatternComposer
     //旧:     double[] depths, double[] depthWidths, BinScratch s, int eLen, int nSlices, bool withAmorphous) //260927Cl 変更前
     static double EvaluatePathLengthWeights(EbsdMonteCarloDistribution dist, double bx, double by, double mu, bool absolute, bool sliceMass,
         double[] depths, double[] depthWidths, BinScratch s, int eLen, int nSlices, bool withAmorphous,
-        double[] flatGA = null) //260927Cl flatGA 追加 (電子ごとの A): dist.FlatEnergyDistributionA。null なら従来 (s.AEff は使わない)
+        double[]? flatGA = null) //260927Cl flatGA 追加 (電子ごとの A): dist.FlatEnergyDistributionA。null なら従来 (s.AEff は使わない)
     {
         int binCount = dist.BinCount;
         BinSplineTaps(bx, binCount, out int x0, out int x1, out int x2, out int x3, out double qx0, out double qx1, out double qx2, out double qx3);
@@ -809,8 +810,8 @@ public sealed class EbsdPatternComposer
     //旧:         }
     //旧:     return den > 0 ? num / den : 1;
     //旧: }
-    double MeanCoherentFraction(EbsdMonteCarloDistribution dist, double[] cohA, in EbsdRasterView view, bool absolute, bool sliceMass,
-        double[] depths, double[] depthWidths, double[] planeScaleFactors, int eLen, int dLen)
+    double MeanCoherentFraction(EbsdMonteCarloDistribution dist, double[]? cohA, in EbsdRasterView view, bool absolute, bool sliceMass,
+        double[] depths, double[] depthWidths, double[]? planeScaleFactors, int eLen, int dLen)
     {
         if (cohA == null) return 1; //A(E) 無効 (呼び出し側は使わない)
         var flatGA = dist.FlatEnergyDistributionA; //260927Cl 追加 (電子ごとの A): 呼び出し側 (ApplyWeightedModel*) が ComputeElectronWiseCoherence 済み。null なら節点の A
@@ -864,7 +865,7 @@ public sealed class EbsdPatternComposer
     /// 260921Cl までは同じ式が 2 クラスに別々に書かれていた。片方だけ直すと、症状は
     /// 「探索結果が実測と微妙に合わない」だけなので発見が非常に遅れる。
     /// <see cref="MonteCarlo.ElementIonizationPotentialEv"/> を切り出したのと同じ理由。</para></summary>
-    internal static double[] CoherenceFactors(double[] energies, double beamEnergyKeV, double decayKeV)
+    internal static double[]? CoherenceFactors(double[] energies, double beamEnergyKeV, double decayKeV)
     {
         if (!(decayKeV > 0) || !double.IsFinite(decayKeV) || energies.Length == 0) return null;
         double e0 = beamEnergyKeV > 0 && double.IsFinite(beamEnergyKeV) ? beamEnergyKeV : energies.Max();
@@ -880,13 +881,13 @@ public sealed class EbsdPatternComposer
 
     /// <summary>260920Cl 追加 / 260921Cl 変更: インスタンスのプロパティ束縛を 1 箇所に閉じるだけの薄い層。
     /// 式そのものは <see cref="CoherenceFactors"/> にある</summary>
-    private double[] BuildCoherenceFactors(MasterPattern mp) => CoherenceFactors(mp.Energies, BeamEnergyKeV, CoherenceLossDecayKeV);
+    private double[]? BuildCoherenceFactors(MasterPattern mp) => CoherenceFactors(mp.Energies, BeamEnergyKeV, CoherenceLossDecayKeV);
 
     //260921Cl シグネチャ変更: 第 3 要素 sphere (平面ごと = 長さ eLen·dLen の全球方向平均) を追加。A(E) の合成 (CohAccum の M̄) が使う。
     //  ⚠ Pos/Neg は「エネルギーごと」へ畳んだ値 (非晶質層の一様成分用。深さのビン依存を持ち込まないための意図的な畳み込み)。
     //  A(E) の台座はコヒーレント項と (energy, depth) の 1 対 1 で打ち消し合う必要があるので、畳む前の平面ごとの値を使う。
     //旧: private (double[] pos, double[] neg) GetPlaneMeansCached(MasterPattern mp, EbsdMonteCarloDistribution dist, float[][] posPlanes, float[][] negPlanes, int dLen, double[] depthWidths)
-    private (double[] pos, double[] neg, double[] sphere) GetPlaneMeansCached(MasterPattern mp, EbsdMonteCarloDistribution dist, float[][] posPlanes, float[][] negPlanes, int dLen, double[] depthWidths)
+    private (double[] pos, double[] neg, double[] sphere) GetPlaneMeansCached(MasterPattern mp, EbsdMonteCarloDistribution dist, float[]?[] posPlanes, float[]?[] negPlanes, int dLen, double[]? depthWidths)
     {
         bool differential = depthWidths != null;
         if (ReferenceEquals(planeMeanCache.Mp, mp) && ReferenceEquals(planeMeanCache.Dist, dist) && planeMeanCache.Differential == differential && planeMeanCache.Pos != null)
@@ -936,8 +937,8 @@ public sealed class EbsdPatternComposer
         var (posMeans, negMeans, planeMeans) = hasAmorphous || cohA != null ? GetPlaneMeansCached(mp, dist, posPlanes, negPlanes, dLen, null) : (null, null, null); // 260919Cl 追加: 変調なし成分用の方向平均 / 260920Cl A(E) でも使う / 260921Cl planeMeans 追加
         //260920Cl 追加: 変調なし成分の基準は**全球**の方向平均。半球ごとの平均 (posMeans / negMeans) をそのまま使うと、
         //  パターンが赤道 (試料系 z = 0、ノモニック投影では直線) を跨ぐ所で段差になる。源の向きを失った電子に半球の区別は無い
-        double[] sphereMeans = null;
-        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans[q]); }
+        double[]? sphereMeans = null;
+        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans![q]); }
         //double incoherentPedestal = IncoherentPedestal(dist, cohA, posMeans, negMeans, eLen, dLen, false, null, null); //260920Cl 追加 //260921Cl 変更前
         //double meanCohFraction = MeanCoherentFraction(dist, cohA, eLen, dLen, null, null); //260921Cl 変更: 定数の台座 → 全面共通のコントラスト減衰 Ā (理由は MeanCoherentFraction の doc) //260921Cl 変更前 (全ビン平均)
         double meanCohFraction = MeanCoherentFraction(dist, cohA, view, absoluteWeights, sliceMassWeights, depthGrid, depthGridWidths, null, eLen, dLen); //260921Cl 変更: 検出器の立体角で重み付けした平均
@@ -1013,7 +1014,7 @@ public sealed class EbsdPatternComposer
                                 var plane = posZ ? posPlanes[wIdx] : negPlanes[wIdx];//260718Cl 事前展開した配列を参照
                                 if (plane == null || plane.Length == 0) continue;
                                 sum += weight * (hw0 * plane[hIdx0] + hw1 * plane[hIdx1] + hw2 * plane[hIdx2]) * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) 
-                                if (hasA) acc.Add(weight, weight * planeMeans[wIdx], aE); //260921Cl 追加
+                                if (hasA) acc.Add(weight, weight * planeMeans![wIdx], aE); //260921Cl 追加
                                 if (fA > 0) sumMean += weight * sMean; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均
                             }
                         }
@@ -1044,7 +1045,7 @@ public sealed class EbsdPatternComposer
                                 double intensity = idx < 0 ? SeamBilinear(plane, posZ ? negPlanes[wIdx] : posPlanes[wIdx], ~idx, gs, mpFw, mpFh) // 261107Cl 継ぎ目の画素
                                     : (mpW0 * plane[idx] + mpW1 * plane[idx + 1]) * mpFh1 + (mpW0 * plane[idx + gs] + mpW1 * plane[idx + gs + 1]) * mpFh;
                                 sum += weight * intensity * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) 
-                                if (hasA) acc.Add(weight, weight * planeMeans[wIdx], aE); //260921Cl 追加
+                                if (hasA) acc.Add(weight, weight * planeMeans![wIdx], aE); //260921Cl 追加
                                 if (fA > 0) sumMean += weight * sMean; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均
                             }
                         }
@@ -1067,7 +1068,7 @@ public sealed class EbsdPatternComposer
 
     #region masterPatternCombinationModel 1 — globally normalized master
     double[] globalNormalizationFactors = []; // (260325Ch) model 1 用。各 energy/depth slice の全球積算強度を 1 にそろえる係数
-    MasterPattern globalNormalizationSource = null; // (260325Ch) 現在の model 1 規格化係数が対応している MasterPattern
+    MasterPattern? globalNormalizationSource = null; // (260325Ch) 現在の model 1 規格化係数が対応している MasterPattern
 
     /// <summary>model 1 用に、各 energy/depth slice の全球積算強度 ((+Z) + (-Z)) を 1 にそろえる係数を準備する。260325Ch 追加</summary>
     void EnsureGlobalNormalizationFactorsModel1(MasterPattern mp)
@@ -1118,7 +1119,7 @@ public sealed class EbsdPatternComposer
     }
 
     /// <summary>model 1: 各 energy/depth slice の全球積算強度を 1 にそろえてから、単一スライスの EBSD パターンを描く。260325Ch 追加</summary>
-    public unsafe void ApplySingleSliceModel1(double[] values, int totalPixels, float[] posPlane, float[] negPlane, double planeScaleFactor = 1.0)
+    public unsafe void ApplySingleSliceModel1(double[] values, int totalPixels, float[]? posPlane, float[]? negPlane, double planeScaleFactor = 1.0)
     {
         var gs = lookupGridSize;
         int requiredPlaneLength = checked(gs * gs); //260725Ch
@@ -1249,8 +1250,8 @@ public sealed class EbsdPatternComposer
         var (posMeans, negMeans, planeMeans) = hasAmorphous || cohA != null ? GetPlaneMeansCached(mp, dist, posPlanes, negPlanes, dLen, null) : (null, null, null); // 260919Cl 追加: 変調なし成分用の方向平均 / 260920Cl A(E) でも使う / 260921Cl planeMeans 追加
         //260920Cl 追加: 変調なし成分の基準は**全球**の方向平均。半球ごとの平均 (posMeans / negMeans) をそのまま使うと、
         //  パターンが赤道 (試料系 z = 0、ノモニック投影では直線) を跨ぐ所で段差になる。源の向きを失った電子に半球の区別は無い
-        double[] sphereMeans = null;
-        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans[q]); }
+        double[]? sphereMeans = null;
+        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans![q]); }
         //double incoherentPedestal = IncoherentPedestal(dist, cohA, posMeans, negMeans, eLen, dLen, false, null, planeScaleFactors); //260920Cl 追加 //260921Cl 変更前
         //double meanCohFraction = MeanCoherentFraction(dist, cohA, eLen, dLen, null, planeScaleFactors); //260921Cl 変更: 定数の台座 → 全面共通のコントラスト減衰 Ā (理由は MeanCoherentFraction の doc) //260921Cl 変更前 (全ビン平均)
         double meanCohFraction = MeanCoherentFraction(dist, cohA, view, absoluteWeights, sliceMassWeights, depthGrid, depthGridWidths, planeScaleFactors, eLen, dLen); //260921Cl 変更: 検出器の立体角で重み付けした平均
@@ -1322,7 +1323,7 @@ public sealed class EbsdPatternComposer
                                 var plane = posZ ? posPlanes[wIdx] : negPlanes[wIdx];//260718Cl 事前展開した配列を参照
                                 if (plane == null || plane.Length == 0) continue;
                                 sum += weight * (hw0 * plane[hIdx0] + hw1 * plane[hIdx1] + hw2 * plane[hIdx2]) * planeScaleFactor * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) 
-                                if (hasA) { double W = weight * planeScaleFactor; acc.Add(W, W * planeMeans[wIdx], aE); } //260921Cl 追加
+                                if (hasA) { double W = weight * planeScaleFactor; acc.Add(W, W * planeMeans![wIdx], aE); } //260921Cl 追加
                                 if (fA > 0) sumMean += weight * sMean * planeScaleFactor; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均
                             }
                         }
@@ -1357,7 +1358,7 @@ public sealed class EbsdPatternComposer
                                                  : (mpW0 * plane[idx] + mpW1 * plane[idx + 1]) * mpFh1
                                                  + (mpW0 * plane[idx + gs] + mpW1 * plane[idx + gs + 1]) * mpFh;
                                 sum += weight * intensity * planeScaleFactor * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) 
-                                if (hasA) { double W = weight * planeScaleFactor; acc.Add(W, W * planeMeans[wIdx], aE); } //260921Cl 追加
+                                if (hasA) { double W = weight * planeScaleFactor; acc.Add(W, W * planeMeans![wIdx], aE); } //260921Cl 追加
                                 if (fA > 0) sumMean += weight * sMean * planeScaleFactor; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均
                             }
                         }
@@ -1380,7 +1381,7 @@ public sealed class EbsdPatternComposer
 
     #region masterPatternCombinationModel 2 — absolute MC x differential master
     /// <summary>Model 2: depthIndex と depthIndex-1 の差分を取り、単一 depth slice の EBSD パターンとして描く。260325Ch 追加</summary>
-    public unsafe void ApplySingleSliceModel2(double[] values, int totalPixels, float[] posPlane, float[] negPlane, float[] posPlanePrevious = null, float[] negPlanePrevious = null)
+    public unsafe void ApplySingleSliceModel2(double[] values, int totalPixels, float[]? posPlane, float[]? negPlane, float[]? posPlanePrevious = null, float[]? negPlanePrevious = null)
     {
         var gs = lookupGridSize;
         int requiredPlaneLength = checked(gs * gs); //260725Ch
@@ -1526,7 +1527,7 @@ public sealed class EbsdPatternComposer
     ///   平坦化後の広域の明暗 / 細構造の rms が A(E) 無効 0.72 → 有効 8.76)。B は A(E) の合成式の第 1 項 (CohAccum.Dc) と同じ量なので、
     ///   表示側で P − B としてから平坦化すれば、この残りは原理的に出ない。</para></param>
     //旧シグネチャ: public unsafe void ApplyWeightedModel2(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view)
-    public unsafe void ApplyWeightedModel2(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view, double[] background = null)
+    public unsafe void ApplyWeightedModel2(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view, double[]? background = null)
     {
         EnsureGridMatches(mp, dist); //260727Cl
         double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉)
@@ -1549,7 +1550,7 @@ public sealed class EbsdPatternComposer
         var (posPlanes, negPlanes) = GetAllPlanes(mp, eLen, dLen);//260718Cl
         //var amorphousFraction = dist.BinAmorphousFraction; // 260919Cl 追加: 表面非晶質層に源を持つ電子の割合 (ビンごと) //260921Cl 変更前 (EvaluatePathLengthWeights が分布の場を直接読む)
         bool hasAmorphous = dist.HasAmorphousLayer; // 260919Cl 追加 (/simplify: 層が無ければ fA の内挿も省く。260921Cl: 旧「双線形補間」→ 3 次 B スプライン)
-        double[] posMeans = null, negMeans = null, planeMeans = null; // 260919Cl 追加: model 2 は差分 ΔM/Δt の平均 (depthWidths 確定後に取得) / 260921Cl planeMeans 追加
+        double[]? posMeans = null, negMeans = null, planeMeans = null; // 260919Cl 追加: model 2 は差分 ΔM/Δt の平均 (depthWidths 確定後に取得) / 260921Cl planeMeans 追加
         //260726Cl 追加 (正本 §1.4): plane は累積 M(t) なので隣接差は区間積分。区間平均 R̄=ΔM/Δt にするため区間幅で割る
         //(MC 側の重みは区間質量なので割らない)。等間隔グリッドでは全体が定数倍だが、不等間隔では区間ごとの重み比が変わる
         var depthWidths = mp.DepthIntervals;
@@ -1568,8 +1569,8 @@ public sealed class EbsdPatternComposer
         if (hasAmorphous || cohA != null || wantBackground) (posMeans, negMeans, planeMeans) = GetPlaneMeansCached(mp, dist, posPlanes, negPlanes, dLen, depthWidths); // 260919Cl 追加: model 2 は差分 ΔM/Δt の平均 (/simplify: 以前は null 版を先に呼んでキャッシュを取りこぼしていた) / 260920Cl A(E) でも使う
         //260920Cl 追加: 変調なし成分の基準は**全球**の方向平均。半球ごとの平均 (posMeans / negMeans) をそのまま使うと、
         //  パターンが赤道 (試料系 z = 0、ノモニック投影では直線) を跨ぐ所で段差になる。源の向きを失った電子に半球の区別は無い
-        double[] sphereMeans = null;
-        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans[q]); }
+        double[]? sphereMeans = null;
+        if (posMeans != null) { sphereMeans = new double[posMeans.Length]; for (int q = 0; q < sphereMeans.Length; q++) sphereMeans[q] = 0.5 * (posMeans[q] + negMeans![q]); }
         //double incoherentPedestal = IncoherentPedestal(dist, cohA, posMeans, negMeans, eLen, dLen, true, depthWidths, null); //260920Cl 追加 //260921Cl 変更前
         //double meanCohFraction = MeanCoherentFraction(dist, cohA, eLen, dLen, depthWidths, null); //260921Cl 変更: 定数の台座 → 全面共通のコントラスト減衰 Ā (理由は MeanCoherentFraction の doc) //260921Cl 変更前 (全ビン平均)
         double meanCohFraction = MeanCoherentFraction(dist, cohA, view, absoluteWeights, sliceMassWeights, depthGrid, depthGridWidths, null, eLen, dLen); //260921Cl 変更: 検出器の立体角で重み付けした平均
@@ -1594,7 +1595,7 @@ public sealed class EbsdPatternComposer
                 double oy = ray.Y(pyView), oz = ray.Z(pyView); //射出方向の Y, Z (試料系)。規約は ExitRay の doc
                 //試料表面より下へ向かう方向には電子が出てこない。oz は h だけで決まるので行ごとに落とす
                 //if (!(oz > 0)) { for (int w = 0; w < width; w++) pVal0[h * width + w] = 0; return scratch; } //260921Cl 変更前
-                if (!(oz > 0)) { for (int w = 0; w < width; w++) pVal0[h * width + w] = 0; if (wantBackground) Array.Clear(background, h * width, width); return scratch; } //260921Cl 変更: 背景も 0
+                if (!(oz > 0)) { for (int w = 0; w < width; w++) pVal0[h * width + w] = 0; if (wantBackground) Array.Clear(background!, h * width, width); return scratch; } //260921Cl 変更: 背景も 0
 
                 for (int w = 0; w < width; w++)
                 {
@@ -1658,9 +1659,9 @@ public sealed class EbsdPatternComposer
                                 sum += weight * Math.Max(0.0, intensity) / depthWidths[di] * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) //260726Cl: 区間平均 ΔM/Δt
                                 //if (hasA) acc.Add(weight / depthWidths[di], weight * planeMeans[wIdx], aE); //260921Cl 追加 (planeMeans は既に /Δt 済みなので m = weight·M̄) //260921Cl 変更前 (深さ写像 A2)
                                 //260921Cl 変更 (深さ写像 A2、Codex 指摘): W は区間質量のまま (Δt で割ると不等間隔格子で Ā·W/SA が格子の切り方に依存する。等間隔なら従来と同じ)
-                                if (hasA) acc.Add(weight, weight * planeMeans[wIdx], aE); //planeMeans は既に /Δt 済みなので m = weight·M̄
+                                if (hasA) acc.Add(weight, weight * planeMeans![wIdx], aE); //planeMeans は既に /Δt 済みなので m = weight·M̄
                                 if (fA > 0) sumMean += weight * sMean; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均 (平均は既に /Δt 済み)
-                                if (wantBackground) bgSum += weight * planeMeans[wIdx]; //260921Cl 追加
+                                if (wantBackground) bgSum += weight * planeMeans![wIdx]; //260921Cl 追加
                             }
                         }
                     }
@@ -1715,9 +1716,9 @@ public sealed class EbsdPatternComposer
                                 sum += weight * Math.Max(0.0, intensity) / depthWidths[di] * aE; //260920Cl 変更: A(E) を末尾に掛ける (無効時は 1.0 なので丸めも含めて従来と同一) //260726Cl: 区間平均 ΔM/Δt
                                 //if (hasA) acc.Add(weight / depthWidths[di], weight * planeMeans[wIdx], aE); //260921Cl 追加 (planeMeans は既に /Δt 済みなので m = weight·M̄) //260921Cl 変更前 (深さ写像 A2)
                                 //260921Cl 変更 (深さ写像 A2、Codex 指摘): W は区間質量のまま (Δt で割ると不等間隔格子で Ā·W/SA が格子の切り方に依存する。等間隔なら従来と同じ)
-                                if (hasA) acc.Add(weight, weight * planeMeans[wIdx], aE); //planeMeans は既に /Δt 済みなので m = weight·M̄
+                                if (hasA) acc.Add(weight, weight * planeMeans![wIdx], aE); //planeMeans は既に /Δt 済みなので m = weight·M̄
                                 if (fA > 0) sumMean += weight * sMean; // 260919Cl 追加 / 260920Cl 変更: 半球平均 → 全球平均 (平均は既に /Δt 済み)
-                                if (wantBackground) bgSum += weight * planeMeans[wIdx]; //260921Cl 追加
+                                if (wantBackground) bgSum += weight * planeMeans![wIdx]; //260921Cl 追加
                             }
                         }
                     }
@@ -1732,7 +1733,7 @@ public sealed class EbsdPatternComposer
                     //pVal0[i] = fA > 0 ? (1 - fA) * coherentSum + fA * sumMean : coherentSum; // 260919Cl 変更: 非晶質層内の源は方向平均 (変調なし) で寄与 //260921Cl 変更前
                     //260921Cl 変更: 画素の立体角を掛ける (値は重みについて 1 次同次なので、最後に 1 回掛ければ全項に掛けたのと同じ)
                     pVal0[i] = pixelSolidAngle * (fA > 0 ? (1 - fA) * coherentSum + fA * sumMean : coherentSum); // 260919Cl: 非晶質層内の源は方向平均 (変調なし) で寄与
-                    if (wantBackground) background[i] = pixelSolidAngle * (fA > 0 ? (1 - fA) * bgSum + fA * sumMean : bgSum); //260921Cl 追加: 上の式で菊池の変調 (coherentSum − bgSum) を除いたもの
+                    if (wantBackground) background![i] = pixelSolidAngle * (fA > 0 ? (1 - fA) * bgSum + fA * sumMean : bgSum); //260921Cl 追加: 上の式で菊池の変調 (coherentSum − bgSum) を除いたもの
                 }
                 return scratch;
             }, _ => { });
@@ -1749,7 +1750,7 @@ public sealed class EbsdPatternComposer
     /// <para>画素 → 射出方向 → ビン座標 → 4×4 タップの経路は <see cref="ApplyWeightedModel2"/> とまったく同じ (<see cref="EvaluatePathLengthWeights"/>)。
     /// 試料表面より下を向く画素 (表示合成では 0) と、内挿したエネルギー重みが 0 の節点 (重み 0 なので合成に効かない) は節点の A を入れる。
     /// ⚠ 分布の <see cref="EbsdMonteCarloDistribution.FlatEnergyDistributionA"/> を現在の E_c で作り直す (表示合成と同じ副作用)。</para></summary>
-    public double[][] ComputeEffectiveCoherenceModel2(int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view, out double meanCohFraction)
+    public double[][]? ComputeEffectiveCoherenceModel2(int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view, out double meanCohFraction)
     {
         EnsureGridMatches(mp, dist);
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length, binCount = dist.BinCount, nSlices = eLen * dLen;

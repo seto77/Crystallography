@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using System;
 using System.Collections.Generic;
 using System.Globalization; // 261210Cl 追加 (StemBasisSummary の層の数を利用者の言語に依らない書式で)
@@ -137,13 +138,13 @@ public sealed class StemImageStack
 /// <summary>260801Cl 追加: 1 チャネル分の STEM-EDX 信号マップ (設計書 §5.5)。公開後は不変。</summary>
 public sealed class StemSignalMap
 {
-    public IonizationData Data { get; init; }
+    public IonizationData Data { get; init; } = null!;
     /// <summary>チャネル指定 (Data.Target から導出、二重保存を避ける)</summary>
     public IonizationChannelSpec Channel => Data.Target;
     public SignalQuantity Quantity { get; init; }
     public SignalNormalization Normalization { get; init; }
     /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)</summary>
-    public StemImageStack Image { get; init; }
+    public StemImageStack Image { get; init; } = null!;
     /// <summary>±q 対称化前の非 Hermitian 残差最大値 (相対)</summary>
     public double HermitianResidualMax { get; init; }
     /// <summary>この run に適用された許容値 (clamp 後)</summary>
@@ -163,9 +164,9 @@ public sealed class StemSignalMap
     /// 打ち切っていなければ 0。**外挿と違って誤差の大きさが宣言される**</summary>
     public double TruncationBound { get; init; }
     /// <summary>対称化後の I(q,t,d) (検証・回帰用の生値。設計書 §6.2「保存対象は最終画像だけでなく」)</summary>
-    public Complex[,,] Iq { get; init; }
+    public Complex[,,] Iq { get; init; } = null!;
     /// <summary>±q 対称化前の I(q,t,d) (CaptureRawIq=true の run のみ、通常 run は null。fixture 用 §6.3 — 対称化後だけでは位相符号・共役ミスが隠れるため)</summary>
-    public Complex[,,] IqBeforeSymmetrization { get; init; }
+    public Complex[,,]? IqBeforeSymmetrization { get; init; }
 }
 
 /// <summary>260801Cl 追加: STEM run の primary 結果 (設計書 §5.5、codex 20巡)。worker 終端で一度だけ Volatile.Write で公開され、以後不変。
@@ -175,24 +176,24 @@ public sealed class StemSimulationResult
     public long RunId { get; init; }
     public System.Drawing.Size Size { get; init; }
     public double Resolution { get; init; }
-    public double[] Thicknesses { get; init; }
-    public double[] Defocusses { get; init; }
-    public Matrix3D Rotation { get; init; }
-    public StemImageStack ImageEla { get; init; }
-    public StemImageStack ImageTDS { get; init; }
-    public StemImageStack ImageBoth { get; init; }
+    public double[] Thicknesses { get; init; } = null!;
+    public double[] Defocusses { get; init; } = null!;
+    public Matrix3D Rotation { get; init; } = null!;
+    public StemImageStack ImageEla { get; init; } = null!;
+    public StemImageStack ImageTDS { get; init; } = null!;
+    public StemImageStack ImageBoth { get; init; } = null!;
     /// <summary>EDX 信号 (要求順を保持。EDX off の run では空配列、null にはならない)</summary>
-    public StemSignalMap[] EdxSignals { get; init; }
+    public StemSignalMap[] EdxSignals { get; init; } = null!;
     /// <summary>EDX の q 次元に対応する combined hkl (全チャネル共通。EDX off では空配列)</summary>
-    public (int H, int K, int L)[] QIndices { get; init; }
+    public (int H, int K, int L)[] QIndices { get; init; } = null!;
     /// <summary>各 q のエントリ数 (aperture 重なりで有効だった方向数。0 = 未計算。EDX off では空配列)</summary>
-    public int[] QEntryCounts { get; init; }
+    public int[] QEntryCounts { get; init; } = null!;
 
     /// <summary>260802Cl 追加: 参照像 (弾性・TDS) の数値品質。設計書 §3.4 の規律を EDX 以外にも広げた際の実測値。
     /// 像 I(r) は実数なので I(−q)=I(q)* が厳密に成り立つべきで、破れは方向グリッド上の bilinear 補間による
     /// O(h²) の数値誤差にすぎない。**大きいほど角度分解能 (probe division) が粗い**ことを意味する。
     /// EDX と違い run は止めない (欠陥ではなくユーザーの設定なので、報告して判断に委ねる)。</summary>
-    public StemReferenceQuality ReferenceQuality { get; init; }
+    public StemReferenceQuality ReferenceQuality { get; init; } = null!;
 
     /// <summary>261207Cl 追加 (B1 の STEM): プローブの伝播に使った吸収の形の説明。空 = 従来の吸収 (異方性の原子が無いか、Tensor を選んでいない)</summary>
     public string AbsorptionDetail { get; init; } = "";
@@ -204,7 +205,7 @@ public sealed class StemSimulationResult
     public int IncidentDirectionCount { get; init; }
 
     /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)</summary>
-    public StemBasisSummary Basis { get; init; }
+    public StemBasisSummary Basis { get; init; } = null!;
 
     /// <summary>261210Cl 追加 (codex2 第 11 回 §2): プローブの伝播で使った晶帯軸の対称と、固有値の問題を解いた代表の方向の数
     /// (例 "symmetry 2 4 4^3 m(x) m(y) m(x=y) m(x=-y): 60 of 448 directions solved")。使わなければ空</summary>
@@ -232,7 +233,7 @@ public sealed class StemSimulationResult
     public string PathDetail { get; init; } = "";
 
     /// <summary>261212Cl 追加 (束 S1.4): この像を計算した条件 (受理した時点) と、実際に使ったもの。TIFF の説明・状態の欄・マクロ RunInfo() に出す</summary>
-    public RunInfo Run { get; init; }
+    public RunInfo Run { get; init; } = null!;
 }
 
 /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM の TDS の検出器の核。
@@ -275,7 +276,7 @@ public sealed record StemHolzRing(int L, double Angle, double AngleMax, int Band
 //  (false の規則つき両側は |g| の小さい順 = 旧の既定)
 public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U, int V, int W)? ZoneAxis, StemBasisLayer[] Layers,
     double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
-    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing HolzRing = null, bool ImportanceRule = false)
+    double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing? HolzRing = null, bool ImportanceRule = false)
 {
     /// <summary>261211Cl 追加: 帯の大半が基底に入っていないか (帯のビームのうち基底に入る割合が <see cref="HolzRingCoveredFraction"/> 未満)。状態の欄と画面の句はこのときだけ出す</summary>
     public bool HolzRingUndercovered => HolzRing is { } h && h.InBasis < HolzRingCoveredFraction * h.BandBeams;
@@ -364,7 +365,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     /// <param name="elasticU">261211Cl 追加: 指数と g のベクトルから弾性の |U_g| を返す (環の層が消えているかを見る。null なら環を調べない)</param>
     internal static StemBasisSummary Create(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, double waveLength, double inner, double outer,
         int requested, bool holzBothSides, StemTdsKernel kernel, bool holzTotalRule = false,
-        double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double> elasticU = null,
+        double convergence = double.NaN, Func<(int H, int K, int L), Vector3DBase, double>? elasticU = null,
         bool importanceRule = false) // 261211Cl 追加 (作者の判断 12-11): 同じ物差しの基底で選んだか
     {
         var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
@@ -377,7 +378,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
         double gxyMax = 0; // 基底の面内の最大 |g_xy| (晶帯軸の許容の角に使う)
         foreach (var b in beams)
         {
-            double gX = b.Vec.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
+            double gX = b.Vec!.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
             gxyMax = Math.Max(gxyMax, Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn)));
         }
         (int U, int V, int W)? zone = null;
@@ -400,7 +401,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
         int ring = 0, ringHolz = 0;
         foreach (var b in beams)
         {
-            double gX = b.Vec.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
+            double gX = b.Vec!.X, gY = b.Vec.Y, gZ = b.Vec.Z, gn = gX * nX + gY * nY + gZ * nZ;
             double gxy = Math.Sqrt(Math.Max(0, gX * gX + gY * gY + gZ * gZ - gn * gn));
             int l = zone is { } za ? b.Index.H * za.U + b.Index.K * za.V + b.Index.L * za.W : 0;
             if (zone is not null)
@@ -413,7 +414,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
         }
         // 261211Cl 追加 (作者の判断 12-11「開示を先に」): 検出器の中の最も低い HOLZ の環と、その帯が基底に入っている数
         bool checkRing = zone is not null && convergence > 0 && elasticU != null;
-        var holzRing = checkRing ? FindHolzRing(beams, matB, vecK0, zone.Value, zonePeriod, zoneDev, gIn, gOut, waveLength, convergence, elasticU) : null;
+        var holzRing = checkRing ? FindHolzRing(beams, matB, vecK0, zone!.Value, zonePeriod, zoneDev, gIn, gOut, waveLength, convergence, elasticU!) : null;
         // return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))], // 261211Cl 変更前 (2 行)
         //     inner, outer, ring, zone is null ? -1 : ringHolz, holzBothSides, kernel, waveLength, zoneDev, holzTotalRule); // 261210Cl 変更: holzTotalRule を足した
         return new StemBasisSummary(requested, beams.Length, zone, [.. layers.Select(x => new StemBasisLayer(x.Key, x.Value.Count, x.Value.Min, x.Value.Max))],
@@ -428,7 +429,7 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     /// 最も低い HOLZ の環 (エワルド球の側、層 L ≥ 1) を探し、その帯 (|Q| ≤ 2|g_xy|·k·sin α、弾性の U が 0 でない格子点) の数と、基底に入っている数を返す。
     /// 層の格子点は、晶帯軸の成分の絶対値が最大の指数を層の式 hu + kv + lw = L から解いて、残りの 2 つの指数を回して並べる (大きな単位胞でも 2 重の回しで済む)。
     /// 帯の格子点は貯めない: 1 回目の走査で数え、2 回目で U を調べる (基底に入る点はすべて、基底の外は上限までの抜き取り)。codex2 の査読 12-11 の 1・3・4</summary>
-    static StemHolzRing FindHolzRing(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, (int U, int V, int W) zone, double period, double zoneDev,
+    static StemHolzRing? FindHolzRing(BetheMethod.Beam[] beams, Matrix3D matB, Vector3DBase vecK0, (int U, int V, int W) zone, double period, double zoneDev,
         double gIn, double gOut, double waveLength, double convergence, Func<(int H, int K, int L), Vector3DBase, double> elasticU)
     {
         var (b11, b12, b13, b21, b22, b23, b31, b32, b33) = matB.Tuple;
@@ -527,8 +528,8 @@ public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, Inela
 /// <param name="ChannelCount">この run が要求された EDX チャネル数 (EDX なしは 0)。**全ステージで有効** = GUI は Stage4 の
 /// 進捗配分を Stage5 に入る前から決められる (旧実装が GUI 側のチェック状態を見に行かずに済む)</param>
 /// <param name="Channel">Stage5 のみ: 計算中のチャネル指定。それ以外は null</param>
-public sealed record StemProgressInfo(StemStage Stage, double Fraction, string SolverLabel = null,
-    int ChannelIndex = -1, int ChannelCount = 0, IonizationChannelSpec Channel = null);
+public sealed record StemProgressInfo(StemStage Stage, double Fraction, string? SolverLabel = null,
+    int ChannelIndex = -1, int ChannelCount = 0, IonizationChannelSpec? Channel = null);
 
 /// <summary>260801Cl 追加: チャネル利用可否 (GUI は本 enum を 11 言語の表示文へ変換する。例外文字列を UI に直接出さない。設計書 §5.9-3)</summary>
 public enum IonizationAvailability { Available, BelowEdge, UnsupportedShell, UnsupportedElement, E0OutOfRange }
@@ -538,7 +539,7 @@ public enum IonizationAvailability { Available, BelowEdge, UnsupportedShell, Uns
 public sealed record IonizationChannelInfo
 {
     /// <summary>260801Cl 追加: 照会したチャネル (呼び出し側が spec と info を対で持ち回らなくて済む)</summary>
-    public IonizationChannelSpec Channel { get; init; }
+    public IonizationChannelSpec Channel { get; init; } = null!;
     public IonizationAvailability Status { get; init; }
     /// <summary>吸収端 [keV] (テーブル収録があれば E0 範囲外でも返す。UnsupportedElement/UnsupportedShell では NaN)</summary>
     public double EdgeEnergyKeV { get; init; } = double.NaN;
@@ -547,9 +548,9 @@ public sealed record IonizationChannelInfo
     /// <summary>総イオン化断面積 [nm²] (Available のみ。それ以外は NaN)</summary>
     public double SigmaNm2 { get; init; } = double.NaN;
     /// <summary>σ の出所 (provider 品質タグ、§5.6)</summary>
-    public IonizationDataProvenance CrossSectionSource { get; init; }
+    public IonizationDataProvenance? CrossSectionSource { get; init; }
     /// <summary>形状の出所 (provider 品質タグ、§5.6)</summary>
-    public IonizationDataProvenance ShapeSource { get; init; }
+    public IonizationDataProvenance? ShapeSource { get; init; }
 
     /// <summary>260801Cl 追加: 過電圧 U がこの値を下回ると断面積の信頼度が落ちる (選択は可能だが警告する)。</summary>
     public const double LowOvervoltage = 1.2;
@@ -627,7 +628,7 @@ public sealed record IonizationChannelInfo
     public string ToDescription()
     {
         var head = StatusText().Long;
-        return ShapeSource is null ? head : $"{head}\r\nσ: {CrossSectionSource.ModelId} / F(s): {ShapeSource.ModelId} {ShapeSource.DatasetVersion}";
+        return ShapeSource is null ? head : $"{head}\r\nσ: {CrossSectionSource!.ModelId} / F(s): {ShapeSource.ModelId} {ShapeSource.DatasetVersion}";
     }
 }
 
@@ -713,14 +714,14 @@ public static class BoteSalvat
 
     private sealed class Element
     {
-        public double[] Be, Anlj, G, EdgeEv, A; // G は [nss*4]、A は [nss*5] row-major
+        public double[] Be = null!, Anlj = null!, G = null!, EdgeEv = null!, A = null!; // G は [nss*4]、A は [nss*5] row-major
     }
 
-    private static volatile Element[] _elements; // [z-1]、非 null になった時点で全構築済み (NistElastic と同じ volatile+lock 公開)
+    private static volatile Element?[]? _elements; // [z-1]、非 null になった時点で全構築済み (NistElastic と同じ volatile+lock 公開)
     //private static readonly object _sync = new(); //261111Cl 変更前
     private static readonly System.Threading.Lock _sync = new(); //261111Cl: 専用のロック型 (lock 文の意味は同じ)
 
-    private static Element[] Load()
+    private static Element?[] Load()
     {
         var el = _elements;
         if (el is not null) return el;
@@ -748,7 +749,7 @@ public static class BoteSalvat
                 throw new InvalidDataException("BoteSalvat.bin: payload SHA-256 mismatch");
             using var pr = new BinaryReader(new MemoryStream(raw, writable: false));
             var zCount = pr.ReadInt32();
-            var arr = new Element[100];
+            var arr = new Element?[100];
             for (int i = 0; i < zCount; i++)
             {
                 int z = pr.ReadInt32(), nss = pr.ReadInt32();
@@ -913,7 +914,7 @@ public sealed class IonizationFsTable
     private readonly System.Threading.Lock _sync = new(); //261111Cl: 専用のロック型 (lock 文の意味は同じ)
     internal readonly double[] SGrid;
 
-    private static volatile IonizationFsTable _default;
+    private static volatile IonizationFsTable? _default;
     //private static readonly object _defaultSync = new(); //261111Cl 変更前
     private static readonly System.Threading.Lock _defaultSync = new(); //261111Cl
 
@@ -1353,10 +1354,10 @@ public sealed class IonizationLTotalShape : INormalizedIonizationShape
     //260802Cl 変更: 副殻 2 本 (L1 + L23) 固定だったのを可変本数へ。v2 dataset では
     //L1 + L2 + L3 の 3 本になる。σ=0 の副殻は shape=null + 重み 0 で渡ってくる契約。
     //旧: private readonly IonizationTableShape _l1, _l23;  private readonly double _w1, _w23;
-    private readonly IonizationTableShape[] _shapes;
+    private readonly IonizationTableShape?[] _shapes;
     private readonly double[] _weights;   // σ 重み (総和 1 に正規化済み)
 
-    internal IonizationLTotalShape(IonizationTableShape[] shapes, double[] sigmas)
+    internal IonizationLTotalShape(IonizationTableShape?[] shapes, double[] sigmas)
     {
         var total = sigmas.Sum();
         _shapes = shapes;
@@ -1377,7 +1378,7 @@ public sealed class IonizationLTotalShape : INormalizedIonizationShape
             var b = 0.0;
             for (int i = 0; i < _shapes.Length; i++)
                 if (_weights[i] > 0 && _shapes[i] is not null)
-                    b += _weights[i] * _shapes[i].TruncationBound;
+                    b += _weights[i] * _shapes[i]!.TruncationBound;
             return b;
         }
     }
@@ -1389,7 +1390,7 @@ public sealed class IonizationLTotalShape : INormalizedIonizationShape
         for (int i = 0; i < _shapes.Length; i++)
         {
             if (!(_weights[i] > 0)) continue;
-            _shapes[i].Evaluate(sPerNm, tmp);
+            _shapes[i]!.Evaluate(sPerNm, tmp);
             for (int k = 0; k < values.Length; k++) values[k] += _weights[i] * tmp[k];
         }
     }
@@ -1575,7 +1576,7 @@ public static class IonizationDataProvider
     /// 未収録 Z/殻・below-edge は NotSupportedException。
     /// 260802Cl: v2 dataset では K / LTotal に加えて L1 / L2 / L3 も単独で解決できる
     /// (v1 dataset を読んでいるときは L2 / L3 が UnsupportedShell になる)。</summary>
-    public static IonizationData Resolve(IonizationChannelSpec spec, double e0KeV, IonizationFsTable table = null)
+    public static IonizationData Resolve(IonizationChannelSpec spec, double e0KeV, IonizationFsTable? table = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         table ??= IonizationFsTable.Default;
@@ -1598,7 +1599,7 @@ public static class IonizationDataProvider
             var (series, w) = LineSeriesTerms(spec, e0KeV, table);
             var seriesShapes = series.Select((i, n) => w[n] > 0 ? table.GetChannel(XrayLineSeries.ShellCodeOf[i], spec.Z).BuildShape(e0KeV) : null).ToArray();
             return new IonizationData(spec, info.EdgeEnergyKeV, info.SigmaNm2,
-                new IonizationLTotalShape(seriesShapes, w), info.CrossSectionSource, info.ShapeSource);
+                new IonizationLTotalShape(seriesShapes, w), info.CrossSectionSource!, info.ShapeSource!);
         }
         //ここから先は Available 確定。shape は σ>0 の成分だけ構築する (σ=0 成分は null + 重み 0 で合成。Evaluate は w>0 の成分しか触らない契約)
         //260802Cl: 単一副殻も複数副殻も同じ経路で組む (旧: K を特別扱いし、L は L1+L23 決め打ち)。
@@ -1611,17 +1612,17 @@ public static class IonizationDataProvider
         if (codes.Length == 1)
         {
             var ch = table.GetChannel(codes[0], spec.Z);
-            return new IonizationData(spec, info.EdgeEnergyKeV, info.SigmaNm2, ch.BuildShape(e0KeV), info.CrossSectionSource, info.ShapeSource);
+            return new IonizationData(spec, info.EdgeEnergyKeV, info.SigmaNm2, ch.BuildShape(e0KeV), info.CrossSectionSource!, info.ShapeSource!);
         }
         var shapes = codes.Select((c, i) => sigmas[i] > 0 ? table.GetChannel(c, spec.Z).BuildShape(e0KeV) : null).ToArray();
         return new IonizationData(spec, info.EdgeEnergyKeV, info.SigmaNm2,
-            new IonizationLTotalShape(shapes, sigmas), info.CrossSectionSource, info.ShapeSource);
+            new IonizationLTotalShape(shapes, sigmas), info.CrossSectionSource!, info.ShapeSource!);
     }
 
     /// <summary>260801Cl 追加: GUI 向け照会 (設計書 §5.9-3)。throw せず状態 enum を返す。
     /// Resolve と同じ <see cref="Describe"/> を使うので <c>Status==Available ⇔ 同じ引数で Resolve が成功する</c> は構造的に保証される。
     /// 判定順: UnsupportedShell → UnsupportedElement → E0OutOfRange (edge/U は返す) → BelowEdge (edge/U は返す) → Available。</summary>
-    public static IonizationChannelInfo Inspect(IonizationChannelSpec spec, double e0KeV, IonizationFsTable table = null)
+    public static IonizationChannelInfo Inspect(IonizationChannelSpec spec, double e0KeV, IonizationFsTable? table = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         //return Describe(spec, e0KeV, table ?? IonizationFsTable.Default);//260925Cl 変更前
@@ -1633,7 +1634,7 @@ public static class IonizationDataProvider
     /// (GUI 側にデータ収録範囲 (K: Z=6–50 等) をハードコードさせないための入口)。</summary>
     //public static IonizationChannelInfo[] EnumerateChannels(Crystal crystal, double e0KeV, IonizationFsTable table = null)//260925Cl 変更前
     /// 260925Cl 追加: <paramref name="includeLineSeries"/> = true なら殻の後に線の系列 (Kα・Kβ・Lα・Lβ・Mα) も列挙する (既定 false = 従来どおり)。
-    public static IonizationChannelInfo[] EnumerateChannels(Crystal crystal, double e0KeV, IonizationFsTable table = null, bool includeLineSeries = false)
+    public static IonizationChannelInfo[] EnumerateChannels(Crystal? crystal, double e0KeV, IonizationFsTable? table = null, bool includeLineSeries = false)
     {
         if (crystal?.Atoms is null || crystal.Atoms.Length == 0) return [];
         table ??= IonizationFsTable.Default;

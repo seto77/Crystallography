@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -225,10 +226,10 @@ public class MonteCarlo
     /// <summary>(260331Ch) NIST sampler の混合断面積/CDF cache</summary>
     private readonly MottElasticMixtureEntry[] MottElasticMixtureCache = [];
     /// <summary>(260331Ch) 軽量な bulk DIIMFP 近似 sampler cache</summary>
-    private readonly BulkLossSamplerEntry[] BulkLossSamplerCache = [];
+    private readonly BulkLossSamplerEntry?[] BulkLossSamplerCache = [];
 
     /// <summary>261106Cl 追加: <see cref="InelasticScatteringModels.PenelopeGos2018"/> の GOS 模型 (他の模型では null)</summary>
-    internal readonly InelasticGos Gos;
+    internal readonly InelasticGos? Gos;
     /// <summary>261106Cl 追加: GOS の経路 (3·振動子数) の累積確率 (規格化後)。λ_in と同じ 1 eV 刻み、添字 = round(E[eV])。閉じたエネルギーは null。
     /// 抽選も同じ節点のエネルギーで行い、率・経路の選択・損失と角度の分布を同じ E で対応させる (codex2 第 5 回の指摘 ③)</summary>
     private readonly double[][] GosChannelCdfCache = [];
@@ -256,21 +257,21 @@ public class MonteCarlo
     #region お蔵入り // (260401Ch) source flag ごとの cache は配布版では使わない
     // private static readonly Dictionary<(int AtomicNumber, ElasticSamplerDataSources Source), NistElasticScatteringTable> NistElasticSamplerCache = [];
     #endregion
-    private static readonly Dictionary<int, NistElasticScatteringTable> NistElasticSamplerCache = []; // (260401Ch) 配布版は generated data のみを原子番号ごとに cache する
+    private static readonly Dictionary<int, NistElasticScatteringTable?> NistElasticSamplerCache = []; // (260401Ch) 配布版は generated data のみを原子番号ごとに cache する
     /// <summary>(260331Ch) Bohr 半径の二乗 a₀² から nm² への換算係数: 1 a₀² = 2.8002852×10⁻³ nm²</summary>
     private const double NistElasticCrossSectionUnitNm2 = 2.8002852E-3;
 
     #region class, record
 
     /// <summary>混合物中の各元素の原子番号・数密度・NIST散乱テーブルを保持する。Mott 散乱サンプリング時に元素選択と角度サンプリングに使用。</summary>
-    private readonly record struct ElasticSpecies(int AtomicNumber, double NumberDensityPerNm3, NistElasticScatteringTable NistElasticTable); // (260331Ch) Mott/NIST sampler の毎イベント lock/dictionary lookup を避ける
+    private readonly record struct ElasticSpecies(int AtomicNumber, double NumberDensityPerNm3, NistElasticScatteringTable? NistElasticTable); // (260331Ch) Mott/NIST sampler の毎イベント lock/dictionary lookup を避ける
 
     /// <summary>NIST SRD 64 の弾性散乱データを保持するテーブル。111 エネルギー点 (50 eV〜36.4 keV, 対数等間隔。50eV-20keVは sampler 由来、20keV超は DCS 由来。260603Cl 拡張) ごとに全断面積と累積角度分布を格納。</summary>
     private sealed class NistElasticScatteringTable // (260331Ch)
     {
         public int AtomicNumber;
         /// <summary>260401Cl PCHIP 補間で生成済みの高速ルックアップデータ (存在すれば Phi[] より優先)</summary>
-        public NistElasticPchipRuntimeElement GeneratedPchipRuntimeElement;
+        public NistElasticPchipRuntimeElement? GeneratedPchipRuntimeElement;
         /// <summary>260401Cl 各エネルギーでの弾性散乱全断面積 σ [a₀² 単位]</summary>
         public readonly double[] SigmaA0Squared = new double[NistElasticEnergyCount];
         #region お蔵入り // (260401Ch) オリジナル TXT の 2001 点 CDF は配布版ランタイムでは使わない
@@ -391,7 +392,7 @@ public class MonteCarlo
         InelasticScatteringModels inelasticScatteringModel = InelasticScatteringModels.DiscreteBulkDiimfpApproximation,
         double? valenceElectronCount = null,
         double? bandGapEv = null,
-        IEnumerable<Atoms> atoms = null,
+        IEnumerable<Atoms>? atoms = null,
         double? meanIonizationPotentialEv = null) //260921Cl 追加 (オーバーロードではなく既定引数)
     {
         Z = z; A = a; ρ = _ρ; 
@@ -675,7 +676,7 @@ public class MonteCarlo
     /// a = (S_target − S_内殻)/S_外側。S_target は既定の阻止能 [eV/nm]。a ≤ 0・非有限なら不成立 (NaN)</summary>
     private (double OuterScale, double[] Rate) GosNormalizedRates(double eEv, double sTargetEvPerNm)
     {
-        int m = 3 * Gos.Count;
+        int m = 3 * Gos!.Count;
         var rate = new double[m];
         var st = new double[m];
         Gos.Rates(eEv, rate, st);
@@ -731,7 +732,7 @@ public class MonteCarlo
         double u = Rnd.NextDouble();
         int j = 0;
         while (j < cdf.Length - 1 && cdf[j] < u) j++;
-        var (w, cosθ, q, wAngle) = Gos.SampleDetailed(j / 3, (InelasticGos.Channel)(j % 3), idx, Rnd);
+        var (w, cosθ, q, wAngle) = Gos!.SampleDetailed(j / 3, (InelasticGos.Channel)(j % 3), idx, Rnd);
         return (Math.Min(w * 0.001, currentKev), cosθ, j / 3, j % 3, q, wAngle);
     }
 
@@ -787,12 +788,12 @@ public class MonteCarlo
     /// DiscreteBulkDiimfpApproximation 用のエネルギー損失分布サンプラーを 10 eV 刻みで事前構築する。
     /// 各エネルギーでプラズモンピーク・低損失・高損失テールの 3 成分混合 PDF → CDF を作成。
     /// </summary>
-    private BulkLossSamplerEntry[] BuildBulkLossSamplerCache()
+    private BulkLossSamplerEntry?[] BuildBulkLossSamplerCache()
     {
         const int energyStepEv = 10; // (260331Ch) 10 eV 刻みなら十分軽く、loss spectrum の変化も追いやすい
         int maxEnergyEv = Math.Max(energyStepEv, (int)Math.Ceiling(InitialKev * 1000.0));
         int entryCount = maxEnergyEv / energyStepEv + 1;
-        var cache = new BulkLossSamplerEntry[entryCount];
+        var cache = new BulkLossSamplerEntry?[entryCount];
         for (int entryIndex = 0; entryIndex < cache.Length; entryIndex++)
         {
             int energyEv = Math.Max(1, entryIndex * energyStepEv);
@@ -807,7 +808,7 @@ public class MonteCarlo
     /// 低損失成分 (∝ 1/(ω+0.35Ep)^1.6)、プラズモン成分 (ガウシアン @ Ep)、高損失テール (∝ 1/ω^2.2) の
     /// 3 成分を平均損失 &lt;ΔE&gt; を再現するように重み付け混合し、逆関数法用の CDF を返す。
     /// </summary>
-    private BulkLossSamplerEntry CreateBulkLossSamplerEntry(int energyEv, TransportParameters parameters)
+    private BulkLossSamplerEntry? CreateBulkLossSamplerEntry(int energyEv, TransportParameters parameters)
     {
         const int binCount = 256;
         double minLossEv = Math.Max(BandGapEv > 0 ? BandGapEv : 1.0, 0.5);
@@ -1336,7 +1337,7 @@ public class MonteCarlo
     /// 指定原子番号の NIST 弾性散乱テーブルを取得する。
     /// 配布版では generated PCHIP データのみをロードし、static cache に保存する。
     /// </summary>
-    private static NistElasticScatteringTable GetNistElasticScatteringTable(int atomicNumber)
+    private static NistElasticScatteringTable? GetNistElasticScatteringTable(int atomicNumber)
     {
         lock (lockObj)
         {
@@ -1383,7 +1384,7 @@ public class MonteCarlo
     #endregion
 
     /// <summary>コード生成済みの PCHIP 補間データから弾性散乱テーブルを構築する。ファイル I/O 不要で最も高速。</summary>
-    private static NistElasticScatteringTable TryLoadGeneratedNistElasticPchipTable(int atomicNumber)
+    private static NistElasticScatteringTable? TryLoadGeneratedNistElasticPchipTable(int atomicNumber)
     {
         if (!AtomStatic.TryGetGeneratedNistElasticPchipRuntimeElement(atomicNumber, out var runtimeElement) || runtimeElement is null)
             return null;

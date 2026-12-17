@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +15,7 @@ namespace Crystallography;
 /// </summary>
 public sealed class EbsdRadonMap
 {
-    public double[] Abs;
+    public double[] Abs = null!;
     public int NTheta, NRho, RhoOffset;
     public double ThetaStepDeg;
     public int WorkW, WorkH;
@@ -385,7 +386,7 @@ public static class EbsdRadonIndexer
         double saturateCap = 0, double weightExponent = 0.5,
         System.Threading.CancellationToken cancel = default,
         //260725Cl 追加: 粗探索の進捗 (0-1) を通知する。null で従来どおり無通知。ワーカースレッドから呼ばれるので受け手側でマーシャリングすること
-        Action<double> progress = null,
+        Action<double>? progress = null,
         //260922Cl 追加: 検出器 Z (DetZ) も同時に探す範囲 [mm] (±)。0 で従来どおり幾何固定。刻み zStepMm が 0 なら粗探索の ρ 膨張幅から決める。
         //  EBSD では試料をポールピースぎりぎりまで寄せるので DetZ は観察ごとに ±10 mm 程度動く (作者談)。DetTilt = 90° なら DetZ は
         //  検出器面内の平行移動 = 投影像の平行移動で、実測 (Forsterite Ol002) では dz = ±5 mm で方位が 4〜8° 補償回転し、±10 mm で完全に外れた

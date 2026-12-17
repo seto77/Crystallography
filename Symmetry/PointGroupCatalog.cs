@@ -1,3 +1,4 @@
+// 261217Cl 変更: null 許容の注釈
 // 260712Cl 新規: 32 の幾何結晶類 (結晶学的点群型) の包含 poset — FormGroupRelations の点群 Hasse 図タブの
 // データ層。設計は codex R12 で確定 (.project-guidance/ReciPro/ReciPro_対称性機能.md):
 //   - 型 B ≤ A ⟺ 「A 型のある代表点群が B 型に共役な部分群を含む」(型レベル包含は代表の取り方に依存しない)。
@@ -16,9 +17,9 @@ namespace Crystallography;
 public sealed class PointGroupTypeInfo
 {
     /// <summary>正規化 HM 記号 (2mm/m2m → mm2)。</summary>
-    public string Name { get; init; }
+    public string Name { get; init; } = null!;
     /// <summary>Schoenflies 記号。</summary>
-    public string Schoenflies { get; init; }
+    public string Schoenflies { get; init; } = null!;
     /// <summary>位数 (点群の元の数)。</summary>
     public int Order { get; init; }
     /// <summary>この点群を持つ空間群型の数 (230 型中、SpaceGroupNumber の distinct)。</summary>
@@ -48,9 +49,9 @@ public static class PointGroupCatalog
 
     private sealed class Data
     {
-        public PointGroupTypeInfo[] Types;
-        public (string Parent, string Child, int Index)[] Edges;
-        public Dictionary<string, string[]> MaxSub;
+        public PointGroupTypeInfo[] Types = null!;
+        public (string Parent, string Child, int Index)[] Edges = null!;
+        public Dictionary<string, string[]> MaxSub = null!;
         public int MaxClassTotal;
     }
 

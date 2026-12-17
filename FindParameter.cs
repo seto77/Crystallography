@@ -1,4 +1,5 @@
-﻿using System;
+﻿// 261217Cl 変更: null 許容の注釈
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -356,11 +357,11 @@ namespace Crystallography
     {
         public List<PointD> points = [];
         public List<double> millimeters = [];
-        public double[] Coeff = new double[5];
+        public double[]? Coeff = new double[5];
         public double millimeterCalc;
         public bool IsValid;
         public double d;
-        public string strHKL;
+        public string? strHKL;
 
         public double GetAverageRadius()
         {

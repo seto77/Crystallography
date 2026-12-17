@@ -1,4 +1,5 @@
-﻿#region using
+﻿// 261217Cl 変更: null 許容の注釈
+#region using
 using MathNet.Numerics.Integration;
 using MathNet.Numerics.LinearAlgebra.Double;
 using System;
@@ -2729,7 +2730,7 @@ new(4.86738014,0.319974401,4.58872425,
         public readonly int Valence;
 
         /// <summary>散乱因子の計算方法</summary>
-        public readonly string Method;
+        public readonly string? Method;
 
         /// <summary>引数が S2 (単位: nm^-2)、戻り値が振幅の関数。
         /// <para>⚠ 260818Cl 訂正: 単位は<b>用途で違う</b>。電子線用コンストラクタは <b>nm</b> を返すが、
@@ -2739,7 +2740,7 @@ new(4.86738014,0.319974401,4.58872425,
 
 
         /// <summary>引数が r (原子の中心からの距離)、戻り値(単位: volt * angstrom)が投影ポテンシャルの関数</summary>
-        public Func<double, double> ProjectedPotential { get; }
+        public Func<double, double>? ProjectedPotential { get; }
 
         private readonly (double A, double B)[] Prms = [];
 
@@ -2758,7 +2759,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// <summary>同じ元素の**中性原子**の X 線散乱因子 (Mott–Bethe の f_x)。260811Cl 追加。
         /// <para>イオンのエントリでもここは中性を指す (高 s では電子雲が効かず核電荷 Z だけが見えるため。§ElasticFactorWithTail)。</para>
         /// <para>null なら高 s テールは無効 = 純 Peng に落ちる。</para></summary>
-        private ES NeutralXray;
+        private ES? NeutralXray;
 
         /// <summary>高 s テールに必要な情報 (Z と中性原子の X 線散乱因子) を後から与える。260812Cl 追加。
         /// <para>表の構築後に <see cref="AtomStatic"/> の静的コンストラクタだけが呼ぶ。2 つの値は常に対で
@@ -2766,7 +2767,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// (入れ子クラスの private フィールドは外側クラスからは見えないため、以前は internal へ開いていた)。</para></summary>
         /// <param name="z">原子番号。0 (Unknown) を渡すとテールは無効になる</param>
         /// <param name="neutralXray">同じ元素の中性原子の X 線散乱因子。null ならテールは無効</param>
-        internal void AttachTail(int z, ES neutralXray)
+        internal void AttachTail(int z, ES? neutralXray)
         {
             AtomicNumber = z;
             NeutralXray = z > 0 ? neutralXray : null;
@@ -2996,7 +2997,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// Mott–Bethe 側の f_x の [0, Z] へのクランプが効き始める s (元素ごとに一度だけ探す)。annular の θ 積分を折れ目で区切るのに使う
         /// (EBSD 見直し G6: 区切らないと 10 keV・30 keV の後方の積分が θ 30 点で最大 4e-5 しか収束しなかった)</summary>
         private double[] KinkS => kinkS ??= FindKinkS();
-        private double[] kinkS;
+        private double[]? kinkS;
         private double[] FindKinkS()
         {
             var list = new List<double>();
@@ -3062,9 +3063,9 @@ new(4.86738014,0.319974401,4.58872425,
         /// <summary>261210Cl 追加: <see cref="IntegrateThetaSplitAtKinks"/> が θ の積分を区切る角 (inner と outer の間にあるものだけ、昇順)。無ければ null。
         /// STEM の中点 (非局所) の TDS の核を検出器の節点の行列積で作るとき、元の積分と同じ節点を使うために外へ出す</summary>
         /// <param name="k0">波数 [nm⁻¹] (1/λ)</param>
-        internal List<double> AnnularThetaKinks(double k0, double inner, double outer)
+        internal List<double>? AnnularThetaKinks(double k0, double inner, double outer)
         {
-            List<double> cuts = null;
+            List<double>? cuts = null;
             foreach (var s in KinkS)
             {
                 double x = 10 * s / k0; // s [Å⁻¹] → 10·s [nm⁻¹]、散乱角 θ で s = k0 sin(θ/2)
@@ -3445,7 +3446,7 @@ new(4.86738014,0.319974401,4.58872425,
     {
         //中性エントリは常に [z][0] (BetheMethod.getU の ElasticIonModel.Neutral 分岐と同じ規約)。
         //表に穴がある元素は null を返し、テールは無効になる (ElasticFactorWithTail が純 Peng へ落ちる)
-        static ES neutralXrayOf(int z)
+        static ES? neutralXrayOf(int z)
             => z > 0 && z < XrayScatteringWK.Length && XrayScatteringWK[z].Length > 0 ? XrayScatteringWK[z][0] : null;
 
         for (int z = 0; z < ElectronScatteringPeng.Length; z++)
@@ -7619,7 +7620,7 @@ new(4.86738014,0.319974401,4.58872425,
         foreach (string fileName in fileNames)
         {
             var str = new List<string>();
-            string strTemp;
+            string? strTemp;
             var reader = new System.IO.StreamReader(fileName);
             while ((strTemp = reader.ReadLine()) != null)
                 str.Add(strTemp);
@@ -7971,7 +7972,7 @@ new(4.86738014,0.319974401,4.58872425,
     /// <para>⚠ <b>「Temari の契約テストに合格」とは言えない</b> — 同テストの許容は相対 1e-12 で、絶対量子化した表は
     /// 小さい f_x (H の高 s 側) で相対 7.6e-6 ずれる。言えるのは<b>「補間法は契約どおり」</b>まで。</para>
     /// </summary>
-    public static TemariFactor TemariScattering(int z)
+    public static TemariFactor? TemariScattering(int z)
     {
         if (!IsTemariSupported(z))
             return null;
@@ -7986,12 +7987,12 @@ new(4.86738014,0.319974401,4.58872425,
             var cached = Volatile.Read(ref temariCache[z]);
             if (cached != null)
                 return cached;
-            if (!temariIndex.TryGetValue(z, out var entry))
+            if (!temariIndex!.TryGetValue(z, out var entry))
                 return null;
 
             int n = temariNodeCount, nd = n - 3;   // nd = 3 階差分列の長さ
             byte[] raw;
-            using (var compressed = new System.IO.MemoryStream(temariBlob, temariPayloadStart + entry.Offset, entry.Length, writable: false))
+            using (var compressed = new System.IO.MemoryStream(temariBlob!, temariPayloadStart + entry.Offset, entry.Length, writable: false))
             using (var decompressor = new System.IO.Compression.BrotliStream(compressed, System.IO.Compression.CompressionMode.Decompress))
             using (var output = new System.IO.MemoryStream(6 * 8 + 2 * 4 * nd))
             {
@@ -8009,7 +8010,7 @@ new(4.86738014,0.319974401,4.58872425,
             var fx = DecodeTemari(raw, pos, nd, n, seeds[0], seeds[1], seeds[2], temariStepFx);
             var fe = DecodeTemari(raw, pos + 4 * nd, nd, n, seeds[3], seeds[4], seeds[5], temariStepFe);
 
-            var el = new TemariFactor(z, temariS, temariT, fx, fe);
+            var el = new TemariFactor(z, temariS!, temariT!, fx, fe);
             Volatile.Write(ref temariCache[z], el);// ⚠ el の構築完了後に公開する
             return el;
         }
@@ -8047,12 +8048,12 @@ new(4.86738014,0.319974401,4.58872425,
     private const string TemariResourceName = "Crystallography.TemariFactors.bin"; // csproj の LogicalName と一致
     private const int TemariMagic = 0x46524D54;   // "TMRF"
 
-    private static volatile byte[] temariBlob;    // double-checked locking の publish フィールド (win-arm64 の弱メモリモデル対策で volatile)
-    private static Dictionary<int, (int Offset, int Length)> temariIndex;
-    private static Dictionary<string, string> temariMeta;
+    private static volatile byte[]? temariBlob;    // double-checked locking の publish フィールド (win-arm64 の弱メモリモデル対策で volatile)
+    private static Dictionary<int, (int Offset, int Length)>? temariIndex;
+    private static Dictionary<string, string>? temariMeta;
     private static int temariNodeCount, temariPayloadStart;
     private static double temariStepFx, temariStepFe;
-    private static double[] temariS, temariT;     // 契約の s 節点と t = s² (全元素で共通)
+    private static double[]? temariS, temariT;     // 契約の s 節点と t = s² (全元素で共通)
     private static readonly TemariFactor[] temariCache = new TemariFactor[TemariMaxAtomicNumber + 1];
     //private static readonly object temariSync = new(); // 261111Cl 変更前
     private static readonly Lock temariSync = new(); // 261111Cl 変更: System.Threading.Lock (Monitor.Wait/Pulse は使っていない)
@@ -8060,7 +8061,7 @@ new(4.86738014,0.319974401,4.58872425,
     private static string TemariMeta(string key)
     {
         EnsureTemariLoaded();
-        return temariMeta.TryGetValue(key, out var v) ? v : "";
+        return temariMeta!.TryGetValue(key, out var v) ? v : "";
     }
 
     private static void EnsureTemariLoaded()
