@@ -1360,11 +1360,14 @@ public partial class BetheMethod
         bwCBED.ReportProgress(0, "Compiling disks");
 
 
+        // 261218Cl 追加: 円盤の組み立ての並列も、解く部分と同じ本数の上限 (thread) に抑える (旧: 既定のスケジューラーで全 CPU を使い、MCP の RECIPRO_MCP_THREADS が効かなかった)
+        var diskOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, thread) };
         Disks = new CBED_Disk[Thicknesses.Length][];
 
         if (LACBED)//LACBEDモードの時は000を作成しておしまい。
         {
-            Parallel.For(0, Thicknesses.Length, t =>
+            // Parallel.For(0, Thicknesses.Length, t => // 261218Cl 変更前
+            Parallel.For(0, Thicknesses.Length, diskOptions, t => // 261218Cl 変更: 並列の本数の上限を守る
             {
                 Disks[t] = new CBED_Disk[1];
                 var amplitudes = new Complex[BeamDirections.Length];
@@ -1378,7 +1381,8 @@ public partial class BetheMethod
         }
         else//通常のCBEDの場合はdiskをコンパイルする
         {
-            Parallel.For(0, Thicknesses.Length, t =>
+            // Parallel.For(0, Thicknesses.Length, t => // 261218Cl 変更前
+            Parallel.For(0, Thicknesses.Length, diskOptions, t => // 261218Cl 変更: 並列の本数の上限を守る
             {
                 Disks[t] = new CBED_Disk[Beams.Length];
                 // 260420Cl 変更: 内側 r ループと g ループの順序を入れ替え、各 r について
@@ -1402,7 +1406,8 @@ public partial class BetheMethod
             //ここから、diskの重なり合いを計算
             //まず、各ディスクを構成するピクセルの座標を計算
             var diskTemp = new (RectangleD Rect, PointD[] Pos)[Beams.Length];
-            Parallel.For(0, Beams.Length, g =>
+            // Parallel.For(0, Beams.Length, g => // 261218Cl 変更前
+            Parallel.For(0, Beams.Length, diskOptions, g => // 261218Cl 変更: 並列の本数の上限を守る
             {
                 if (!bwCBED.CancellationPending)
                 {
@@ -1420,7 +1425,8 @@ public partial class BetheMethod
             // 260610Cl 追加: Rect 同士の交差グラフを事前計算 (O(G²) 1回)。pos は必ず自ディスクの Rect 内にあるので、
             //   Rect が交差しない g2 に対して IsInside(pos) が真になることはなく、隣接のみの走査は厳密に等価。
             var neighbors = new int[Beams.Length][];
-            Parallel.For(0, Beams.Length, g1 =>
+            // Parallel.For(0, Beams.Length, g1 => // 261218Cl 変更前
+            Parallel.For(0, Beams.Length, diskOptions, g1 => // 261218Cl 変更: 並列の本数の上限を守る
             {
                 if (!bwCBED.CancellationPending)
                 {
@@ -1436,7 +1442,8 @@ public partial class BetheMethod
             });
 
             //g1のディスク中のピクセル(r1)に対して、他のディスク(g2)の重なるピクセル(r2)を足し合わせていく。
-            Parallel.For(0, Beams.Length, g1 =>  //for(int g1=0; g1<Beams.Length;g1++)
+            // Parallel.For(0, Beams.Length, g1 =>  //for(int g1=0; g1<Beams.Length;g1++) // 261218Cl 変更前
+            Parallel.For(0, Beams.Length, diskOptions, g1 =>  //for(int g1=0; g1<Beams.Length;g1++) // 261218Cl 変更: 並列の本数の上限を守る
             {
                 if (!bwCBED.CancellationPending)
                 {
@@ -6147,6 +6154,13 @@ public partial class BetheMethod
         if (incidentDirectionCount == 0)
             throw new InvalidOperationException("STEM: q=(0,0,0) のエントリが無い — 像を入射電子 1 個あたりへ規格化できない");
         double adfNorm = incidentDirectionCount;
+        //261218Cl 追加 (codex2 261218 a2 §D-1): 真空 (厚さ 0) で検出器に入る入射電子の割合を、同じ離散化 (q=0 の有効なエントリの方向と半開区間の D) で数える。
+        //  真空では T_g(k) = δ_g0 なので弾性像は一様で Σ_{q=0 のエントリ} D(k) / N₀ (q≠0 の項は T_{−q} = 0、q=0 のレンズ因子は 1)。BF・ABF の真空の基準
+        int vacuumHits = 0;
+        if (qZeroAdf >= 0)
+            foreach (var kIndex in tcPArray)
+                foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
+                    if (qIndex == qZeroAdf && D(k_xy[kIndex])) vacuumHits++;
         //var shift = (Crystal.RotationMatrix * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更前: 実行中に結晶を回すと途中の向きを読んだ
         // var shift = ((CrystalRotation ?? Crystal.RotationMatrix) * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更: RunSTEM の時点の向き //261210Cl 変更前: 層のまとめの前へ移した (同じ式)
         // 260610Cl 変更: (1) q·r は t,d 非依存なので位相計算を t,d ループの外 (画素×q 単位) へ。
@@ -6256,12 +6270,30 @@ public partial class BetheMethod
 
         //260802Cl 追加: 弾性・TDS は非負量なので、丸め/有限 q 打切り由来の小負値だけ 0 へ寄せる。
         //旧 .Magnitude は絶対値なので負値そのものが存在せず、異常の証拠も同時に消していた。量は MinPixel* で可視化する
+        // for (int t = 0; t < Thicknesses.Length; t++) // 261218Cl 変更前 (下で診断を取りながら同じ処理)
+        //     for (int d = 0; d < dLen; d++)
+        //         for (int i = 0; i < width * height; i++)
+        //         {
+        //             if (image_ela[t][d][i] < 0) image_ela[t][d][i] = 0;
+        //             if (image_tds[t][d][i] < 0) image_tds[t][d][i] = 0;
+        //         }
+        //261218Cl 変更 (codex2 261218 a3 §G-1): 0 にする直前 (光源のぼかしの後) の像ごとの最小・最大・負の画素の割合・0 にしたことによる平均の増分を残す。
+        //  MinPixel* (ReferenceQuality) はぼかしの前の値なので、ぼかしの後の最大と比べると時点がずれた
+        var clampStats = new List<StemClampStats>(Thicknesses.Length * dLen * 2);
         for (int t = 0; t < Thicknesses.Length; t++)
             for (int d = 0; d < dLen; d++)
-                for (int i = 0; i < width * height; i++)
+                foreach (var (img, tds) in new[] { (image_ela[t][d], false), (image_tds[t][d], true) })
                 {
-                    if (image_ela[t][d][i] < 0) image_ela[t][d][i] = 0;
-                    if (image_tds[t][d][i] < 0) image_tds[t][d][i] = 0;
+                    double mn = double.PositiveInfinity, mx = double.NegativeInfinity, increment = 0;
+                    int negative = 0;
+                    for (int i = 0; i < width * height; i++)
+                    {
+                        var v = img[i];
+                        if (v < mn) mn = v;
+                        if (v > mx) mx = v;
+                        if (v < 0) { negative++; increment -= v; img[i] = 0; }
+                    }
+                    clampStats.Add(new StemClampStats(t, d, tds, mn, mx, (double)negative / (width * height), increment / (width * height)));
                 }
 
         var image_both = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
@@ -6514,6 +6546,9 @@ public partial class BetheMethod
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
             AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
             IncidentDirectionCount = incidentDirectionCount, // 261209Cl 追加 (Q2)
+            VacuumFraction = (double)vacuumHits / incidentDirectionCount, // 261218Cl 追加
+            VacuumDirectionCount = vacuumHits, // 261218Cl 追加 (codex2 a3 §F-2)
+            ClampStats = [.. clampStats], // 261218Cl 追加 (codex2 a3 §G-1)
             Basis = stemBasis, // 261210Cl 追加 (作者の判断 (1))
             SymmetryDetail = stemSymmetryDetail, // 261210Cl 追加 (codex2 第 11 回 §2)
             TdsLayerGroups = (activeQCount, tdsLayerGroups?.Length ?? activeQCount, tdsSolvedUnits), // 261210Cl 追加 (層をまとめた行列積の単位の数と、対称で写さずに計算した数)

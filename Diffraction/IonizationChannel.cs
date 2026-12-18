@@ -204,6 +204,16 @@ public sealed class StemSimulationResult
     /// (div32: 688/256 ≈ 2.69、div48: 1568/576 ≈ 2.72) だけ大きい。</summary>
     public int IncidentDirectionCount { get; init; }
 
+    /// <summary>261218Cl 追加: 真空 (厚さ 0) で検出器に入る入射電子の割合。像と同じ離散化 (N₀ 個の入射方向のうち、方向そのものが検出器 [inner, outer) に入る数 / N₀)。
+    /// BF・ABF の像を真空の基準で割るのに使う。環状の検出器が収束の円盤の外なら 0</summary>
+    public double VacuumFraction { get; init; }
+
+    /// <summary>261218Cl 追加: VacuumFraction の分子 (N₀ 個の入射方向のうち、方向そのものが検出器に入る数)。0 なら真空で検出器に入る直進波が格子に無い</summary>
+    public int VacuumDirectionCount { get; init; }
+
+    /// <summary>261218Cl 追加: 負の画素を 0 にする直前 (光源のぼかしの後) の像ごとの診断 (厚さ × 焦点 × 弾性・TDS)</summary>
+    public StemClampStats[] ClampStats { get; init; } = [];
+
     /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)</summary>
     public StemBasisSummary Basis { get; init; } = null!;
 
@@ -513,6 +523,13 @@ public sealed record StemReferenceQuality(
     double TdsHermitianMax, double TdsQZeroImagMax,
     double ElasticMinPixelBeforeClamp, double TdsMinPixelBeforeClamp,
     double ElasticImagOverRealMax, double TdsImagOverRealMax);
+
+/// <summary>261218Cl 追加: 負の画素を 0 にする直前 (光源のぼかしの後) の 1 枚の像の診断。弾性・TDS は非負の量なので、負の画素は近似か打ち切りの印</summary>
+/// <param name="MinBeforeClamp">最小の画素</param>
+/// <param name="MaxBeforeClamp">最大の画素</param>
+/// <param name="NegativeFraction">負の画素の割合</param>
+/// <param name="MeanIncrement">負を 0 にしたことで像の平均が増えた量 = Σ max(−I, 0) / 画素数</param>
+public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool Tds, double MinBeforeClamp, double MaxBeforeClamp, double NegativeFraction, double MeanIncrement);
 
 /// <summary>260802Cl 追加: STEM run の進捗ステージ (設計書 §5.9-8)。値は GUI の "Stage n" 表示と一致させてある。</summary>
 public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5 }

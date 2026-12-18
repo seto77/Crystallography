@@ -38,7 +38,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     }
 
     /// <summary>Si [001]、200 kV、4×4 画素の STEM (スライス 2 nm、デフォーカス 0)</summary>
-    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null)
+    // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null) // 261218Cl 変更前
+    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0) // 261218Cl 変更: 光源の大きさ (nm) とデフォーカス (nm)
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
         var rot = new Matrix3D();
@@ -49,7 +50,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
         var context = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ
-        try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, 0, rot, thicknesses, [0.0], Directions(div), Conv, inner, outer, ionizations: edx); }
+        // try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, 0, rot, thicknesses, [0.0], Directions(div), Conv, inner, outer, ionizations: edx); } // 261218Cl 変更前
+        try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, sourceSize, rot, thicknesses, [defocus], Directions(div), Conv, inner, outer, ionizations: edx); }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
         Assert.True(error is null, error?.ToString());
@@ -83,6 +85,27 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         output.WriteLine($"div {div}: N₀ = {r.IncidentDirectionCount}, 旧の除数 (div/2)² = {div * div / 4.0} (旧の値 = {r.IncidentDirectionCount / (div * div / 4.0):f4}), max|ela−1| = {maxDevEla:e2}, max|tds| = {maxTds:e2}");
         Assert.True(maxDevEla < 1e-9, $"全面の検出器・厚さ 0 の弾性 {maxDevEla:e2} が 1 からずれる");
         Assert.True(maxTds < 1e-12, $"厚さ 0 の TDS {maxTds:e2} が 0 でない");
+    }
+
+    /// <summary>261218Cl 追加: VacuumFraction (真空で検出器に入る入射電子の割合) は、厚さ 0 の弾性の像 (どの画素も同じ値) と同じ離散化の数。
+    /// 円盤の中の検出器 (0〜4 mrad、収束 10 mrad) では 0 と 1 の間、全面では 1、円盤の外の環では 0 (収差・焦点ぶれ・光源のぼかし・デフォーカスがあっても q=0 の項だけなので同じ)</summary>
+    [Fact]
+    public void VacuumFraction_EqualsElasticImageAtZeroThickness()
+    {
+        foreach (var (inner, outer, source, defocus) in new[] { (0.0, 0.004, 0.0, 0.0), (0.004, 0.008, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.040, 0.150, 0.0, 0.0), (0.0, 0.004, 0.2, -30.0) }) // 261218Cl (codex2 a3 §A): 光源のぼかしとデフォーカスも
+        {
+            var r = Run(9, inner, outer, [0.0], sourceSize: source, defocus: defocus);
+            Assert.Equal(2, r.ClampStats.Length); // 厚さ 1 × 焦点 1 × 弾性・TDS
+            Assert.True(r.ClampStats.All(c => c.NegativeFraction == 0 && c.MeanIncrement == 0), "厚さ 0 で負の画素がある");
+            Assert.Equal(r.VacuumFraction, (double)r.VacuumDirectionCount / r.IncidentDirectionCount, 15);
+            var ela = Plane(r.ImageEla, 0);
+            double dev = ela.Max(v => Math.Abs(v - r.VacuumFraction));
+            output.WriteLine($"[{inner * 1000}, {outer * 1000}) mrad: VacuumFraction {r.VacuumFraction:f6} (N₀ {r.IncidentDirectionCount}), max|ela − vac| = {dev:e2}");
+            Assert.True(dev < 1e-9, $"[{inner}, {outer}): 厚さ 0 の弾性 と VacuumFraction {r.VacuumFraction} の差 {dev:e2}");
+            if (outer <= Conv) Assert.True(r.VacuumFraction > 0 && r.VacuumFraction < 1, $"円盤の中の検出器の VacuumFraction {r.VacuumFraction}");
+            if (outer >= 1.0) Assert.Equal(1.0, r.VacuumFraction, 12);
+            if (inner > Conv * 1.05) Assert.Equal(0.0, r.VacuumFraction);
+        }
     }
 
     /// <summary>環状の検出器 (40〜150 mrad) で厚さ 0 なら、弾性 (直進のビームは絞りの中) も TDS も 0。厚さ 20 nm では TDS が出る (陽性対照)</summary>
