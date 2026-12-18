@@ -39,7 +39,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
 
     /// <summary>Si [001]、200 kV、4×4 画素の STEM (スライス 2 nm、デフォーカス 0)</summary>
     // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null) // 261218Cl 変更前
-    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0) // 261218Cl 変更: 光源の大きさ (nm) とデフォーカス (nm)
+    // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0) // 261218Cl 変更: 光源の大きさ (nm) とデフォーカス (nm) // 261218Cl 変更前 (2)
+    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0, double[] defocuses = null) // 261218Cl 変更: 光源の大きさ (nm)・デフォーカス (nm)・デフォーカスの系列 (与えれば defocus より優先)
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
         var rot = new Matrix3D();
@@ -51,7 +52,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         var context = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ
         // try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, 0, rot, thicknesses, [0.0], Directions(div), Conv, inner, outer, ionizations: edx); } // 261218Cl 変更前
-        try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, sourceSize, rot, thicknesses, [defocus], Directions(div), Conv, inner, outer, ionizations: edx); }
+        // try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, sourceSize, rot, thicknesses, [defocus], Directions(div), Conv, inner, outer, ionizations: edx); } // 261218Cl 変更前 (2)
+        try { bethe.RunSTEM(n, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.1, sourceSize, rot, thicknesses, defocuses ?? [defocus], Directions(div), Conv, inner, outer, ionizations: edx); } // 261218Cl 変更
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
         Assert.True(error is null, error?.ToString());
@@ -213,5 +215,44 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         output.WriteLine($"N₀: div6 {coarse.IncidentDirectionCount}, div12 {fine.IncidentDirectionCount}; 平均の比 (div6/div12): 新 {ratioNew:f4}, 旧の除数なら {ratioOld:f4}");
         Assert.True(Math.Abs(ratioNew - 1) < Math.Abs(ratioOld - 1), $"新の比 {ratioNew:f4} が旧の比 {ratioOld:f4} より 1 から遠い");
         Assert.True(Math.Abs(ratioNew - 1) < 0.1, $"div 6 と 12 の平均の比 {ratioNew:f4}");
+    }
+
+    /// <summary>261218Cl 追加 (codex2 a3 の宿題): デフォーカスの系列を 1 回で計算した像は、各デフォーカスを 1 点ずつ計算した像と丸め誤差の範囲で同じ
+    /// (弾性・TDS・両方、負値の記録、真空の割合とも)。BF (0〜4 mrad、TDS の負値が出うる) と ADF (40〜150 mrad)、光源のぼかしあり、厚さ 2 点</summary>
+    [Fact]
+    public void DefocusSeries_EqualsSingleDefocusRuns()
+    {
+        double[] t = [10.0, 20.0], df = [-8.0, 0.0, 8.0];
+        foreach (var (inner, outer) in new[] { (0.0, 0.004), (0.040, 0.150) })
+        {
+            var series = Run(6, inner, outer, t, sourceSize: 0.1, defocuses: df);
+            Assert.Equal(t.Length * df.Length * 2, series.ClampStats.Length);
+            double worst = 0;
+            for (int d = 0; d < df.Length; d++)
+            {
+                var single = Run(6, inner, outer, t, sourceSize: 0.1, defocus: df[d]);
+                Assert.Equal(series.VacuumDirectionCount, single.VacuumDirectionCount);
+                Assert.Equal(series.IncidentDirectionCount, single.IncidentDirectionCount);
+                for (int i = 0; i < t.Length; i++)
+                {
+                    foreach (var (name, a, b) in new[] { ("ela", series.ImageEla, single.ImageEla), ("tds", series.ImageTDS, single.ImageTDS), ("both", series.ImageBoth, single.ImageBoth) })
+                    {
+                        double rel = MaxRelDiff(a.Planes[i][d], b.Planes[i][0]);
+                        worst = Math.Max(worst, rel);
+                        Assert.True(rel < 1e-9, $"[{inner * 1000}, {outer * 1000}) mrad, t {t[i]} nm, Δf {df[d]} nm, {name}: 系列と単独の差 {rel:e2}");
+                    }
+                    foreach (var tds in new[] { false, true })
+                    {
+                        var cs = series.ClampStats.Single(c => c.ThicknessIndex == i && c.DefocusIndex == d && c.Tds == tds);
+                        var c1 = single.ClampStats.Single(c => c.ThicknessIndex == i && c.DefocusIndex == 0 && c.Tds == tds);
+                        double scale = Math.Max(Math.Abs(cs.MaxBeforeClamp), Math.Abs(cs.MinBeforeClamp)) + 1e-300;
+                        Assert.True(Math.Abs(cs.MinBeforeClamp - c1.MinBeforeClamp) <= 1e-9 * scale && Math.Abs(cs.MaxBeforeClamp - c1.MaxBeforeClamp) <= 1e-9 * scale,
+                            $"t {t[i]}, Δf {df[d]}, tds {tds}: 切り上げ前の最小・最大が系列と単独で違う ({cs.MinBeforeClamp:e3}/{c1.MinBeforeClamp:e3}, {cs.MaxBeforeClamp:e3}/{c1.MaxBeforeClamp:e3})");
+                        Assert.Equal(cs.NegativeFraction, c1.NegativeFraction, 12);
+                    }
+                }
+            }
+            output.WriteLine($"[{inner * 1000}, {outer * 1000}) mrad: 系列と単独の最大の相対差 {worst:e2}");
+        }
     }
 }
