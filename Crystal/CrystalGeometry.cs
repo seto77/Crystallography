@@ -117,7 +117,7 @@ public static class CrystalGeometry
     // 角度は面の法線 (逆格子ベクトル g = h a* + k b* + l c*) と方向 (実格子ベクトル r = u a + v b + w c) のなす角で、平行は 0°・反平行は 180°
     // (核の GetAnglePlanes は反平行でも 0 を返すので使わない)</summary>
 
-    /// <summary>面 (hkl) の逆格子ベクトル (1/nm、2π なし)</summary>
+    /// <summary>面 (hkl) の逆格子ベクトル (1/nm、2π なし)。261218Cl 追記: 格子の軸が作られた結晶を渡す (引数なしの new Crystal() には軸が無い)。R・SpotIndexing も同じ</summary>
     public static Vector3DBase G(Crystal c, (int H, int K, int L) p) => p.H * c.A_Star! + p.K * c.B_Star! + p.L * c.C_Star!;
 
     /// <summary>方向 [uvw] の実格子ベクトル (nm)</summary>

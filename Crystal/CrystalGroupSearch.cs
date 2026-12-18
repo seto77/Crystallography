@@ -77,7 +77,9 @@ public static class CrystalGroupSearch
     const double FullOccupancy = 1 - 1e-6;
 
     /// <summary>名前つきの基 (値は AMCSD の距離の分布から codex2 と決めた。.project-guidance/reports/codex2_261217_mcp_search/a2.md)</summary>
-    public static readonly GroupRule[] Named =
+    // public static readonly GroupRule[] Named = // 261218Cl 変更前
+    // 261218Cl 変更 (codex2 a4 §1.3): 核の公開の一覧なので読むだけに (配列のままだと、ほかのアプリのコードが要素を書き換えられる)
+    public static readonly System.Collections.ObjectModel.ReadOnlyCollection<GroupRule> Named = Array.AsReadOnly<GroupRule>(
     [
         new("CO3", 6, 8, 3, 1.00, 1.45, 1.45, 90),
         new("NO3", 7, 8, 3, 1.00, 1.40, 1.40, 90),
@@ -93,7 +95,7 @@ public static class CrystalGroupSearch
         new("CrO4", 24, 8, 4, 1.40, 1.90, 2.40, 95),
         new("MoO4", 42, 8, 4, 1.55, 1.90, 2.35, 90),
         new("WO4", 74, 8, 4, 1.55, 1.90, 2.30, 95),
-    ];
+    ]);
 
     /// <summary>4 配位の Al (ケイ酸塩の網の点に入れる。長石・沸石・雲母の四面体の Al)。値は codex2 が AMCSD の Al 11,841 席の分布から決めた (a4 §1。
     /// d₄ だけでは 4 配位と高配位が重なるので、5 本目 2.25 Å と角度 92° で分ける)</summary>
@@ -237,8 +239,11 @@ public static class CrystalGroupSearch
     /// <summary>結晶を規則で判定する。Assessed = false は判定できなかった (格子・座標が壊れている・周期像が多すぎる)。
     /// 配位子は周期像つきで集め、同じ位置 (1e-6 Å 以内) の配位子は 1 つにまとめ (占有率は足す)、中心と同じ位置のものは除く。占有率 0 の原子は使わない。
     /// connect = true (名前つきの基) なら、つながり (橋の数・警告) も調べ、SiO4 ならケイ酸塩の分類もする。siliconOnly = true なら SiO4 の網に 4 配位の Al を入れない</summary>
-    public static (bool Assessed, GroupMatch? Match) Evaluate(Crystal c, GroupRule r, bool connect = false, bool siliconOnly = false)
+    // public static (bool Assessed, GroupMatch? Match) Evaluate(Crystal c, GroupRule r, bool connect = false, bool siliconOnly = false) // 261218Cl 変更前
+    public static (bool Assessed, GroupMatch? Match) Evaluate(Crystal? c, GroupRule r, bool connect = false, bool siliconOnly = false) // 261218Cl 変更: null の結晶は「判定できない」(もともと)
     {
+        // 261218Cl 追加 (codex2 a4 §1.3): 配位子の数は 1〜63 (Fits は先頭と Count 番目を見る。橋の数は 64 ビットの集合で持つ)。MCP の側は 1〜32 に絞っている
+        if (r.Count is < 1 or > 63) throw new ArgumentOutOfRangeException(nameof(r), "The number of ligands must be 1 to 63.");
         if (c?.Atoms == null || Cell.Of(c) is not { } cell) return (false, null);
         // 中心・配位子・網の元素の原子に、null・非有限の占有率・正の占有率なのに位置が無い・壊れた位置があれば判定しない (codex2 a5 §4)
         var used = new HashSet<int> { r.Center, r.Ligand };

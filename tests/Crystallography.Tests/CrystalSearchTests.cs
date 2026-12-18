@@ -124,4 +124,115 @@ public class CrystalSearchTests
         Assert.Equal((1, -1, 1), CrystalGeometry.Cross((1, 1, 0), (0, 1, 1)));
         Assert.Equal((0, 0, 0), CrystalGeometry.Cross((1, 1, 1), (2, 2, 2)));
     }
+
+    #region 261218Cl 追加 (codex2 a4 §1.3・§1.5): 核の公開の関数として保証する性質
+
+    static int Series(int spaceGroupNumber)
+    {
+        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber) return i;
+        throw new InvalidOperationException();
+    }
+
+    /// <summary>a = 5 Å の立方の P1 に C を 1 つ、C–O 1.28 Å・120° の O を 3 つ。2 つの O は負の座標 (周期の境界の向こう側) に置き、単位胞の中へ寄せた座標で渡す</summary>
+    static Crystal Carbonate(double carbonOccupancy = 1, string carbonLabel = "C1")
+    {
+        const double a = 0.5, d = 1.28 / 5; // nm、分率の長さ
+        var cell = (a, a, a, Math.PI / 2, Math.PI / 2, Math.PI / 2);
+        var sym = Series(1);
+        var dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], cell);
+        Atoms atom(string label, int z, double x, double y, double occ) =>
+            new(label, z, 0, 0, null, sym, new Vector3DBase(x - Math.Floor(x), y - Math.Floor(y), 0), new Vector3DBase(0, 0, 0), occ, 0, dsf);
+        var atoms = new[]
+        {
+            atom(carbonLabel, 6, 0, 0, carbonOccupancy),
+            atom("O1", 8, d, 0, 1),
+            atom("O2", 8, -d / 2, d * Math.Sqrt(3) / 2, 1),
+            atom("O3", 8, -d / 2, -d * Math.Sqrt(3) / 2, 1),
+        };
+        return new Crystal(cell, null, sym, "CO3 test", System.Drawing.Color.Gray, new Matrix3D(), atoms, ("", "", "", ""), []);
+    }
+
+    [Fact]
+    public void GroupSearchFindsACarbonateAcrossThePeriodicBoundary()
+    {
+        var co3 = CrystalGroupSearch.FindNamed("co3");
+        Assert.NotNull(co3);
+        var (assessed, m) = CrystalGroupSearch.Evaluate(Carbonate(), co3);
+        Assert.True(assessed);
+        Assert.NotNull(m);
+        Assert.Equal(1, m.Value.Sites);
+        Assert.Equal(["C1"], m.Value.Labels);
+        Assert.Equal(1.28, m.Value.MinDistance, 9);
+        Assert.Equal(1.28, m.Value.MaxDistance, 9);
+        Assert.Equal(0, m.Value.PartialSites);
+
+        var (a2, linked) = CrystalGroupSearch.Evaluate(Carbonate(), co3, connect: true);
+        Assert.True(a2);
+        Assert.Equal([0], linked.Value.Bridges); // 孤立した CO3
+        Assert.Equal(1, linked.Value.IsolatedSites);
+
+        Assert.Null(CrystalGroupSearch.Evaluate(Carbonate(), CrystalGroupSearch.FindNamed("NO3")).Match); // N が無い
+        Assert.Null(CrystalGroupSearch.Evaluate(Carbonate(), co3 with { Max = 1.20, NextMin = 1.20 }).Match); // 距離の上限より遠い
+    }
+
+    [Fact]
+    public void GroupSearchSkipsZeroOccupancyAndKeepsNullLabels()
+    {
+        var co3 = CrystalGroupSearch.FindNamed("CO3");
+        var (assessed, m) = CrystalGroupSearch.Evaluate(Carbonate(carbonOccupancy: 0), co3);
+        Assert.True(assessed);
+        Assert.Null(m);
+        var (_, partial) = CrystalGroupSearch.Evaluate(Carbonate(carbonOccupancy: 0.5), co3);
+        Assert.Equal(1, partial.Value.PartialSites);
+        Assert.True(partial.Value.PartialOnly);
+        var (_, unlabeled) = CrystalGroupSearch.Evaluate(Carbonate(carbonLabel: null), co3);
+        Assert.Equal(1, unlabeled.Value.Sites);
+        Assert.Equal(new string[] { null }, unlabeled.Value.Labels);
+        Assert.Equal((false, (GroupMatch?)null), CrystalGroupSearch.Evaluate(null, co3));
+    }
+
+    [Fact]
+    public void PublicEntryPointsRejectMeaninglessInput()
+    {
+        Assert.Throws<NotSupportedException>(() => ((IList<GroupRule>)CrystalGroupSearch.Named)[0] = CrystalGroupSearch.TetrahedralAl);
+        Assert.Throws<ArgumentOutOfRangeException>(() => CrystalGroupSearch.Evaluate(Carbonate(), new GroupRule("X", 6, 8, 0, 1, 2)));
+        Assert.Throws<ArgumentException>(() => CrystalSearch.MatchLines([], [1.0], 0.01));
+        Assert.Throws<ArgumentException>(() => CrystalSearch.MatchLines([0.0], [1.0], 0.01));
+        Assert.Throws<ArgumentException>(() => CrystalSearch.MatchLines([double.NaN], [1.0], 0.01));
+        Assert.Null(CrystalSearch.MatchLines([1.0], null, 0.01));
+        Assert.Null(CrystalSearch.FormulaElements(null));
+        Assert.Equal(0, CrystalSearch.ElementNumber(null));
+    }
+
+    [Fact]
+    public void PowderPatternAndSpotIndexingLeaveTheCrystalUnchanged()
+    {
+        var c = Carbonate();
+        c.SetPlanes(1.0, 0.2, true, true, false, false, HorizontalAxis.d, 0, 0.1, 100);
+        var before = c.Plane.Select(p => (p.h, p.k, p.l, p.d)).ToArray();
+        Assert.NotEmpty(before);
+
+        var r = PowderPattern.Compute(c, WaveSource.Xray, PowderPattern.CuKa1Nm, 0.1);
+        Assert.NotEmpty(r.Peaks);
+        Assert.Equal(before, c.Plane.Select(p => (p.h, p.k, p.l, p.d)).ToArray());
+
+        var g1 = CrystalGeometry.G(c, (1, 0, 0)); // d = 5 Å の 2 つの斑点 (100)・(010)、角 90°
+        var s = SpotIndexing.Search(c, 5, 5, 90, 0.01, 1);
+        Assert.Contains(s, x => x.Zone == (0, 0, 1) || x.Zone == (0, 0, -1));
+        Assert.Equal(before, c.Plane.Select(p => (p.h, p.k, p.l, p.d)).ToArray());
+        Assert.Equal(5, 10 / g1.Length, 9); // d(100) = 10 / |g| [1/nm] = 5 Å
+    }
+
+    [Fact]
+    public void AngleAndRepeatFollowTheLattice()
+    {
+        var c = Carbonate();
+        Assert.Equal(180, CrystalGeometry.AngleDeg(CrystalGeometry.G(c, (1, 0, 0)), CrystalGeometry.G(c, (-1, 0, 0))), 9);
+        Assert.Equal(90, CrystalGeometry.AngleDeg(CrystalGeometry.G(c, (1, 0, 0)), CrystalGeometry.G(c, (0, 1, 0))), 9);
+        Assert.True(double.IsNaN(CrystalGeometry.AngleDeg(CrystalGeometry.G(c, (0, 0, 0)), CrystalGeometry.G(c, (1, 0, 0)))));
+        Assert.Equal(0.5 * Math.Sqrt(2), CrystalGeometry.RepeatNm(c, (2, 2, 0)), 9); // P: 約してから a√2
+        Assert.Null(CrystalGeometry.ExtinctionRule(c, (1, 0, 0))); // P1 に消滅則は無い
+    }
+    #endregion
 }

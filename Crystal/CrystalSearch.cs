@@ -13,7 +13,8 @@ public static class CrystalSearch
     public static UInt128 Bit(int z) => z is >= 1 and <= 127 ? UInt128.One << z : UInt128.Zero;
 
     /// <summary>元素記号 (大文字小文字を問わない。D は H) → 原子番号 (1〜103。核の表の範囲)。知らない記号は 0</summary>
-    public static int ElementNumber(string symbol)
+    // public static int ElementNumber(string symbol) // 261218Cl 変更前
+    public static int ElementNumber(string? symbol) // 261218Cl 変更 (codex2 a4 §1.2): null を受ける (中身はもともと null を扱っていた)
     {
         var s = symbol?.Trim() ?? "";
         if (s.Equals("D", StringComparison.OrdinalIgnoreCase)) return 1;
@@ -25,7 +26,8 @@ public static class CrystalSearch
 
     /// <summary>化学式 ("Ca Mg C2 O6"、"Mg7.2 Fe0.8 Si4 O16") の元素の集合。係数 0 の元素 ("Si0") は含めない。末尾の "*9/3" (AMCSD の一部の記録) は無視する。
     /// 化学式として読めないか、知らない元素記号があれば null (空集合とは区別する)</summary>
-    public static UInt128? FormulaElements(string formula)
+    // public static UInt128? FormulaElements(string formula) // 261218Cl 変更前
+    public static UInt128? FormulaElements(string? formula) // 261218Cl 変更 (codex2 a4 §1.2): null を受ける (Crystal2.formula は string?)
     {
         if (string.IsNullOrWhiteSpace(formula)) return null;
         var s = rxFormulaSuffix.Replace(formula.Normalize(NormalizationForm.FormKC).Replace(" ", ""), "");
@@ -105,9 +107,14 @@ public static class CrystalSearch
         return false;
     }
 
-    /// <summary>各 d (Å) に、相対 tolerance 以内の線 (Å) があるか。すべてにあれば、各 d に最も近い線と、相対のずれの絶対値の平均を返す。1 つでも無ければ null</summary>
-    public static (double[] Lines, double MeanDeviation)? MatchLines(double[] query, IReadOnlyList<double> lines, double tolerance)
+    /// <summary>各 d (Å) に、相対 tolerance 以内の線 (Å) があるか。すべてにあれば、各 d に最も近い線と、相対のずれの絶対値の平均を返す。1 つでも無ければ null。
+    /// 261218Cl 追記: query は 1 つ以上の正の有限の値 (そうでなければ ArgumentException)。lines が null か空なら null</summary>
+    // public static (double[] Lines, double MeanDeviation)? MatchLines(double[] query, IReadOnlyList<double> lines, double tolerance) // 261218Cl 変更前
+    public static (double[] Lines, double MeanDeviation)? MatchLines(double[] query, IReadOnlyList<double>? lines, double tolerance) // 261218Cl 変更: lines の null を注釈に
     {
+        // 261218Cl 追加 (codex2 a4 §1.3): 核の公開の関数として入口を検査する (空の query は平均が NaN の「一致」になっていた。MCP の側では前から拒んでいる)
+        if (query is not { Length: > 0 } || query.Any(d => !(d > 0) || !double.IsFinite(d)))
+            throw new ArgumentException("The d-spacings must be one or more positive finite numbers.", nameof(query));
         if (lines == null || lines.Count == 0) return null;
         var best = new double[query.Length];
         var sum = 0.0;
