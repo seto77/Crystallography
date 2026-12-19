@@ -43,6 +43,26 @@ public class MissingDisplacementTests(ITestOutputHelper output)
         Assert.False(DiffuseScatteringFactor.IsMissing(Dsf(c, 0, B, false, [-0.004, -0.004, -0.004, 0, 0, 0])));
     }
 
+    /// <summary>261220Cl 追加: 熱振動のない静止格子の判定 (STEM の画面の案内・MCP の注記・計算条件の記録で共通)。占有率 0 の席の B は数えない</summary>
+    [Fact]
+    public void StaticLattice_NeedsOneOccupiedSiteWithADisplacement()
+    {
+        Assert.True(GaAs(0, 0).IsStaticLattice);
+        Assert.True(GaAs(-0.01, double.NaN).IsStaticLattice);
+        Assert.False(GaAs(0.005, 0).IsStaticLattice);
+        var c = GaAs(0.005, 0);
+        c.Atoms[0].Occ = 0;
+        c.NotifyStructureChanged();
+        Assert.True(c.IsStaticLattice);
+        c.Atoms[1].Dsf = Dsf(c, 0, B, false, [0.004, 0.004, 0.004, 0, 0, 0]); // 異方性
+        c.NotifyStructureChanged();
+        Assert.False(c.IsStaticLattice);
+        // 計算条件の記録 (状態の欄のツールチップ・マクロ・TIFF) に 1 行残る
+        string Info(Crystal x) { var r = new BetheMethod(x); r.GetHRTEMImage(20, 200, new Matrix3D(), (0.02, 0, 0), new System.Drawing.Size(4, 4), 0.05, 1e6, 0.0001, 3, [5.0], [-40.0]); return r.HrtemRunInfo!.DetailText; }
+        Assert.Contains("static lattice", Info(GaAs(0, 0)));
+        Assert.DoesNotContain("static lattice", Info(GaAs(0.005, 0)));
+    }
+
     /// <summary>未設定の席とそうでない席は、マスターパターンの指紋 (小数 6 桁) でも区別できる</summary>
     [Fact]
     public void IsMissing_AgreesWithTheFingerprint()

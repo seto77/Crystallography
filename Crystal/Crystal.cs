@@ -1821,6 +1821,10 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
     #endregion
 
+    /// <summary>261220Cl 追加: 熱振動のない静止格子か (占有率が 0 でなく、有効な原子変位パラメータ <see cref="DiffuseScatteringFactor.BisoEffective"/> を持つ席が 1 つも無い)。
+    /// 動力学の計算では熱散漫散乱 (TDS) が 0 になる。画面の案内・MCP の注記・<see cref="RunConditions"/> で共通の判定</summary>
+    public bool IsStaticLattice => !Atoms.Any(a => a.Occ != 0 && (a.Dsf?.BisoEffective ?? 0) > 0);
+
     /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席 (<see cref="DiffuseScatteringFactor.IsMissing"/>) に等方の 0.5 Å²
     /// (<see cref="DiffuseScatteringFactor.DefaultBisoNm2"/>) を入れ、補った席の記録を返す (無ければ "")。例 "B = 0.5 Å² assumed at 2 of 3 atom sites: Si1, O1"。
     /// 菊池と EBSD は**計算用の写し**に対して呼び、元の結晶は変えない。元の結晶に対して呼ぶのは、利用者が明示に選んだときだけ</summary>

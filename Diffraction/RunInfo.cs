@@ -17,6 +17,8 @@ public sealed record RunConditions
     /// <summary>格子・空間群・原子 (座標・占有率・温度因子) の識別値。同じ値なら同じ構造 (<see cref="MasterPatternFile.CrystalFingerprint"/> の丸めの範囲で)。
     /// イオンの散乱因子を使い、イオンを割り当てた原子があるときは、その割り当ても入る</summary>
     public string StructureId { get; private init; } = "";
+    /// <summary>261220Cl 追加: 有効な原子変位パラメータを持つ席が無い (静止格子。TDS は 0)</summary>
+    public bool StaticLattice { get; private init; }
     public double VoltageKv { get; private init; }
     /// <summary>要求したビームの数 (実際の数は <see cref="RunInfo.BeamCount"/>)</summary>
     public int RequestedBeams { get; private init; }
@@ -54,6 +56,7 @@ public sealed record RunConditions
             Crystal = FormattableString.Invariant($"{crystal.Name?.Trim()} ({crystal.ChemicalFormulaSum}), {crystal.Symmetry.SpaceGroupHMStr}, a {crystal.A:g6} b {crystal.B:g6} c {crystal.C:g6} nm, ")
                 + FormattableString.Invariant($"alpha {crystal.Alpha * 180 / Math.PI:g6} beta {crystal.Beta * 180 / Math.PI:g6} gamma {crystal.Gamma * 180 / Math.PI:g6} deg"),
             StructureId = Id(MasterPatternFile.CrystalFingerprint(crystal, false) + (ionic ? string.Join(",", crystal.Atoms.Select(a => a.SubNumberElectron)) : "")),
+            StaticLattice = crystal.IsStaticLattice, // 261220Cl 追加
             VoltageKv = voltageKv,
             RequestedBeams = requestedBeams,
             Rotation = [r.E11 + 0.0, r.E12 + 0.0, r.E13 + 0.0, r.E21 + 0.0, r.E22 + 0.0, r.E23 + 0.0, r.E31 + 0.0, r.E32 + 0.0, r.E33 + 0.0], // + 0.0 は負のゼロを 0 に直す (文に "-0" と出さない)
@@ -112,6 +115,7 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
             yield return BeamListId == "" // 261219Cl 変更: STEM の剰余類の方法は、剰余類ごとに基底が違い、要求の本数を使わない
                 ? FormattableString.Invariant($"{c.VoltageKv:g6} kV; up to {BeamCount} beams per matrix")
                 : FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}");
+            if (c.StaticLattice) yield return "static lattice: no effective atomic displacement parameters, so no thermal diffuse scattering (TDS = 0)"; // 261220Cl 追加
             if (c.Parameters.Count > 0) yield return string.Join("; ", c.Parameters);
             if (Basis != "") yield return Basis;
             yield return "crystal rotation (row-major) " + string.Join(" ", c.Rotation.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));
