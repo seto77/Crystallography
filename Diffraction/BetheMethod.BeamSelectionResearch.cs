@@ -129,7 +129,8 @@ public partial class BetheMethod
 
     /// <summary>261108Cl 追加 (研究用): 格子の centering (純粋な並進) で消える hkl を除く規則。
     /// 結晶の格子の型に加え、includeHidden なら単純格子として与えた結晶の隠れた centering (<see cref="FindHiddenCenteringTranslations"/>) も除く。</summary>
-    static (Func<int, int, int, bool> Allowed, string Name) CenteringExtinctionRule(Crystal crystal, bool includeHidden)
+    // static (Func<int, int, int, bool> Allowed, string Name) CenteringExtinctionRule(Crystal crystal, bool includeHidden) // 261219Cl 変更前
+    internal static (Func<int, int, int, bool> Allowed, string Name) CenteringExtinctionRule(Crystal crystal, bool includeHidden) // 261219Cl 変更: StemDirectionGrid からも使う
     {
         var rules = new List<Func<int, int, int, bool>>();
         var names = new List<string>();
