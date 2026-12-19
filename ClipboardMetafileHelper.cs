@@ -121,6 +121,11 @@ namespace Crystallography
                     draw(g);
                 if (string.IsNullOrEmpty(filename))
                     return PutEnhMetafileOnClipboard(hWnd, mf);
+                if (filename.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) // 261219Cl 追加: 拡張子が .svg なら、記録した EMF+ を SVG に変換して書く
+                {
+                    File.WriteAllText(filename, EmfPlusSvgConverter.ToSvg(ms.ToArray()));
+                    return true;
+                }
                 using var fsm = new FileStream(filename, FileMode.Create, FileAccess.Write); // 260716Cl EMF 内容確定後にファイルへ書き出す
                 //fsm.Write(ms.GetBuffer(), 0, (int)ms.Length); // 261111Cl 変更前
                 ms.WriteTo(fsm); // 261111Cl 変更: 同じく 0〜Length の全体を書く (内部バッファを直接触らない)
