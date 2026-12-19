@@ -3031,7 +3031,8 @@ new(4.86738014,0.319974401,4.58872425,
         /// 引数の既定は従来どおり 20 点の Gauss–Legendre (STEM の TDS の核は 48 点の周期則を渡す、作者の判断 12-10)</summary>
         internal static double IntegratePhi(Func<double, double> f, int nPhi)
         {
-            if (nPhi > 0) return GaussLegendreRule.Integrate(f, 0, 2 * Math.PI, nPhi);
+            // if (nPhi > 0) return GaussLegendreRule.Integrate(f, 0, 2 * Math.PI, nPhi); // 261219Cl 変更前 (θ と φ の点数が違うと、呼ぶたびに節点の表を作り直していた)
+            if (nPhi > 0) return GaussLegendreCache.Integrate(f, 0, 2 * Math.PI, nPhi); // 261219Cl 変更: 節点の表を使い回す (値は同じ)
             int m = -nPhi;
             double sum = 0;
             for (int j = 0; j < m; j++) sum += f(2 * Math.PI * j / m);
@@ -3054,10 +3055,10 @@ new(4.86738014,0.319974401,4.58872425,
             //     if (th > inner && th < outer) (cuts ??= []).Add(th);
             // }
             var cuts = AnnularThetaKinks(k0, inner, outer); // 261210Cl 変更 (STEM の中点の核の行列積が同じ区切りの節点を使う)
-            if (cuts == null) return GaussLegendreRule.Integrate(f, inner, outer, nTheta);
+            if (cuts == null) return GaussLegendreCache.Integrate(f, inner, outer, nTheta); // 261219Cl 変更 (以下 3 か所): 旧 GaussLegendreRule.Integrate (節点の表を使い回す。値は同じ)
             double sum = 0, a = inner;
-            foreach (var b in cuts) { sum += GaussLegendreRule.Integrate(f, a, b, nTheta); a = b; }
-            return sum + GaussLegendreRule.Integrate(f, a, outer, nTheta);
+            foreach (var b in cuts) { sum += GaussLegendreCache.Integrate(f, a, b, nTheta); a = b; }
+            return sum + GaussLegendreCache.Integrate(f, a, outer, nTheta);
         }
 
         /// <summary>261210Cl 追加: <see cref="IntegrateThetaSplitAtKinks"/> が θ の積分を区切る角 (inner と outer の間にあるものだけ、昇順)。無ければ null。

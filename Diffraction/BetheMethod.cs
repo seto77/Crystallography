@@ -1761,6 +1761,7 @@ public partial class BetheMethod
     /// <summary>261118Cl 追加: 後方 TDS 源の 1 つの hkl の、入射の軸と G の角 α = 0°・45°・90° の値 (getU の annular、cache:false。位相と温度因子は hkl から)</summary>
     internal (Complex V0, Complex V45, Complex V90) BackSourceAxisNodes(double voltage, (int H, int K, int L) index, double length)
     {
+        length = Math.Round(length, 11); // 261219Cl 追加: 対称で等しい長さの丸めの差 (1e-14 級) をそろえ、積分の記憶 (FactorImaginaryAnnularMemo) を共有させる
         Complex At(double alpha) => getU(voltage, new Beam(index, new Vector3DBase(length * Math.Sin(alpha), 0, length * Math.Cos(alpha))), null, Math.PI / 2, Math.PI, 30, 12, cache: false).Imag.Conjugate();
         return (At(0), At(Math.PI / 4), At(Math.PI / 2));
     }
@@ -1800,12 +1801,31 @@ public partial class BetheMethod
     }
 
     /// <summary>MasterPattern 用のポテンシャル行列を ArrayPool から確保して構築する。</summary>
-    private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams)
+    // private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams) // 261219Cl 旧シグネチャ
+    /// <param name="cache">261219Cl 追加: 局所形式の U を反射の指数の差で引く表 (電圧ごとに 1 つ、方向をまたいで使う)。
+    /// getU を対ごとに呼ぶと、値が記憶済みでも差の Beam の確保と条件の照合が要り、既定の 32 波では固有分解よりはるかに長くかかっていた</param>
+    private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams, ConcurrentDictionary<long, Complex>? cache = null)
     {
         var beamCount = beams?.Length ?? 0;
         var potentialMatrix = Shared.Rent(beamCount * beamCount); // (260321Ch)
         if (UseNonLocalAbsorption)
             getPotentialMatrix(beamCount, beams!, ref potentialMatrix, 0, Math.PI); // (260321Ch)
+        else if (cache != null) // 261219Cl 追加 (値は下の getPotentialMatrix と同じ)
+            for (int col = 0; col < beamCount; col++)
+            {
+                var (h, k, l) = beams![col].Index;
+                for (int row = 0; row < beamCount; row++)
+                {
+                    var b = beams[row];
+                    var key = compose(h - b.H, k - b.K, l - b.L);
+                    if (!cache.TryGetValue(key, out var u))
+                    {
+                        var (real, imag) = getU(beams[col] - b);
+                        cache.TryAdd(key, u = row == col ? ImaginaryOne * imag : real + ImaginaryOne * imag);
+                    }
+                    potentialMatrix[row + col * beamCount] = u;
+                }
+            }
         else
             getPotentialMatrix(beamCount, beams!, ref potentialMatrix); // (260321Ch)
         return potentialMatrix;
@@ -2659,6 +2679,7 @@ public partial class BetheMethod
             //   (旧は塊ごとに作り直し、異方性の単斜晶で 3 点の評価が塊の数だけ繰り返されて時間が ×2.3〜2.5 になった)
             //var backNodeCacheForVoltage = IncludeTDSBackground && backSourceAxis && !double.IsFinite(SourceSmearingSigmaNm) ? new ConcurrentDictionary<int, Lazy<BackSourceNode>>() : null; // 261118Cl: 値は Lazy (同時の評価の重複を防ぐ) // 261126Cl 変更前
             var backNodeCacheForVoltage = IncludeTDSBackground && backSourceAxis && !double.IsFinite(SourceSmearingSigmaNm) ? new ConcurrentDictionary<long, Lazy<BackSourceNode>>() : null; // 261118Cl: 値は Lazy (同時の評価の重複を防ぐ) // 261126Cl
+            var potentialCacheForVoltage = new ConcurrentDictionary<long, Complex>(); // 261219Cl 追加: 局所形式の U の表 (指数の差 → 行列要素)。電圧で値が変わるので電圧ごと
             ebsdIntensity = new double[BeamDirections.Length][]; // 261107Cl 移動 (旧は解くループの直前)
             int orderedPosition = 0; // 261107Cl 追加: orderedSymmetryRepresentatives の中の、次の塊の先頭
             for (int chunkStart = 0; chunkStart < representativeIndices.Count; chunkStart += chunkSize) // 261107Cl 追加
@@ -2690,7 +2711,8 @@ public partial class BetheMethod
                         ? beamHook(this, equivalentVecK0, equivalentSurface, MaxNumOfBloch)
                         : Find_gVectors(BaseRotation!, equivalentVecK0, equivalentSurface, MaxNumOfBloch); // (260321Ch) BaseRotation を固定して gCache を再利用する
                     // var potentialMatrix = UseNonLocalAbsorption ? getPotentialMatrix(beams, 0, Math.PI) : getPotentialMatrix(beams); // (260321Ch) 旧実装
-                    var potentialMatrix = RentMasterPatternPotentialMatrix(beams); // (260321Ch)
+                    // var potentialMatrix = RentMasterPatternPotentialMatrix(beams); // (260321Ch) // 261219Cl 変更前
+                    var potentialMatrix = RentMasterPatternPotentialMatrix(beams, potentialCacheForVoltage); // 261219Cl 変更: 指数の差で引く表を方向をまたいで使う
                     var phaseNG = CreatePhaseFactors(atomArray, nAtoms, beams); // (260321Ch)
                     beamsPreliminary[denseIndex] = (equivalentSurface, equivalentVecK0, beams, potentialMatrix, phaseNG);
                 });
@@ -3976,6 +3998,9 @@ public partial class BetheMethod
             if (!double.IsFinite(r.HermitianTolerance) || r.HermitianTolerance < 0)//NaN は残差比較 (hermMax > tol) をすり抜けるため run 前に拒否
                 throw new ArgumentException($"STEM-EDX: HermitianTolerance must be finite and >= 0 (got {r.HermitianTolerance})", nameof(ionizations));
         }
+        // 261219Cl 追加 (codex2 a25): 厚さ・焦点の誤りはここで断る (NaN の厚さは深さのループが終わらない)
+        if (thicknesses is not { Length: > 0 } || thicknesses.Any(t => !(t >= 0 && double.IsFinite(t)))) throw new ArgumentException("The thicknesses must be finite and not negative.", nameof(thicknesses));
+        if (defocusses is not { Length: > 0 } || defocusses.Any(d => !double.IsFinite(d))) throw new ArgumentException("The defocus values must be finite.", nameof(defocusses));
         if (requests.Select(r => r.Channel).Distinct().Count() != requests.Length)
             throw new ArgumentException("STEM-EDX: duplicate (Z, Shell) channels are not allowed — pass each channel once", nameof(ionizations));
         // 261217Cl 追加 (N1-44): 計算する方向 (円の中、StemDoWork の inside と同じ判定) の null は受け付けない (以前は対称の計算などで NRE)。円の外は計算しないので null でよい
@@ -7004,6 +7029,7 @@ public partial class BetheMethod
                             //     imag *= BackscatterSourceScaleForResearch(atoms.AtomicNumber, kV);
                             // 261118Cl 変更 (codex2 第 3 回): 吸収の模型と研究用の倍率は入口で読んだ値を渡す
                             imag = m == 0 || elasticOnly ? 0 : !annular ? FactorImaginaryMemo(es, atoms.AtomicNumber, sub, kV, s2, m, uCtx.Absorption) :
+                                h is null && !cache ? FactorImaginaryAnnularMemo(es, atoms.AtomicNumber, sub, kV, g.Vec!, m, inner, outer, nTheta, nPhi, uCtx.Absorption) : // 261219Cl 追加: 指数の鍵で記憶しない呼び出し (後方源の 3 点) は、長さの等しい G をまとめて記憶する
                                 h is null ? es.FactorImaginaryAnnular(kV, g.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : es.FactorImaginaryAnnular(kV, g.Vec!, h.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元
                             if (researchScale != null && annular) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                                 imag *= researchScale(atoms.AtomicNumber, kV);
@@ -7032,6 +7058,7 @@ public partial class BetheMethod
     /// 件数が上限を超えたら空にする (プロセス全体で共有、スレッドに安全)。弾性の因子の模型 (AbsorptionElasticModel、プロセス全体の切り替え) も鍵に入れる</summary>
     static readonly ConcurrentDictionary<(int z, int sub, double kV, double s2, double m, AbsorptionElasticModel model), double> s_factorImaginaryMemo = new();
     const int FactorImaginaryMemoLimit = 2_000_000;
+    static int s_factorImaginaryMemoCount; // 261219Cl 追加
     // static double FactorImaginaryMemo(AtomStatic.ES es, int z, int sub, double kV, double s2, double m) // 261118Cl 変更前 (模型は鍵を作るときと積分の求積点で別々に読んでいた)
     static double FactorImaginaryMemo(AtomStatic.ES es, int z, int sub, double kV, double s2, double m, AbsorptionElasticModel model) // 261118Cl 変更 (codex2 第 3 回): 模型は呼び出し側で読んだ値を鍵と積分の両方に使う
     {
@@ -7040,8 +7067,31 @@ public partial class BetheMethod
         if (s_factorImaginaryMemo.TryGetValue(key, out var v)) return v;
         // v = es.FactorImaginary(kV, s2, m); // 261118Cl 変更前
         v = es.FactorImaginary(kV, s2, m, model: model);
-        if (s_factorImaginaryMemo.Count >= FactorImaginaryMemoLimit) s_factorImaginaryMemo.Clear();
-        s_factorImaginaryMemo.TryAdd(key, v);
+        // if (s_factorImaginaryMemo.Count >= FactorImaginaryMemoLimit) s_factorImaginaryMemo.Clear(); // 261219Cl 変更前 (Count は辞書の全部の錠を取るので、並列の作業が互いに待っていた)
+        // s_factorImaginaryMemo.TryAdd(key, v);
+        if (s_factorImaginaryMemo.TryAdd(key, v) && Interlocked.Increment(ref s_factorImaginaryMemoCount) >= FactorImaginaryMemoLimit) // 261219Cl 変更: 件数は足した側で数える
+        {
+            Interlocked.Exchange(ref s_factorImaginaryMemoCount, 0);
+            s_factorImaginaryMemo.Clear();
+        }
+        return v;
+    }
+
+    /// <summary>261219Cl 追加: 環状 (EBSD の後方半球など) の局所形式の非弾性散乱因子の記憶。値は鍵だけで決まる純粋な関数。
+    /// 後方源の 3 点 (<see cref="BackSourceAxisNodes"/>) は G の長さと軸との角だけで決まるので、対称で長さの等しい G (立方晶で最大 48 個、どの結晶でも ±G の 2 個) の積分が 1 回で済む</summary>
+    static readonly ConcurrentDictionary<(int z, int sub, double kV, (double x, double y, double z) g, double m, (double inner, double outer, int nTheta, int nPhi) range, AbsorptionElasticModel model), double> s_factorAnnularMemo = new();
+    static int s_factorAnnularMemoCount;
+    const int FactorAnnularMemoLimit = 300_000;
+    static double FactorImaginaryAnnularMemo(AtomStatic.ES es, int z, int sub, double kV, Vector3DBase g, double m, double inner, double outer, int nTheta, int nPhi, AbsorptionElasticModel model)
+    {
+        var key = (z, sub, kV, (g.X, g.Y, g.Z), m, (inner, outer, nTheta, nPhi), model);
+        if (s_factorAnnularMemo.TryGetValue(key, out var v)) return v;
+        v = es.FactorImaginaryAnnular(kV, new Vector3DBase(key.Item4.X, key.Item4.Y, key.Item4.Z), m, inner, outer, nTheta, nPhi, model: model); // 鍵と同じ座標の写し (Vector3DBase は書き換えられる)
+        if (s_factorAnnularMemo.TryAdd(key, v) && Interlocked.Increment(ref s_factorAnnularMemoCount) >= FactorAnnularMemoLimit)
+        {
+            Interlocked.Exchange(ref s_factorAnnularMemoCount, 0);
+            s_factorAnnularMemo.Clear();
+        }
         return v;
     }
 
