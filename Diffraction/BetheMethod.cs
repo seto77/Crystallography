@@ -4036,10 +4036,10 @@ public partial class BetheMethod
         stem.stemTdsKernel = tdsKernel ?? (stem.StemEnv("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
         stem.StemUseSymmetry = StemUseSymmetry && stem.StemEnv("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
         // 261219Cl 追加: 計算の方法を受理のときに決める
-        stem.stemCosetPlan = null; stem.stemMethodReason = "";
+        stem.stemCosetPlan = null; stem.stemMethodReason = ""; stem.stemMethodObstacle = StemCosetObstacle.None;
         if (options is { Method: not StemMethod.Conventional })
         {
-            (stem.stemCosetPlan, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length > 0, holzBothSides != null || holzImportance != null, tdsKernel,
+            (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length > 0, holzBothSides != null || holzImportance != null, tdsKernel,
                 thicknesses.Length * defocusses.Length, imageSize.Width * imageSize.Height);
             if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The coset STEM method cannot be used: {methodReason}.");
             stem.stemMethodReason = methodReason;
@@ -6593,7 +6593,7 @@ public partial class BetheMethod
             VacuumDirectionCount = vacuumHits, // 261218Cl 追加 (codex2 a3 §F-2)
             // ClampStats = [.. clampStats], // 261218Cl 追加 (codex2 a3 §G-1) // 261219Cl 変更前
             ClampStats = clampStats,
-            MethodReason = stemMethodReason, // 261219Cl 追加
+            MethodReason = stemMethodReason, MethodObstacle = stemMethodObstacle, // 261219Cl 追加
             Basis = stemBasis, // 261210Cl 追加 (作者の判断 (1))
             SymmetryDetail = stemSymmetryDetail, // 261210Cl 追加 (codex2 第 11 回 §2)
             TdsLayerGroups = (activeQCount, tdsLayerGroups?.Length ?? activeQCount, tdsSolvedUnits), // 261210Cl 追加 (層をまとめた行列積の単位の数と、対称で写さずに計算した数)

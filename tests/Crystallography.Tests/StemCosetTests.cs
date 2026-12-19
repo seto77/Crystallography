@@ -230,6 +230,45 @@ public class StemCosetTests(ITestOutputHelper output)
         Assert.Equal((StemMethod.Coset, StemTdsKernel.Momentum), (r.Method, r.Coset.TdsKernel));
     }
 
+    /// <summary>計算せずに方法を調べる予測は、実際の計算が選ぶ方法・理由・基底の大きさと同じ (261219Cl 追加)</summary>
+    [NativeStemFact]
+    public void Forecast_MatchesTheRun()
+    {
+        static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, bool edx = false, BetheMethod.Solver solver = BetheMethod.Solver.Auto, StemTdsKernel? kernel = null)
+            => new BetheMethod(c).ForecastStemMethod(options, kv, c.RotationMatrix, Conv, 1, 16, solver, 4, edx, kernel);
+        var options = new StemCalculationOptions { AngularStep = 0.005 };
+        var si = Si(0.5);
+        var f = Forecast(si, options);
+        var (r, _) = Run(si, options, 0.04, 0.1, [5.0]);
+        Assert.Equal((r.Method, r.MethodObstacle, r.MethodReason), (f.Method, f.Obstacle, f.Reason));
+        Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (f.Method, f.Obstacle));
+        Assert.Equal(r.Coset.CosetCount, f.Cosets);
+        Assert.InRange(f.Beams, r.Coset.MatrixMax * 0.9, r.Coset.MatrixMax * 1.1); // 予測の本数は面積からの見積もり
+        Assert.Equal(r.Coset.PMax * UniversalConstants.Convert.EnergyToElectronWaveLength(KV), Math.Sin(f.ElasticMaxAngle), 12);
+
+        var tilted = Si(0.5);
+        tilted.RotationMatrix = Matrix3D.Rot(new Vector3DBase(1, 0, 0), 0.002);
+        var (off, _) = Run(tilted, options, 0.04, 0.1, [5.0]);
+        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.NotZoneAxis), (off.Method, off.MethodObstacle));
+        var aniso = Si(0.5);
+        foreach (var a in aniso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.U, false, 0, 0, [1e-4, 1e-4, 2e-4, 0, 0, 0], new double[6], aniso.CellValue);
+        foreach (var (g, obstacle) in new[]
+        {
+            (Forecast(tilted, options), StemCosetObstacle.NotZoneAxis),
+            (Forecast(si, options, edx: true), StemCosetObstacle.Edx),
+            (Forecast(si, options, solver: BetheMethod.Solver.Eigen_Eigen), StemCosetObstacle.ConventionalSettings),
+            (Forecast(si, options, kernel: StemTdsKernel.Midpoint), StemCosetObstacle.ConventionalSettings),
+            (Forecast(aniso, options), StemCosetObstacle.AnisotropicDisplacement),
+            (Forecast(si, options, kv: 2), StemCosetObstacle.LowVoltage),
+            (Forecast(si, options with { Method = StemMethod.Conventional }), StemCosetObstacle.None),
+        })
+        {
+            Assert.Equal((StemMethod.Conventional, obstacle), (g.Method, g.Obstacle));
+            Assert.Equal(obstacle == StemCosetObstacle.None, g.Reason == "");
+        }
+        Assert.Throws<ArgumentException>(() => Forecast(si, new())); // 角度の刻みが要る
+    }
+
     /// <summary>試験の間だけ環境変数を変える</summary>
     private sealed class EnvironmentScope : IDisposable
     {

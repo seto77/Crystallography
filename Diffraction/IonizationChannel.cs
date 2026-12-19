@@ -225,6 +225,9 @@ public sealed class StemSimulationResult
     /// <summary>261219Cl 追加: Auto が従来の方法を選んだ理由 (英語)。Auto でないか、剰余類の方法で計算したときは空</summary>
     public string MethodReason { get; init; } = "";
 
+    /// <summary>261219Cl 追加: <see cref="MethodReason"/> の符号 (画面と MCP が自分の言葉で言うため)</summary>
+    public StemCosetObstacle MethodObstacle { get; init; }
+
     /// <summary>261219Cl 追加: 剰余類の方法の条件と診断 (従来の方法では null)</summary>
     public StemCosetSummary? Coset { get; init; }
 
@@ -275,6 +278,13 @@ public enum StemTdsKernel { Local, Midpoint, Momentum }
 /// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。</para>
 /// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para></summary>
 public enum StemMethod { Auto, Coset, Conventional }
+
+/// <summary>261219Cl 追加: 剰余類の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
+/// ConventionalSettings = 従来の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
+public enum StemCosetObstacle { None, Edx, NoNativeLibrary, ConventionalSettings, NonLocalAbsorption, TiltedSurface, AnisotropicDisplacement, UnknownAngularStep, NotZoneAxis, HolzOffGrid, LowVoltage, TooManyBeams, Memory }
+
+/// <summary>261219Cl 追加: <see cref="BetheMethod.ForecastStemMethod"/> の答え。Cosets・Beams (1 つの剰余類の行列の大きさの見積もり)・ElasticMaxAngle (弾性の像に入る散乱角の上限、rad) は剰余類の方法のときだけ</summary>
+public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obstacle, string Reason, int Cosets, int Beams, double ElasticMaxAngle);
 
 /// <summary>261219Cl 追加: <see cref="BetheMethod.RunSTEM"/> の計算の方法の指定。既定は Auto (RunSTEM に何も渡さない null は Conventional)。
 /// 下の 3 つの項目は剰余類の方法だけのもので、Auto が Conventional を選んだときは使わない</summary>
