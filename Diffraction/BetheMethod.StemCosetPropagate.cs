@@ -68,7 +68,7 @@ public partial class BetheMethod
     private static int StemCosetOutputs(double wave, bool tds) => (int)Math.Clamp((1 << 27) / Math.Max(wave, 1), tds ? 12 : 1, StemCosetMaxOutputs);
 
     /// <summary>TDS の深さの求積 (Gauss–Legendre) の点の数。周波数 f の成分は長さ h の区間で e^{iax} (−1 ≤ x ≤ 1、a = πfh) になり、その Legendre 展開は次数 a を超えると急に 0 になる。
-    /// n 点の求積は次数 2n − 1 まで正確なので、a/2 点に余裕を足す (単一の周波数の積分の誤差は、上限の周波数でも区間の長さの 2e-7 以下。試験 DepthQuadrature_IsAccurate)</summary>
+    /// n 点の求積は次数 2n − 1 まで正確なので、a/2 点に余裕を足す (単一の周波数の積分の誤差は、上限の周波数でも区間の長さの 5e-7 以下。試験 DepthQuadrature_IsAccurate)</summary>
     /// <param name="half">a/2 = π/2 × 周波数の上限 × 区間の長さ</param>
     internal static int StemCosetNodeCount(double half) => (int)Math.Ceiling(half + 2 * Math.Cbrt(half) + 5);
 
@@ -110,7 +110,8 @@ public partial class BetheMethod
         sw.Start(); var props = parts.Select(p => new StemCosetFftPropagator(fft, p, parallel, stop)).ToArray(); sw.Stop();
         segment = Math.Min(segment, props.Min(p => p.MaxStep()));
         // TDS の求積: 被積分関数 A_a* W A_b の周波数の上限 Ω (nm⁻¹)。厳密には「伝播のスペクトルの幅 + 層の位相 (2L + M) g₃」。層 l の対角の −l g₃ と出口の位相 l g₃ は打ち消し合うので、
-        // 出口の波の周波数は「運動エネルギーの幅 + 実空間のポテンシャルの幅」に、ポテンシャルの層の成分の側波 (±M g₃、結合が弱いので 1 次まで。A_a*・A_b・W に 1 つずつ) を足したもので足りる。小さいほうを使う (層 0 では同じ)
+        // 出口の波の周波数は「運動エネルギーの幅 + 実空間のポテンシャルの幅」に、ポテンシャルの層の成分の側波 (±M g₃、結合が弱いので 1 次まで。A_a*・A_b・W に 1 つずつ) を足したもので足りる。小さいほうを使う (層 0 では同じ)。
+        // 1 次までという見積もりは証明ではないので、結合の強い条件 (PbTe・Au、30〜80 kV、層 1〜3) で、厳密な上限・その 1.5 倍を使った値と 1e-10 以下で同じことを確かめた (261219Cl。試験 Propagation_HeavyAtomsAtLowVoltage)
         // double omega = props.Max(p => p.Hi) - props.Min(p => p.Lo) + coreLayers * Math.Abs(g3); // 261219Cl 変更前 (点の数は ⌈Ωh⌉ + 5 で、Ω に近い周波数の成分の積分が正しくなかった。codex2 a25)
         double omega = Math.Min(props.Max(p => p.Hi) - props.Min(p => p.Lo) + coreLayers * Math.Abs(g3),
             parts.Max(p => p.Kinetic(g3).Max()) - parts.Min(p => p.Kinetic(g3).Min()) + fft.ReHi - fft.ReLo + 3 * (w?.M ?? 0) * Math.Abs(g3));
@@ -137,14 +138,13 @@ public partial class BetheMethod
         int next = 0; while (next < order.Length && thicknesses[order[next]] <= 0) { Store(order[next], [.. props.Select(p => p.Psi)], 0, 0); next++; }
         while (next < order.Length)
         {
-            if (stop()) return default;
             double end = thicknesses[order[next]]; int last = next + 1;
             if (w == null) // 弾性だけ: 区間に入る厚さをまとめて出力する
             {
                 if (end - z0 > segment) { int segs = (int)Math.Ceiling((end - z0) / segment - 1e-9); end = z0 + (end - z0) / segs; last = next; }
                 else while (last < order.Length && last - next < maxOutputs && thicknesses[order[last]] - z0 <= segment) last++;
                 double[] z = last == next ? [end - z0] : [.. Enumerable.Range(next, last - next).Select(i => thicknesses[order[i]] - z0)];
-                var psi = Step(z);
+                var psi = Step(z); if (stop()) return default; // 261219Cl 変更 (codex2 a27): 取り消したら、途中までの波を足し込まない
                 for (int i = next; i < last; i++) Store(order[i], psi, i - next, thicknesses[order[i]]);
                 z0 += z[^1]; next = last; progress(z[^1] / total);
             }
@@ -153,7 +153,7 @@ public partial class BetheMethod
                 double span = end - z0, len = span / Math.Max(1, (int)Math.Ceiling(span / segment - 1e-9));
                 if (len > 0)
                 {
-                    var (x, wt) = GaussLegendre01(NodeCount(len)); var psi = Step([.. x.Select(v => v * len), len]);
+                    var (x, wt) = GaussLegendre01(NodeCount(len)); var psi = Step([.. x.Select(v => v * len), len]); if (stop()) return default;
                     swT.Start(); AddTds(psi, x, wt, len); swT.Stop(); nodes += x.Length; z0 += len; progress(len / total);
                 }
                 if (len == span) { z0 = end; Store(order[next], [.. props.Select(p => p.Psi)], 0, end); next++; }
@@ -167,7 +167,7 @@ public partial class BetheMethod
         Complex[][] Step(double[] z) // 出力の置き場所は使い回す (次の Step まで有効)
         {
             sw.Start();
-            for (int s = 0; s < props.Length; s++) { int need = checked(props[s].Psi.Length * z.Length); if ((outputs[s]?.Length ?? 0) < need) outputs[s] = new Complex[need]; props[s].Advance(z, outputs[s], tol); }
+            for (int s = 0; s < props.Length && !stop(); s++) { int need = checked(props[s].Psi.Length * z.Length); if ((outputs[s]?.Length ?? 0) < need) outputs[s] = new Complex[need]; props[s].Advance(z, outputs[s], tol); }
             sw.Stop(); return outputs;
         }
         void Store(int t, Complex[][] psi, int slot, double depth)

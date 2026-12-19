@@ -364,6 +364,7 @@ public partial class BetheMethod
             var phase = z.Select(x => Complex.Exp(new Complex(0, 2 * Math.PI) * c * x)).ToArray();
             Parallel.For(0, (rs + w - 1) / w, options, batch =>
             {
+                if (stop()) return; // 261219Cl 追加 (codex2 a27): 作業域を確保する前に
                 int u0 = batch * w, cols = Math.Min(w, rs - u0);
                 var mem = (Vector<double>*)NativeMemory.AlignedAlloc((nuint)(((4 + 2L * nz) * n + op.ScratchLength(lines)) * sizeof(Vector<double>)), 64);
                 try

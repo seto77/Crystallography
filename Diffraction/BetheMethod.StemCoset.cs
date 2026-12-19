@@ -49,10 +49,11 @@ public partial class BetheMethod
     /// <param name="MaxBalanceError">全角度の核の収支 max |A†A + B − I| (出口の p。RECIPRO_STEM_COSET_BALANCE=1 のときだけ。261219Cl 追加)</param>
     /// <param name="MaxExtendedBalanceError">拡張したラベルの空間の収支 max |T†T + B₀ − I| (同上)</param>
     /// <param name="MaxFluxError">出口の p についての max |Σ_p A*_pa A_pb − δ_ab| (剰余類・厚さの最大)</param>
+    /// <param name="ExitRatio">出口の横の波数の数の、メモリの見積もりに使った数に対する比 (組の最大。261219Cl 追加)</param>
     public sealed record StemCosetResult(double[][][] ImageEla, int IncidentCount, int CosetCount, int BlockMin, int BlockMax, double BlockMean,
         int MembersMin, int MembersMax, int QCount, double MaxFluxError, double MaxImaginaryRatio, double EvdSeconds, double TotalSeconds, string Detail,
         double[][][][] ImageElaByDetector, double[][][][]? ImageTdsByDetector = null, double MaxBalanceError = double.NaN, double MaxExtendedBalanceError = double.NaN, double TdsSeconds = 0,
-        int EigenCount = 0, double StatesKept = 1, int SolvedCosets = 0, int SymmetryOrder = 1); // 261219Cl 追加: 行列の数 (伝播・固有分解の単位)、TDS の和に入れた状態の割合 (固有分解のときだけ 1 未満)、解いた剰余類の数 (残りは対称で写した)、使った対称の操作の数 (恒等を含む)
+        int EigenCount = 0, double StatesKept = 1, int SolvedCosets = 0, int SymmetryOrder = 1, double ExitRatio = 0); // 261219Cl 追加: 行列の数 (伝播・固有分解の単位)、TDS の和に入れた状態の割合 (固有分解のときだけ 1 未満)、解いた剰余類の数 (残りは対称で写した)、使った対称の操作の数 (恒等を含む)
 
     /// <summary>261219Cl 追加: 剰余類を減らす晶帯軸の対称の操作 1 つ。実験室の z を保つ回転・鏡映 S と並進 w で、ポテンシャルが U_{SG} = U_G e^{2πi SG·w} と移るもの</summary>
     /// <param name="A">S b₁ = A b₁ + C b₂、S b₂ = B b₁ + D b₂ (整数)</param>
@@ -181,6 +182,7 @@ public partial class BetheMethod
                 fixed (double* a = F[0], b = F[sides - 1], c = K1) GemmAccumulateABt(a, kcP, b, kcP, c, nP, nP, nP, kcP);
                 for (int mi = 0; mi < sp.M.Length; mi++)
                 {
+                    if (mi > 0 && stop()) return result;
                     for (int side = 0; side < sides; side++)
                     {
                         Array.Clear(E[side], 0, nP * kcP);
@@ -193,11 +195,14 @@ public partial class BetheMethod
             for (int key = 0; key < keys.Length; key++)
                 if (keys[key].Species == si)
                     for (int i = 0; i < n; i++)
+                    {
+                        if ((i & 63) == 0 && stop()) return result;
                         for (int j = 0; j < n; j++)
                         {
                             double dx = p[i].X - p[j].X, dy = p[i].Y - p[j].Y, dz = pb[i] - pb[j] + layer;
                             result[key][i * n + j] = Math.Exp(-sp.M[keys[key].M] * (dx * dx + dy * dy + dz * dz) / 4) * K1[i * nP + j] - K2[keys[key].M][i * nP + j];
                         }
+                    }
         }
         return result;
     }
@@ -383,7 +388,7 @@ public partial class BetheMethod
             exactPhase = [.. exactKeys.Select(key => // Σ_原子 占有率·e^{−2πi G·r} × 係数 (鍵は wTable と同じ)
             {
                 var table = new Complex[wS1 * wS2 * (2 * wM + 1)]; var grps = exactPlans[0].Groups.Where(g => (g.Species, g.MIndex) == key).ToArray();
-                for (int d = -wM; d <= wM; d++) for (int n2 = -wN2; n2 <= wN2; n2++) for (int n1 = -wN1; n1 <= wN1; n1++)
+                for (int d = -wM; d <= wM; d++) for (int n2 = -wN2; n2 <= wN2 && !Stop(); n2++) for (int n1 = -wN1; n1 <= wN1; n1++) // 261219Cl 変更 (codex2 a27): 取り消しを見る (途中の表は使わない)
                         {
                             int h = n1 * h1.H + n2 * h2.H + d * h3.H, kk = n1 * h1.K + n2 * h2.K + d * h3.K, l = n1 * h1.L + n2 * h2.L + d * h3.L;
                             Complex sum = 0;
@@ -438,10 +443,13 @@ public partial class BetheMethod
             }
         }
         var work = Enumerable.Range(0, cosets.Length).Where(c => images[c] != null).Take(settings.Limit).ToArray(); // 261219Cl 追加 (研究): Limit = 速さの測定で解く組の数の上限 (像は途中までの和になる)
+        // 261219Cl 追加 (codex2 a27): 組ごとの出口の p の数の見積もり。組に入射が無い ZOLZ の剰余類にも、層の移動 (l·mc1, l·mc2) で出口の波が現れるので、その分も数える (以前は入射のある剰余類だけで、HOLZ を入れると少なすぎた)
+        double exitPerResidue = Math.PI * pAll * pAll / Math.Abs(detB), exitRatio = 0; var exitEstimate = new double[cosets.Length];
+        foreach (var c in work) exitEstimate[c] = exitPerResidue * cosets[c].SelectMany(n => Enumerable.Range(-holzLayers, 2 * holzLayers + 1).Select(l => aligned ? (FloorMod(grid.Points[n].I + l * mc1, M1), FloorMod(grid.Points[n].J + l * mc2, M2)) : (l, 0))).Distinct().Count();
         if (settings.Fft && settings.Budget > 0) // 261219Cl 追加 (codex2 a25): 同時に走らせる組の数を、実際の大きさとメモリの予算から決める (計画のときは、並進の z の成分の種類が分からない)
         {
-            double zolz = Math.PI * pAll * pAll / Math.Abs(detB); int species = w.Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.Dsf?.Biso ?? 0)).Distinct().Count();
-            double need = work.Max(c => StemCosetGroupBytes(zolz * (merged ? cosets[c].Select(n => (FloorMod(grid.Points[n].I, M1), FloorMod(grid.Points[n].J, M2))).Distinct().Count() : 1), zolz * (2 * holzLayers + 1), cosets[c].Length,
+            int species = exactKernel ? exactKeys.Length : 0; // 261219Cl 変更 (codex2 a27): 核を作る鍵の数 (イオン種も区別する)
+            double need = work.Max(c => StemCosetGroupBytes(exitEstimate[c], exitPerResidue * (2 * holzLayers + 1), cosets[c].Length,
                 images[c]!.Select(o => o?.Theta ?? 0).Distinct().Count(), tLen, dLen, kLen, species, holzLayers, wM, tds));
             if (need > settings.Budget) throw new InvalidOperationException(FormattableString.Invariant($"Not enough memory for the shared-matrix STEM method ({need / 1e9:f1} GB for one group of directions, {settings.Budget / 1e9:f1} GB available)."));
             workers = (int)Math.Min(thread, Math.Floor(settings.Budget / need));
@@ -915,7 +923,7 @@ public partial class BetheMethod
                     }
                 }
                 blockMin = Math.Min(blockMin, localBlockMin); blockMax = Math.Max(blockMax, localBlockMax); blockSum += localBlockSum; evdCount += subs.Length;
-                pMin = Math.Min(pMin, np); pMaxCount = Math.Max(pMaxCount, np);
+                pMin = Math.Min(pMin, np); pMaxCount = Math.Max(pMaxCount, np); exitRatio = Math.Max(exitRatio, np / exitEstimate[cosetIndex]);
                 membersMin = Math.Min(membersMin, r); membersMax = Math.Max(membersMax, r);
                 maxFlux = Math.Max(maxFlux, localFlux); maxFluxDiag = Math.Max(maxFluxDiag, localFluxDiag); maxFluxSame = Math.Max(maxFluxSame, localFluxSame);
                 evdTicks += localTicks; tdsTicks += localTdsTicks;
@@ -1028,7 +1036,7 @@ public partial class BetheMethod
         return new StemCosetResult(image[0], incidentCount, cosets.Length, blockMin, blockMax, blockMean, membersMin, membersMax, qKeys.Length,
             maxFlux, maxRe > 0 ? maxIm / maxRe : 0, evdSec, swTotal.Elapsed.TotalSeconds, detail, image[..kLen],
             tds ? image[kLen..] : null, balance ? maxBalance : double.NaN, balance && !settings.Fft ? maxExtended : double.NaN, (double)tdsTicks / Stopwatch.Frequency,
-            evdCount, allStates > 0 ? (double)keptStates / allStates : 1, work.Length, symmetry.Count + 1);
+            evdCount, allStates > 0 ? (double)keptStates / allStates : 1, work.Length, symmetry.Count + 1, exitRatio);
 
         // C (m × n) = op(A) (m × k) · B (k × n)、列優先。native の積が無ければ素直な 3 重の和
         static void Gemm(NativeWrapper.GemmOperation opA, int m, int n, int k, Complex[] a, Complex[] b, Complex[] c)

@@ -11,7 +11,7 @@ namespace Crystallography.Tests;
 public class EbsdMemoOrderTests
 {
     /// <summary>a と元素だけを変えた塩化ナトリウム型 (2 元素で、温度因子も別々)</summary>
-    private static Crystal RockSalt(string name, double a, int z1, int z2, double b1, double b2)
+    internal static Crystal RockSalt(string name, double a, int z1, int z2, double b1, double b2)
     {
         var cell = (a, a, a, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         int sym = Enumerable.Range(0, SymmetryStatic.TotalSpaceGroupNumber).First(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == 225);

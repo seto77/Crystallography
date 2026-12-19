@@ -173,7 +173,7 @@ public partial class BetheMethod
             bool limited = auto || reach || options.HolzLayers is null && layers > 0;
             if (limited && labels > StemCosetAutoMaxLabels || thermal && exitP > (limited ? StemCosetAutoMaxExit : StemCosetMaxExit)) // 261219Cl 変更: TDS の核の大きさも見る
                 return (null, StemCosetObstacle.TooManyBeams, FormattableString.Invariant($"the shared-matrix method would need matrices of dimension about {labels:f0}") + (labels > StemCosetAutoMaxLabels ? "" : FormattableString.Invariant($" and a thermal diffuse scattering kernel of dimension about {exitP:f0}")));
-            int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.Dsf?.Biso ?? 0)).Distinct().Count();
+            int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count(); // 261219Cl 変更 (codex2 a27): イオン種も区別する
             int matrices = grid.Points.Select(x => (((x.I % grid.M1) + grid.M1) % grid.M1, ((x.J % grid.M2) + grid.M2) % grid.M2)).Distinct().Count();
             // double members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点 // 261219Cl 変更前 (平均)
             double members = Enumerable.Range(0, grid.Points.Length).Where(n => grid.Incident[n]).GroupBy(n => layers > 0 ? (grid.Coset[n], 0) : (((grid.Points[n].I % grid.M1) + grid.M1) % grid.M1, ((grid.Points[n].J % grid.M2) + grid.M2) % grid.M2)).Max(g => g.Count()), series = 16.0 * images; // 組の入射方向の数 (最大)
@@ -184,7 +184,7 @@ public partial class BetheMethod
             double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal);
             int outputs = thermal ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
             if (thread <= 0) thread = Environment.ProcessorCount;
-            double perThread = labels * lane * (4 + 2 * outputs + 6) + (thermal ? 32 * StemCosetTdsChunk * exitP * members : 0);
+            double perThread = labels * lane * (4 + 2 * outputs + 6) + (thermal ? 64 * StemCosetTdsChunk * exitP * members : 0); // 261219Cl 変更 (codex2 a27): 32 → 64 (ArrayPool は 2 のべき乗の長さを返すので、最大 2 倍)
             double shared = series * 2 * 4 * grid.IncidentCount + 5 * 8.0 * images * pixels + thread * perThread; // 像の Fourier 係数 (q の数は入射方向の約 4 倍) と像
             var (total, free) = PhysicalMemory();
             double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared;

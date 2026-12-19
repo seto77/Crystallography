@@ -199,6 +199,8 @@ public class StemCosetTests(ITestOutputHelper output)
             ("Si [110]", StemDepthPhaseTests.SiCifText, (1, 1, 0), 1),
             ("wurtzite [001]", StemBasisTests.SiC4HCifText, (0, 0, 1), 1),
             ("Si [001], wide probe", StemDepthPhaseTests.SiCifText, (0, 0, 1), 0), // 収束角 60 mrad・基底はほぼ収束の円だけ: 入射どうしの周波数の差が上限に近い (深さの求積の点数。以前の規則では TDS の誤差 1e-5)
+            ("Si [001], two Laue zones", StemDepthPhaseTests.SiCifText, (0, 0, 1), 2), // 261219Cl 追加 (codex2 a25)
+            ("Si [001], thick", StemDepthPhaseTests.SiCifText, (0, 0, 1), 1), // 261219Cl 追加 (codex2 a25): 厚い試料 (Chebyshev 展開の区間と深さの求積の区間が多い)
         })
         {
             bool wide = name.EndsWith("wide probe"); double conv = wide ? 0.06 : Conv, pMax = wide ? 24 : 13;
@@ -209,7 +211,7 @@ public class StemCosetTests(ITestOutputHelper output)
             var grid = StemDirectionGrid.Create(crystal, rotation, KV, conv, wide ? 0.004 : 0.003, maxGrowth: 4);
             BetheMethod.StemCosetResult Solve(double[] thicknesses, int thread = 8) => new BetheMethod(crystal).StemCosetElasticResearch(grid, pMax, KV, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, rotation, thicknesses, [-5.0, 12.0], conv, 0, 0,
                 thread: thread, holzLayers: layers, detectors: [(0, 0.005), (0.01, 0.03), (0, 1.5)], potentialLayers: layers, tds: true, tdsMaxFrequency: 3 * layers);
-            double[] t = [3.7, 21.3, 80.0];
+            double[] t = name.EndsWith("thick") ? [100.0, 300.0, 500.0] : [3.7, 21.3, 80.0];
             var fft = Solve(t);
             Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", "evd");
             var evd = Solve(t);
@@ -219,7 +221,7 @@ public class StemCosetTests(ITestOutputHelper output)
                 => (from k in Enumerable.Range(0, a.Length) from i in Enumerable.Range(0, a[k].Length) from d in Enumerable.Range(0, a[k][i].Length)
                     select a[k][i][d].Zip(b[k][i + offset][d], (x, y) => Math.Abs(x - y)).Max() / b[k][i + offset][d].Max()).Max();
             double ela = Diff(fft.ImageElaByDetector, evd.ImageElaByDetector), tds = Diff(fft.ImageTdsByDetector, evd.ImageTdsByDetector);
-            var single = Solve([21.3], 1); // 厚さ 1 つ・1 本で計算しても、系列の中の同じ厚さと同じ
+            var single = Solve([t[1]], 1); // 厚さ 1 つ・1 本で計算しても、系列の中の同じ厚さと同じ
             double ela1 = Diff(single.ImageElaByDetector, fft.ImageElaByDetector, 1), tds1 = Diff(single.ImageTdsByDetector, fft.ImageTdsByDetector, 1);
             output.WriteLine($"{name}: dimension {fft.BlockMax}, elastic {ela:e1}, TDS {tds:e1}; single thickness {ela1:e1}, {tds1:e1}; {fft.TotalSeconds:f1} / {evd.TotalSeconds:f1} s");
             Assert.Equal((evd.SolvedCosets, evd.BlockMax), (fft.SolvedCosets, fft.BlockMax));
@@ -228,6 +230,42 @@ public class StemCosetTests(ITestOutputHelper output)
             Assert.True(ela1 < 1e-9, $"{name}: {ela1:e2}");
             Assert.True(tds1 < 1e-7, $"{name}: {tds1:e2}");
         }
+    }
+
+    /// <summary>261219Cl 追加 (codex2 a27): 結合の強い重元素 (PbTe と同じ型・元素) の低い加速電圧でも、2 つの解き方が同じ像を与える (深さの求積の点の数は、層の側波を 1 次までと見積もった周波数の上限で決めている)</summary>
+    [NativeStemFact]
+    public void Propagation_HeavyAtomsAtLowVoltage()
+    {
+        using var env = new EnvironmentScope(("RECIPRO_STEM_COSET_PRUNE", "0"), ("RECIPRO_STEM_COSET_TDSKERNEL", "exact"), ("RECIPRO_STEM_COSET_NTHETA", "12"), ("RECIPRO_STEM_COSET_NPHI", "-36"), ("RECIPRO_STEM_COSET_PROP", null));
+        foreach (var (a, kv, layers, pMax) in new[] { (0.646, 30.0, 1, 8.0), (1.3, 80.0, 3, 5.0) })
+        {
+            var crystal = EbsdMemoOrderTests.RockSalt("PbTe type", a, 82, 52, 0.001, 0.001); var rotation = StemDirectionGridTests.ZoneRotation(crystal, 0, 0, 1); crystal.RotationMatrix = rotation;
+            var grid = StemDirectionGrid.Create(crystal, rotation, kv, 0.012, 0.004, maxGrowth: 4);
+            BetheMethod.StemCosetResult Solve() => new BetheMethod(crystal).StemCosetElasticResearch(grid, pMax, kv, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, rotation, [3.7, 21.3, 80.0], [-5.0], 0.012, 0, 0,
+                thread: 8, holzLayers: layers, detectors: [(0, 0.005), (0.02, 0.08), (0, 1.5)], potentialLayers: layers, tds: true, tdsMaxFrequency: 3 * layers);
+            var fft = Solve(); Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", "evd"); var evd = Solve(); Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", null);
+            static double Diff(double[][][][] x, double[][][][] y) => (from k in Enumerable.Range(0, x.Length) from t in Enumerable.Range(0, x[k].Length) from d in Enumerable.Range(0, x[k][t].Length)
+                                                                      select x[k][t][d].Zip(y[k][t][d], (p, q) => Math.Abs(p - q)).Max() / y[k][t][d].Max()).Max();
+            double ela = Diff(fft.ImageElaByDetector, evd.ImageElaByDetector), tds = Diff(fft.ImageTdsByDetector, evd.ImageTdsByDetector);
+            output.WriteLine($"a {a} nm, {kv} kV, L {layers}: dimension {fft.BlockMax}, elastic {ela:e1}, TDS {tds:e1}; {fft.TotalSeconds:f1} / {evd.TotalSeconds:f1} s");
+            Assert.True(ela < 1e-7 && tds < 1e-7, $"{ela:e2}, {tds:e2}");
+        }
+    }
+
+    /// <summary>261219Cl 追加 (codex2 a27): メモリの見積もりに使う出口の横の波数の数が、実際の数と合う。[111] は層ごとに ZOLZ の格子の 1/3 ずつずれるので、入射が 1 つだけの組でも、HOLZ を入れると出口の剰余類が 3 つになる</summary>
+    [NativeStemFact]
+    public void ExitEstimate_CountsTheLayersShift()
+    {
+        var crystal = Si(0.5); var rotation = StemDirectionGridTests.ZoneRotation(crystal, 1, 1, 1); crystal.RotationMatrix = rotation;
+        foreach (var layers in new[] { 0, 1, 2 })
+            foreach (var conv in new[] { 0.002, 0.012 })
+            {
+                var grid = StemDirectionGrid.Create(crystal, rotation, KV, conv, conv / 4, maxGrowth: 4);
+                var r = new BetheMethod(crystal).StemCosetElasticResearch(grid, 20, KV, 5e5, 3, new System.Drawing.Size(2, 2), 0.07, 0, rotation, [1.0], [-5.0], conv, 0, 0,
+                    thread: 8, holzLayers: layers, detectors: [(0, 0.005)], potentialLayers: layers, tds: false);
+                output.WriteLine($"L {layers}, {conv * 1000} mrad: members {r.MembersMin}-{r.MembersMax}, dimension {r.BlockMax}, actual / estimated number of exit wavevectors {r.ExitRatio:f3}");
+                Assert.InRange(r.ExitRatio, 0.9, 1.1);
+            }
     }
 
     /// <summary>基底の半径: 室温の結晶では 30 nm⁻¹、熱振動が無く第 1 ラウエ帯の輪が外にあるときは輪の 1.25 倍。半径を指定して輪が外に残れば、結果の注意に書く</summary>
