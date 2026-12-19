@@ -57,15 +57,17 @@ public static partial class NativeWrapper
     /// <summary>261203Cl 追加: C = α op(A) op(B) + β C。false は入口なし (Unchecked、出力保持)。
     /// true のときは status を判定する。Args は出力保持、数値・確保失敗は有効行を NaN にする。</summary>
     public static unsafe bool TryGemm64(GemmOperation opA, GemmOperation opB, int m, int n, int k,
-        Complex alpha, Complex[]? a, int lda, Complex[]? b, int ldb, Complex beta,
-        Complex[]? c, int ldc, out NativeSolveStatus status)
+        // Complex alpha, Complex[]? a, int lda, Complex[]? b, int ldb, Complex beta, // 261219Cl 変更前
+        // Complex[]? c, int ldc, out NativeSolveStatus status)
+        Complex alpha, ReadOnlySpan<Complex> a, int lda, ReadOnlySpan<Complex> b, int ldb, Complex beta, // 261219Cl 変更: 大きな配列の一部 (区画) も渡せるように Span にした (配列はそのまま渡せる。null は空)
+        Span<Complex> c, int ldc, out NativeSolveStatus status)
     {
         status = NativeSolveStatus.Unchecked;
         if (!ComplexGemmAvailable) return false;
         fixed (Complex* pa = a, pb = b, pc = c)
             status = (NativeSolveStatus)_ZGemmChecked((int)opA, (int)opB, m, n, k, alpha.Real, alpha.Imaginary,
-                pa, lda, a?.LongLength ?? 0, pb, ldb, b?.LongLength ?? 0, beta.Real, beta.Imaginary,
-                pc, ldc, c?.LongLength ?? 0);
+                pa, lda, a.Length, pb, ldb, b.Length, beta.Real, beta.Imaginary,
+                pc, ldc, c.Length);
         return true;
     }
 }

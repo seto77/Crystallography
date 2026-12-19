@@ -13,9 +13,9 @@ namespace Crystallography;
 public partial class BetheMethod
 {
     /// <summary>261219Cl 追加: 行列共有の方法で走る条件 (RunSTEM が受理のときに決める)</summary>
-    /// <param name="Matrices">解く行列の個数 (ZOLZ の剰余類の数。対称で省く前)</param>
+    /// <param name="Matrices">行列の個数 (ZOLZ の剰余類の数。対称で省く前)</param>
     /// <param name="Labels">1 つの行列の次元の見積もり</param>
-    /// <param name="Workers">同時に解く剰余類の数 (並列の本数とメモリの予算から)</param>
+    /// <param name="Workers">同時に計算する剰余類の数 (並列の本数とメモリの予算から。1 つの剰余類の中も並列)</param>
     /// <param name="MissingFolzAngle">像に効くのに基底に入っていない第 1 ラウエ帯の輪の角 (rad)。無ければ NaN</param>
     private sealed record StemCosetPlan(StemDirectionGrid Grid, double PMax, int HolzLayers, bool Thermal, StemTdsKernel Kernel, int Matrices, int Labels, int Workers, string MemoryDetail, double MissingFolzAngle)
     {
@@ -27,6 +27,8 @@ public partial class BetheMethod
         /// <summary>晶帯軸に沿う入射の、第 1 ラウエ帯の輪の半径 (nm⁻¹) と、そこでの熱振動の減衰 exp(−B p²/2)</summary>
         public double RingRadius { get; init; }
         public double RingDamping { get; init; }
+        /// <summary>261219Cl 追加: 同時に計算する組に使ってよいメモリ (バイト)</summary>
+        public double Budget { get; init; }
     }
 
     /// <summary>行列共有の方法で走るときの条件 (RunSTEM の複製だけが持つ)。null なら入射方向別の方法</summary>
@@ -65,17 +67,22 @@ public partial class BetheMethod
 
     /// <summary>FOLZ の輪が像に効く条件: 輪での熱振動の減衰 exp(−B p²/2) (強度) がこれ以上。このとき層の数の自動は第 1 ラウエ帯まで入れ、基底を輪の外まで広げる。
     /// 室温の結晶の多く (Si の B = 0.5 Å² で 0.02) では輪が弱い。層 0 と層 1 の像の差 (200 kV・25 mrad・40 nm まで・8 つの結晶。方向の格子は HOLZ に合わせた) は、B = 0.5 Å² で BF〜LAADF の平均が 1 % 以内、
-    /// 80–250 mrad は層 0 のほうが 0〜5 % 高い。減衰が 0.5 になる Al2O3 [001] (B = 0.2 Å²) では BF が 40 nm で 1.7 % 高い。時間は 3〜20 倍違う</summary>
+    /// 80–250 mrad は層 0 のほうが 0〜5 % 高い。減衰が 0.5 になる Al2O3 [001] (B = 0.2 Å²) では BF が 40 nm で 1.7 % 高い</summary>
     private const double StemCosetFolzDamping = 0.2;
 
-    /// <summary>行列共有の方法で解く行列の大きさの上限 (Auto と、FOLZ の輪まで広げるかの判定)。これを超えると固有値の問題 1 つに 1 分以上かかる</summary>
-    private const int StemCosetAutoMaxLabels = 2500;
+    /// <summary>行列共有の方法の行列の次元の上限 (Auto と、FOLZ の輪まで広げるかの判定)。行列は作らず FFT で伝播するので、伝播の時間は次元にほぼ比例する。
+    /// これを超えるのは第 1 ラウエ帯の輪が遠い高い加速電圧・大きな単位胞</summary>
+    // private const int StemCosetAutoMaxLabels = 2500; // 261219Cl 変更前 (固有分解では、これを超えると行列 1 つに 1 分以上かかった)
+    private const int StemCosetAutoMaxLabels = 20000;
+
+    /// <summary>261219Cl 追加 (codex2 a25): TDS を求めるときの、出口の横の波数 p の数の上限 (Auto と、FOLZ の輪まで広げるかの判定)。TDS の核は p × p の行列なので、時間は p の数の 2 乗より速く増える
+    /// (スピネル [001] 200 kV・20 nm・32 並列で、468 個 3 秒、930 個 (層 1) 33 秒、1861 個 36 秒)。5000 個は単位胞の面内の面積がおよそ 1.8 nm²</summary>
+    private const int StemCosetAutoMaxExit = 5000;
+    /// <summary>出口の p の数の、どの指定でも超えられない上限 (核の配列の大きさが int に収まる)</summary>
+    private const int StemCosetMaxExit = 40000;
 
     /// <summary>HOLZ の投影を方向の格子に乗せるために、方向の数が増えてよい倍率</summary>
     private const double StemCosetGridGrowth = 4;
-
-    /// <summary>行列共有の方法の TDS の深さの周波数の上限 f。全部を入れた像との差は 0.08 % 以下</summary>
-    private const int StemCosetTdsMaxFrequency = 1;
 
     /// <summary>行列共有の方法が使えるかを調べて条件を決める。使えなければ Plan は null で、理由を英語で返す (指定の値そのものの誤りは例外)。
     /// RunSTEM の複製 (電圧・向き・結晶・設定を入れた後) で呼ぶ。
@@ -159,23 +166,33 @@ public partial class BetheMethod
 
             // 大きさとメモリ。1 つの剰余類は parts 個の ZOLZ の剰余類に分かれ、出口の p はその全部で共通
             double zolz = Math.PI * pMax * pMax / area, labels = zolz * (2 * layers + 1); // 次元 = (基底の円の面積 / ZOLZ の胞の面積) × 層の数
-            if ((auto || reach || options.HolzLayers is null && layers > 0) && labels > StemCosetAutoMaxLabels) return (null, StemCosetObstacle.TooManyBeams, FormattableString.Invariant($"the shared-matrix method would need matrices of dimension about {labels:f0}"));
             bool thermal = Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.Biso > 0);
+            if (thermal && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering"); // 261219Cl 追加
             int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1;
+            double exitP = zolz * parts; // 261219Cl 移動
+            bool limited = auto || reach || options.HolzLayers is null && layers > 0;
+            if (limited && labels > StemCosetAutoMaxLabels || thermal && exitP > (limited ? StemCosetAutoMaxExit : StemCosetMaxExit)) // 261219Cl 変更: TDS の核の大きさも見る
+                return (null, StemCosetObstacle.TooManyBeams, FormattableString.Invariant($"the shared-matrix method would need matrices of dimension about {labels:f0}") + (labels > StemCosetAutoMaxLabels ? "" : FormattableString.Invariant($" and a thermal diffuse scattering kernel of dimension about {exitP:f0}")));
             int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.Dsf?.Biso ?? 0)).Distinct().Count();
             int matrices = grid.Points.Select(x => (((x.I % grid.M1) + grid.M1) % grid.M1, ((x.J % grid.M2) + grid.M2) % grid.M2)).Distinct().Count();
-            double exitP = zolz * parts, members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点
-            // 固有分解 (行列・固有ベクトル・逆行列と作業領域) と TDS の行列の積 (W・W C・C†W C・S) の大きいほう + 部分ごとに残す固有ベクトル + 出口の核 + 出口の振幅と像の Fourier 係数
-            double perWorker = 16 * labels * labels * ((thermal ? 8 : 6) + parts) + (thermal ? 8 * exitP * exitP * (species * (layers + 1) + species + 2) : 0) + series * (exitP * members + 2 * members * members);
-            double shared = series * 2 * 4 * grid.IncidentCount + 5 * 8.0 * images * pixels; // 像の Fourier 係数 (q の数は入射方向の約 4 倍) と像
+            // double members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点 // 261219Cl 変更前 (平均)
+            double members = Enumerable.Range(0, grid.Points.Length).Where(n => grid.Incident[n]).GroupBy(n => layers > 0 ? (grid.Coset[n], 0) : (((grid.Points[n].I % grid.M1) + grid.M1) % grid.M1, ((grid.Points[n].J % grid.M2) + grid.M2) % grid.M2)).Max(g => g.Count()), series = 16.0 * images; // 組の入射方向の数 (最大)
+            // 固有分解 (行列・固有ベクトル・逆行列と作業領域) と TDS の行列の積 (W・W C・C†W C・S) の大きいほう + 部分ごとに残す固有ベクトル + 出口の核 + 出口の振幅と像の Fourier 係数 // 261219Cl 変更前
+            // double perWorker = 16 * labels * labels * ((thermal ? 8 : 6) + parts) + (thermal ? 8 * exitP * exitP * (species * (layers + 1) + species + 2) : 0) + series * (exitP * members + 2 * members * members);
+            // 261219Cl 変更 (行列を作らない伝播): 組ごと = StemCosetGroupBytes (厚さと焦点の内訳は分からないので全部を厚さとみなす。並進の z の成分の種類は、層を入れるとき 4 とみなす。実行のときに実際の値で決め直す)。
+            //   スレッドごと = 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積
+            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal);
+            int outputs = thermal ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
+            if (thread <= 0) thread = Environment.ProcessorCount;
+            double perThread = labels * lane * (4 + 2 * outputs + 6) + (thermal ? 32 * StemCosetTdsChunk * exitP * members : 0);
+            double shared = series * 2 * 4 * grid.IncidentCount + 5 * 8.0 * images * pixels + thread * perThread; // 像の Fourier 係数 (q の数は入射方向の約 4 倍) と像
             var (total, free) = PhysicalMemory();
             double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared;
-            if (thread <= 0) thread = Environment.ProcessorCount;
             int workers = (int)Math.Min(thread, Math.Floor(budget / perWorker));
-            string memory = FormattableString.Invariant($"estimate {perWorker / 1e9:f2} GB per worker, budget {budget / 1e9:f1} GB (total {total / 1e9:f1}, free {free / 1e9:f1})");
+            string memory = FormattableString.Invariant($"estimate {perWorker / 1e9:f2} GB per group of directions, budget {budget / 1e9:f1} GB (total {total / 1e9:f1}, free {free / 1e9:f1})");
             if (workers < 1) return (null, StemCosetObstacle.Memory, $"not enough memory for the shared-matrix method ({memory})");
             return (new StemCosetPlan(grid, pMax, layers, thermal, kernel ?? StemTdsKernel.Momentum, matrices, (int)Math.Ceiling(labels), workers, memory, missingRing ? Math.Asin(folz / kvac) : double.NaN)
-            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping }, StemCosetObstacle.None, "");
+            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, Budget = budget }, StemCosetObstacle.None, "");
         }
     }
 
@@ -185,17 +202,16 @@ public partial class BetheMethod
     {
         var plan = stemCosetPlan!;
         if (thread <= 0) thread = Environment.ProcessorCount;
-        string label = FormattableString.Invariant($"shared matrices, {plan.Workers} threads");
+        // string label = FormattableString.Invariant($"shared matrices, {plan.Workers} threads"); // 261219Cl 変更前 (Workers は同時に計算する剰余類の数になった)
+        string label = FormattableString.Invariant($"shared matrices, {thread} threads");
         void report(double fraction) => bwSTEM.ReportProgress((int)(1E6 * fraction), new StemProgressInfo(StemStage.CosetMatrix, fraction, label));
         report(0);
-        // 落とす状態の閾値は、いちばん薄い厚さに比例して下げる (TDS の強度は厚さに比例し、落とした分の相対誤差は薄いほど大きい。1 nm の Si の 80–250 mrad で 1.2e-3 だった)
-        var settings = new StemCosetSettings(ExactKernel: plan.Kernel == StemTdsKernel.Momentum);
-        settings = settings with { Prune = settings.Prune * Math.Min(1, thicknesses.Where(t => t > 0).DefaultIfEmpty(4).Min() / 4) };
+        var settings = new StemCosetSettings(ExactKernel: plan.Kernel == StemTdsKernel.Momentum, Budget: plan.Budget);
         StemCosetResult? r;
         try
         {
             r = StemCosetCore(plan.Grid, plan.PMax, AccVoltage, cs, delta, imageSize, resolution, sourceSize, BaseRotation!, thicknesses, defocusses, convergenceAngle, [(detAngleInner, detAngleOuter)],
-                thread, plan.HolzLayers, plan.PMax, plan.HolzLayers, plan.Thermal, StemCosetTdsMaxFrequency, settings, plan.Workers, () => bwSTEM.CancellationPending, x => report(0.95 * x)); // 残りの 5 % は像の合成
+                thread, plan.HolzLayers, plan.PMax, plan.HolzLayers, plan.Thermal, 3 * plan.HolzLayers, settings, plan.Workers, () => bwSTEM.CancellationPending, x => report(0.95 * x)); // 残りの 5 % は像の合成
         }
         catch (AggregateException ex) when (ex.InnerExceptions.Count > 0) { ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw(); throw; } // 並列のループの中の例外は、最初の 1 つを元の型で渡す
         if (r is null || bwSTEM.CancellationPending) { e.Cancel = true; return; }
@@ -213,9 +229,9 @@ public partial class BetheMethod
         for (int n = 0; n < plan.Grid.Points.Length; n++)
             if (plan.Grid.Incident[n] && plan.Grid.Directions[n] is var d && d.X * d.X + d.Y * d.Y is var s2 && s2 >= inner2 && s2 < outer2) vacuum++;
 
-        var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, Math.Min(StemCosetTdsMaxFrequency, 3 * plan.HolzLayers), plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
+        var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, 3 * plan.HolzLayers, plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
-            plan.Thermal ? double.NaN : r.MaxFluxError, plan.Workers, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
+            plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
         { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping };
         if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
         Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult

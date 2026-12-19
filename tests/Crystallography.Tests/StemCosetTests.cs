@@ -165,7 +165,7 @@ public class StemCosetTests(ITestOutputHelper output)
             crystal.RotationMatrix = rotation;
             var grid = StemDirectionGrid.Create(crystal, rotation, KV, Conv, 0.003, maxGrowth: 4);
             BetheMethod.StemCosetResult Solve() => new BetheMethod(crystal).StemCosetElasticResearch(grid, 13, KV, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, rotation, [3.7, 21.3], [-5.0, 12.0], Conv, 0, 0,
-                thread: 8, holzLayers: 1, detectors: [(0, 0.005), (0.01, 0.03)], potentialLayers: 1, tds: true, tdsMaxFrequency: 1);
+                thread: 8, holzLayers: 1, detectors: [(0, 0.005), (0.01, 0.03)], potentialLayers: 1, tds: true, tdsMaxFrequency: 3); // 261219Cl 変更: 1 → 3 (FFT の伝播は深さの周波数を打ち切らない)
             var mapped = Solve();
             Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_SYMMETRY", "0");
             var full = Solve();
@@ -184,6 +184,49 @@ public class StemCosetTests(ITestOutputHelper output)
             Assert.True(mapped.SolvedCosets < full.SolvedCosets, name);
             Assert.True(ela < 1e-9, $"{name}: {ela:e2}");
             Assert.True(tds < 1e-5, $"{name}: {tds:e2}"); // φ の 36 点の周期則が鏡映に合わない向きでは、求積の誤差だけ残る
+        }
+    }
+
+    /// <summary>2 つの解き方 (FFT の伝播 = 製品、行列の固有分解と解析的な深さの積分 = 検証用) が同じ像を与える。層 0・1 と、斜交の面内の格子、厚さの系列と 1 つずつ、並列の本数 (261219Cl 追加)</summary>
+    [NativeStemFact]
+    public void Propagation_MatchesTheEigenDecomposition()
+    {
+        using var env = new EnvironmentScope(("RECIPRO_STEM_COSET_PRUNE", "0"), ("RECIPRO_STEM_COSET_TDSKERNEL", "exact"), ("RECIPRO_STEM_COSET_NTHETA", "12"), ("RECIPRO_STEM_COSET_NPHI", "-36"), ("RECIPRO_STEM_COSET_SYMMETRY", null), ("RECIPRO_STEM_COSET_PROP", null));
+        foreach (var (name, cif, zone, layers) in new[]
+        {
+            ("Si [001], projected", StemDepthPhaseTests.SiCifText, (0, 0, 1), 0),
+            ("Si [001]", StemDepthPhaseTests.SiCifText, (0, 0, 1), 1),
+            ("Si [110]", StemDepthPhaseTests.SiCifText, (1, 1, 0), 1),
+            ("wurtzite [001]", StemBasisTests.SiC4HCifText, (0, 0, 1), 1),
+            ("Si [001], wide probe", StemDepthPhaseTests.SiCifText, (0, 0, 1), 0), // 収束角 60 mrad・基底はほぼ収束の円だけ: 入射どうしの周波数の差が上限に近い (深さの求積の点数。以前の規則では TDS の誤差 1e-5)
+        })
+        {
+            bool wide = name.EndsWith("wide probe"); double conv = wide ? 0.06 : Conv, pMax = wide ? 24 : 13;
+            var crystal = ConvertCrystalData.ConvertFromCifText(cif).ToCrystal();
+            foreach (var a in crystal.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], crystal.CellValue);
+            var rotation = StemDirectionGridTests.ZoneRotation(crystal, zone.Item1, zone.Item2, zone.Item3);
+            crystal.RotationMatrix = rotation;
+            var grid = StemDirectionGrid.Create(crystal, rotation, KV, conv, wide ? 0.004 : 0.003, maxGrowth: 4);
+            BetheMethod.StemCosetResult Solve(double[] thicknesses, int thread = 8) => new BetheMethod(crystal).StemCosetElasticResearch(grid, pMax, KV, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, rotation, thicknesses, [-5.0, 12.0], conv, 0, 0,
+                thread: thread, holzLayers: layers, detectors: [(0, 0.005), (0.01, 0.03), (0, 1.5)], potentialLayers: layers, tds: true, tdsMaxFrequency: 3 * layers);
+            double[] t = [3.7, 21.3, 80.0];
+            var fft = Solve(t);
+            Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", "evd");
+            var evd = Solve(t);
+            Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", null);
+            // 検出器・厚さ・焦点ごとの最大の画素に対する差
+            static double Diff(double[][][][] a, double[][][][] b, int offset = 0)
+                => (from k in Enumerable.Range(0, a.Length) from i in Enumerable.Range(0, a[k].Length) from d in Enumerable.Range(0, a[k][i].Length)
+                    select a[k][i][d].Zip(b[k][i + offset][d], (x, y) => Math.Abs(x - y)).Max() / b[k][i + offset][d].Max()).Max();
+            double ela = Diff(fft.ImageElaByDetector, evd.ImageElaByDetector), tds = Diff(fft.ImageTdsByDetector, evd.ImageTdsByDetector);
+            var single = Solve([21.3], 1); // 厚さ 1 つ・1 本で計算しても、系列の中の同じ厚さと同じ
+            double ela1 = Diff(single.ImageElaByDetector, fft.ImageElaByDetector, 1), tds1 = Diff(single.ImageTdsByDetector, fft.ImageTdsByDetector, 1);
+            output.WriteLine($"{name}: dimension {fft.BlockMax}, elastic {ela:e1}, TDS {tds:e1}; single thickness {ela1:e1}, {tds1:e1}; {fft.TotalSeconds:f1} / {evd.TotalSeconds:f1} s");
+            Assert.Equal((evd.SolvedCosets, evd.BlockMax), (fft.SolvedCosets, fft.BlockMax));
+            Assert.True(ela < 1e-8, $"{name}: {ela:e2}");
+            Assert.True(tds < 1e-7, $"{name}: {tds:e2}"); // 深さの求積 (厚さの区間ごとの Gauss-Legendre) の誤差
+            Assert.True(ela1 < 1e-9, $"{name}: {ela1:e2}");
+            Assert.True(tds1 < 1e-7, $"{name}: {tds1:e2}");
         }
     }
 
@@ -278,8 +321,8 @@ public class StemCosetTests(ITestOutputHelper output)
             c.RotationMatrix = StemDirectionGridTests.ZoneRotation(c, 0, 0, 1);
             return c;
         }
-        var (middle, large) = (Forecast(Big(1.6), options), Forecast(Big(2.2), options));
-        output.WriteLine($"a x 1.6: L = {middle.HolzLayers}, dimension {middle.Dimension}, {middle.ElasticMaxAngle * 1e3:f0} mrad, {middle.HolzObstacle}; a x 2.2: L = {large.HolzLayers}, dimension {large.Dimension}, {large.HolzObstacle}");
+        var (middle, large) = (Forecast(Big(5), options), Forecast(Big(6.5), options)); // 261219Cl 変更: 次元の上限 2500 → 20000 (以前は 1.6 倍と 2.2 倍)
+        output.WriteLine($"a x 5: L = {middle.HolzLayers}, dimension {middle.Dimension}, {middle.ElasticMaxAngle * 1e3:f0} mrad, {middle.HolzObstacle}; a x 6.5: L = {large.HolzLayers}, dimension {large.Dimension}, {large.HolzObstacle}");
         Assert.Equal((1, StemCosetObstacle.None), (middle.HolzLayers, middle.HolzObstacle));
         Assert.Equal(30 / k, Math.Sin(middle.ElasticMaxAngle), 9);
         Assert.Equal((0, StemCosetObstacle.TooManyBeams), (large.HolzLayers, large.HolzObstacle));

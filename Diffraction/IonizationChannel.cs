@@ -307,7 +307,7 @@ public sealed record StemCalculationOptions
     public double PMax { get; init; } = double.NaN;
     /// <summary>行列共有の方法で入れる HOLZ の層 (|l| ≤ HolzLayers)。0 = 投影ポテンシャル、1 = 第 1 ラウエ帯まで。
     /// null (既定) = 自動: 熱振動が弱く第 1 ラウエ帯の輪が像に効くときだけ 1、ほかは 0 (室温の結晶の多くは 0 で、BF〜LAADF の差は 1 % 以内、80–250 mrad は 0〜5 % 高い)。
-    /// 層を 3〜4 まで増やした像との差は、c = 1.3 nm のコランダムと 1.4 nm の赤鉄鉱の [001] でも、平均 0.5 % 以下 (80–250 mrad は 1.3 % 以下)・画素 1 % 以下 (時間は 1/10)</summary>
+    /// 層を 3〜4 まで増やした像との差は、c = 1.3 nm のコランダムと 1.4 nm の赤鉄鉱の [001] でも、平均 0.5 % 以下 (80–250 mrad は 1.3 % 以下)・画素 1 % 以下</summary>
     public int? HolzLayers { get; init; }
 }
 
@@ -318,15 +318,17 @@ public sealed record StemCalculationOptions
 /// <param name="TdsMaxFrequency">TDS の深さの周波数 f (層の差 + 核の層) の上限</param>
 /// <param name="PMax">基底の半径 (nm⁻¹)</param>
 /// <param name="ElasticMaxAngle">弾性の像に入る散乱角の上限 (rad) = asin(PMax λ)</param>
-/// <param name="SolvedCosets">解いた剰余類の数 (残りは晶帯軸の対称で写した)</param>
+/// <param name="SolvedCosets">計算した剰余類の数 (残りは晶帯軸の対称で写した)</param>
 /// <param name="SymmetryOrder">使った対称の操作の数 (恒等を含む)</param>
-/// <param name="EigenCount">固有値の問題を解いた数</param>
-/// <param name="MatrixMin">行列の大きさの最小</param>
-/// <param name="StatesKept">TDS の和に入れた固有状態の割合</param>
+/// <param name="EigenCount">波を伝播した行列の数 (261219Cl: 行列は作らず、固有分解もしない。名前は以前のまま)</param>
+/// <param name="MatrixMin">行列の次元の最小</param>
+/// <param name="StatesKept">TDS の和に入れた固有状態の割合 (261219Cl: 固有状態に分けないので常に 1)</param>
 /// <param name="AngularStep">入射方向の刻み (rad)</param>
 /// <param name="RequestedStep">指定した刻みの上限 (rad)</param>
 /// <param name="MissingFolzAngle">像に効くのに基底に入っていない第 1 ラウエ帯の輪の角 (rad)。無ければ NaN</param>
 /// <param name="UnitarityError">吸収の無いときの max |A†A − I| (吸収があれば NaN)</param>
+/// <param name="Workers">並列の本数</param>
+/// <param name="EigenSeconds">波の伝播の時間 (剰余類の合計)</param>
 /// <param name="Detail">研究用の詳しい 1 行</param>
 public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int HolzLayers, int TdsMaxFrequency, double PMax, double ElasticMaxAngle, double DetectorInner, double DetectorOuter,
     int IncidentCount, int CosetCount, int SolvedCosets, int SymmetryOrder, int EigenCount, int MatrixMin, int MatrixMax, double StatesKept, double AngularStep, double RequestedStep, (int U, int V, int W) Zone, double MissingFolzAngle,
@@ -371,7 +373,8 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public string DetailText => string.Join("\r\n", (string[])
     [
         FormattableString.Invariant($"Shared-matrix method along [{Zone.U} {Zone.V} {Zone.W}]: {IncidentCount} incident directions, angular step {AngularStep * 1e3:g4} mrad"),
-        FormattableString.Invariant($"Matrices solved: {EigenCount}{(SymmetryOrder > 1 ? $" (reduced by {SymmetryOrder.ToString(CultureInfo.InvariantCulture)} symmetry operations)" : "")}, dimension (beams in one matrix) {MatrixMin}-{MatrixMax} (basis radius {PMax:g6} nm^-1 = {ElasticMaxAngle * 1e3:f0} mrad, {LayerText}{(AutoHolzLayers ? ", chosen automatically" : "")})"),
+        FormattableString.Invariant($"Matrices: {EigenCount}{(SymmetryOrder > 1 ? $" (reduced by {SymmetryOrder.ToString(CultureInfo.InvariantCulture)} symmetry operations)" : "")}, dimension (beams in one matrix) {MatrixMin}-{MatrixMax} (basis radius {PMax:g6} nm^-1 = {ElasticMaxAngle * 1e3:f0} mrad, {LayerText}{(AutoHolzLayers ? ", chosen automatically" : "")})"),
+        "Solver: wave propagation with fast Fourier transforms (the matrices are not stored or diagonalized)", // 261219Cl 追加
         FormattableString.Invariant($"First-order Laue zone ring: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"),
         !HasTds ? "No TDS (static lattice)" : "TDS kernel: " + (TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved"),
         .. Notes,

@@ -18,6 +18,8 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- 本体の [SupportedOSPlatform("windows")] 由来の CA1416 はテストでは無意味なので抑止 -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- 261219Cl 追加: SIMD の並びを直接扱う部品 (StemCosetFftTests) のため -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
