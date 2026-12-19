@@ -502,4 +502,54 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.True(relTds > 1e-4, $"核を変えても TDS の像が変わらない ({relTds:e2}) — 中点の核が使われていない");
         Assert.True(Plane(mid.ImageTDS).Min() > 0, "中点の核の TDS が正でない");
     }
+
+    /// <summary>261219Cl 追加: 整数の部分格子の判定。生成元の整数の和と差で作る点だけが入る (Si [110] の ZOLZ で 1-11 と 1-1-1 から 002、
+    /// Si [001] の ZOLZ で 220・2-20・400 から 200 は作れない、ルチル [001] で 110 と 210 から 100)</summary>
+    [Fact]
+    public void IntegerSpanMembership_TakesOnlyIntegerCombinations()
+    {
+        var si110 = BetheMethod.IntegerSpanMembership([(1, -1, 1), (1, -1, -1), (2, -2, 0), (0, 0, 4)]);
+        Assert.True(si110((0, 0, 2)));
+        Assert.True(si110((2, -2, 2)));
+        Assert.True(si110((0, 0, 0)));
+        Assert.False(si110((1, -1, 0))); // FCC で禁制 (偶奇の混ざり)
+        Assert.False(si110((1, 0, 0))); // ZOLZ の外
+        var si001 = BetheMethod.IntegerSpanMembership([(2, 2, 0), (2, -2, 0), (4, 0, 0), (-4, 0, 0), (4, 4, 0)]);
+        Assert.False(si001((2, 0, 0)));
+        Assert.False(si001((4, 2, 0)));
+        Assert.True(si001((6, 2, 0)));
+        Assert.True(si001((0, 4, 0)));
+        var rut001 = BetheMethod.IntegerSpanMembership([(1, 1, 0), (2, 1, 0)]);
+        Assert.True(rut001((1, 0, 0)));
+        Assert.True(rut001((0, 1, 0)));
+        Assert.True(rut001((3, -5, 0)));
+        Assert.False(rut001((0, 0, 1)));
+        var none = BetheMethod.IntegerSpanMembership([]);
+        Assert.True(none((0, 0, 0)));
+        Assert.False(none((1, 0, 0)));
+        var big = BetheMethod.IntegerSpanMembership(Enumerable.Range(1, 400).Select(i => (i * 7 % 31 - 15, i * 11 % 29 - 14, 0))); // 係数が膨らまない
+        Assert.True(big((1, 0, 0)) && big((0, 1, 0)) && !big((0, 0, 1)));
+    }
+
+    /// <summary>261219Cl 追加: 同じ物差しの基底の ZOLZ の詰め直しは、U = 0 の反射のうち ZOLZ の二重回折で励起されるもの (Si [110] の 002 型) を入れ、
+    /// ZOLZ の中で切り離された剰余類 (Si [001] の 200 型) は入れない。002 を落とすと、入射の方向 K と K+q で基底の並びが食い違い、
+    /// 全角度の流束が画素ごとに 1 からずれていた (静止格子・N80・40 nm で +17 %/−12 %)</summary>
+    [Fact]
+    public void ImportanceBasis_KeepsForbiddenReflectionsExcitedByDoubleDiffraction()
+    {
+        var rot110 = Matrix3D.Rot(new Vector3DBase(1, -1, 0) / Math.Sqrt(2), Math.PI / 2); // [110] を z へ
+        Assert.True(Math.Abs((rot110 * new Vector3DBase(1, 1, 0)).Normarize().Z) > 1 - 1e-12);
+        var (_, b110) = Run(80, [0.0], 0, 0.1, rot110, holzBothSides: true, holzTotal: true, holzImportance: true);
+        var set110 = b110.Select(b => b.Index).ToHashSet();
+        output.WriteLine($"Si [110]: {b110.Length} 本、002 {set110.Contains((0, 0, 2))}、2-22 {set110.Contains((2, -2, 2))}");
+        Assert.Contains((0, 0, 2), set110);
+        Assert.Contains((0, 0, -2), set110);
+        Assert.Contains((2, -2, 2), set110);
+        Assert.Contains((-2, 2, -2), set110);
+        var (_, b001) = Run(80, [0.0], 0, 0.1, holzBothSides: true, holzTotal: true, holzImportance: true);
+        var set001 = b001.Select(b => b.Index).ToHashSet();
+        Assert.DoesNotContain((2, 0, 0), set001);
+        Assert.DoesNotContain((4, 2, 0), set001);
+        Assert.Contains((2, 2, 0), set001);
+    }
 }

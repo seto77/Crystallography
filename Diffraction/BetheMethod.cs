@@ -3908,6 +3908,15 @@ public partial class BetheMethod
     #region STEM シミュレーション
     private void Stem_ProgressChanged(object? sender, ProgressChangedEventArgs e) => StemProgressChanged?.Invoke(sender, e);
 
+    /// <summary>261219Cl 追加: 整数の 3 成分の列 (指数 hkl) が整数の和と差で作る部分格子に、与えた指数が入るかを判定する関数を返す。
+    /// 生成元を 1 本ずつ Hermite の標準形 (行の階段形、軸は正、軸より右の成分は下の行の軸を法として縮めた形) に入れ、判定は軸の順に割り切れるかで見る。
+    /// 生成元が無ければ (0,0,0) だけが入る</summary>
+    internal static Func<(int H, int K, int L), bool> IntegerSpanMembership(IEnumerable<(int H, int K, int L)> generators)
+    {
+        var basis = IntegerSublattice.HermiteBasis(generators);
+        return idx => IntegerSublattice.Contains(basis, idx.H, idx.K, idx.L);
+    }
+
     //private void Stem_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e) => StemCompleted?.Invoke(sender, e); // 261105Cl 変更前
     // 261105Cl 修正: STEM は TDS の吸収ポテンシャル U'(q+g_i−g_j) を ADF 検出器の角度範囲 [inner, outer] に限って求め、通常の U と同じ鍵
     //  (compose(g), int.MaxValue) で uDictionary に入れたまま終わっていた (StemDoWork の Clear は計算の前だけ)。電圧が同じだと
@@ -4039,6 +4048,7 @@ public partial class BetheMethod
         "RECIPRO_STEM_HOLZ_BOTHSIDES", "RECIPRO_STEM_HOLZ_TOTAL", "RECIPRO_STEM_BASIS", "RECIPRO_STEM_TDS_NONLOCAL", "RECIPRO_STEM_SYMMETRY",
         "RECIPRO_STEM_BEAMSEL", "RECIPRO_STEM_HOLZ_PAIRQ", "RECIPRO_STEM_TDS_ZPHASE", "RECIPRO_STEM_TDS_PHI", "RECIPRO_STEM_ALLSLICE", "RECIPRO_STEM_QNMAX",
         "RECIPRO_STEM_SKIP_UNUSED", "RECIPRO_STEM_TDS_LOG", "RECIPRO_STEM_USTREAM", "RECIPRO_STEM_TDS_EXTINCT", "RECIPRO_STEM_TDS_FOLD", "RECIPRO_STEM_EDX_HERMTOL",
+        "RECIPRO_STEM_PDISC", // 261219Cl 追加 (研究): 方向ごとの基底を出射の横の波数 p = K⊥ + g⊥ の固定の円で打ち切る
     ];
     /// <summary>261212Cl 追加: 上の環境変数のうち設定されているものを読む</summary>
     private static Dictionary<string, string> CaptureStemEnvironment() =>
@@ -4060,6 +4070,7 @@ public partial class BetheMethod
             "RECIPRO_STEM_TDS_ZPHASE" => e.Value == "0",
             "RECIPRO_STEM_TDS_PHI" => int.TryParse(e.Value, out var n) && n != 0 && n != -48,
             "RECIPRO_STEM_QNMAX" => number(e.Value, out _),
+            "RECIPRO_STEM_PDISC" => number(e.Value.TrimEnd('z'), out var pd) && pd > 0, // 261219Cl 追加
             "RECIPRO_STEM_EDX_HERMTOL" => number(e.Value, out var x) && double.IsFinite(x) && x > 0 && edx.Any(r => x != Math.Min(r.HermitianTolerance, 0.01)),
             _ => false,
         }).Select(e => $"{e.Key}={e.Value}");
@@ -4375,13 +4386,21 @@ public partial class BetheMethod
                 // ZOLZ の詰め直し: 重要度で決めた ZOLZ の本数はそのままに、ZOLZ を |g| の小さい順 (殻は丸ごと) に採り直す。原子列のチャネリングの状態は ZOLZ の連続した |g| の円盤で
                 //  表され、一次の振幅で間引くと |U| の小さい低次の反射 (GaAs の 200 など) が落ちて像の形と列の間の配分が崩れる (画素の誤差 GaAs N300 で 17 %、SrTiO₃ で Sr の列 −5 %・Ti の列 +5 %)。
                 //  U = 0 (消滅則) の ZOLZ は入れない (Si の 200 型・Fe₃O₄ の映進の消滅が本数を食い、ZOLZ の届く範囲が狭まるため)。
+                //  261219Cl 変更: ただし U ≠ 0 の ZOLZ の反射が整数の和で作る部分格子に入る U = 0 の反射は入れる。映進・らせんの消滅で運動学的に禁制でも、
+                //  ZOLZ の中の二重回折で励起される反射 (Si [110] の 002 = 1-11 − 1-1-1、ルチル [001] の 100 = 210 − 110) で、外すと物理が違ううえ、
+                //  入射の方向 K と K+q で基底の並びが食い違い、全角度の流束が画素ごとに 1 からずれていた (静止格子・N80・40 nm で Si [110] +17 %/−12 %、
+                //  刻みを細かくしても N を増やしても変わらない)。外すのは、部分格子の外の剰余類 (Si [001] の 200 型・Fe₃O₄ [001] の映進の消滅) だけ:
+                //  そこへは ZOLZ の中のどの U ≠ 0 の差でも移れないので、ZOLZ だけの基底では励起されない (従来どおり)
                 {
                     bool Zolz(Beam b) => Math.Abs(b.Vec!.X * nXf + b.Vec.Y * nYf + b.Vec.Z * nZf) < 1e-6;
                     double u0Abs = getU(AccVoltage, (0, 0, 0), new Vector3DBase(0, 0, 0)).Real.Magnitude;
                     bool Live(Beam b) => b.Index == (0, 0, 0)
                         || (added.Contains(b.Index) || b.Ureal == Complex.Zero ? getU(AccVoltage, b.Index, b.Vec!).Real : b.Ureal).Magnitude > 1e-8 * u0Abs;
                     int nZolz = taken.Count(Zolz);
-                    var zs = pool.Values.Where(b => Zolz(b) && Live(b)).OrderBy(e => e.Vec!.Length2).ThenBy(e => e.Index).ToList();
+                    // var zs = pool.Values.Where(b => Zolz(b) && Live(b)).OrderBy(e => e.Vec!.Length2).ThenBy(e => e.Index).ToList(); // 261219Cl 変更前
+                    var liveZ = pool.Values.Where(b => Zolz(b) && Live(b)).ToList(); // 261219Cl 追加
+                    var coupled = IntegerSpanMembership(liveZ.Select(b => b.Index)); // 261219Cl 追加
+                    var zs = pool.Values.Where(b => Zolz(b) && (Live(b) || coupled(b.Index))).OrderBy(e => e.Vec!.Length2).ThenBy(e => e.Index).ToList(); // 261219Cl 変更
                     int takeZ = Math.Min(nZolz, zs.Count);
                     while (takeZ < zs.Count && takeZ > 0 && Math.Abs(zs[takeZ].Vec!.Length2 - zs[takeZ - 1].Vec!.Length2) <= 1e-9 * zs[takeZ].Vec!.Length2) takeZ++; // 殻は丸ごと
                     taken = [.. taken.Where(b => !Zolz(b)).Concat(zs.Take(takeZ))];
@@ -4775,6 +4794,8 @@ public partial class BetheMethod
         try {
         // tc = BeamDirections.AsParallel().WithDegreeOfParallelism(thread).Select((beamDirection, i) => // 261210Cl 変更前
         tc = new Complex[BeamDirections.Length][]; // 261210Cl 変更: 本体は下の局所関数 solveDirection。負荷を分けながら solveIdx だけを回す
+        double stemPdisc = double.TryParse(StemEnv("RECIPRO_STEM_PDISC")?.TrimEnd('z'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pdv) ? pdv : 0; // 261219Cl 追加 (研究)
+        bool stemPdiscZolz = StemEnv("RECIPRO_STEM_PDISC")?.EndsWith('z') == true; // 261219Cl 追加 (研究): 末尾 z = HOLZ のビームも円の外として切り離す (投影の 2 次元の問題)
         Complex[]? solveDirection(Vector3DBase beamDirection, int i) // 261210Cl 変更 (本体と字下げは旧のラムダのまま)
         {
             var vecK0 = getVecK0(kvac, u0, beamDirection);
@@ -4800,6 +4821,15 @@ public partial class BetheMethod
                     var v = directionPotential!.Value!;
                     absorptionNodes.Fill(toCrystalDir! * vecK0, v);
                     getEigenMatrix(bLen, beams, ref eigenMatrix, v);
+                }
+                if (stemPdisc > 0) // 261219Cl 追加 (研究、RECIPRO_STEM_PDISC = p の円の半径 nm⁻¹): 共通の基底のうち |K⊥ + g⊥| が円の外のビームを、円の中のビームから切り離す
+                {   //  (円の外は直進のビームとつながらないので振幅 0)。K と K+q (q は格子の差) が同じ p の集合を同じ行列で解くことになり、打ち切りが方向でずれない
+                    var inDisc = new bool[bLen];
+                    for (int g = 0; g < bLen; g++) { double px = vecK0.X + beams[g].Vec!.X, py = vecK0.Y + beams[g].Vec!.Y; inDisc[g] = px * px + py * py <= stemPdisc * stemPdisc && !(stemPdiscZolz && Math.Abs(beams[g].Vec!.Z) > 1e-9); }
+                    if (!inDisc[0]) throw new InvalidOperationException("RECIPRO_STEM_PDISC: the incident beam is outside the disc.");
+                    for (int c = 0; c < bLen; c++)
+                        for (int r = 0; r < bLen; r++)
+                            if (inDisc[r] != inDisc[c]) eigenMatrix[r + c * bLen] = 0;
                 }
 
                 //ポテンシャル行列の固有値、固有ベクトルを取得し、resultに格納
