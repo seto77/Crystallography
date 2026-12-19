@@ -25,7 +25,7 @@ public class StemBasisTests(ITestOutputHelper output)
     }
 
     /// <summary>4H-SiC (P6₃mc、a = 3.073 Å、c = 10.053 Å)。[0001] の層の間隔 1/c ≈ 1.0 nm⁻¹ がエワルドの殻の窓より狭い (同じ (h,k) の列の層が窓に 2 つ以上入る)</summary>
-    private const string SiC4HCifText = """
+    internal const string SiC4HCifText = """
 data_SiC_4H
 _chemical_name_common 'SiC 4H'
 _cell_length_a 3.0730

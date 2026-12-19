@@ -10,7 +10,7 @@ public class StemDirectionGridTests(ITestOutputHelper output)
 {
     private const double KV = 200, Conv = 0.025;
 
-    private const string RutileCifText = """
+    internal const string RutileCifText = """
 data_TiO2
 _cell_length_a 4.5937
 _cell_length_b 4.5937
@@ -31,7 +31,7 @@ O1 O 0.3053 0.3053 0
 """;
 
     /// <summary>a ≠ b の単純な直方晶 (P m m m)。[110] の HOLZ の層の投影のずれ c は a/b に依る無理数</summary>
-    private const string OrthoCifText = """
+    internal const string OrthoCifText = """
 data_ortho
 _cell_length_a 4.0
 _cell_length_b 5.1234567
@@ -53,7 +53,7 @@ Fe1 Fe 0 0 0
     private static Crystal Load(string cif) => ConvertCrystalData.ConvertFromCifText(cif).ToCrystal();
 
     /// <summary>[uvw] を +z へ回す (BetheBench の --stem-zone と同じ作り方)</summary>
-    private static Matrix3D ZoneRotation(Crystal c, int u, int v, int w)
+    internal static Matrix3D ZoneRotation(Crystal c, int u, int v, int w)
     {
         var d = (c.MatrixReal * new Vector3DBase(u, v, w)).Normarize();
         var axis = Vector3DBase.VectorProduct(d, new Vector3DBase(0, 0, 1));

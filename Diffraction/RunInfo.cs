@@ -108,7 +108,10 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
         {
             var c = Conditions;
             yield return $"{c.Method} of {c.Crystal}; structure id {c.StructureId}";
-            yield return FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}");
+            // yield return FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}"); // 261219Cl 変更前
+            yield return BeamListId == "" // 261219Cl 変更: STEM の剰余類の方法は、剰余類ごとに基底が違い、要求の本数を使わない
+                ? FormattableString.Invariant($"{c.VoltageKv:g6} kV; up to {BeamCount} beams per coset of incident directions")
+                : FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}");
             if (c.Parameters.Count > 0) yield return string.Join("; ", c.Parameters);
             if (Basis != "") yield return Basis;
             yield return "crystal rotation (row-major) " + string.Join(" ", c.Rotation.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));

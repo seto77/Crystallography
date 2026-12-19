@@ -78,6 +78,7 @@ public partial class BetheMethod
         {
             var dsf = atoms.Dsf;
             if (dsf.IsZero) continue; // GetUCore: imag = 0
+            if (atoms.Occ == 0) continue; // 261219Cl 追加 (codex2 a17): 占有率 0 の原子は寄与しない (異方性でも、ここで断らない)
             if (!dsf.UseIso) return null; // 異方性: 従来の式
             double m = dsf.Biso;
             if (!(m > 0)) continue; // GetUCore と同じ: 0 以下・NaN は m = 0 = 寄与なし
