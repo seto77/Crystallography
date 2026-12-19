@@ -61,4 +61,21 @@ public static class CrystalOrientation
         // xVector,yVector,zVector が (100),(010),(001) に一致すればよい (Matrix3D のコンストラクタは列の順なので、逆行列 = 行が x,y,z)
         return (Matrix3D.Inverse(new Matrix3D(xVector, yVector, zVector)), (h, k, l));
     }
+
+    /// <summary>261220Cl 追加: 試料の表面に平行な面と、表面の中の方向から、結晶 → 試料の回転行列を返す (EBSD)。
+    /// 面 (hkl) の外向きの法線を試料の +Z、方向 [uvw] を +Y とする (+X = Y × Z)。傾斜した試料 (画面の試料の傾斜が負) では +Y が斜面の下向き。
+    /// 逆格子の (hkl) と実格子の [uvw] なので、直方晶より対称の低い結晶でも面の法線と方向を取り違えない。
+    /// どちらかが零、または方向が面の中に無い (hu+kv+lw≠0) ときは <see cref="ArgumentException"/></summary>
+    public static Matrix3D FromSurface(Crystal crystal, (int H, int K, int L) surface, (int U, int V, int W) inPlane)
+    {
+        var (h, k, l) = surface;
+        var (u, v, w) = inPlane;
+        if (surface == (0, 0, 0) || inPlane == (0, 0, 0)) throw new ArgumentException("The plane and the direction must not be zero.");
+        if ((long)h * u + (long)k * v + (long)l * w != 0) throw new ArgumentException("The direction does not lie in the plane (hu+kv+lw must be 0).");
+        if (crystal.A_Axis == null) crystal.SetAxis();
+        Vector3DBase z = h * crystal.A_Star! + k * crystal.B_Star! + l * crystal.C_Star!, y = u * crystal.A_Axis! + v * crystal.B_Axis! + w * crystal.C_Axis!;
+        z.NormarizeThis(); y.NormarizeThis();
+        var x = Vector3DBase.VectorProduct(y, z);
+        return new Matrix3D(x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z); // 引数は列の順 (e11, e21, e31, …)。行が x, y, z
+    }
 }

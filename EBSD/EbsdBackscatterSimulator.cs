@@ -38,7 +38,8 @@ public static class EbsdBackscatterSimulator
     //260726Cl シグネチャ変更 (FormEBSD.RunBackscatterMonteCarlo から移設): 戻り値のタプル配列を EbsdBackscatteredElectron[] へ (メンバー名は同一)
     public static EbsdBackscatteredElectron[] Run(
         MonteCarlo monte, int loop, double energyThreshold, M3 sampleRotation,
-        Action<int, int>? reportProgress = null, CancellationToken cancellationToken = default) // 260406Cl CancellationToken 追加
+        // Action<int, int>? reportProgress = null, CancellationToken cancellationToken = default) // 260406Cl CancellationToken 追加 // 261220Cl 旧シグネチャ
+        Action<int, int>? reportProgress = null, CancellationToken cancellationToken = default, int maxParallelism = 0) // 261220Cl maxParallelism 追加: 並列の本数の上限 (0 以下は上限なし)
     {
         ArgumentNullException.ThrowIfNull(monte);
         var bseLists = new ConcurrentBag<List<EbsdBackscatteredElectron>>(); // (260331Ch) 最後の非弾性散乱情報も保持する
@@ -54,7 +55,8 @@ public static class EbsdBackscatterSimulator
         }
 
         Parallel.For(0, loop,
-            new ParallelOptions { CancellationToken = cancellationToken }, // 260406Cl 追加: キャンセル対応
+            // new ParallelOptions { CancellationToken = cancellationToken }, // 260406Cl 追加: キャンセル対応 // 261220Cl 変更前
+            new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = maxParallelism > 0 ? maxParallelism : -1 }, // 261220Cl 変更
                                                                           // () => new List<(...)>(256), // 260603Cl 旧: thread-local は List のみ
             () => (list: new List<EbsdBackscatteredElectron>(256), pending: 0), // 260603Cl thread-local に進捗カウンタ pending を同梱
             (index, state, local) =>

@@ -61,7 +61,8 @@ public static class EbsdZoneAxisIndexer
 
     #region 晶帯軸カタログ
 
-    sealed class ZoneNode
+    // sealed class ZoneNode // 261220Cl 変更前
+    internal sealed class ZoneNode // 261220Cl 変更: EbsdSimulation.ZoneAxes も使う
     {
         public V3 Dir;                    //結晶直交座標系の単位ベクトル
         public (int U, int V, int W) Index;
@@ -72,7 +73,8 @@ public static class EbsdZoneAxisIndexer
     /// ⚠ maxIndex で指数の上限を切るのが要点。EBSD で交点として見えるのは低指数の晶帯軸だけで、
     /// 高指数まで許すと**どんな点でも説明できてしまい**、残差の小さい偽解が上位に来る
     /// (260921Cl に Botallackite の実測で実際に起きた: [10 -2 5] のような軸が割り当たった)。</summary>
-    static List<ZoneNode> BuildCatalog(Crystal crystal, int maxNodes, int maxIndex)
+    // static List<ZoneNode> BuildCatalog(Crystal crystal, int maxNodes, int maxIndex) // 261220Cl 変更前
+    internal static List<ZoneNode> BuildCatalog(Crystal crystal, int maxNodes, int maxIndex) // 261220Cl 変更: EbsdSimulation.ZoneAxes も使う
     {
         var gList = crystal.VectorOfG_KikuchiLine;
         if (gList == null || gList.Count < 2) return [];
