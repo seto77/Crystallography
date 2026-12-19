@@ -130,17 +130,28 @@ public sealed class EbsdSimulation
 
     /// <summary>③ 結晶の方位 (結晶の直交座標 → 試料の座標。<see cref="CrystalOrientation.FromSurface"/>) のパターン。検出器の画素の格子 (行優先、左上から) の値を返す。
     /// 画面の csv の書き出しと同じ量 (規格化・背景の平坦化なし)</summary>
-    public double[] Pattern(Matrix3D rotation)
+    /// <param name="flattenFwhmPx">1 以上なら、画面の「背景の平坦化」と同じ手順で背景を差し引いた値を返す (ぼかしの FWHM、検出器の画素)。
+    /// 縁が暗くならないように外側まで広げて計算し、菊池の変調を含まない背景を引いてから、ぼかした像を引く。値は負にもなる</param>
+    public double[] Pattern(Matrix3D rotation, double flattenFwhmPx = 0)
     {
         var d = Conditions.Detector;
+        var flatten = flattenFwhmPx >= 1;
+        var pad = flatten ? Math.Min((int)(flattenFwhmPx / 2 * 3), Math.Min(d.WidthPx, d.HeightPx) / 2) : 0;
+        int width = d.WidthPx + 2 * pad, height = d.HeightPx + 2 * pad; // 両側に同じだけ広げるので、内側の画素の位置は変わらない
         var view = new EbsdRasterView(d.PixelSize / 2, d.PixelSize / 2, 0, 0, d.WidthPx * d.PixelSize / 2, d.HeightPx * d.PixelSize / 2, d.XMirror, d.DetX);
         composer.UpdateTiltCoefficients(d.DetTilt, d.SampleTilt, d.DetY, d.DetZ);
-        composer.BuildLookupTable(MasterPattern, rotation, d.WidthPx, d.HeightPx, view);
+        composer.BuildLookupTable(MasterPattern, rotation, width, height, view);
         composer.BeamEnergyKeV = Conditions.VoltageKeV;
         composer.CoherenceLossDecayKeV = Conditions.CoherenceLossDecayKeV;
-        var values = new double[checked(d.WidthPx * d.HeightPx)];
-        composer.ApplyWeightedModel2(values, d.WidthPx, d.HeightPx, MasterPattern, Distribution, view);
-        return values;
+        var values = new double[checked(width * height)];
+        var background = flatten ? new double[values.Length] : null;
+        composer.ApplyWeightedModel2(values, width, height, MasterPattern, Distribution, view, background);
+        if (!flatten) return values;
+        for (int i = 0; i < values.Length; i++) values[i] -= background![i];
+        values = ImageProcess.SubtractGaussianBackground(values, width, flattenFwhmPx);
+        var inside = new double[d.WidthPx * d.HeightPx];
+        for (int row = 0; row < d.HeightPx; row++) Array.Copy(values, (row + pad) * width + pad, inside, row * d.WidthPx, d.WidthPx);
+        return inside;
     }
 
     /// <summary>検出器の中に写る晶帯軸を、その晶帯に属する強い反射の多い順に返す。位置は画素の中心を整数とする座標 (左上の画素の中心が (0, 0))。

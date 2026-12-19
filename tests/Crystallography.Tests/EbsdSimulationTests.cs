@@ -110,6 +110,32 @@ public class EbsdSimulationTests(ITestOutputHelper output) : IDisposable
                 Assert.Equal(1, k, 2);
                 Assert.True(want.Max() - want.Min() > 0.2); // 対照: 向きを取り違えれば大きくずれるだけの変化がある
             }
+
+            // 背景の平坦化: 変調の無いパターンでは 0 (縁も)。変調のあるパターンでは (P − B) − ぼかし(P − B)。B は変調の無いパターンの定数倍なので、その定数 1 つを合わせて全画素を比べる。
+            // 外側まで広げた検出器 (画素の位置は同じ) の値を使って書き下す
+            {
+                const double fwhm = 10; const int pad = 15; // ぼかしの届く範囲 = 3 × 半値半幅
+                var r = CrystalOrientation.FromSurface(Cells[^1], (1, -2, 3), (3, 0, -1));
+                double[] zero = one.Pattern(r, fwhm), flat = f.Pattern(r, fwhm), b = one.Pattern(r);
+                Assert.Equal(44 * 36, flat.Length);
+                Assert.True(zero.Max(Math.Abs) < 1e-5 * b.Max(), $"{zero.Max(Math.Abs):g3} / {b.Max():g3}");
+                int bw = 44 + 2 * pad, bh = 36 + 2 * pad;
+                var big = new EbsdDetectorGeometry(80 * Math.PI / 180, 4, -35, 22, 1, bw, bh, mirror, -70 * Math.PI / 180);
+                double[] wide(EbsdSimulation s)
+                {
+                    var path = Path.Combine(dir, Guid.NewGuid() + ".rpmp");
+                    s.Save(path);
+                    var v = EbsdSimulation.Load(path, s.Conditions with { Detector = big }).Pattern(r);
+                    var blurred = ImageProcess.SubtractGaussianBackground(v, bw, fwhm);
+                    return [.. from row in Enumerable.Range(pad, 36) from col in Enumerable.Range(pad, 44) select blurred[row * bw + col]];
+                }
+                double[] wp = wide(f), wb = wide(one);
+                var c0 = wp.Zip(flat, (x, y) => x - y).Zip(wb, (d, y) => d * y).Sum() / wb.Sum(y => y * y);
+                var left = wp.Zip(wb, (x, y) => x - c0 * y).Zip(flat, (x, y) => Math.Abs(x - y)).Max();
+                output.WriteLine($"flatten: background factor {c0:g5}, residual {left / flat.Max(Math.Abs):e2}");
+                Assert.True(left < 1e-4 * flat.Max(Math.Abs));
+                Assert.InRange(c0, 0.8, 1.2); // F の平均は 1 のあたり
+            }
         }
     }
 
