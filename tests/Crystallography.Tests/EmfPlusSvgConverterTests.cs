@@ -126,4 +126,38 @@ public class EmfPlusSvgConverterTests
             for (int x = 0; x < 40; x++)
                 Assert.Equal(noise.GetPixel(100 + x, 50 + y).ToArgb(), part.GetPixel(x, y).ToArgb());
     }
+
+    /// <summary>261219Cl 追加: GDI+ は 1 デバイス画素より細いペン (太さ 0 を含む) を 1 画素の太さで描く。拡大した座標系 (EBSD の mm の座標) の細いペンも
+    /// 0 に丸めず 1 画素の太さにする (EBSD の菊池線は 0.01 画素ほどのペンで描かれ、SVG では消えていた)。太いペンはそのまま。</summary>
+    [Fact]
+    public void ThinPensAreOneDevicePixelWide()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var svg = EmfPlusSvgConverter.ToSvg(Record(g =>
+        {
+            g.ScaleTransform(10, 10); // 1 単位 = 10 画素
+            using var thin = new Pen(Color.Orange, 0.0005f); // 0.005 画素
+            g.DrawLine(thin, 1, 1, 9, 1);
+            using var zero = new Pen(Color.Blue, 0f);
+            g.DrawLine(zero, 1, 3, 9, 3);
+            using var wide = new Pen(Color.Red, 0.25f); // 2.5 画素
+            g.DrawLine(wide, 1, 5, 9, 5);
+        }));
+        // 画素で見た太さ = stroke-width × 祖先のグループの拡大 (matrix(a b c d e f) の √|ad − bc|)
+        static double PixelWidth(XElement e)
+        {
+            double scale = 1;
+            foreach (var g in e.Ancestors(S + "g"))
+                if (g.Attribute("transform")?.Value is string t && t.StartsWith("matrix("))
+                {
+                    var v = t[7..^1].Split(' ').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+                    scale *= Math.Sqrt(Math.Abs(v[0] * v[3] - v[1] * v[2]));
+                }
+            return D(e, "stroke-width") * scale;
+        }
+        var lines = XDocument.Parse(svg).Descendants(S + "line").ToDictionary(l => l.Attribute("stroke")!.Value);
+        Assert.Equal(1, PixelWidth(lines["#ffa500"]), 3);
+        Assert.Equal(1, PixelWidth(lines["#0000ff"]), 3);
+        Assert.Equal(2.5, PixelWidth(lines["#ff0000"]), 3);
+    }
 }

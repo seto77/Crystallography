@@ -407,15 +407,20 @@ namespace Crystallography
                 float scale = MathF.Sqrt(MathF.Abs(m.GetDeterminant())); // world の 1 単位がおよそ何画素か
                 if (!(scale > 0)) scale = 1;
                 float w = p.Unit == 0 ? p.Width : p.Width * UnitToPixels(p.Unit, dpiY) / scale;
-                if (w <= 0) w = 1 / scale; // 太さ 0 のペンは GDI+ では 1 デバイス画素
+                //if (w <= 0) w = 1 / scale; // 太さ 0 のペンは GDI+ では 1 デバイス画素 // 261219Cl 変更前
+                if (!(w * scale >= 1)) w = 1 / scale; // 261219Cl 変更: GDI+ は 1 デバイス画素より細いペン (太さ 0 を含む) を 1 画素の太さで描く。
+                                                      //  EBSD の菊池線は 0.01 画素ほどのペンで描かれていて、太さが 0 に丸められて SVG では見えなかった
                 var sb = new StringBuilder(" fill=\"none\"");
-                sb.Append(Paint("stroke", p.Brush.Color)).Append($" stroke-width=\"{N(w)}\"");
+                //sb.Append(Paint("stroke", p.Brush.Color)).Append($" stroke-width=\"{N(w)}\""); // 261219Cl 変更前
+                sb.Append(Paint("stroke", p.Brush.Color)).Append($" stroke-width=\"{NW(w)}\""); // 261219Cl 変更: 拡大の大きい座標系でも 0 に丸めない
                 var dash = p.Dash ?? p.Style switch { 1 => [3f, 1], 2 => [1f, 1], 3 => [3f, 1, 1, 1], 4 => [3f, 1, 1, 1, 1, 1], _ => null }; // 単位はペンの太さ
                 int cap = p.Cap;
                 if (dash != null)
                 {
-                    sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", dash.Select(v => N(v * w)))).Append('"');
-                    if (p.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{N(p.DashOffset * w)}\"");
+                    //sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", dash.Select(v => N(v * w)))).Append('"'); // 261219Cl 変更前 (2 行)
+                    //if (p.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{N(p.DashOffset * w)}\"");
+                    sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", dash.Select(v => NW(v * w)))).Append('"'); // 261219Cl 変更: 太さと同じく 0 に丸めない
+                    if (p.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{NW(p.DashOffset * w)}\"");
                     cap = p.DashCap;
                 }
                 if (cap is 1 or 0x11) sb.Append(" stroke-linecap=\"square\"");
@@ -800,6 +805,14 @@ namespace Crystallography
             {
                 var r = Math.Round(v, 3);
                 return r == 0 ? "0" : r.ToString("0.###", Inv);
+            }
+
+            /// <summary>261219Cl 追加: 線の太さ・破線の長さ。座標系の拡大が大きいと値が小さくなるので、小数 3 桁で切らず有効数字を 4 桁ほど残す。</summary>
+            private static string NW(double v)
+            {
+                if (v == 0 || !double.IsFinite(v)) return "0";
+                int digits = Math.Clamp(3 - (int)Math.Floor(Math.Log10(Math.Abs(v))), 3, 12);
+                return Math.Round(v, digits).ToString("0." + new string('#', digits), Inv);
             }
 
             private static string M(double v)
