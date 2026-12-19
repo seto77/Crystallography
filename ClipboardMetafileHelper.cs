@@ -99,6 +99,14 @@ namespace Crystallography
         // 260716Cl 追加: 描画アクションを EMF+ 録画し、filename が空ならクリップボードへ、指定があればファイルへ書き出す。
         // FormDiffractionSimulator / FormImageSimulator がファイル保存経路のために自前で複製していた
         // HDC→Metafile 生存管理 (コンストラクタ失敗時の ReleaseHdc を含む) をここへ集約。
+        /// <summary>261219Cl 追加: ベクター図を保存するダイアログの種類 (EMF・SVG・PDF)。<see cref="SaveOrCopyDrawingAsEnhMetafile"/> は名前の拡張子で書く形式を決める。</summary>
+        public const string VectorFileFilter = "EMF (*.emf)|*.emf|SVG (*.svg)|*.svg|PDF (*.pdf)|*.pdf";
+
+        /// <summary>261219Cl 追加: <see cref="SaveOrCopyDrawingAsEnhMetafile"/> が書ける拡張子 (.emf・.svg・.pdf) で終わる名前か。</summary>
+        public static bool HasVectorExtension(string filename)
+            => filename.EndsWith(".emf", StringComparison.OrdinalIgnoreCase) || filename.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+            || filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
         public static bool SaveOrCopyDrawingAsEnhMetafile(IntPtr hWnd, Action<Graphics> draw, string filename = "")
         {
             ArgumentNullException.ThrowIfNull(draw);
@@ -124,6 +132,11 @@ namespace Crystallography
                 if (filename.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) // 261219Cl 追加: 拡張子が .svg なら、記録した EMF+ を SVG に変換して書く
                 {
                     File.WriteAllText(filename, EmfPlusSvgConverter.ToSvg(ms.ToArray()));
+                    return true;
+                }
+                if (filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) // 261219Cl 追加: 拡張子が .pdf なら、同じ記録を 1 頁の PDF に変換して書く
+                {
+                    File.WriteAllBytes(filename, EmfPlusSvgConverter.ToPdf(ms.ToArray()));
                     return true;
                 }
                 using var fsm = new FileStream(filename, FileMode.Create, FileAccess.Write); // 260716Cl EMF 内容確定後にファイルへ書き出す

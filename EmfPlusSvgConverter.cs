@@ -14,7 +14,7 @@ using System.Text;
 namespace Crystallography
 {
     /// <summary>
-    /// 261219Cl 追加: GDI+ が記録した EMF+ (EmfPlusDual・EmfPlusOnly) を SVG に変換する。
+    /// 261219Cl 追加: GDI+ が記録した EMF+ (EmfPlusDual・EmfPlusOnly) を SVG (と PDF) に変換する。
     /// <para>ReciPro などのベクター出力は、描画処理を EMF+ に記録する一つの経路 (<see cref="ClipboardMetafileHelper"/>) を通る。
     /// その記録を読み替えるので、描画コードに手を入れずに SVG を出せる。読むのは EMF+ のレコードだけで、GDI の代替レコードは読まない。</para>
     /// <para>SVG の座標は記録したときの参照デバイスの画素で、幅と高さは EMF+ ヘッダーの LogicalDpi から mm で書く
@@ -22,11 +22,28 @@ namespace Crystallography
     /// <para>レコードの形は [MS-EMFPLUS] による。GDI+ が実際に書く形 (ペンの任意項目の順、パスの Winding が 0x2000、
     /// 64 KB を超える画像の分割、PixelOffsetMode が Half のとき元の矩形が 0.5 画素ずれること、書式なしの文字の左右の余白 1/6 em など) は、
     /// 記録を読んで確かめた。</para>
+    /// <para>261219Cl 追記: 読む部分 (Converter) と書く部分 (Writer) を分けた。SVG (<see cref="SvgWriter"/>) と PDF (PdfWriter) は、
+    /// 同じ読み取りの結果を書くので、どちらも同じ図になる。</para>
     /// </summary>
-    public static class EmfPlusSvgConverter
+    //public static class EmfPlusSvgConverter // 261219Cl 変更前
+    public static partial class EmfPlusSvgConverter // 261219Cl 変更: PDF の書き手を別のファイルに置く
     {
         /// <summary>EMF のバイト列 (EMF+ を含むもの) を SVG の文字列に変換する。</summary>
-        public static string ToSvg(byte[] emf) => new Converter(emf).Run();
+        //public static string ToSvg(byte[] emf) => new Converter(emf).Run(); // 261219Cl 変更前
+        public static string ToSvg(byte[] emf) // 261219Cl 変更: 読む部分と書く部分を分けた
+        {
+            var writer = new SvgWriter();
+            new Converter(emf, writer).Run();
+            return writer.Result;
+        }
+
+        /// <summary>261219Cl 追加: EMF のバイト列 (EMF+ を含むもの) を 1 頁の PDF に変換する。読み方は SVG と同じで、書く部分だけが違う。</summary>
+        public static byte[] ToPdf(byte[] emf)
+        {
+            var writer = new PdfWriter();
+            new Converter(emf, writer).Run();
+            return writer.Result;
+        }
 
         private sealed record BrushData(uint Color);
         private sealed record PenData(float Width, int Unit, int Cap, int Join, float MiterLimit, int Style, int DashCap, float DashOffset, float[]? Dash, BrushData Brush);
@@ -36,25 +53,67 @@ namespace Crystallography
         private sealed record FontData(float EmSize, int Unit, int Style, string Family, float Ascent, float LineSpacing);
         private sealed record FormatData(int Flags, int Align, int LineAlign, float Lead, float Trail);
 
+        // 261219Cl 追加: Converter が Writer へ渡す図形と様式。座標は記録の単位 (world) のままで、world → 画素の変換は Writer の群が掛ける
+        private abstract record Shape;
+        private sealed record RectShape(RectangleF R) : Shape;
+        private sealed record EllipseShape(RectangleF R) : Shape;
+        private sealed record PolyShape(PointF[] Points, bool Closed) : Shape;
+        /// <summary>円弧・扇形。角度は GDI+ と同じく、x 軸から時計回りに測った楕円上の点への向き (媒介変数の角度ではない)。</summary>
+        private sealed record ArcShape(RectangleF R, float Start, float Sweep, bool Pie) : Shape;
+        private sealed record PathShape(PathData Path) : Shape;
+        private abstract record Style;
+        private sealed record FillStyle(uint Color, bool EvenOdd = false) : Style;
+        /// <summary>線の様式。太さ・破線・破線のずれは world の単位 (ペンの太さを掛けた後)。Cap は GDI+ の LineCap (破線なら DashCap)、Join は LineJoin。</summary>
+        private sealed record StrokeStyle(uint Color, float Width, float[]? Dash, float DashOffset, int Cap, int Join, float MiterLimit) : Style;
+        /// <summary>図の枠 (参照デバイスの画素) と、その解像度。</summary>
+        private sealed record Frame(int Left, int Top, int Width, int Height, float DpiX, float DpiY);
+
         /// <summary>切り抜きの図形。Parts の和集合で切り抜く。座標は参照デバイスの画素。</summary>
-        private sealed class ClipShape(List<(string D, bool EvenOdd)> parts)
+        //private sealed class ClipShape(List<(string D, bool EvenOdd)> parts) // 261219Cl 変更前 (4 行)
+        //{
+        //    public readonly List<(string D, bool EvenOdd)> Parts = parts;
+        //    public int Id = -1;
+        //}
+        private sealed class ClipShape(List<(PathData Path, Matrix3x2 M, bool EvenOdd)> parts) // 261219Cl 変更: SVG の文字列でなくパスと変換を持つ (番号は SvgWriter が振る)
         {
-            public readonly List<(string D, bool EvenOdd)> Parts = parts;
-            public int Id = -1;
+            /// <summary>各部分のパスを M で参照デバイスの画素に写したものの和集合。</summary>
+            public readonly List<(PathData Path, Matrix3x2 M, bool EvenOdd)> Parts = parts;
         }
 
         private readonly record struct State(Matrix3x2 World, Matrix3x2 Container, int PageUnit, float PageScale, List<ClipShape> Clip, int Interpolation, int PixelOffset);
 
-        private sealed class Converter(byte[] d)
+        /// <summary>
+        /// 261219Cl 追加: 書く側。切り抜きと座標変換の群の入れ子は Converter が決め、Writer は群を開く・閉じると、要素を書くだけを受け持つ。
+        /// 切り抜きの群はいつも座標変換の群の外側に開く (座標変換の群の中で切り抜きの群は開かない)。
+        /// </summary>
+        private abstract class Writer
         {
-            private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+            /// <summary>変換しなかったもの・近似したものの種類と数。</summary>
+            public readonly SortedDictionary<string, int> Notes = new(StringComparer.Ordinal);
+            public void Note(string what) => Notes[what] = Notes.GetValueOrDefault(what) + 1;
+            public abstract void BeginClip(ClipShape c);
+            /// <summary>world → 参照デバイスの画素の変換の群を開く。</summary>
+            public abstract void BeginTransform(Matrix3x2 m);
+            public abstract void EndGroup();
+            public abstract void Shape(Shape s, Style style);
+            /// <summary>画像の元の矩形 (幅 srcW・高さ srcH) を平行四辺形 ul・ur・ll に写して描く。</summary>
+            public abstract void Image(ImageData img, PointF ul, PointF ur, PointF ll, float srcW, float srcH, bool pixelated);
+            /// <summary>1 行の文字。x は揃えの基準 (anchor が 0 なら左端・1 なら中央・2 なら右端)、y は基線。em は文字の大きさ (world の単位)。</summary>
+            public abstract void Text(string line, float x, float y, FontData f, float em, int anchor, uint color);
+            public abstract void Finish(Frame frame);
+        }
+
+        //private sealed class Converter(byte[] d) // 261219Cl 変更前
+        private sealed class Converter(byte[] d, Writer output) // 261219Cl 変更: 書く部分を Writer に分けた
+        {
+            //private static readonly CultureInfo Inv = CultureInfo.InvariantCulture; // 261219Cl 移動: 外側のクラスへ (SvgWriter・PdfWriter も使う)
             /// <summary>書式を渡さない DrawString の既定 (StringFormat.GenericDefault と同じ左右の余白 1/6 em)。</summary>
             private static readonly FormatData DefaultFormat = new(0, 0, 0, 1 / 6f, 1 / 6f);
 
-            private readonly StringBuilder body = new();
+            //private readonly StringBuilder body = new(); // 261219Cl 移動: SvgWriter へ
             private readonly Dictionary<int, object?> objects = [];
             private readonly Dictionary<int, MemoryStream> pending = [];
-            private readonly SortedDictionary<string, int> notes = new(StringComparer.Ordinal);
+            //private readonly SortedDictionary<string, int> notes = new(StringComparer.Ordinal); // 261219Cl 移動: Writer.Notes へ
             private readonly List<(uint Index, State Saved)> stack = [];
 
             private int left, top, width = 1, height = 1;
@@ -68,9 +127,10 @@ namespace Crystallography
 
             private List<ClipShape> openClip = [];
             private Matrix3x2? openTransform;
-            private int nextClipId;
+            //private int nextClipId; // 261219Cl 移動: SvgWriter へ
 
-            public string Run()
+            //public string Run() // 261219Cl 変更前
+            public void Run() // 261219Cl 変更: 結果は Writer が持つ
             {
                 bool header = false;
                 for (int off = 0; off + 8 <= d.Length;)
@@ -101,28 +161,13 @@ namespace Crystallography
                     off += size;
                 }
                 if (!header) throw new InvalidDataException("The data is not an enhanced metafile (EMF).");
-                return Build();
-            }
-
-            private string Build()
-            {
+                //return Build(); // 261219Cl 変更前 (Build の本体は SvgWriter.Finish へ移動)
                 CloseGroups(0);
-                var sb = new StringBuilder();
-                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-                var app = (Assembly.GetEntryAssembly()?.GetName().Name ?? "Crystallography").Replace("--", "");
-                sb.Append($"<!-- Created with {app} (EMF+ to SVG) -->\n");
-                if (notes.Count > 0)
-                    sb.Append("<!-- Not converted or approximated: ").Append(string.Join(", ", notes.Select(n => $"{n.Key} x{n.Value}"))).Append(" -->\n");
-                sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" ");
-                // viewBox の原点は 0 にし、図の左上 (left, top) へのずらしは外側の g の translate に持たせる。
-                //  PowerPoint の「図形に変換」は viewBox の原点を無視するので、原点が 0 でないと変換した図形が左上へずれる (261219Cl に確かめた)
-                sb.Append($"width=\"{N(width * 25.4 / dpiX)}mm\" height=\"{N(height * 25.4 / dpiY)}mm\" viewBox=\"0 0 {width} {height}\">\n");
-                var shift = left == 0 && top == 0 ? "" : $" transform=\"translate({-left} {-top})\"";
-                sb.Append($"<g{shift} stroke-miterlimit=\"10\">\n").Append(body).Append("</g>\n</svg>\n"); // GDI+ の既定の留め継ぎの限度は 10 (SVG の既定は 4)
-                return sb.ToString();
+                output.Finish(new(left, top, width, height, dpiX, dpiY));
             }
 
-            private void Note(string what) => notes[what] = notes.GetValueOrDefault(what) + 1;
+            //private void Note(string what) => notes[what] = notes.GetValueOrDefault(what) + 1; // 261219Cl 変更前
+            private void Note(string what) => output.Note(what); // 261219Cl 変更: 注記は Writer が持つ (PDF の書き手も注記を足す)
 
             #region レコード
             private void Record(int type, int flags, int o, int size)
@@ -137,21 +182,25 @@ namespace Crystallography
                     case 0x4004: Note("GetDC (GDI drawing)"); break;
                     case 0x4008: ReadObject(flags, o, size); break;
                     case 0x4009: // Clear (切り抜きの内側だけ塗る)
-                        Emit($"<rect x=\"{left}\" y=\"{top}\" width=\"{width}\" height=\"{height}\"{Paint("fill", U32(d, o))}/>", Matrix3x2.Identity);
+                        //Emit($"<rect x=\"{left}\" y=\"{top}\" width=\"{width}\" height=\"{height}\"{Paint("fill", U32(d, o))}/>", Matrix3x2.Identity); // 261219Cl 変更前
+                        Emit(new RectShape(new(left, top, width, height)), new FillStyle(U32(d, o)), Matrix3x2.Identity); // 261219Cl 変更: 図形と様式を Writer へ渡す (以下同じ)
                         break;
                     case 0x400A: // FillRects
                         if (BrushAt(flags, o) is { } fillRects)
-                            foreach (var r in Rects(o + 8, I32(d, o + 4), flags)) Emit(RectElement(r, Fill(fillRects)), Device);
+                            //foreach (var r in Rects(o + 8, I32(d, o + 4), flags)) Emit(RectElement(r, Fill(fillRects)), Device); // 261219Cl 変更前
+                            foreach (var r in Rects(o + 8, I32(d, o + 4), flags)) Emit(AsRect(r), Fill(fillRects), Device);
                         break;
                     case 0x400B: // DrawRects
                         if (Get<PenData>(flags & 0xFF) is { } drawRects)
-                            foreach (var r in Rects(o + 4, I32(d, o), flags)) Emit(RectElement(r, Stroke(drawRects)), Device);
+                            //foreach (var r in Rects(o + 4, I32(d, o), flags)) Emit(RectElement(r, Stroke(drawRects)), Device); // 261219Cl 変更前
+                            foreach (var r in Rects(o + 4, I32(d, o), flags)) Emit(AsRect(r), Stroke(drawRects), Device);
                         break;
                     case 0x400C: // FillPolygon (GDI+ の既定の Alternate で記録される)
                         if (BrushAt(flags, o) is { } fillPolygon)
                         {
                             int q = o + 8;
-                            Emit($"<polygon points=\"{Pts(ReadPoints(d, ref q, I32(d, o + 4), flags))}\"{Fill(fillPolygon, true)}/>", Device);
+                            //Emit($"<polygon points=\"{Pts(ReadPoints(d, ref q, I32(d, o + 4), flags))}\"{Fill(fillPolygon, true)}/>", Device); // 261219Cl 変更前
+                            Emit(new PolyShape(ReadPoints(d, ref q, I32(d, o + 4), flags), true), Fill(fillPolygon, true), Device);
                         }
                         break;
                     case 0x400D: // DrawLines (0x2000 は閉じる)
@@ -159,39 +208,47 @@ namespace Crystallography
                         {
                             int q = o + 4;
                             var pts = ReadPoints(d, ref q, I32(d, o), flags);
-                            Emit(pts.Length == 2 && (flags & 0x2000) == 0
-                                ? $"<line x1=\"{N(pts[0].X)}\" y1=\"{N(pts[0].Y)}\" x2=\"{N(pts[1].X)}\" y2=\"{N(pts[1].Y)}\"{Stroke(drawLines)}/>"
-                                : $"<{((flags & 0x2000) != 0 ? "polygon" : "polyline")} points=\"{Pts(pts)}\"{Stroke(drawLines)}/>", Device);
+                            //Emit(pts.Length == 2 && (flags & 0x2000) == 0 // 261219Cl 変更前 (3 行。line・polyline・polygon の選び分けは SvgWriter へ)
+                            //    ? $"<line x1=\"{N(pts[0].X)}\" y1=\"{N(pts[0].Y)}\" x2=\"{N(pts[1].X)}\" y2=\"{N(pts[1].Y)}\"{Stroke(drawLines)}/>"
+                            //    : $"<{((flags & 0x2000) != 0 ? "polygon" : "polyline")} points=\"{Pts(pts)}\"{Stroke(drawLines)}/>", Device);
+                            Emit(new PolyShape(pts, (flags & 0x2000) != 0), Stroke(drawLines), Device);
                         }
                         break;
                     case 0x400E: // FillEllipse
-                        if (BrushAt(flags, o) is { } fillEllipse) Emit(EllipseElement(RectAt(o + 4, flags), Fill(fillEllipse)), Device);
+                        //if (BrushAt(flags, o) is { } fillEllipse) Emit(EllipseElement(RectAt(o + 4, flags), Fill(fillEllipse)), Device); // 261219Cl 変更前
+                        if (BrushAt(flags, o) is { } fillEllipse) Emit(AsEllipse(RectAt(o + 4, flags)), Fill(fillEllipse), Device);
                         break;
                     case 0x400F: // DrawEllipse
-                        if (Get<PenData>(flags & 0xFF) is { } drawEllipse) Emit(EllipseElement(RectAt(o, flags), Stroke(drawEllipse)), Device);
+                        //if (Get<PenData>(flags & 0xFF) is { } drawEllipse) Emit(EllipseElement(RectAt(o, flags), Stroke(drawEllipse)), Device); // 261219Cl 変更前
+                        if (Get<PenData>(flags & 0xFF) is { } drawEllipse) Emit(AsEllipse(RectAt(o, flags)), Stroke(drawEllipse), Device);
                         break;
                     case 0x4010: // FillPie
-                        if (BrushAt(flags, o) is { } fillPie) Emit(PathElement(ArcD(RectAt(o + 12, flags), F32(d, o + 4), F32(d, o + 8), true), Fill(fillPie)), Device);
+                        //if (BrushAt(flags, o) is { } fillPie) Emit(PathElement(ArcD(RectAt(o + 12, flags), F32(d, o + 4), F32(d, o + 8), true), Fill(fillPie)), Device); // 261219Cl 変更前
+                        if (BrushAt(flags, o) is { } fillPie) Emit(AsArc(RectAt(o + 12, flags), F32(d, o + 4), F32(d, o + 8), true), Fill(fillPie), Device);
                         break;
                     case 0x4011: // DrawPie
                     case 0x4012: // DrawArc
-                        if (Get<PenData>(flags & 0xFF) is { } arcPen) Emit(PathElement(ArcD(RectAt(o + 8, flags), F32(d, o), F32(d, o + 4), type == 0x4011), Stroke(arcPen)), Device);
+                        //if (Get<PenData>(flags & 0xFF) is { } arcPen) Emit(PathElement(ArcD(RectAt(o + 8, flags), F32(d, o), F32(d, o + 4), type == 0x4011), Stroke(arcPen)), Device); // 261219Cl 変更前
+                        if (Get<PenData>(flags & 0xFF) is { } arcPen) Emit(AsArc(RectAt(o + 8, flags), F32(d, o), F32(d, o + 4), type == 0x4011), Stroke(arcPen), Device);
                         break;
                     case 0x4013: // FillRegion
                         if (BrushAt(flags, o) is { } fillRegion && Get<RegionNode>(flags & 0xFF) is { } region)
                         {
                             var shape = RegionShape(region, Matrix3x2.Identity, out bool ok);
                             if (!ok || shape == null) Note("FillRegion (complex or infinite region)");
-                            else foreach (var (pd, eo) in shape.Parts) Emit(PathElement(pd, Fill(fillRegion, eo)), Device);
+                            //else foreach (var (pd, eo) in shape.Parts) Emit(PathElement(pd, Fill(fillRegion, eo)), Device); // 261219Cl 変更前
+                            else foreach (var (path, _, eo) in shape.Parts) Emit(AsPath(path), Fill(fillRegion, eo), Device); // 部分の変換は単位行列
                         }
                         break;
                     case 0x4014: // FillPath
                         if (BrushAt(flags, o) is { } fillPath && Get<PathData>(flags & 0xFF) is { } path1)
-                            Emit(PathElement(PathD(path1, Matrix3x2.Identity), Fill(fillPath, !path1.Winding)), Device);
+                            //Emit(PathElement(PathD(path1, Matrix3x2.Identity), Fill(fillPath, !path1.Winding)), Device); // 261219Cl 変更前
+                            Emit(AsPath(path1), Fill(fillPath, !path1.Winding), Device);
                         break;
                     case 0x4015: // DrawPath
                         if (Get<PenData>((int)U32(d, o)) is { } drawPath && Get<PathData>(flags & 0xFF) is { } path2)
-                            Emit(PathElement(PathD(path2, Matrix3x2.Identity), Stroke(drawPath)), Device);
+                            //Emit(PathElement(PathD(path2, Matrix3x2.Identity), Stroke(drawPath)), Device); // 261219Cl 変更前
+                            Emit(AsPath(path2), Stroke(drawPath), Device);
                         break;
                     case 0x4019: // DrawBeziers
                         if (Get<PenData>(flags & 0xFF) is { } drawBeziers)
@@ -199,7 +256,8 @@ namespace Crystallography
                             int q = o + 4;
                             var pts = ReadPoints(d, ref q, I32(d, o), flags);
                             var types = Enumerable.Range(0, pts.Length).Select(i => (byte)(i == 0 ? 0 : 3)).ToArray();
-                            Emit(PathElement(PathD(new PathData(pts, types, true), Matrix3x2.Identity), Stroke(drawBeziers)), Device);
+                            //Emit(PathElement(PathD(new PathData(pts, types, true), Matrix3x2.Identity), Stroke(drawBeziers)), Device); // 261219Cl 変更前
+                            Emit(AsPath(new PathData(pts, types, true)), Stroke(drawBeziers), Device);
                         }
                         break;
                     case 0x401A: // DrawImage
@@ -250,10 +308,12 @@ namespace Crystallography
                         break;
                     case 0x4031: clip = []; break; // ResetClip
                     case 0x4032: // SetClipRect (結合の方法は flags の 8〜11 ビット)
-                        SetClip((flags >> 8) & 0xF, new ClipShape([(RectD(RectF(d, o), Device), false)]));
+                        //SetClip((flags >> 8) & 0xF, new ClipShape([(RectD(RectF(d, o), Device), false)])); // 261219Cl 変更前
+                        SetClip((flags >> 8) & 0xF, new ClipShape([(RectPath(RectF(d, o)), Device, false)])); // 261219Cl 変更: パスと変換で持つ
                         break;
                     case 0x4033: // SetClipPath
-                        if (Get<PathData>(flags & 0xFF) is { } clipPath) SetClip((flags >> 8) & 0xF, new ClipShape([(PathD(clipPath, Device), !clipPath.Winding)]));
+                        //if (Get<PathData>(flags & 0xFF) is { } clipPath) SetClip((flags >> 8) & 0xF, new ClipShape([(PathD(clipPath, Device), !clipPath.Winding)])); // 261219Cl 変更前
+                        if (Get<PathData>(flags & 0xFF) is { } clipPath) SetClip((flags >> 8) & 0xF, new ClipShape([(clipPath, Device, !clipPath.Winding)]));
                         break;
                     case 0x4034: // SetClipRegion
                         if (Get<RegionNode>(flags & 0xFF) is { } clipRegion) SetClipRegion((flags >> 8) & 0xF, clipRegion);
@@ -331,8 +391,10 @@ namespace Crystallography
                 ok = true;
                 switch (n.Type)
                 {
-                    case 0x10000000: return new([(RectD(n.Rect, m), false)]);
-                    case 0x10000001: return new([(PathD(n.Path!, m), !n.Path!.Winding)]);
+                    //case 0x10000000: return new([(RectD(n.Rect, m), false)]); // 261219Cl 変更前 (2 行)
+                    //case 0x10000001: return new([(PathD(n.Path!, m), !n.Path!.Winding)]);
+                    case 0x10000000: return new([(RectPath(n.Rect), m, false)]); // 261219Cl 変更: パスと変換で持つ
+                    case 0x10000001: return new([(n.Path!, m, !n.Path!.Winding)]);
                     case 0x10000002: return new([]);
                     case 0x10000003: return null;
                     case 2:
@@ -348,60 +410,57 @@ namespace Crystallography
             #endregion
 
             #region 出力
-            /// <summary>要素を、いまの切り抜きと座標変換のグループの中に書く。グループは変わったときだけ開き直す。</summary>
-            private void Emit(string? element, Matrix3x2 m)
+            ///// <summary>要素を、いまの切り抜きと座標変換のグループの中に書く。グループは変わったときだけ開き直す。</summary>
+            //private void Emit(string? element, Matrix3x2 m) // 261219Cl 変更前 (群の入れ子は Enter へ、群と要素の書き方は Writer へ移動)
+            /// <summary>261219Cl 変更: 図形を、いまの切り抜きと座標変換の群の中に書く。図形が null (大きさ 0 など) なら何もしない (群も開かない)。</summary>
+            private void Emit(Shape? shape, Style style, Matrix3x2 m)
             {
-                if (element == null) return;
+                if (shape == null) return;
+                Enter(m);
+                output.Shape(shape, style);
+            }
+
+            /// <summary>261219Cl 追加 (旧 Emit の前半): いまの切り抜きと座標変換 m の群に入る。群は変わったときだけ開き直す。</summary>
+            private void Enter(Matrix3x2 m)
+            {
                 if (!ReferenceEquals(openClip, clip))
                 {
                     int common = 0;
                     while (common < openClip.Count && common < clip.Count && ReferenceEquals(openClip[common], clip[common])) common++;
                     CloseGroups(common);
-                    foreach (var c in clip.Skip(common))
-                    {
-                        if (c.Id < 0)
-                        {
-                            c.Id = nextClipId++;
-                            body.Append($"<clipPath id=\"clip{c.Id}\" clipPathUnits=\"userSpaceOnUse\">");
-                            foreach (var (pd, eo) in c.Parts)
-                                body.Append($"<path d=\"{pd}\"{(eo ? " clip-rule=\"evenodd\"" : "")}/>");
-                            body.Append("</clipPath>\n");
-                        }
-                        body.Append($"<g clip-path=\"url(#clip{c.Id})\">\n");
-                    }
+                    foreach (var c in clip.Skip(common)) output.BeginClip(c);
                     openClip = clip;
                 }
                 Matrix3x2? want = m.IsIdentity ? null : m;
                 if (want != openTransform)
                 {
-                    if (openTransform != null) body.Append("</g>\n");
-                    if (want is { } w)
-                        body.Append($"<g transform=\"matrix({M(w.M11)} {M(w.M12)} {M(w.M21)} {M(w.M22)} {N(w.M31)} {N(w.M32)})\">\n");
+                    if (openTransform != null) output.EndGroup();
+                    if (want is { } t) output.BeginTransform(t);
                     openTransform = want;
                 }
-                body.Append(element).Append('\n');
             }
 
             private void CloseGroups(int keepClip)
             {
-                if (openTransform != null) body.Append("</g>\n");
+                //if (openTransform != null) body.Append("</g>\n"); // 261219Cl 変更前
+                if (openTransform != null) output.EndGroup(); // 261219Cl 変更: 群の閉じ方は Writer が書く
                 openTransform = null;
-                for (int i = openClip.Count; i > keepClip; i--) body.Append("</g>\n");
+                //for (int i = openClip.Count; i > keepClip; i--) body.Append("</g>\n"); // 261219Cl 変更前
+                for (int i = openClip.Count; i > keepClip; i--) output.EndGroup();
                 openClip = [.. openClip.Take(keepClip)];
             }
 
-            private static string? RectElement(RectangleF r, string style)
-                => r.Width > 0 && r.Height > 0 ? $"<rect x=\"{N(r.X)}\" y=\"{N(r.Y)}\" width=\"{N(r.Width)}\" height=\"{N(r.Height)}\"{style}/>" : null;
+            // 261219Cl 変更: 要素の文字列 (RectElement・EllipseElement・PathElement) の代わりに図形を作る。大きさ 0 などで描くものが無ければ null
+            private static Shape? AsRect(RectangleF r) => r.Width > 0 && r.Height > 0 ? new RectShape(r) : null;
+            private static Shape? AsEllipse(RectangleF r) => r.Width == 0 || r.Height == 0 ? null : new EllipseShape(r);
+            private static Shape? AsArc(RectangleF r, float start, float sweep, bool pie) => r.Width == 0 || r.Height == 0 || sweep == 0 ? null : new ArcShape(r, start, sweep, pie);
+            private static Shape? AsPath(PathData path) => path.Points.Length == 0 ? null : new PathShape(path);
 
-            private static string? EllipseElement(RectangleF r, string style)
-                => r.Width == 0 || r.Height == 0 ? null
-                : $"<ellipse cx=\"{N(r.X + r.Width / 2)}\" cy=\"{N(r.Y + r.Height / 2)}\" rx=\"{N(Math.Abs(r.Width) / 2)}\" ry=\"{N(Math.Abs(r.Height) / 2)}\"{style}/>";
+            //private static string Fill(BrushData b, bool evenOdd = false) => Paint("fill", b.Color) + (evenOdd ? " fill-rule=\"evenodd\"" : ""); // 261219Cl 変更前
+            private static FillStyle Fill(BrushData b, bool evenOdd = false) => new(b.Color, evenOdd); // 261219Cl 変更: 様式の記録を返す (属性の文字列は SvgWriter へ)
 
-            private static string? PathElement(string? pathData, string style) => string.IsNullOrEmpty(pathData) ? null : $"<path d=\"{pathData}\"{style}/>";
-
-            private static string Fill(BrushData b, bool evenOdd = false) => Paint("fill", b.Color) + (evenOdd ? " fill-rule=\"evenodd\"" : "");
-
-            private string Stroke(PenData p)
+            //private string Stroke(PenData p) // 261219Cl 変更前
+            private StrokeStyle Stroke(PenData p) // 261219Cl 変更: 様式の記録を返す (属性の文字列は SvgWriter.StrokeAttrs へ移動)
             {
                 var m = Device;
                 float scale = MathF.Sqrt(MathF.Abs(m.GetDeterminant())); // world の 1 単位がおよそ何画素か
@@ -410,32 +469,10 @@ namespace Crystallography
                 //if (w <= 0) w = 1 / scale; // 太さ 0 のペンは GDI+ では 1 デバイス画素 // 261219Cl 変更前
                 if (!(w * scale >= 1)) w = 1 / scale; // 261219Cl 変更: GDI+ は 1 デバイス画素より細いペン (太さ 0 を含む) を 1 画素の太さで描く。
                                                       //  EBSD の菊池線は 0.01 画素ほどのペンで描かれていて、太さが 0 に丸められて SVG では見えなかった
-                var sb = new StringBuilder(" fill=\"none\"");
-                //sb.Append(Paint("stroke", p.Brush.Color)).Append($" stroke-width=\"{N(w)}\""); // 261219Cl 変更前
-                sb.Append(Paint("stroke", p.Brush.Color)).Append($" stroke-width=\"{NW(w)}\""); // 261219Cl 変更: 拡大の大きい座標系でも 0 に丸めない
                 var dash = p.Dash ?? p.Style switch { 1 => [3f, 1], 2 => [1f, 1], 3 => [3f, 1, 1, 1], 4 => [3f, 1, 1, 1, 1, 1], _ => null }; // 単位はペンの太さ
-                int cap = p.Cap;
-                if (dash != null)
-                {
-                    //sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", dash.Select(v => N(v * w)))).Append('"'); // 261219Cl 変更前 (2 行)
-                    //if (p.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{N(p.DashOffset * w)}\"");
-                    sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", dash.Select(v => NW(v * w)))).Append('"'); // 261219Cl 変更: 太さと同じく 0 に丸めない
-                    if (p.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{NW(p.DashOffset * w)}\"");
-                    cap = p.DashCap;
-                }
-                if (cap is 1 or 0x11) sb.Append(" stroke-linecap=\"square\"");
-                else if (cap is 2 or 0x12) sb.Append(" stroke-linecap=\"round\"");
-                if (p.Join == 1) sb.Append(" stroke-linejoin=\"bevel\"");
-                else if (p.Join == 2) sb.Append(" stroke-linejoin=\"round\"");
-                if (!float.IsNaN(p.MiterLimit)) sb.Append($" stroke-miterlimit=\"{N(p.MiterLimit)}\"");
-                return sb.ToString();
-            }
-
-            private static string Paint(string attr, uint argb)
-            {
-                uint a = argb >> 24;
-                var s = $" {attr}=\"#{argb & 0xFFFFFF:x6}\"";
-                return a == 255 ? s : s + $" {attr}-opacity=\"{N(a / 255.0)}\"";
+                return dash == null
+                    ? new(p.Brush.Color, w, null, 0, p.Cap, p.Join, p.MiterLimit)
+                    : new(p.Brush.Color, w, [.. dash.Select(v => v * w)], p.DashOffset * w, p.DashCap, p.Join, p.MiterLimit);
             }
 
             private void DrawImage(int flags, int o, PointF ul, PointF ur, PointF ll)
@@ -447,21 +484,19 @@ namespace Crystallography
                 var crop = Rectangle.Round(new RectangleF(s.X + shift, s.Y + shift, s.Width, s.Height));
                 crop.Intersect(new Rectangle(0, 0, img.Width, img.Height));
                 if (crop.Width <= 0 || crop.Height <= 0 || s.Width == 0 || s.Height == 0) return;
-                var (bytes, mime) = (img.Bytes, img.Mime);
+                //var (bytes, mime) = (img.Bytes, img.Mime); // 261219Cl 変更前
+                var used = img; // 261219Cl 変更: 切り出した画像も ImageData のまま Writer へ渡す
                 if (crop != new Rectangle(0, 0, img.Width, img.Height)) // 一部だけ使うときは切り出す
                 {
                     using var full = new Bitmap(new MemoryStream(img.Bytes));
                     using var part = full.Clone(crop, PixelFormat.Format32bppArgb);
-                    (bytes, mime, _, _) = Png(part);
+                    //(bytes, mime, _, _) = Png(part); // 261219Cl 変更前
+                    used = Png(part);
                 }
-                // 元の矩形 (幅 s.Width・高さ s.Height) を平行四辺形 ul・ur・ll に写す
-                var L = new Matrix3x2((ur.X - ul.X) / s.Width, (ur.Y - ul.Y) / s.Width, (ll.X - ul.X) / s.Height, (ll.Y - ul.Y) / s.Height, ul.X, ul.Y);
-                var geometry = L.M12 == 0 && L.M21 == 0 && L.M11 > 0 && L.M22 > 0
-                    ? $"x=\"{N(ul.X)}\" y=\"{N(ul.Y)}\" width=\"{N(ur.X - ul.X)}\" height=\"{N(ll.Y - ul.Y)}\""
-                    : $"width=\"{N(s.Width)}\" height=\"{N(s.Height)}\" transform=\"matrix({M(L.M11)} {M(L.M12)} {M(L.M21)} {M(L.M22)} {N(L.M31)} {N(L.M32)})\"";
+                // 261219Cl 移動: 元の矩形を平行四辺形へ写す要素の書き方は SvgWriter.Image へ
                 // 最近傍の補間で描いた画像 (拡大した回折像など) は、表示する側でもぼかさない
-                var pixelated = interpolation == 5 ? " image-rendering=\"optimizeSpeed\" style=\"image-rendering:pixelated\"" : "";
-                Emit($"<image {geometry} preserveAspectRatio=\"none\"{pixelated} xlink:href=\"data:{mime};base64,{System.Convert.ToBase64String(bytes)}\"/>", Device);
+                Enter(Device);
+                output.Image(used, ul, ur, ll, s.Width, s.Height, interpolation == 5);
             }
 
             private void DrawString(int flags, int o)
@@ -477,33 +512,27 @@ namespace Crystallography
                 float step = em * f.LineSpacing, block = step * lines.Length;
                 // 縦の揃え。点で指定したとき (高さ 0) は、その点の下・中央・上にそろう
                 float baseline = fmt.LineAlign switch { 1 => r.Y + (r.Height - block) / 2, 2 => r.Y + r.Height - block, _ => r.Y } + em * f.Ascent;
-                var (anchor, x) = fmt.Align switch
+                //var (anchor, x) = fmt.Align switch // 261219Cl 変更前 (5 行)
+                //{
+                //    1 => ("middle", r.X + r.Width / 2),
+                //    2 => ("end", r.X + r.Width - fmt.Trail * em),
+                //    _ => ("start", r.X + fmt.Lead * em),
+                //};
+                var (anchor, x) = fmt.Align switch // 261219Cl 変更: 揃えは番号で Writer へ (0 左・1 中央・2 右)
                 {
-                    1 => ("middle", r.X + r.Width / 2),
-                    2 => ("end", r.X + r.Width - fmt.Trail * em),
-                    _ => ("start", r.X + fmt.Lead * em),
+                    1 => (1, r.X + r.Width / 2),
+                    2 => (2, r.X + r.Width - fmt.Trail * em),
+                    _ => (0, r.X + fmt.Lead * em),
                 };
-                var attrs = new StringBuilder($" font-family=\"{FamilyAttr(f.Family)}\" font-size=\"{N(em)}\"");
-                if ((f.Style & 1) != 0) attrs.Append(" font-weight=\"bold\"");
-                if ((f.Style & 2) != 0) attrs.Append(" font-style=\"italic\"");
-                var decoration = (((f.Style & 4) != 0 ? "underline " : "") + ((f.Style & 8) != 0 ? "line-through" : "")).Trim();
-                if (decoration.Length > 0) attrs.Append($" text-decoration=\"{decoration}\"");
-                if (anchor != "start") attrs.Append($" text-anchor=\"{anchor}\"");
-                attrs.Append(Paint("fill", brush.Color));
+                // 261219Cl 移動: 文字の属性の書き方は SvgWriter.Text へ
                 var m = Device;
                 for (int i = 0; i < lines.Length; i++)
                     if (lines[i].Length > 0)
-                        Emit($"<text x=\"{N(x)}\" y=\"{N(baseline + i * step)}\"{attrs} xml:space=\"preserve\">{Esc(lines[i])}</text>", m);
-            }
-
-            /// <summary>フォント名に、無いときの代わりの総称 (serif など) を添える。</summary>
-            private static string FamilyAttr(string name)
-            {
-                string[] serif = ["Times", "Georgia", "Cambria", "Century", "Garamond", "Palatino", "Book Antiqua", "Mincho", "明朝"];
-                string[] mono = ["Courier", "Consolas", "Mono", "Lucida Console"];
-                var generic = mono.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)) ? "monospace"
-                    : serif.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)) ? "serif" : "sans-serif";
-                return $"'{Esc(name).Replace("'", "")}', {generic}";
+                    {
+                        //Emit($"<text x=\"{N(x)}\" y=\"{N(baseline + i * step)}\"{attrs} xml:space=\"preserve\">{Esc(lines[i])}</text>", m); // 261219Cl 変更前
+                        Enter(m);
+                        output.Text(lines[i], x, baseline + i * step, f, em, anchor, brush.Color);
+                    }
             }
             #endregion
 
@@ -753,8 +782,160 @@ namespace Crystallography
 
             private Matrix3x2 Mat(int o) => new(F32(d, o), F32(d, o + 4), F32(d, o + 8), F32(d, o + 12), F32(d, o + 16), F32(d, o + 20));
 
-            private static string RectD(RectangleF r, Matrix3x2 m)
-                => $"M {P(new(r.X, r.Y), m)} L {P(new(r.Right, r.Y), m)} L {P(new(r.Right, r.Bottom), m)} L {P(new(r.X, r.Bottom), m)} Z";
+            //private static string RectD(RectangleF r, Matrix3x2 m) // 261219Cl 変更前 (2 行。矩形はパスにして PathD で書く。文字列は同じ)
+            //    => $"M {P(new(r.X, r.Y), m)} L {P(new(r.Right, r.Y), m)} L {P(new(r.Right, r.Bottom), m)} L {P(new(r.X, r.Bottom), m)} Z";
+            /// <summary>261219Cl 追加: 矩形の閉じたパス (左上・右上・右下・左下)。</summary>
+            private static PathData RectPath(RectangleF r) => new([new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom)], [0, 1, 1, 0x81], true);
+            #endregion
+
+            // 261219Cl 移動: PathD・ArcD・P・Pts・N・NW・M・Esc は外側のクラスへ (SvgWriter・PdfWriter も使う)
+
+            #region 低水準
+            private static int I32(byte[] b, int o) => BitConverter.ToInt32(b, o);
+            private static uint U32(byte[] b, int o) => BitConverter.ToUInt32(b, o);
+            private static int U16(byte[] b, int o) => BitConverter.ToUInt16(b, o);
+            private static short I16(byte[] b, int o) => BitConverter.ToInt16(b, o);
+            private static float F32(byte[] b, int o) => BitConverter.ToSingle(b, o);
+            private static int BE32(byte[] b, int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+            #endregion
+        }
+
+        /// <summary>261219Cl 追加 (書き方は Converter から移した): SVG の書き手。座標は参照デバイスの画素で、群は &lt;g&gt; で書く。</summary>
+        private sealed class SvgWriter : Writer
+        {
+            private readonly StringBuilder body = new();
+            private readonly Dictionary<ClipShape, int> clipIds = [];
+            public string Result { get; private set; } = "";
+
+            public override void BeginClip(ClipShape c)
+            {
+                if (!clipIds.TryGetValue(c, out int id))
+                {
+                    clipIds[c] = id = clipIds.Count;
+                    body.Append($"<clipPath id=\"clip{id}\" clipPathUnits=\"userSpaceOnUse\">");
+                    foreach (var (path, m, eo) in c.Parts)
+                        body.Append($"<path d=\"{PathD(path, m)}\"{(eo ? " clip-rule=\"evenodd\"" : "")}/>");
+                    body.Append("</clipPath>\n");
+                }
+                body.Append($"<g clip-path=\"url(#clip{id})\">\n");
+            }
+
+            public override void BeginTransform(Matrix3x2 w)
+                => body.Append($"<g transform=\"matrix({M(w.M11)} {M(w.M12)} {M(w.M21)} {M(w.M22)} {N(w.M31)} {N(w.M32)})\">\n");
+
+            public override void EndGroup() => body.Append("</g>\n");
+
+            public override void Shape(Shape s, Style style)
+            {
+                var st = style switch
+                {
+                    FillStyle f => Paint("fill", f.Color) + (f.EvenOdd ? " fill-rule=\"evenodd\"" : ""),
+                    StrokeStyle k => StrokeAttrs(k),
+                    _ => "",
+                };
+                body.Append(s switch
+                {
+                    RectShape { R: var r } => $"<rect x=\"{N(r.X)}\" y=\"{N(r.Y)}\" width=\"{N(r.Width)}\" height=\"{N(r.Height)}\"{st}/>",
+                    EllipseShape { R: var r } => $"<ellipse cx=\"{N(r.X + r.Width / 2)}\" cy=\"{N(r.Y + r.Height / 2)}\" rx=\"{N(Math.Abs(r.Width) / 2)}\" ry=\"{N(Math.Abs(r.Height) / 2)}\"{st}/>",
+                    PolyShape { Points: var p, Closed: false } when p.Length == 2 => $"<line x1=\"{N(p[0].X)}\" y1=\"{N(p[0].Y)}\" x2=\"{N(p[1].X)}\" y2=\"{N(p[1].Y)}\"{st}/>",
+                    PolyShape p => $"<{(p.Closed ? "polygon" : "polyline")} points=\"{Pts(p.Points)}\"{st}/>",
+                    ArcShape a => $"<path d=\"{ArcD(a.R, a.Start, a.Sweep, a.Pie)}\"{st}/>",
+                    PathShape p => $"<path d=\"{PathD(p.Path, Matrix3x2.Identity)}\"{st}/>",
+                    _ => "",
+                }).Append('\n');
+            }
+
+            private static string StrokeAttrs(StrokeStyle s)
+            {
+                var sb = new StringBuilder(" fill=\"none\"");
+                sb.Append(Paint("stroke", s.Color)).Append($" stroke-width=\"{NW(s.Width)}\"");
+                if (s.Dash != null)
+                {
+                    sb.Append(" stroke-dasharray=\"").Append(string.Join(" ", s.Dash.Select(v => NW(v)))).Append('"');
+                    if (s.DashOffset != 0) sb.Append($" stroke-dashoffset=\"{NW(s.DashOffset)}\"");
+                }
+                if (s.Cap is 1 or 0x11) sb.Append(" stroke-linecap=\"square\"");
+                else if (s.Cap is 2 or 0x12) sb.Append(" stroke-linecap=\"round\"");
+                if (s.Join == 1) sb.Append(" stroke-linejoin=\"bevel\"");
+                else if (s.Join == 2) sb.Append(" stroke-linejoin=\"round\"");
+                if (!float.IsNaN(s.MiterLimit)) sb.Append($" stroke-miterlimit=\"{N(s.MiterLimit)}\"");
+                return sb.ToString();
+            }
+
+            public override void Image(ImageData img, PointF ul, PointF ur, PointF ll, float srcW, float srcH, bool pixelated)
+            {
+                // 元の矩形 (幅 srcW・高さ srcH) を平行四辺形 ul・ur・ll に写す
+                var L = new Matrix3x2((ur.X - ul.X) / srcW, (ur.Y - ul.Y) / srcW, (ll.X - ul.X) / srcH, (ll.Y - ul.Y) / srcH, ul.X, ul.Y);
+                var geometry = L.M12 == 0 && L.M21 == 0 && L.M11 > 0 && L.M22 > 0
+                    ? $"x=\"{N(ul.X)}\" y=\"{N(ul.Y)}\" width=\"{N(ur.X - ul.X)}\" height=\"{N(ll.Y - ul.Y)}\""
+                    : $"width=\"{N(srcW)}\" height=\"{N(srcH)}\" transform=\"matrix({M(L.M11)} {M(L.M12)} {M(L.M21)} {M(L.M22)} {N(L.M31)} {N(L.M32)})\"";
+                var pixel = pixelated ? " image-rendering=\"optimizeSpeed\" style=\"image-rendering:pixelated\"" : "";
+                body.Append($"<image {geometry} preserveAspectRatio=\"none\"{pixel} xlink:href=\"data:{img.Mime};base64,{System.Convert.ToBase64String(img.Bytes)}\"/>").Append('\n');
+            }
+
+            public override void Text(string line, float x, float y, FontData f, float em, int anchor, uint color)
+            {
+                var attrs = new StringBuilder($" font-family=\"{FamilyAttr(f.Family)}\" font-size=\"{N(em)}\"");
+                if ((f.Style & 1) != 0) attrs.Append(" font-weight=\"bold\"");
+                if ((f.Style & 2) != 0) attrs.Append(" font-style=\"italic\"");
+                var decoration = (((f.Style & 4) != 0 ? "underline " : "") + ((f.Style & 8) != 0 ? "line-through" : "")).Trim();
+                if (decoration.Length > 0) attrs.Append($" text-decoration=\"{decoration}\"");
+                if (anchor != 0) attrs.Append($" text-anchor=\"{(anchor == 1 ? "middle" : "end")}\"");
+                attrs.Append(Paint("fill", color));
+                body.Append($"<text x=\"{N(x)}\" y=\"{N(y)}\"{attrs} xml:space=\"preserve\">{Esc(line)}</text>").Append('\n');
+            }
+
+            /// <summary>フォント名に、無いときの代わりの総称 (serif など) を添える。</summary>
+            private static string FamilyAttr(string name)
+            {
+                string[] serif = ["Times", "Georgia", "Cambria", "Century", "Garamond", "Palatino", "Book Antiqua", "Mincho", "明朝"];
+                string[] mono = ["Courier", "Consolas", "Mono", "Lucida Console"];
+                var generic = mono.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)) ? "monospace"
+                    : serif.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)) ? "serif" : "sans-serif";
+                return $"'{Esc(name).Replace("'", "")}', {generic}";
+            }
+
+            private static string Paint(string attr, uint argb)
+            {
+                uint a = argb >> 24;
+                var s = $" {attr}=\"#{argb & 0xFFFFFF:x6}\"";
+                return a == 255 ? s : s + $" {attr}-opacity=\"{N(a / 255.0)}\"";
+            }
+
+            public override void Finish(Frame fr)
+            {
+                var sb = new StringBuilder();
+                sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
+                var app = (Assembly.GetEntryAssembly()?.GetName().Name ?? "Crystallography").Replace("--", "");
+                sb.Append($"<!-- Created with {app} (EMF+ to SVG) -->\n");
+                if (Notes.Count > 0)
+                    sb.Append("<!-- Not converted or approximated: ").Append(string.Join(", ", Notes.Select(n => $"{n.Key} x{n.Value}"))).Append(" -->\n");
+                sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" ");
+                // viewBox の原点は 0 にし、図の左上 (left, top) へのずらしは外側の g の translate に持たせる。
+                //  PowerPoint の「図形に変換」は viewBox の原点を無視するので、原点が 0 でないと変換した図形が左上へずれる (261219Cl に確かめた)
+                sb.Append($"width=\"{N(fr.Width * 25.4 / fr.DpiX)}mm\" height=\"{N(fr.Height * 25.4 / fr.DpiY)}mm\" viewBox=\"0 0 {fr.Width} {fr.Height}\">\n");
+                var shift = fr.Left == 0 && fr.Top == 0 ? "" : $" transform=\"translate({-fr.Left} {-fr.Top})\"";
+                sb.Append($"<g{shift} stroke-miterlimit=\"10\">\n").Append(body).Append("</g>\n</svg>\n"); // GDI+ の既定の留め継ぎの限度は 10 (SVG の既定は 4)
+                Result = sb.ToString();
+            }
+
+            /// <summary>円弧・扇形の SVG のパス。GDI+ の角度は x 軸から時計回りに測った、楕円上の点への向き (媒介変数の角度ではない)。</summary>
+            private static string? ArcD(RectangleF r, float start, float sweep, bool pie)
+            {
+                double rx = Math.Abs(r.Width) / 2.0, ry = Math.Abs(r.Height) / 2.0, cx = r.X + r.Width / 2.0, cy = r.Y + r.Height / 2.0;
+                if (rx == 0 || ry == 0 || sweep == 0) return null;
+                string At(double deg)
+                {
+                    double a = deg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), k = rx * ry / Math.Sqrt(ry * ry * c * c + rx * rx * s * s);
+                    return $"{N(cx + k * c)} {N(cy + k * s)}";
+                }
+                string Arc(double to, bool large) => $" A {N(rx)} {N(ry)} 0 {(large ? 1 : 0)} {(sweep > 0 ? 1 : 0)} {At(to)}";
+                if (Math.Abs(sweep) >= 360) // 一周 (二つの半円に分ける)
+                    return $"M {At(start)}{Arc(start + Math.Sign(sweep) * 180, false)}{Arc(start + Math.Sign(sweep) * 360, false)} Z";
+                return (pie ? $"M {N(cx)} {N(cy)} L {At(start)}" : $"M {At(start)}") + Arc(start + sweep, Math.Abs(sweep) > 180) + (pie ? " Z" : "");
+            }
+
+            private static string Pts(PointF[] pts) => string.Join(" ", pts.Select(q => $"{N(q.X)},{N(q.Y)}"));
 
             private static string PathD(PathData path, Matrix3x2 m)
             {
@@ -775,50 +956,10 @@ namespace Crystallography
                 return sb.ToString();
             }
 
-            /// <summary>円弧・扇形。GDI+ の角度は x 軸から時計回りに測った、楕円上の点への向き (媒介変数の角度ではない)。</summary>
-            private static string? ArcD(RectangleF r, float start, float sweep, bool pie)
-            {
-                double rx = Math.Abs(r.Width) / 2.0, ry = Math.Abs(r.Height) / 2.0, cx = r.X + r.Width / 2.0, cy = r.Y + r.Height / 2.0;
-                if (rx == 0 || ry == 0 || sweep == 0) return null;
-                string At(double deg)
-                {
-                    double a = deg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), k = rx * ry / Math.Sqrt(ry * ry * c * c + rx * rx * s * s);
-                    return $"{N(cx + k * c)} {N(cy + k * s)}";
-                }
-                string Arc(double to, bool large) => $" A {N(rx)} {N(ry)} 0 {(large ? 1 : 0)} {(sweep > 0 ? 1 : 0)} {At(to)}";
-                if (Math.Abs(sweep) >= 360) // 一周 (二つの半円に分ける)
-                    return $"M {At(start)}{Arc(start + Math.Sign(sweep) * 180, false)}{Arc(start + Math.Sign(sweep) * 360, false)} Z";
-                return (pie ? $"M {N(cx)} {N(cy)} L {At(start)}" : $"M {At(start)}") + Arc(start + sweep, Math.Abs(sweep) > 180) + (pie ? " Z" : "");
-            }
-
             private static string P(PointF q, Matrix3x2 m)
             {
                 var v = Vector2.Transform(new(q.X, q.Y), m);
                 return $"{N(v.X)} {N(v.Y)}";
-            }
-
-            private static string Pts(PointF[] pts) => string.Join(" ", pts.Select(q => $"{N(q.X)},{N(q.Y)}"));
-            #endregion
-
-            #region 低水準
-            private static string N(double v)
-            {
-                var r = Math.Round(v, 3);
-                return r == 0 ? "0" : r.ToString("0.###", Inv);
-            }
-
-            /// <summary>261219Cl 追加: 線の太さ・破線の長さ。座標系の拡大が大きいと値が小さくなるので、小数 3 桁で切らず有効数字を 4 桁ほど残す。</summary>
-            private static string NW(double v)
-            {
-                if (v == 0 || !double.IsFinite(v)) return "0";
-                int digits = Math.Clamp(3 - (int)Math.Floor(Math.Log10(Math.Abs(v))), 3, 12);
-                return Math.Round(v, digits).ToString("0." + new string('#', digits), Inv);
-            }
-
-            private static string M(double v)
-            {
-                var r = Math.Round(v, 6);
-                return r == 0 ? "0" : r.ToString("0.######", Inv);
             }
 
             private static string Esc(string s)
@@ -837,14 +978,30 @@ namespace Crystallography
                     });
                 return sb.ToString();
             }
-
-            private static int I32(byte[] b, int o) => BitConverter.ToInt32(b, o);
-            private static uint U32(byte[] b, int o) => BitConverter.ToUInt32(b, o);
-            private static int U16(byte[] b, int o) => BitConverter.ToUInt16(b, o);
-            private static short I16(byte[] b, int o) => BitConverter.ToInt16(b, o);
-            private static float F32(byte[] b, int o) => BitConverter.ToSingle(b, o);
-            private static int BE32(byte[] b, int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
-            #endregion
         }
+
+        #region 数の書式 (261219Cl 移動: Converter から。SvgWriter・PdfWriter が使う)
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        private static string N(double v)
+        {
+            var r = Math.Round(v, 3);
+            return r == 0 ? "0" : r.ToString("0.###", Inv);
+        }
+
+        /// <summary>261219Cl 追加: 線の太さ・破線の長さ。座標系の拡大が大きいと値が小さくなるので、小数 3 桁で切らず有効数字を 4 桁ほど残す。</summary>
+        private static string NW(double v)
+        {
+            if (v == 0 || !double.IsFinite(v)) return "0";
+            int digits = Math.Clamp(3 - (int)Math.Floor(Math.Log10(Math.Abs(v))), 3, 12);
+            return Math.Round(v, digits).ToString("0." + new string('#', digits), Inv);
+        }
+
+        private static string M(double v)
+        {
+            var r = Math.Round(v, 6);
+            return r == 0 ? "0" : r.ToString("0.######", Inv);
+        }
+        #endregion
     }
 }

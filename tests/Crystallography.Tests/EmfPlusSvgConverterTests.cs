@@ -160,4 +160,90 @@ public class EmfPlusSvgConverterTests
         Assert.Equal(1, PixelWidth(lines["#0000ff"]), 3);
         Assert.Equal(2.5, PixelWidth(lines["#ff0000"]), 3);
     }
+
+    /// <summary>261219Cl 追加: PDF のオブジェクト (番号 → 辞書と、ストリームなら展開した中身)。xref の位置がそれぞれのオブジェクトの始まりを指すことも確かめる。</summary>
+    private static Dictionary<int, (string Dict, byte[] Data)> PdfObjects(byte[] pdf)
+    {
+        var s = System.Text.Encoding.Latin1.GetString(pdf); // 1 バイト = 1 文字
+        Assert.StartsWith("%PDF-1.7\n", s);
+        int startxref = int.Parse(System.Text.RegularExpressions.Regex.Match(s, @"startxref\n(\d+)\n%%EOF\n$").Groups[1].Value);
+        var xref = System.Text.RegularExpressions.Regex.Match(s[startxref..], @"^xref\n0 (\d+)\n");
+        int count = int.Parse(xref.Groups[1].Value);
+        var objects = new Dictionary<int, (string, byte[])>();
+        for (int i = 1; i < count; i++)
+        {
+            var entry = s.Substring(startxref + xref.Length + 20 * i, 20);
+            Assert.Matches(@"^\d{10} 00000 n \n$", entry);
+            int off = int.Parse(entry[..10]), body = off + $"{i} 0 obj\n".Length;
+            Assert.Equal($"{i} 0 obj\n", s[off..body]);
+            int streamAt = s.IndexOf(">>\nstream\n", body, StringComparison.Ordinal), endAt = s.IndexOf("\nendobj\n", body, StringComparison.Ordinal);
+            if (streamAt < 0 || streamAt > endAt) { objects[i] = (s[body..endAt], null); continue; }
+            var dict = s[body..(streamAt + 2)];
+            int length = int.Parse(System.Text.RegularExpressions.Regex.Match(dict, @"/Length (\d+)").Groups[1].Value), data = streamAt + ">>\nstream\n".Length;
+            Assert.Equal("\nendstream", s.Substring(data + length, "\nendstream".Length));
+            var raw = pdf.AsSpan(data, length).ToArray();
+            if (dict.Contains("/FlateDecode"))
+            {
+                using var z = new System.IO.Compression.ZLibStream(new MemoryStream(raw), System.IO.Compression.CompressionMode.Decompress);
+                using var ms = new MemoryStream();
+                z.CopyTo(ms);
+                raw = ms.ToArray();
+            }
+            objects[i] = (dict, raw);
+        }
+        return objects;
+    }
+
+    /// <summary>261219Cl 追加: PDF の形 (xref・頁の大きさ・切り抜き・不透明度・画像) と、文字が文字のまま埋め込まれること。
+    /// Arial の空白と NBSP は同じグリフなので、CID を分けて ToUnicode でそれぞれの文字に戻せること (CID = GID だと区別できない) を確かめる。</summary>
+    [Fact]
+    public void PdfIsWellFormedAndKeepsTextAsText()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tile = new Bitmap(4, 4, PixelFormat.Format32bppArgb);
+        tile.SetPixel(1, 1, Color.Red);
+        var pdf = EmfPlusSvgConverter.ToPdf(Record(g =>
+        {
+            g.Clear(Color.White);
+            g.DrawLine(Pens.Blue, 10, 10, 110, 10);
+            using var semi = new SolidBrush(Color.FromArgb(128, 255, 0, 0));
+            g.FillEllipse(semi, 20, 30, 40, 20);
+            using var font = new Font("Arial", 12f);
+            g.DrawString("a b c", font, Brushes.Black, 10, 60);
+            g.SetClip(new Rectangle(0, 80, 50, 50));
+            g.DrawImage(tile, new Rectangle(0, 80, 40, 40));
+            g.ResetClip();
+        }));
+        var head = System.Text.Encoding.Latin1.GetString(pdf, 0, 200);
+        Assert.DoesNotContain("Not converted", head);
+        var objs = PdfObjects(pdf);
+
+        var page = objs.Values.Single(o => o.Dict.Contains("/Type /Page "));
+        int contentsObj = int.Parse(System.Text.RegularExpressions.Regex.Match(page.Dict, @"/Contents (\d+) 0 R").Groups[1].Value);
+        var content = System.Text.Encoding.ASCII.GetString(objs[contentsObj].Data!);
+        Assert.StartsWith("0.75 0 0 -0.75 ", content); // 96 dpi の画素 → pt、y は下向き
+        Assert.Contains("q\n0 80 m\n50 80 l\n50 130 l\n0 130 l\nh\nW n\n", content); // 矩形の切り抜き
+        Assert.Contains("/GS0 gs", content); // 半透明の塗り
+        Assert.Contains("/Im0 Do", content);
+        Assert.Contains(" Tj", content);
+        Assert.Contains("/ExtGState << /GS0 << /Type /ExtGState /CA 0.502 /ca 0.502 >> >>", page.Dict);
+
+        // 文字: Type0 (Identity-H) + CIDFontType2 + 埋め込んだ TrueType。空白と NBSP は別の CID で、同じグリフを指す
+        Assert.Contains(objs.Values, o => o.Dict.Contains("/Subtype /Type0") && o.Dict.Contains("/Encoding /Identity-H") && o.Dict.Contains("+ArialMT"));
+        var toUnicode = System.Text.Encoding.ASCII.GetString(objs.Values.Single(o => o.Data != null && System.Text.Encoding.ASCII.GetString(o.Data).Contains("begincmap")).Data!);
+        var map = System.Text.RegularExpressions.Regex.Matches(toUnicode, @"<([0-9A-F]{4})> <([0-9A-F]+)>").ToDictionary(m => m.Groups[2].Value, m => Convert.ToInt32(m.Groups[1].Value, 16));
+        Assert.True(map.ContainsKey("0020") && map.ContainsKey("00A0"));
+        var cidFont = objs.Values.Single(o => o.Dict.Contains("/Subtype /CIDFontType2"));
+        int mapObj = int.Parse(System.Text.RegularExpressions.Regex.Match(cidFont.Dict, @"/CIDToGIDMap (\d+) 0 R").Groups[1].Value);
+        var cidToGid = objs[mapObj].Data!;
+        int Gid(int cid) => cidToGid[2 * cid] << 8 | cidToGid[2 * cid + 1];
+        Assert.NotEqual(map["0020"], map["00A0"]);
+        Assert.Equal(Gid(map["0020"]), Gid(map["00A0"]));
+
+        // 埋め込んだ TrueType: 全体の checksum が 0xB1B0AFBA (head の checkSumAdjustment が正しい)
+        var ttf = objs.Values.Single(o => o.Dict.Contains("/Length1")).Data!;
+        uint sum = 0;
+        for (int i = 0; i < ttf.Length; i += 4) sum += (uint)(ttf[i] << 24 | ttf[i + 1] << 16 | ttf[i + 2] << 8 | ttf[i + 3]);
+        Assert.Equal(0xB1B0AFBA, sum);
+    }
 }
