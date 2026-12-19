@@ -31,16 +31,23 @@ namespace Crystallography;
 /// (Si [001]・熱振動ありの K = 0 の 000 で、HOLZ の効果が約 25 % 過大)。行列の (行 g, 列 h) は U_{h−g} (F(G) = Σ f e^{+2πi G·r} の約束)。</para>
 /// <para>ZOLZ だけ (holzLayers = 0) で吸収が無ければ T は等長で、全角度の検出器の像は丸めの範囲で 1 になる。
 /// HOLZ を入れたときのラベルの空間の等長は検出される流束を保証しないので、出口の p についての max |A^H A − I| を診断に出す。</para>
-/// <para>研究用の範囲: 局所の吸収、TDS なし、対称の利用なし、入射の面は z に垂直。</para></summary>
+/// <para>TDS (261219Cl 追加、codex2 a14 §5・a15 §5): 検出器の局所の核 W(r, z) = (2π/k₀) U'_D を深さで積分する。B_ab = ∫₀^t A_a(z)† W(z) A_b(z) dz を、
+/// 層の差と核の層を合わせた周波数 f = l' − l + d ごとに、固有値から解析的に積分する (深さの刻みが無い)。W の層は弾性と同じ |d| ≤ M、f は打ち切らない。
+/// 剰余類の部分をまたぐ対は f ≠ 0 だけなので、胞の厚さ程度で振動して積もらない。検査は拡張したラベルの空間の T†T + B = I (丸めの範囲) と、
+/// 出口の p に足し戻した A†A + B = I (有限の層の分だけ残る)。</para>
+/// <para>研究用の範囲: 局所の吸収、局所の TDS の核、対称の利用なし、入射の面は z に垂直。</para></summary>
 public partial class BetheMethod
 {
     /// <summary>261219Cl 追加 (研究): 剰余類の散乱行列による STEM の弾性の結果</summary>
     /// <param name="ImageEla">弾性の像 [厚さ][焦点][画素] (入射電子 1 個あたり。検出器の並びの最初)</param>
     /// <param name="ImageElaByDetector">検出器ごとの弾性の像 [検出器][厚さ][焦点][画素] (261219Cl 追加)</param>
+    /// <param name="ImageTdsByDetector">検出器ごとの TDS の像 (261219Cl 追加。tds = false なら null)</param>
+    /// <param name="MaxBalanceError">全角度の核の収支 max |A†A + B − I| (出口の p。RECIPRO_STEM_COSET_BALANCE=1 のときだけ。261219Cl 追加)</param>
+    /// <param name="MaxExtendedBalanceError">拡張したラベルの空間の収支 max |T†T + B₀ − I| (同上)</param>
     /// <param name="MaxFluxError">出口の p についての max |Σ_p A*_pa A_pb − δ_ab| (剰余類・厚さの最大)</param>
     public sealed record StemCosetResearchResult(double[][][] ImageEla, int IncidentCount, int CosetCount, int BlockMin, int BlockMax, double BlockMean,
         int MembersMin, int MembersMax, int QCount, double MaxFluxError, double MaxImaginaryRatio, double EvdSeconds, double TotalSeconds, string Detail,
-        double[][][][] ImageElaByDetector);
+        double[][][][] ImageElaByDetector, double[][][][]? ImageTdsByDetector = null, double MaxBalanceError = double.NaN, double MaxExtendedBalanceError = double.NaN, double TdsSeconds = 0);
 
     /// <summary>261219Cl 追加 (研究、codex2 a13 の案 S): 剰余類ごとの散乱行列で STEM の弾性の像を求める。説明は部分クラスの冒頭</summary>
     /// <param name="grid">入射方向の格子 (この結晶・この回転で作ったもの)</param>
@@ -50,10 +57,13 @@ public partial class BetheMethod
     /// <param name="detectors">検出器の並び (内・外の角 rad)。null なら (detAngleInner, detAngleOuter) の 1 つ。固有分解は共通 (261219Cl 追加)</param>
     /// <param name="potentialLayers">261219Cl 追加 (codex2 a15): ポテンシャルの z の Fourier 成分の上限 M (層の間の結合 |Δl| ≤ M)。負なら M = holzLayers (既定)。
     /// 波の層 L = holzLayers とそろえると、z のポテンシャルを |l| ≤ L で打ち切った直接の伝播と一致し、L ですぐ収束する</param>
+    /// <param name="tds">261219Cl 追加: TDS の像も求める (検出器の局所の核。熱振動のある原子だけが寄与する)</param>
+    /// <param name="tdsMaxFrequency">261219Cl 追加 (研究): TDS の深さの周波数 f = l' − l + d の上限。0 なら積もる項だけ (部分をまたぐ対は落ちる)</param>
     public StemCosetResearchResult StemCosetElasticResearch(StemDirectionGrid grid, double pMax, double voltage, double cs, double delta,
         Size imageSize, double resolution, double sourceSize, Matrix3D baseRotation, double[] thicknesses, double[] defocusses,
         double convergenceAngle, double detAngleInner, double detAngleOuter, int thread = 0, int holzLayers = 0, double pMaxHolz = double.NaN,
-        (double Inner, double Outer)[]? detectors = null, int potentialLayers = -1)
+        // (double Inner, double Outer)[]? detectors = null, int potentialLayers = -1) // 261219Cl 変更前
+        (double Inner, double Outer)[]? detectors = null, int potentialLayers = -1, bool tds = false, int tdsMaxFrequency = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(grid);
         if (thread <= 0) thread = Environment.ProcessorCount;
@@ -118,7 +128,7 @@ public partial class BetheMethod
         }
         var cosets = cosetMap.OrderBy(kv => kv.Key).Select(kv => kv.Value.ToArray()).ToArray();
         int incidentCount = cosets.Sum(c => c.Length);
-        int tLen = thicknesses.Length, dLen = defocusses.Length, tdLen = tLen * dLen, kdLen = kLen * tdLen; // 足し込みの添字は (k · tLen + t) · dLen + d
+        int tLen = thicknesses.Length, dLen = defocusses.Length, tdLen = tLen * dLen, cLen = tds ? 2 * kLen : kLen, kdLen = cLen * tdLen; // 足し込みの添字は (c · tLen + t) · dLen + d。c = 検出器 (弾性)、その後に検出器 (TDS) // 261219Cl 変更: TDS の分を足した
 
         bool dump = Environment.GetEnvironmentVariable("RECIPRO_STEM_COSET_DUMP") == "1"; // 研究の診断
         bool keepGn2 = Environment.GetEnvironmentVariable("RECIPRO_STEM_COSET_GN2") == "1"; // 261219Cl 追加 (研究): 対角に旧い −g_n²/(2k₀) を残す
@@ -126,6 +136,32 @@ public partial class BetheMethod
         // 層の数ですぐ収束し、z 方向のポテンシャルを |l| ≤ L で打ち切った直接の伝播と一致する (揃えないと層 ±L の間の |Δl| = 2L だけが入り、HOLZ の効果が過大)
         // 261219Cl 変更 (codex2 a15): 既定は引数の M (負なら L)。研究の切り替えは数 (int.MaxValue 相当の大きな数で全結合)
         int lpot = int.TryParse(Environment.GetEnvironmentVariable("RECIPRO_STEM_COSET_LPOT"), out var lpotEnv) ? lpotEnv : potentialLayers < 0 ? holzLayers : potentialLayers;
+        // 261219Cl 追加: TDS の検出器の局所の核の表。W_G = (2π/k₀)·V'_G (行 i、列 j は G = g_i − g_j、V'_G = conj(U'_G)。従来の fillUq の共役と同じ約束)。
+        // 鍵は G = N1 h1 + N2 h2 + d h3 の (N1, N2, d)。最後の 1 つ (balance) は全角度の吸収 U' そのもの (収支の検査用)
+        bool balance = tds && Environment.GetEnvironmentVariable("RECIPRO_STEM_COSET_BALANCE") == "1";
+        int wKinds = tds ? kLen + (balance ? 1 : 0) : 0, wM = Math.Min(Math.Max(lpot, 0), 2 * holzLayers);
+        double pAll = holzLayers > 0 ? Math.Max(pMax, pH) : pMax, gn3 = -(mat * h3).Z;
+        int wN1 = (int)Math.Ceiling(2 * pAll * f1 + wM) + 1, wN2 = (int)Math.Ceiling(2 * pAll * f2 + wM) + 1, wS1 = 2 * wN1 + 1, wS2 = 2 * wN2 + 1;
+        var wTable = new Complex[wKinds][];
+        for (int kind = 0; kind < wKinds; kind++)
+        {
+            var table = wTable[kind] = new Complex[wS1 * wS2 * (2 * wM + 1)];
+            int kd = kind;
+            Parallel.For(0, (2 * wM + 1) * wS2, new ParallelOptions { MaxDegreeOfParallelism = thread }, line =>
+            {
+                int d = line / wS2 - wM, n2 = line % wS2 - wN2;
+                for (int n1 = -wN1; n1 <= wN1; n1++)
+                {
+                    double gx = n1 * b1.X + n2 * b2.X + d * b3.X, gy = n1 * b1.Y + n2 * b2.Y + d * b3.Y;
+                    if (gx * gx + gy * gy > 4 * pAll * pAll * (1 + 1e-9)) continue;
+                    var hkl = (n1 * h1.H + n2 * h2.H + d * h3.H, n1 * h1.K + n2 * h2.K + d * h3.K, n1 * h1.L + n2 * h2.L + d * h3.L);
+                    var beam = new Beam(hkl, mat * hkl);
+                    var u = kd == kLen ? w.getU(voltage, beam) : w.getU(voltage, beam, null, detectors[kd].Inner, detectors[kd].Outer);
+                    table[line * wS1 + n1 + wN1] = 2 * Math.PI / k0 * Conjugate(u.Imag);
+                }
+            });
+        }
+        double maxBalance = 0, maxExtended = 0; long tdsTicks = 0;
         var diagSum = new double[tLen];
         var global = new Dictionary<(int DI, int DJ), Complex[]>();
         var globalLock = new object();
@@ -194,6 +230,7 @@ public partial class BetheMethod
             var ApAll = new Complex[tLen][]; // 出口の振幅 A_pa (np × r、列優先) を厚さごとに
             for (int t = 0; t < tLen; t++) ApAll[t] = new Complex[np * r];
             int localBlockMin = int.MaxValue, localBlockMax = 0; long localBlockSum = 0, localTicks = 0;
+            var subEig = new (Complex[] Vals, Complex[] Vecs, Complex[] X)[subs.Length]; // 261219Cl 追加: TDS で使う固有値・固有ベクトル・入射の係数
 
             for (int s = 0; s < subs.Length; s++)
             {
@@ -274,7 +311,107 @@ public partial class BetheMethod
                         for (int u = 0; u < rs; u++) Ap[sub[u] * np + pIndex[g]] += T[u * bLen + g] * ph;
                     }
                 }
+                if (tds) subEig[s] = (vals, vecs, X);
                 localBlockMin = Math.Min(localBlockMin, bLen); localBlockMax = Math.Max(localBlockMax, bLen); localBlockSum += bLen; localTicks += sw.ElapsedTicks;
+            }
+
+            // 261219Cl 追加: TDS。B_ab(t) = Σ_f Σ_ij conj(X1_ia) [(C1† W_f C2)_ij F_ij(t)] X2_jb、F = ∫₀^t exp{2πi[γ2_j − conj(γ1_i) + f g₃]z} dz。
+            // W_f の (行 i、列 j) は、横の差 p_i − p_j と層 d = f + l_i − l_j (|d| ≤ M) で決まる核 (波の層 l の位相 e^{2πi l g₃ z} と核の位相 e^{2πi d g₃ z} の積が f)
+            var tdsB = new Complex[wKinds][][];
+            double localBalance = 0, localExtended = 0; long localTdsTicks = 0;
+            if (tds)
+            {
+                var swT = Stopwatch.StartNew();
+                for (int kind = 0; kind < wKinds; kind++) tdsB[kind] = thicknesses.Select(_ => new Complex[r * r]).ToArray();
+                int fMax = Math.Min(tdsMaxFrequency, 2 * holzLayers + wM);
+                for (int s1 = 0; s1 < subs.Length; s1++)
+                    for (int s2 = s1; s2 < subs.Length; s2++)
+                    {
+                        // 周波数 f と、横の差の整数の鍵のずれ (N1 = n1_i − n1_j + A1、N2 も同様)。部分の起点の差が格子に合う f だけが残る
+                        var (dI, dJ) = (dA[subs[s1][0]].DI - dA[subs[s2][0]].DI, dA[subs[s1][0]].DJ - dA[subs[s2][0]].DJ);
+                        var fs = new List<(int F, int A1, int A2)>();
+                        for (int f = -fMax; f <= fMax; f++)
+                        {
+                            if (!aligned && f != 0) continue;
+                            int a1 = dI - f * mc1, a2 = dJ - f * mc2;
+                            if (a1 % M1 == 0 && a2 % M2 == 0) fs.Add((f, a1 / M1, a2 / M2));
+                        }
+                        if (fs.Count == 0) continue;
+                        var (vals1, vecs1, X1) = subEig[s1]; var (vals2, vecs2, X2) = subEig[s2];
+                        var lab1 = subLabels[s1]; var lab2 = subLabels[s2];
+                        int nb1 = lab1.Count, nb2 = lab2.Count, rs1 = subs[s1].Length, rs2 = subs[s2].Length;
+                        var Wf = new Complex[nb1 * nb2]; var WC = new Complex[nb1 * nb2]; var S = new Complex[nb1 * nb2];
+                        var mf = fs.Select(_ => new Complex[nb1 * nb2]).ToArray();
+                        var SX = new Complex[nb1 * rs2]; var B12 = new Complex[rs1 * rs2];
+                        var ea1 = new Complex[nb1]; var ea2 = new Complex[nb2];
+                        for (int kind = 0; kind < wKinds; kind++)
+                        {
+                            var table = wTable[kind];
+                            for (int fi = 0; fi < fs.Count; fi++)
+                            {
+                                var (f, a1, a2) = fs[fi];
+                                for (int j = 0; j < nb2; j++)
+                                {
+                                    var lj = lab2[j]; int col = j * nb1;
+                                    for (int i = 0; i < nb1; i++)
+                                    {
+                                        var li = lab1[i]; int d = f + li.L - lj.L;
+                                        Wf[col + i] = d < -wM || d > wM ? Complex.Zero : table[((d + wM) * wS2 + li.N2 - lj.N2 + a2 + wN2) * wS1 + li.N1 - lj.N1 + a1 + wN1];
+                                    }
+                                }
+                                Gemm(NativeWrapper.GemmOperation.Normal, nb1, nb2, nb2, Wf, vecs2, WC);
+                                Gemm(NativeWrapper.GemmOperation.ConjugateTranspose, nb1, nb2, nb1, vecs1, WC, mf[fi]);
+                            }
+                            for (int t = 0; t < tLen; t++)
+                            {
+                                double tt = thicknesses[t];
+                                for (int i = 0; i < nb1; i++) ea1[i] = Conjugate(Exp(TwoPiI * vals1[i] * tt));
+                                for (int j = 0; j < nb2; j++) ea2[j] = Exp(TwoPiI * vals2[j] * tt);
+                                void AddF(int fi) // S += M_f ∘ F_f(t)
+                                {
+                                    double fg = fs[fi].F * gn3; var ef = Exp(TwoPiI * fg * tt); var m = mf[fi];
+                                    for (int j = 0; j < nb2; j++)
+                                    {
+                                        var e2f = ea2[j] * ef; var g2 = vals2[j] + fg; int col = j * nb1;
+                                        for (int i = 0; i < nb1; i++)
+                                        {
+                                            var x = TwoPiI * (g2 - Conjugate(vals1[i])); var y = x * tt;
+                                            double my = Math.Abs(y.Real) + Math.Abs(y.Imaginary);
+                                            var F = my < 1e-3 ? tt * (1 + y * (0.5 + y * (1.0 / 6 + y * (1.0 / 24 + y / 120)))) : (ea1[i] * e2f - 1) / x;
+                                            S[col + i] += m[col + i] * F;
+                                        }
+                                    }
+                                }
+                                if (kind == kLen && s1 == s2) // 収支の検査 A: 拡張したラベルの空間 (f = 0 だけ)
+                                {
+                                    Array.Clear(S);
+                                    AddF(fs.FindIndex(x => x.F == 0));
+                                    Gemm(NativeWrapper.GemmOperation.Normal, nb1, rs2, nb2, S, X2, SX);
+                                    Gemm(NativeWrapper.GemmOperation.ConjugateTranspose, rs1, rs2, nb1, X1, SX, B12);
+                                    var Y = new Complex[nb2 * rs2]; var T = new Complex[nb2 * rs2]; var TT = new Complex[rs2 * rs2];
+                                    for (int u = 0; u < rs2; u++) for (int j = 0; j < nb2; j++) Y[u * nb2 + j] = ea2[j] * X2[u * nb2 + j];
+                                    Gemm(NativeWrapper.GemmOperation.Normal, nb2, rs2, nb2, vecs2, Y, T);
+                                    Gemm(NativeWrapper.GemmOperation.ConjugateTranspose, rs2, rs2, nb2, T, T, TT);
+                                    for (int u = 0; u < rs2; u++) for (int v = 0; v < rs2; v++)
+                                            localExtended = Math.Max(localExtended, (TT[u * rs2 + v] + B12[u * rs2 + v] - (u == v ? 1 : 0)).Magnitude);
+                                }
+                                Array.Clear(S);
+                                for (int fi = 0; fi < fs.Count; fi++) AddF(fi);
+                                Gemm(NativeWrapper.GemmOperation.Normal, nb1, rs2, nb2, S, X2, SX);
+                                Gemm(NativeWrapper.GemmOperation.ConjugateTranspose, rs1, rs2, nb1, X1, SX, B12);
+                                var B = tdsB[kind][t];
+                                for (int v = 0; v < rs2; v++)
+                                    for (int u = 0; u < rs1; u++)
+                                    {
+                                        var val = B12[v * rs1 + u]; int a = subs[s1][u], bb = subs[s2][v];
+                                        B[bb * r + a] = val;
+                                        if (s1 != s2) B[a * r + bb] = Conjugate(val); // B はエルミート
+                                    }
+                            }
+                        }
+                    }
+                subEig = null!;
+                localTdsTicks = swT.ElapsedTicks;
             }
 
             // レンズの因子 (対 a, b と焦点 d)
@@ -300,6 +437,12 @@ public partial class BetheMethod
                         if (a == b) localFluxDiag = Math.Max(localFluxDiag, e);
                         else if (subOf[a] == subOf[b]) localFluxSame = Math.Max(localFluxSame, e);
                     }
+                if (balance) // 261219Cl 追加: 収支の検査 B (出口の p へ足し戻した後)
+                    for (int a = 0; a < r; a++)
+                        for (int b = 0; b < r; b++)
+                            localBalance = Math.Max(localBalance, (U[b * r + a] + tdsB[kLen][t][b * r + a] - (a == b ? 1 : 0)).Magnitude);
+                if (dump && tds && Array.FindIndex(kA, k => k.Length2 < 1e-20) is var a3 && a3 >= 0) // 261219Cl 追加 (研究の診断): K = 0 の TDS (検出器ごと、balance なら最後に全角度) と弾性の合計
+                    Console.Error.WriteLine(FormattableString.Invariant($"[COSET K0 TDS] t {thicknesses[t]:g6}: {string.Join(" ", Enumerable.Range(0, wKinds).Select(k => tdsB[k][t][a3 * r + a3].Real.ToString("f6", System.Globalization.CultureInfo.InvariantCulture)))} | elastic total {U[a3 * r + a3].Real:f6}"));
                 if (dump && Array.FindIndex(kA, k => k.Length2 < 1e-20) is var a0 && a0 >= 0) // 研究の診断: K = 0 の入射の強いビーム (出口の p)
                     Console.Error.WriteLine($"[COSET K0] t {thicknesses[t]:g6}: " + string.Join(" ", Enumerable.Range(0, np).OrderByDescending(p => Ap[a0 * np + p].Magnitude).Take(12)
                         .Select(p => $"{pHkl[p].H},{pHkl[p].K},{pHkl[p].L}:{Ap[a0 * np + p].Magnitude * Ap[a0 * np + p].Magnitude:f5}")) +
@@ -348,6 +491,11 @@ public partial class BetheMethod
                             if (!local.TryGetValue(q, out var acc)) local[q] = acc = new Complex[kdLen];
                             var v = Conjugate(G[b * r + a]);
                             for (int d = 0; d < dLen; d++) acc[(k * tLen + t) * dLen + d] += v * lenz[(a * r + b) * dLen + d];
+                            if (tds) // 261219Cl 追加: TDS の対も同じ約束 (G_ab の代わりに B_ab)
+                            {
+                                var vt = Conjugate(tdsB[k][t][b * r + a]);
+                                for (int d = 0; d < dLen; d++) acc[((kLen + k) * tLen + t) * dLen + d] += vt * lenz[(a * r + b) * dLen + d];
+                            }
                         }
                 }
             }
@@ -362,7 +510,8 @@ public partial class BetheMethod
                 pMin = Math.Min(pMin, np); pMaxCount = Math.Max(pMaxCount, np);
                 membersMin = Math.Min(membersMin, r); membersMax = Math.Max(membersMax, r);
                 maxFlux = Math.Max(maxFlux, localFlux); maxFluxDiag = Math.Max(maxFluxDiag, localFluxDiag); maxFluxSame = Math.Max(maxFluxSame, localFluxSame);
-                evdTicks += localTicks;
+                evdTicks += localTicks; tdsTicks += localTdsTicks;
+                maxBalance = Math.Max(maxBalance, localBalance); maxExtended = Math.Max(maxExtended, localExtended);
                 for (int t = 0; t < tLen; t++) diagSum[t] += localDiag[t];
             }
         });
@@ -396,7 +545,15 @@ public partial class BetheMethod
                         var vec = mat * hkl;
                         if (vec.X * vec.X + vec.Y * vec.Y > gMax * gMax) continue;
                         var u = w.getU(voltage, new Beam(hkl, vec));
-                        sb.AppendLine(FormattableString.Invariant($"{hkl.Item1} {hkl.Item2} {hkl.Item3} {vec.X:r} {vec.Y:r} {vec.Z:r} {u.Real.Real:r} {u.Real.Imaginary:r} {u.Imag.Real:r} {u.Imag.Imaginary:r}"));
+                        // sb.AppendLine(FormattableString.Invariant($"{hkl.Item1} {hkl.Item2} {hkl.Item3} {vec.X:r} {vec.Y:r} {vec.Z:r} {u.Real.Real:r} {u.Real.Imaginary:r} {u.Imag.Real:r} {u.Imag.Imaginary:r}")); // 261219Cl 変更前
+                        sb.Append(FormattableString.Invariant($"{hkl.Item1} {hkl.Item2} {hkl.Item3} {vec.X:r} {vec.Y:r} {vec.Z:r} {u.Real.Real:r} {u.Real.Imaginary:r} {u.Imag.Real:r} {u.Imag.Imaginary:r}"));
+                        if (tds) // 261219Cl 追加: 検出器ごとの局所の核 U'_D (Re Im)
+                            foreach (var (din, dout) in detectors)
+                            {
+                                var ud = w.getU(voltage, new Beam(hkl, vec), null, din, dout).Imag;
+                                sb.Append(FormattableString.Invariant($" {ud.Real:r} {ud.Imaginary:r}"));
+                            }
+                        sb.AppendLine();
                     }
             }
             System.IO.File.WriteAllText(parts[0], sb.ToString());
@@ -409,7 +566,7 @@ public partial class BetheMethod
         int width = imageSize.Width, height = imageSize.Height;
         double cX = width / 2.0, cY = height / 2.0;
         var shift = (w.Crystal.RotationMatrix * (w.Crystal.A_Axis! + w.Crystal.B_Axis! + w.Crystal.C_Axis!) / 2).ToPointD;
-        var image = detectors.Select(_ => thicknesses.Select(_ => defocusses.Select(_ => new double[width * height]).ToArray()).ToArray()).ToArray(); // [k][t][d]
+        var image = Enumerable.Range(0, cLen).Select(_ => thicknesses.Select(_ => defocusses.Select(_ => new double[width * height]).ToArray()).ToArray()).ToArray(); // [k][t][d]
         double maxIm = 0, maxRe = 0; var imLock = new object();
         Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = thread }, y =>
         {
@@ -424,7 +581,7 @@ public partial class BetheMethod
                     var e = Exp(qVec[q] * rVec * TwoPiI);
                     for (int i = 0; i < kdLen; i++) acc[i] += qVal[q][i] * e;
                 }
-                for (int k = 0; k < kLen; k++)
+                for (int k = 0; k < cLen; k++)
                     for (int t = 0; t < tLen; t++)
                         for (int d = 0; d < dLen; d++)
                         {
@@ -436,7 +593,7 @@ public partial class BetheMethod
             lock (imLock) { maxIm = Math.Max(maxIm, lIm); maxRe = Math.Max(maxRe, lRe); }
         });
         if (sourceSize > 0)
-            for (int k = 0; k < kLen; k++)
+            for (int k = 0; k < cLen; k++)
                 for (int t = 0; t < tLen; t++)
                     for (int d = 0; d < dLen; d++)
                         ImageProcess.GaussianBlurFast(ref image[k][t][d], width, sourceSize / resolution / 2, thread);
@@ -445,9 +602,11 @@ public partial class BetheMethod
         double blockMean = (double)blockSum / evdCount, evdSec = (double)evdTicks / Stopwatch.Frequency;
         var detail = FormattableString.Invariant($"coset S-matrix ({(holzLayers > 0 ? $"HOLZ |l| <= {holzLayers} (L), couplings |dl| <= {(lpot >= 2 * holzLayers ? "all" : lpot.ToString())} (M), p_max_holz {pH:g6}" : "ZOLZ")}, paraxial 2k0{(keepGn2 ? " + gn^2" : "")}, incident {incidentRule}): {grid.Summary()}; ") +
             FormattableString.Invariant($"p_max {pMax:g6} nm^-1, {cosets.Length} {(merged ? "3D" : "ZOLZ")} cosets ({evdCount} EVD), labels {blockMin}-{blockMax} (mean {blockMean:f1}), exit p {pMin}-{pMaxCount}, members {membersMin}-{membersMax}, ") +
-            FormattableString.Invariant($"{incidentCount} incident, {kLen} detector(s), {qKeys.Length} q, max |A^H A - I| {maxFlux:e2} (diagonal {maxFluxDiag:e2}, same part {maxFluxSame:e2}), max |Im|/|Re| {(maxRe > 0 ? maxIm / maxRe : 0):e2}, EVD {evdSec:f2} s (summed over threads), total {swTotal.Elapsed.TotalSeconds:f2} s");
+            FormattableString.Invariant($"{incidentCount} incident, {kLen} detector(s), {qKeys.Length} q, max |A^H A - I| {maxFlux:e2} (diagonal {maxFluxDiag:e2}, same part {maxFluxSame:e2}), max |Im|/|Re| {(maxRe > 0 ? maxIm / maxRe : 0):e2}, EVD {evdSec:f2} s (summed over threads), total {swTotal.Elapsed.TotalSeconds:f2} s") +
+            (tds ? FormattableString.Invariant($"; TDS: local kernel |d| <= {wM}, |f| <= {Math.Min(tdsMaxFrequency, 2 * holzLayers + wM)}, {(double)tdsTicks / Stopwatch.Frequency:f2} s (summed over threads){(balance ? $", max |T^H T + B - I| {maxExtended:e2}, max |A^H A + B - I| {maxBalance:e2}" : "")}") : ""); // 261219Cl 追加
         return new StemCosetResearchResult(image[0], incidentCount, cosets.Length, blockMin, blockMax, blockMean, membersMin, membersMax, qKeys.Length,
-            maxFlux, maxRe > 0 ? maxIm / maxRe : 0, evdSec, swTotal.Elapsed.TotalSeconds, detail, image);
+            maxFlux, maxRe > 0 ? maxIm / maxRe : 0, evdSec, swTotal.Elapsed.TotalSeconds, detail, image[..kLen],
+            tds ? image[kLen..] : null, balance ? maxBalance : double.NaN, balance ? maxExtended : double.NaN, (double)tdsTicks / Stopwatch.Frequency);
 
         // C (m × n) = op(A) (m × k) · B (k × n)、列優先。native の積が無ければ素直な 3 重の和
         static void Gemm(NativeWrapper.GemmOperation opA, int m, int n, int k, Complex[] a, Complex[] b, Complex[] c)
