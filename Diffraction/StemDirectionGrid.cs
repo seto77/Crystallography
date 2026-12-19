@@ -162,7 +162,7 @@ public sealed class StemDirectionGrid
         return ((int)Math.Round(u), (int)Math.Round(v), on, u, v);
     }
 
-    /// <summary>要約 (例 "zone [1 1 0] (F), b1 3.19 b2 3.19 nm⁻¹ at 70.5°, c = (1/2, 0), m = 6 x 6, aligned (HOLZ on grid), 1234 directions (1234 incident), 18 cosets, step 0.31 mrad")</summary>
+    /// <summary>要約 (例 "zone [1 1 0] (F), b1 3.19 b2 3.19 nm⁻¹ at 70.5°, c = (1/2, 0), m = 6 x 6, aligned (HOLZ on grid), 1234 directions (1234 incident), 18 groups of incident directions, step 0.31 mrad")</summary>
     public string Summary()
     {
         static string R((int Num, int Den)? r, double v) => r is { } x ? (x.Den == 1 ? $"{x.Num}" : $"{x.Num}/{x.Den}") : v.ToString("g6");
@@ -170,7 +170,7 @@ public sealed class StemDirectionGrid
         double ang = Math.Acos(Math.Clamp((B1.X * B2.X + B1.Y * B2.Y) / (l1 * l2), -1, 1)) * 180 / Math.PI;
         return $"zone [{Zone.U} {Zone.V} {Zone.W}] ({Centering}), b1 {l1:g4} b2 {l2:g4} nm^-1 at {ang:f1} deg, c = ({R(C1Rational, C.C1)}, {R(C2Rational, C.C2)}), " +
             $"m = {M1} x {M2}{(M1 != M1Requested || M2 != M2Requested ? $" (requested {M1Requested} x {M2Requested})" : "")}, " +
-            $"{(HolzAligned ? "aligned (HOLZ on grid)" : "partially aligned (ZOLZ on grid)")}, {Points.Length} directions ({IncidentCount} incident), {CosetCount} cosets, " +
+            $"{(HolzAligned ? "aligned (HOLZ on grid)" : "partially aligned (ZOLZ on grid)")}, {Points.Length} directions ({IncidentCount} incident), {CosetCount} groups of incident directions, " +
             $"step {EffectiveStep * 1e3:g4} mrad (requested ≤ {RequestedStep * 1e3:g4})";
     }
 

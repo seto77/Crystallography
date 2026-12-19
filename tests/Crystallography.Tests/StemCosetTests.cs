@@ -40,7 +40,7 @@ public class StemCosetTests(ITestOutputHelper output)
         return (bethe.ResultStem, args);
     }
 
-    private static readonly StemCalculationOptions Coset = new() { Method = StemMethod.Coset };
+    private static readonly StemCalculationOptions Coset = new() { Method = StemMethod.Coset, HolzLayers = 1 };
 
     /// <summary>静止格子・投影ポテンシャルでは散乱行列がユニタリなので、全角度の検出器の像はどの画素でも 1 (従来の方法は基底の打ち切りの食い違いでずれる)</summary>
     [NativeStemFact]
@@ -87,7 +87,7 @@ public class StemCosetTests(ITestOutputHelper output)
         var (on, _) = Run(Si(0.5), auto, 0.04, 0.1, [5.0]);
         Assert.Equal((StemMethod.Coset, ""), (on.Method, on.MethodReason));
         Assert.Null(on.Basis);
-        Assert.Contains("coset method", on.Run.DetailText);
+        Assert.Contains("shared-matrix method", on.Run.DetailText);
         Assert.DoesNotContain("requested TDS slice", on.Run.DetailText);
 
         var tilted = Si(0.5);
@@ -178,7 +178,7 @@ public class StemCosetTests(ITestOutputHelper output)
                 return diff;
             }
             double ela = MaxDiff(mapped.ImageElaByDetector, full.ImageElaByDetector), tds = MaxDiff(mapped.ImageTdsByDetector, full.ImageTdsByDetector);
-            output.WriteLine($"{name}: {mapped.SolvedCosets} of {mapped.CosetCount} cosets, order {mapped.SymmetryOrder}, labels {mapped.BlockMax}, elastic {ela:e1}, TDS {tds:e1}, {mapped.TotalSeconds:f1} / {full.TotalSeconds:f1} s");
+            output.WriteLine($"{name}: {mapped.SolvedCosets} of {mapped.CosetCount} matrices, order {mapped.SymmetryOrder}, labels {mapped.BlockMax}, elastic {ela:e1}, TDS {tds:e1}, {mapped.TotalSeconds:f1} / {full.TotalSeconds:f1} s");
             Assert.Equal(order, mapped.SymmetryOrder);
             Assert.Equal(1, full.SymmetryOrder);
             Assert.True(mapped.SolvedCosets < full.SolvedCosets, name);
@@ -199,6 +199,10 @@ public class StemCosetTests(ITestOutputHelper output)
         output.WriteLine($"{cold.Coset.DetailText}\n{warm.Coset.DetailText}\n{small.Coset.DetailText}");
         Assert.InRange(cold.Coset.PMax, 38, 42);
         Assert.Equal(30, warm.Coset.PMax);
+        Assert.Equal((1, 0, 1), (cold.Coset.HolzLayers, warm.Coset.HolzLayers, small.Coset.HolzLayers)); // 層の数の自動: 輪が見えるときだけ 1
+        var (flat, _) = Run(Si(0), options with { HolzLayers = 0 }, 0, 0.1, [20.0], kv: kv); // 0 層を指定すれば輪は入らず、注意に書く
+        Assert.Equal((30.0, 0), (flat.Coset.PMax, flat.Coset.HolzLayers));
+        Assert.InRange(flat.Coset.MissingFolzAngle, 0.11, 0.13);
         Assert.Equal(25, small.Coset.PMax);
         Assert.True(double.IsNaN(cold.Coset.MissingFolzAngle) && double.IsNaN(warm.Coset.MissingFolzAngle));
         Assert.InRange(small.Coset.MissingFolzAngle, 0.11, 0.13);
@@ -212,12 +216,24 @@ public class StemCosetTests(ITestOutputHelper output)
         var ortho = ConvertCrystalData.ConvertFromCifText(StemDirectionGridTests.OrthoCifText).ToCrystal();
         foreach (var a in ortho.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], ortho.CellValue);
         ortho.RotationMatrix = StemDirectionGridTests.ZoneRotation(ortho, 1, 1, 0);
-        var (auto, _) = Run(ortho, new(), 0, 0.02, [5.0]);
+        var (auto, _) = Run(ortho, new() { HolzLayers = 1 }, 0, 0.02, [5.0]);
         Assert.Equal(StemMethod.Conventional, auto.Method);
         Assert.Contains("common direction grid", auto.MethodReason);
-        Assert.Contains("HOLZ layers to 0", Assert.Throws<InvalidOperationException>(() => Run(ortho, Coset, 0, 0.02, [5.0])).Message);
+        Assert.Contains("0 HOLZ layers", Assert.Throws<InvalidOperationException>(() => Run(ortho, Coset, 0, 0.02, [5.0])).Message);
         var (flat, _) = Run(ortho, Coset with { HolzLayers = 0, AngularStep = 0.005 }, 0, 0.02, [5.0]);
         Assert.Equal(StemMethod.Coset, flat.Method);
+        // 層の数の自動では、HOLZ が乗らない向きも投影ポテンシャルで計算する
+        var f = new BetheMethod(ortho).ForecastStemMethod(new() { AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
+        Assert.Equal((StemMethod.Coset, 0, StemCosetObstacle.None), (f.Method, f.HolzLayers, f.HolzObstacle)); // 熱振動で輪が弱いので、もともと要らない
+        // 熱振動が無く輪が効くのに入れられないときは、投影ポテンシャルで計算し、理由を残す
+        foreach (var a in ortho.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0, 0, new double[6], new double[6], ortho.CellValue);
+        var (still, _) = Run(ortho, new() { AngularStep = 0.005 }, 0, 0.02, [5.0]);
+        var sf = new BetheMethod(ortho).ForecastStemMethod(new() { AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
+        output.WriteLine(still.Coset.DetailText);
+        Assert.Equal((0, StemCosetObstacle.HolzOffGrid, true), (still.Coset.HolzLayers, still.Coset.HolzObstacle, still.Coset.AutoHolzLayers));
+        Assert.Equal((0, StemCosetObstacle.HolzOffGrid), (sf.HolzLayers, sf.HolzObstacle));
+        Assert.Contains("common direction grid", still.Coset.HolzReason);
+        Assert.Contains(still.Coset.Notes, n => n.Contains("could not be included"));
 
         foreach (var bad in new StemCalculationOptions[] { new() { HolzLayers = -1 }, new() { HolzLayers = 9 }, new() { PMax = 1 }, new() { PMax = double.PositiveInfinity }, new() { AngularStep = 0 }, new() { AngularStep = double.PositiveInfinity }, new() { Method = (StemMethod)9 } })
             Assert.Throws<ArgumentOutOfRangeException>(() => Run(Si(0.5), bad, 0, 0.02, [5.0]));
@@ -228,6 +244,47 @@ public class StemCosetTests(ITestOutputHelper output)
         si.Atoms = [.. si.Atoms, ghost];
         var (r, _) = Run(si, new() { AngularStep = 0.005 }, 0, 0.02, [5.0]);
         Assert.Equal((StemMethod.Coset, StemTdsKernel.Momentum), (r.Method, r.Coset.TdsKernel));
+    }
+
+    /// <summary>層の数の自動の境目 (261219Cl 追加): 晶帯軸に沿う入射の第 1 ラウエ帯の輪での減衰 0.2 の両側、熱振動の無い原子が混ざる結晶、行列が大きくて輪まで広げられない・第 1 ラウエ帯を入れられない場合</summary>
+    [NativeStemFact]
+    public void AutomaticLayers_ChooseByTheRing()
+    {
+        static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, double conv = Conv, StemTdsKernel? kernel = null, bool basis = false)
+            => new BetheMethod(c).ForecastStemMethod(options, kv, c.RotationMatrix, conv, 1, 16, thread: 4, tdsKernel: kernel, conventionalBasis: basis);
+        var options = new StemCalculationOptions { AngularStep = 0.005 };
+        double k = UniversalConstants.Convert.EnergyToElectronWaveNumber(KV), nu = 1 / Si(0.5).C, ring2 = 2 * k * nu - nu * nu, edge = -2 * Math.Log(0.2) / ring2 * 100; // 減衰が 0.2 になる B (Å²)
+        Assert.Equal((1, 0), (Forecast(Si(edge * 0.98), options).HolzLayers, Forecast(Si(edge * 1.02), options).HolzLayers));
+        var wide = Forecast(Si(edge * 0.98), options);
+        double z = Math.Sqrt(k * k - Math.Pow(Math.Sin(Conv) * k, 2)) - nu, far = Math.Sqrt(k * k - z * z); // 収束の円の端の入射の輪
+        Assert.Equal(1.25 * far / k, Math.Sin(wide.ElasticMaxAngle), 9);
+        Assert.Equal(30 / k, Math.Sin(Forecast(Si(edge * 1.02), options).ElasticMaxAngle), 9);
+        // 輪が既定の半径のすぐ内側に来ても、余裕 1.25 倍をとる (60 kV で約 28 nm⁻¹)
+        double k60 = UniversalConstants.Convert.EnergyToElectronWaveNumber(60), z60 = Math.Sqrt(k60 * k60 - Math.Pow(Math.Sin(Conv) * k60, 2)) - nu, far60 = Math.Sqrt(k60 * k60 - z60 * z60);
+        output.WriteLine($"B at the limit {edge:f3} A^2; ring at the edge {far:f2} nm^-1 (200 kV), {far60:f2} nm^-1 (60 kV)");
+        Assert.InRange(far60, 24.1, 29.9);
+        Assert.Equal(1.25 * far60 / k60, Math.Sin(Forecast(Si(0), options, 60).ElasticMaxAngle), 9);
+        // 熱振動の値が無い原子が 1 つでもあれば、輪は減衰しないとみなす
+        var mixed = Si(1.5);
+        var bare = (Atoms)mixed.Atoms[0].Clone(); bare.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0, 0, new double[6], new double[6], mixed.CellValue);
+        mixed.Atoms = [.. mixed.Atoms, bare];
+        Assert.Equal(1, Forecast(mixed, options).HolzLayers);
+        // 指定した半径は自動では変えない
+        Assert.Equal(25 / k, Math.Sin(Forecast(Si(0), options with { PMax = 25 }).ElasticMaxAngle), 9);
+        // 大きな胞: 輪まで広げた行列は大きすぎるので既定の半径で第 1 ラウエ帯まで入れ、それも大きすぎれば投影ポテンシャル (理由つき)
+        static Crystal Big(double scale)
+        {
+            var c = Si(0); (c.A, c.B, c.C) = (c.A * scale, c.B * scale, c.C); c.SetAxis();
+            c.RotationMatrix = StemDirectionGridTests.ZoneRotation(c, 0, 0, 1);
+            return c;
+        }
+        var (middle, large) = (Forecast(Big(1.6), options), Forecast(Big(2.2), options));
+        output.WriteLine($"a x 1.6: L = {middle.HolzLayers}, dimension {middle.Dimension}, {middle.ElasticMaxAngle * 1e3:f0} mrad, {middle.HolzObstacle}; a x 2.2: L = {large.HolzLayers}, dimension {large.Dimension}, {large.HolzObstacle}");
+        Assert.Equal((1, StemCosetObstacle.None), (middle.HolzLayers, middle.HolzObstacle));
+        Assert.Equal(30 / k, Math.Sin(middle.ElasticMaxAngle), 9);
+        Assert.Equal((0, StemCosetObstacle.TooManyBeams), (large.HolzLayers, large.HolzObstacle));
+        // 従来の方法だけの基底の指定は、予測でも実際の計算と同じく剰余類の方法を断る
+        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.ConventionalSettings), (Forecast(Si(0.5), options, basis: true).Method, Forecast(Si(0.5), options, basis: true).Obstacle));
     }
 
     /// <summary>計算せずに方法を調べる予測は、実際の計算が選ぶ方法・理由・基底の大きさと同じ (261219Cl 追加)</summary>
@@ -242,8 +299,15 @@ public class StemCosetTests(ITestOutputHelper output)
         var (r, _) = Run(si, options, 0.04, 0.1, [5.0]);
         Assert.Equal((r.Method, r.MethodObstacle, r.MethodReason), (f.Method, f.Obstacle, f.Reason));
         Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (f.Method, f.Obstacle));
-        Assert.Equal(r.Coset.CosetCount, f.Cosets);
-        Assert.InRange(f.Beams, r.Coset.MatrixMax * 0.9, r.Coset.MatrixMax * 1.1); // 予測の本数は面積からの見積もり
+        foreach (var layers in new[] { 0, 1 }) // 行列の個数は対称で省く前なので上限、次元は面積からの見積もり
+        {
+            var (x, _) = layers == 0 ? (r, null) : Run(si, options with { HolzLayers = layers }, 0.04, 0.1, [5.0]);
+            var g = Forecast(si, options with { HolzLayers = layers });
+            output.WriteLine($"L = {layers}: {g.Matrices} matrices, dimension {g.Dimension}; {x.Coset.ShortText}, {x.Coset.SymmetryOrder} operations");
+            Assert.Equal(layers, x.Coset.HolzLayers);
+            Assert.InRange(x.Coset.EigenCount, g.Matrices / x.Coset.SymmetryOrder, g.Matrices);
+            Assert.InRange(g.Dimension, x.Coset.MatrixMax * 0.9, x.Coset.MatrixMax * 1.1);
+        }
         Assert.Equal(r.Coset.PMax * UniversalConstants.Convert.EnergyToElectronWaveLength(KV), Math.Sin(f.ElasticMaxAngle), 12);
 
         var tilted = Si(0.5);

@@ -3932,7 +3932,7 @@ public partial class BetheMethod
         //  同じインスタンスで計算中の回折と食い違う)。成功したときだけ更新する
         // if (e.Error is null && !e.Cancelled && lastStemRun?.Beams is { } stemBeams) // 261105Cl // 261219Cl 変更前 (2 行)
         //     StemBeams = stemBeams; // 261105Cl
-        if (e.Error is null && !e.Cancelled && lastStemRun is { } stemRun) // 261219Cl 変更: 剰余類の方法では 1 つの一覧が無いので null (前の計算の一覧を残さない)
+        if (e.Error is null && !e.Cancelled && lastStemRun is { } stemRun) // 261219Cl 変更: 行列共有の方法では 1 つの一覧が無いので null (前の計算の一覧を残さない)
             StemBeams = stemRun.Beams;
         lastStemRun = null; // 261105Cl
         StemCompleted?.Invoke(sender, e); // 261105Cl
@@ -3956,9 +3956,9 @@ public partial class BetheMethod
     //261211Cl 旧シグネチャ5: public void RunSTEM(..., StemIonizationRequest[] ionizations = null, bool? holzBothSides = null, StemTdsKernel? tdsKernel = null)
     //261211Cl 追加 (作者の判断 12-11、decision_holz_ring_261211.md §7): holzImportance = 規則つき両側の基底を「同じ物差し」(収束の円で平均した一次の振幅の大きい順) で選ぶか。
     //  null なら既定 true (研究用の環境変数 RECIPRO_STEM_BASIS=length で旧の |g| の順)。値は受理のときに固定する
-    //261219Cl 追加: options = 計算の方法 (Auto・剰余類・従来)。null は従来の方法 (以前からの呼び出しと試験は変わらない)。new StemCalculationOptions() は Auto で、null とは違う。
-    //  画面と MCP は Auto を渡す。holzBothSides・holzImportance・solver・tdsKernel = Midpoint を指定すると、従来の方法を選んだとみなす (Auto は従来になる)。
-    //  Auto で剰余類の方法が使えないときは従来の方法で計算して理由を結果に残し、Coset の指定で使えないときは、理由を付けてここで断る (ワーカーは始めない)
+    //261219Cl 追加: options = 計算の方法 (Auto・行列共有・入射方向別)。null は入射方向別の方法 (以前からの呼び出しと試験は変わらない)。new StemCalculationOptions() は Auto で、null とは違う。
+    //  画面と MCP は Auto を渡す。holzBothSides・holzImportance・solver・tdsKernel = Midpoint を指定すると、入射方向別の方法を選んだとみなす (Auto は入射方向別になる)。
+    //  Auto で行列共有の方法が使えないときは入射方向別の方法で計算して理由を結果に残し、Coset の指定で使えないときは、理由を付けてここで断る (ワーカーは始めない)
     public void RunSTEM(int maxNumOfBloch, double voltage, double cs, double delta, double sliceThickness, Size imageSize, double resolution, double sourceSize,
         Matrix3D baseRotation, double[] thicknesses, double[] defocusses,
         Vector3DBase[] beamDirections, double convergenceAngle, double detAngleInner, double detAngleOuter,
@@ -4041,20 +4041,20 @@ public partial class BetheMethod
         {
             (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length > 0, holzBothSides != null || holzImportance != null, tdsKernel,
                 thicknesses.Length * defocusses.Length, imageSize.Width * imageSize.Height);
-            if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The coset STEM method cannot be used: {methodReason}.");
+            if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The shared-matrix STEM method cannot be used: {methodReason}.");
             stem.stemMethodReason = methodReason;
         }
         if (stem.stemCosetPlan == null && tdsKernel == StemTdsKernel.Momentum)
-            throw new InvalidOperationException("The momentum-resolved TDS kernel needs the coset STEM method" + (stem.stemMethodReason == "" ? "." : $", which cannot be used: {stem.stemMethodReason}."));
+            throw new InvalidOperationException("The momentum-resolved TDS kernel needs the shared-matrix STEM method" + (stem.stemMethodReason == "" ? "." : $", which cannot be used: {stem.stemMethodReason}."));
         // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (結果に付けて公開する)。基底の選び方と TDS の核は、計算で決まる分があるので完了時に StemBasisSummary から足す (RunInfo.Basis)
         stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
             [FormattableString.Invariant($"convergence {convergenceAngle * 1E3:g6} mrad"), FormattableString.Invariant($"detector {detAngleInner * 1E3:g6}-{detAngleOuter * 1E3:g6} mrad"),
              FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"), FormattableString.Invariant($"source size FWHM {sourceSize * 1E3:g6} pm"),
              // FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261219Cl 変更前
-             .. stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 剰余類の方法は深さの刻みも正方の方向の格子も使わない
+             .. stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
                  ? new[] { $"direction grid: {cosetPlan.Grid.Summary()}" }
                  : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}",
-                    .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"conventional method because {stem.stemMethodReason}"]],
+                    .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
              .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
             stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, requests, stem.stemHolzBothSides));
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
@@ -4199,7 +4199,7 @@ public partial class BetheMethod
     public void StemDoWork(object? sender, DoWorkEventArgs e)
     {
         var stem = (((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!).Item17;
-        if (stem.stemCosetPlan != null) // 261219Cl 追加: 剰余類の方法
+        if (stem.stemCosetPlan != null) // 261219Cl 追加: 行列共有の方法
         {
             var (_, thread, cs, delta, _, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, _, _, runId, _)
                 = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!;
@@ -6337,7 +6337,7 @@ public partial class BetheMethod
         //         }
         //261218Cl 変更 (codex2 261218 a3 §G-1): 0 にする直前 (光源のぼかしの後) の像ごとの最小・最大・負の画素の割合・0 にしたことによる平均の増分を残す。
         //  MinPixel* (ReferenceQuality) はぼかしの前の値なので、ぼかしの後の最大と比べると時点がずれた
-        var clampStats = ClampStemImages(image_ela, image_tds); // 261219Cl 変更: 剰余類の方法と共有する関数へ移した (BetheMethod.StemCosetRun.cs。処理は同じ)
+        var clampStats = ClampStemImages(image_ela, image_tds); // 261219Cl 変更: 行列共有の方法と共有する関数へ移した (BetheMethod.StemCosetRun.cs。処理は同じ)
 
         var image_both = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
         for (int t = 0; t < Thicknesses.Length; t++)

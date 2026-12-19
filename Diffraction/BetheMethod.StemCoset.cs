@@ -257,9 +257,9 @@ public partial class BetheMethod
         ArgumentNullException.ThrowIfNull(grid);
         if (thread <= 0) thread = Environment.ProcessorCount;
         if (workers <= 0 || workers > thread) workers = thread;
-        if (!NativeWrapper.Enabled) throw new InvalidOperationException("The coset STEM method needs the native library.");
+        if (!NativeWrapper.Enabled) throw new InvalidOperationException("The shared-matrix STEM method needs the native library.");
         if ((new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length > 1e-12)
-            throw new InvalidOperationException("The coset STEM method assumes the surface normal (0, 0, -1).");
+            throw new InvalidOperationException("The shared-matrix STEM method assumes the surface normal (0, 0, -1).");
         bool Stop() => cancelled?.Invoke() == true;
         var swTotal = Stopwatch.StartNew();
 
@@ -535,10 +535,10 @@ public partial class BetheMethod
                 var sw = Stopwatch.StartNew();
                 var vals = new Complex[bLen]; var vecs = new Complex[bLen * bLen]; var inv = new Complex[bLen * bLen];
                 var st = NativeWrapper.EigenSolverChecked(bLen, H, vals, vecs);
-                if (st != NativeWrapper.NativeSolveStatus.Ok) throw new InvalidOperationException($"EVD failed ({st}) in a coset of {rs} directions.");
+                if (st != NativeWrapper.NativeSolveStatus.Ok) throw new InvalidOperationException($"EVD failed ({st}) for the matrix of dimension {bLen} shared by {rs} incident directions.");
                 if (Stop()) return;
                 st = NativeWrapper.InverseChecked(bLen, vecs, inv);
-                if (st != NativeWrapper.NativeSolveStatus.Ok) throw new InvalidOperationException($"Inverse failed ({st}) in a coset of {rs} directions.");
+                if (st != NativeWrapper.NativeSolveStatus.Ok) throw new InvalidOperationException($"Inverse failed ({st}) for the matrix of dimension {bLen} shared by {rs} incident directions.");
                 sw.Stop();
                 H = null!; // 大きな基底で同時に持つ行列を減らす
                 // X = C⁻¹ B_in (bLen × rs、列優先)
@@ -937,9 +937,9 @@ public partial class BetheMethod
         swTotal.Stop();
 
         double blockMean = (double)blockSum / evdCount, evdSec = (double)evdTicks / Stopwatch.Frequency;
-        var detail = FormattableString.Invariant($"coset S-matrix ({(holzLayers > 0 ? $"HOLZ |l| <= {holzLayers} (L), couplings |dl| <= {(lpot >= 2 * holzLayers ? "all" : lpot.ToString())} (M), p_max_holz {pH:g6}" : "ZOLZ")}, {(settings.ExactKz ? "exact free propagation" : "paraxial")}, coupling 1/2k0{(keepGn2 ? " + gn^2" : "")}, incident {incidentRule}): {grid.Summary()}; ") +
-            FormattableString.Invariant($"p_max {pMax:g6} nm^-1, {cosets.Length} {(merged ? "3D" : "ZOLZ")} cosets ({evdCount} EVD{(symmetry.Count > 0 ? $", {work.Length} cosets solved with {symmetry.Count + 1} symmetry operations" : "")}), labels {blockMin}-{blockMax} (mean {blockMean:f1}), exit p {pMin}-{pMaxCount}, members {membersMin}-{membersMax}, ") +
-            FormattableString.Invariant($"{incidentCount} incident, {kLen} detector(s), {qKeys.Length} q, max |A^H A - I| {maxFlux:e2} (diagonal {maxFluxDiag:e2}, same part {maxFluxSame:e2}), max |Im|/|Re| {(maxRe > 0 ? maxIm / maxRe : 0):e2}, EVD {evdSec:f2} s (summed over threads), total {swTotal.Elapsed.TotalSeconds:f2} s") +
+        var detail = FormattableString.Invariant($"shared matrices ({(holzLayers > 0 ? $"HOLZ |l| <= {holzLayers} (L), couplings |dl| <= {(lpot >= 2 * holzLayers ? "all" : lpot.ToString())} (M), p_max_holz {pH:g6}" : "ZOLZ")}, {(settings.ExactKz ? "exact free propagation" : "paraxial")}, coupling 1/2k0{(keepGn2 ? " + gn^2" : "")}, incident {incidentRule}): {grid.Summary()}; ") +
+            FormattableString.Invariant($"p_max {pMax:g6} nm^-1, {cosets.Length} {(merged ? "3D" : "ZOLZ")} groups of incident directions{(symmetry.Count > 0 ? $" ({work.Length} solved, {symmetry.Count + 1} symmetry operations)" : "")}, {evdCount} matrices solved, dimension {blockMin}-{blockMax} (mean {blockMean:f1}), exit p {pMin}-{pMaxCount}, members {membersMin}-{membersMax}, ") +
+            FormattableString.Invariant($"{incidentCount} incident, {kLen} detector(s), {qKeys.Length} q, max |A^H A - I| {maxFlux:e2} ({(tds ? "includes the loss by absorption; " : "")}diagonal {maxFluxDiag:e2}, same part {maxFluxSame:e2}), max |Im|/|Re| {(maxRe > 0 ? maxIm / maxRe : 0):e2}, EVD {evdSec:f2} s (summed over threads), total {swTotal.Elapsed.TotalSeconds:f2} s") +
             (tds ? FormattableString.Invariant($"; TDS: {(exactKernel ? "exact-momentum" : "local")} kernel |d| <= {wM}, |f| <= {Math.Min(tdsMaxFrequency, 2 * holzLayers + wM)}, {(double)tdsTicks / Stopwatch.Frequency:f2} s (summed over threads), states kept {(allStates > 0 ? 100.0 * keptStates / allStates : 0):f1} % (threshold {tdsPrune:e0}){(balance ? $", max |T^H T + B - I| {maxExtended:e2}, max |A^H A + B - I| {maxBalance:e2}" : "")}") : ""); // 261219Cl 追加
         return new StemCosetResult(image[0], incidentCount, cosets.Length, blockMin, blockMax, blockMean, membersMin, membersMax, qKeys.Length,
             maxFlux, maxRe > 0 ? maxIm / maxRe : 0, evdSec, swTotal.Elapsed.TotalSeconds, detail, image[..kLen],

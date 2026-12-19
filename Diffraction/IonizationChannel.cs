@@ -215,20 +215,20 @@ public sealed class StemSimulationResult
     public StemClampStats[] ClampStats { get; init; } = [];
 
     /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)
-    /// 261219Cl 変更: 剰余類の方法では null (<see cref="Coset"/> を見る)</summary>
+    /// 261219Cl 変更: 行列共有の方法では null (<see cref="Coset"/> を見る)</summary>
     // public StemBasisSummary Basis { get; init; } = null!; // 261219Cl 変更前
     public StemBasisSummary? Basis { get; init; }
 
     /// <summary>261219Cl 追加: 実際に使った方法 (Coset か Conventional)</summary>
     public StemMethod Method { get; init; } = StemMethod.Conventional;
 
-    /// <summary>261219Cl 追加: Auto が従来の方法を選んだ理由 (英語)。Auto でないか、剰余類の方法で計算したときは空</summary>
+    /// <summary>261219Cl 追加: Auto が入射方向別の方法を選んだ理由 (英語)。Auto でないか、行列共有の方法で計算したときは空</summary>
     public string MethodReason { get; init; } = "";
 
     /// <summary>261219Cl 追加: <see cref="MethodReason"/> の符号 (画面と MCP が自分の言葉で言うため)</summary>
     public StemCosetObstacle MethodObstacle { get; init; }
 
-    /// <summary>261219Cl 追加: 剰余類の方法の条件と診断 (従来の方法では null)</summary>
+    /// <summary>261219Cl 追加: 行列共有の方法の条件と診断 (入射方向別の方法では null)</summary>
     public StemCosetSummary? Coset { get; init; }
 
     /// <summary>261210Cl 追加 (codex2 第 11 回 §2): プローブの伝播で使った晶帯軸の対称と、固有値の問題を解いた代表の方向の数
@@ -266,41 +266,52 @@ public sealed class StemSimulationResult
 /// 検出器の環をずらして積分する。深い層の高角の TDS の生成は物理に近づくが、ReciPro には生成の後の再分配が無いので、40–85 mrad 付近の出口の像は
 /// かえって離れることがある。核は検出器の節点の行列積でまとめて作るので、時間は局所とほぼ同じ (Si [001]・N600・div 24・8 スレッドの全体で +3 %。
 /// 要素ごとに積分した最初の版は局所の 5.4 倍だった)。研究の写しでの名前は環境変数 RECIPRO_STEM_TDS_NONLOCAL=1</para>
-/// <para>Momentum (261219Cl 追加) = 出口の横の波数 p と p′ の両方に依る、近似なしの形 (Einstein 模型の 1 回の熱散漫散乱)。剰余類の方法 (<see cref="StemMethod.Coset"/>) だけで使え、その既定。
+/// <para>Momentum (261219Cl 追加) = 出口の横の波数 p と p′ の両方に依る、近似なしの形 (Einstein 模型の 1 回の熱散漫散乱)。行列共有の方法 (<see cref="StemMethod.Coset"/>) だけで使え、その既定。
 /// 局所の形では負になる BF の TDS が正になり、凍結フォノンとの像の形の差も 3〜4 % から 2〜2.5 % に減る (Si [001]・200 kV・40 nm・26–170 mrad)</para></summary>
 // public enum StemTdsKernel { Local, Midpoint } // 261219Cl 変更前
 public enum StemTdsKernel { Local, Midpoint, Momentum }
 
 /// <summary>261219Cl 追加: STEM の弾性と TDS の計算の方法。
-/// <para>Conventional = 入射の方向ごとに固有値の問題を解き、K+q の振幅を正方の格子から補間する従来の方法。どの向きの結晶でも使え、EDX も計算できる。
+/// <para>Conventional = 入射の方向ごとに固有値の問題を解き、K+q の振幅を正方の格子から補間する、261219 より前からの方法。どの向きの結晶でも使え、EDX も計算できる。
 /// 方向ごとに基底の打ち切りが違うことと補間のために、厚い試料や低角の検出器で強度が数 % 以上ずれることがある。</para>
-/// <para>Coset = 逆格子にそろえた入射方向の格子を使い、逆格子でつながる方向の組 (剰余類) ごとに 1 つの散乱行列を解く方法。補間が無く、強度の収支が合う。
+/// <para>Coset = 逆格子にそろえた入射方向の格子を使い、逆格子でつながる方向の組 (剰余類) ごとに 1 つの散乱行列を解く方法。方向の間の補間が無い。0 次のラウエ帯だけなら弾性の強度の収支は丸めの範囲で合い、HOLZ の層を入れると打ち切りによる残差 (Si [001] で 0.2 % 程度) が残る。
 /// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。</para>
+/// <para>画面・マクロ・MCP での名前 (作者の判断 12-19): Coset = 行列共有 / Shared matrix ('shared_matrix')、Conventional = 入射方向別 / Per direction ('per_direction')。</para>
 /// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para></summary>
 public enum StemMethod { Auto, Coset, Conventional }
 
-/// <summary>261219Cl 追加: 剰余類の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
-/// ConventionalSettings = 従来の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
+/// <summary>261219Cl 追加: 行列共有の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
+/// ConventionalSettings = 入射方向別の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
 public enum StemCosetObstacle { None, Edx, NoNativeLibrary, ConventionalSettings, NonLocalAbsorption, TiltedSurface, AnisotropicDisplacement, UnknownAngularStep, NotZoneAxis, HolzOffGrid, LowVoltage, TooManyBeams, Memory }
 
-/// <summary>261219Cl 追加: <see cref="BetheMethod.ForecastStemMethod"/> の答え。Cosets・Beams (1 つの剰余類の行列の大きさの見積もり)・ElasticMaxAngle (弾性の像に入る散乱角の上限、rad) は剰余類の方法のときだけ</summary>
-public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obstacle, string Reason, int Cosets, int Beams, double ElasticMaxAngle);
+/// <summary>261219Cl 追加: <see cref="BetheMethod.ForecastStemMethod"/> の答え。Matrices (解く行列の個数。対称で省く前なので上限)・Dimension (1 つの行列の次元 = ビームの数の見積もり)・ElasticMaxAngle (弾性の像に入る散乱角の上限、rad) は行列共有の方法のときだけ</summary>
+public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obstacle, string Reason, int Matrices, int Dimension, double ElasticMaxAngle)
+{
+    /// <summary>入れる HOLZ の層の数 (自動なら、選んだ数)</summary>
+    public int HolzLayers { get; init; }
+    /// <summary>自動で、第 1 ラウエ帯が像に効きうるのに入れられない理由 (無ければ None)</summary>
+    public StemCosetObstacle HolzObstacle { get; init; }
+    /// <summary>収束の円に入る入射方向の数と、その刻み (rad)</summary>
+    public int IncidentCount { get; init; }
+    public double AngularStep { get; init; }
+}
 
 /// <summary>261219Cl 追加: <see cref="BetheMethod.RunSTEM"/> の計算の方法の指定。既定は Auto (RunSTEM に何も渡さない null は Conventional)。
-/// 下の 3 つの項目は剰余類の方法だけのもので、Auto が Conventional を選んだときは使わない</summary>
+/// 下の 3 つの項目は行列共有の方法だけのもので、Auto が Conventional を選んだときは使わない</summary>
 public sealed record StemCalculationOptions
 {
     public StemMethod Method { get; init; } = StemMethod.Auto;
-    /// <summary>剰余類の方法の入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み</summary>
+    /// <summary>行列共有の方法の入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み</summary>
     public double AngularStep { get; init; } = double.NaN;
-    /// <summary>剰余類の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
+    /// <summary>行列共有の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
     public double PMax { get; init; } = double.NaN;
-    /// <summary>剰余類の方法で入れる HOLZ の層 (|l| ≤ HolzLayers)。0 = 投影ポテンシャル、1 = 第 1 ラウエ帯まで (既定)。
+    /// <summary>行列共有の方法で入れる HOLZ の層 (|l| ≤ HolzLayers)。0 = 投影ポテンシャル、1 = 第 1 ラウエ帯まで。
+    /// null (既定) = 自動: 熱振動が弱く第 1 ラウエ帯の輪が像に効くときだけ 1、ほかは 0 (室温の結晶の多くは 0 で、BF〜LAADF の差は 1 % 以内、80–250 mrad は 0〜5 % 高い)。
     /// 層を 3〜4 まで増やした像との差は、c = 1.3 nm のコランダムと 1.4 nm の赤鉄鉱の [001] でも、平均 0.5 % 以下 (80–250 mrad は 1.3 % 以下)・画素 1 % 以下 (時間は 1/10)</summary>
-    public int HolzLayers { get; init; } = 1;
+    public int? HolzLayers { get; init; }
 }
 
-/// <summary>261219Cl 追加: 剰余類の方法で計算した STEM の条件と診断 (<see cref="StemSimulationResult.Coset"/>)</summary>
+/// <summary>261219Cl 追加: 行列共有の方法で計算した STEM の条件と診断 (<see cref="StemSimulationResult.Coset"/>)</summary>
 /// <param name="TdsKernel">TDS の検出器の核 (Momentum か Local)</param>
 /// <param name="HasTds">TDS を計算したか (熱振動のある原子が無ければ false)</param>
 /// <param name="HolzLayers">波の HOLZ の層の上限 L。層の間の結合も |Δl| ≤ L</param>
@@ -321,32 +332,47 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     int IncidentCount, int CosetCount, int SolvedCosets, int SymmetryOrder, int EigenCount, int MatrixMin, int MatrixMax, double StatesKept, double AngularStep, double RequestedStep, (int U, int V, int W) Zone, double MissingFolzAngle,
     double UnitarityError, int Workers, double EigenSeconds, double TdsSeconds, double TotalSeconds, string Detail)
 {
+    /// <summary>HOLZ の層の数を自動で決めたか</summary>
+    public bool AutoHolzLayers { get; init; }
+    /// <summary>自動で、第 1 ラウエ帯が像に効きうるのに入れられなかった理由 (無ければ None・空)</summary>
+    public StemCosetObstacle HolzObstacle { get; init; }
+    public string HolzReason { get; init; } = "";
+    /// <summary>晶帯軸に沿う入射の、第 1 ラウエ帯の輪の角 (rad)</summary>
+    public double FolzAngle { get; init; } = double.NaN;
+    /// <summary>その輪での熱振動の減衰 exp(−B p²/2) の見積もり (B は原子の中の最小)。自動はこれが 0.2 以上のとき第 1 ラウエ帯まで入れる</summary>
+    public double FolzDamping { get; init; } = double.NaN;
+
     /// <summary>検出器が、弾性の像に入る角の外まで広がっているか (外側の弾性は像に入っていない)</summary>
     public bool ElasticTruncated => DetectorOuter > ElasticMaxAngle * (1 + 1e-9);
 
+    /// <summary>第 1 ラウエ帯の環の一部が基底に入っているか (出口の波数は環の半径以上なので、晶帯軸に沿う入射の環の角が上限より外なら、環は全く入らない)</summary>
+    public bool FolzPartlyIncluded => HolzLayers > 0 && FolzAngle <= ElasticMaxAngle;
+
     private string LayerText => HolzLayers == 0 ? "zero-order Laue zone only" : HolzLayers == 1 ? "Laue zones up to the first" : $"Laue zones up to order {HolzLayers.ToString(CultureInfo.InvariantCulture)}";
 
-    /// <summary>状態の欄の短い句 (英語)。例: "Coset method: 545 cosets, up to 314 beams"</summary>
-    public string ShortText => FormattableString.Invariant($"Coset method: {CosetCount} cosets, up to {MatrixMax} beams") + (TdsKernelNotDefault == "" ? "" : ", " + TdsKernelNotDefault);
+    /// <summary>状態の欄の短い句 (英語)。例: "Shared matrix: 85 matrices, dimension up to 314" (次元 = 1 つの行列に入るビームの数)</summary>
+    public string ShortText => FormattableString.Invariant($"Shared matrix: {EigenCount} matrices, dimension up to {MatrixMax}") + (TdsKernelNotDefault == "" ? "" : ", " + TdsKernelNotDefault);
 
     /// <summary>弾性の像に入っていない散乱の注意 (英語の文)。無ければ空</summary>
     public string[] Notes => [.. new[]
     {
         ElasticTruncated ? FormattableString.Invariant($"Elastic scattering is included up to {ElasticMaxAngle * 1e3:f0} mrad; the detector reaches {DetectorOuter * 1e3:f0} mrad{(HasTds ? " (thermal diffuse scattering is included over the whole detector)" : "")}.") : "",
-        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"The first-order Laue zone ring at {MissingFolzAngle * 1e3:f0} mrad is outside the basis although thermal damping is weak; low-angle intensities of thick specimens may be several percent too high."),
+        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"The first-order Laue zone ring {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high.")
+            + (HolzReason == "" ? "" : $" It could not be included: {HolzReason}."),
     }.Where(x => x != "")];
 
     internal string TdsKernelNotDefault => HasTds && TdsKernel == StemTdsKernel.Local ? "TDS kernel: local" : "";
 
     /// <summary>計算の条件の記録に書く 1 行</summary>
-    internal string SettingsText => FormattableString.Invariant($"coset method, {LayerText}, basis radius {PMax:g6} nm^-1 (elastic scattering up to {ElasticMaxAngle * 1e3:f0} mrad), angular step {AngularStep * 1e3:g4} mrad, ")
+    internal string SettingsText => FormattableString.Invariant($"shared-matrix method, {LayerText}, basis radius {PMax:g6} nm^-1 (elastic scattering up to {ElasticMaxAngle * 1e3:f0} mrad), angular step {AngularStep * 1e3:g4} mrad, ")
         + (HasTds ? $"TDS kernel {(TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved")}" : "no TDS (static lattice)");
 
     /// <summary>ツールチップとマクロの詳しい文 (英語、複数行)</summary>
     public string DetailText => string.Join("\r\n", (string[])
     [
-        FormattableString.Invariant($"Coset method along [{Zone.U} {Zone.V} {Zone.W}]: {IncidentCount} incident directions in {CosetCount} cosets ({SolvedCosets} solved, {SymmetryOrder} symmetry operations), angular step {AngularStep * 1e3:g4} mrad"),
-        FormattableString.Invariant($"Beams per coset: {MatrixMin}-{MatrixMax} (basis radius {PMax:g6} nm^-1 = {ElasticMaxAngle * 1e3:f0} mrad, {LayerText})"),
+        FormattableString.Invariant($"Shared-matrix method along [{Zone.U} {Zone.V} {Zone.W}]: {IncidentCount} incident directions, angular step {AngularStep * 1e3:g4} mrad"),
+        FormattableString.Invariant($"Matrices solved: {EigenCount}{(SymmetryOrder > 1 ? $" (reduced by {SymmetryOrder.ToString(CultureInfo.InvariantCulture)} symmetry operations)" : "")}, dimension (beams in one matrix) {MatrixMin}-{MatrixMax} (basis radius {PMax:g6} nm^-1 = {ElasticMaxAngle * 1e3:f0} mrad, {LayerText}{(AutoHolzLayers ? ", chosen automatically" : "")})"),
+        FormattableString.Invariant($"First-order Laue zone ring: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"),
         !HasTds ? "No TDS (static lattice)" : "TDS kernel: " + (TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved"),
         .. Notes,
         FormattableString.Invariant($"Time: {TotalSeconds:f1} s ({Workers} threads)"),
@@ -632,7 +658,7 @@ public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool T
 
 /// <summary>260802Cl 追加: STEM run の進捗ステージ (設計書 §5.9-8)。値は GUI の "Stage n" 表示と一致させてある。</summary>
 // public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5 } // 261219Cl 変更前
-public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5, CosetMatrix = 6 } // 261219Cl 追加: CosetMatrix = 剰余類の方法 (弾性と TDS を剰余類ごとに一度に求めるので、段はこれ 1 つ)
+public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5, CosetMatrix = 6 } // 261219Cl 追加: CosetMatrix = 行列共有の方法 (弾性と TDS を剰余類ごとに一度に求めるので、段はこれ 1 つ)
 
 /// <summary>260802Cl 追加: STEM の進捗通知 (<see cref="System.ComponentModel.ProgressChangedEventArgs.UserState"/> に載せる。設計書 §5.9-8)。
 /// v0b までは "Calculating I_EDX(Q) (ch 2/3)" のような文字列前方一致プロトコルだったが、ステージが増えるたびに
