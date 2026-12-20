@@ -339,6 +339,15 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
         // 知らせるのは 5 % を超えるずれのときだけ。一度立てたら下ろさない (Crystal の構築で ResetSymmetry がもう一度呼ばれ、そのときは既に対称になっている)
         AdpSymmetrized |= AdpSiteSymmetry.Residual(siteR, m, 1e-300) > 1;
         var s = AdpSiteSymmetry.Components(AdpSiteSymmetry.Symmetrize(siteR, m));
+        // 261220Ch: 共分散がないため補正した成分の標準不確かさは不明。平均の丸め誤差だけなら元の値を保つ。
+        for (int i = 0; i < c.Length; i++)
+            if (Math.Abs(s[i] - c[i]) <= 1e-12 * Math.Abs(c[i])) s[i] = c[i];
+        if (s[0] != c[0]) Dsf.Aniso11_err = double.NaN;
+        if (s[1] != c[1]) Dsf.Aniso22_err = double.NaN;
+        if (s[2] != c[2]) Dsf.Aniso33_err = double.NaN;
+        if (s[3] != c[3]) Dsf.Aniso12_err = double.NaN;
+        if (s[4] != c[4]) Dsf.Aniso23_err = double.NaN;
+        if (s[5] != c[5]) Dsf.Aniso31_err = double.NaN;
         (Dsf.Aniso11, Dsf.Aniso22, Dsf.Aniso33, Dsf.Aniso12, Dsf.Aniso23, Dsf.Aniso31) = (s[0], s[1], s[2], s[3], s[4], s[5]);
     }
     #endregion

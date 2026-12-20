@@ -33,6 +33,25 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
         c.NotifyStructureChanged();
     }
 
+    [Fact] // 261220Ch 追加: MC の深さ分布を作る間にイオン散乱因子を切り替えても、吸収長は受理時の模型を使う
+    public void MonteCarloAbsorptionKeepsTheAcceptedIonModel()
+    {
+        var old = BetheMethod.ElasticIonModel;
+        try
+        {
+            var crystal = SiIon();
+            double[] energies = [15, 20];
+            BetheMethod.ElasticIonModel = ElasticIonModel.Neutral;
+            var expected = new BetheMethod(new Crystal(crystal)).MeanAbsorptionLengthNm(energies);
+            var accepted = BetheMethod.ForMonteCarloAbsorption(crystal);
+            BetheMethod.ElasticIonModel = ElasticIonModel.IonFull;
+            var changed = new BetheMethod(new Crystal(crystal)).MeanAbsorptionLengthNm(energies);
+            Assert.True(Worst(expected, changed) > 1e-8);
+            Assert.Equal(expected, accepted.MeanAbsorptionLengthNm(energies));
+        }
+        finally { BetheMethod.ElasticIonModel = old; }
+    }
+
     private static double Worst(double[] a, double[] b) => a.Zip(b, (x, y) => Math.Abs(x - y)).Max() / a.Max(Math.Abs);
 
     /// <summary>菊池: スナップショットを作った後に B・イオンの模型が変わっても、プロファイルは作った時点のもの (2 ビーム・系統列)</summary>
@@ -116,26 +135,64 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
     [InlineData(true)]
     public void Ebsd_DressedTailMasterIsNotAffectedByChangesWhileBuilding(bool changeModel) => CheckEbsd(changeModel, true);
 
-    private void CheckEbsd(bool changeModel, bool dressedTail)
+    // 261220Ch 追加: 予約分 (総量の 15 % と 2 GiB の大きい方) を残すと Si の 1 作業分に足りない。
+    [DressedTailTheory]
+    [InlineData(64, 10240)]
+    [InlineData(8, 2304)]
+    public void Ebsd_ReportsMemoryFallbackBeforeBuilding(int totalGiB, int freeMiB)
+    {
+        var ebsd = new EBSD { DressedTailMemoryForTest = ((long)totalGiB << 30, (long)freeMiB << 20) };
+        using var done = new ManualResetEventSlim();
+        EBSD.MasterPatternCompletedEventArgs result = null;
+        ebsd.MasterPatternCompleted += (_, e) => { result = e; done.Set(); };
+        var request = new EBSD.MasterPatternBuildRequest(SiIon(), 24, [5.0], [10.0, 20.0], 16, includeTDSBackground: true,
+            beamSelection: BetheMethod.EbsdBeamSelectionMethod.DressedTail);
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            Assert.True(ebsd.RunMasterPatternBuild(request));
+            Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        Assert.Null(result.Error);
+        var pattern = result.MasterPattern;
+        Assert.Equal("DressedTail", pattern.BeamSelectionRequested);
+        Assert.Equal("Legacy", pattern.BeamSelectionUsed);
+        Assert.Contains("exceeds the budget", pattern.BeamSelectionFallbackReason);
+        output.WriteLine(pattern.BeamSelectionFallbackReason);
+    }
+
+    [Fact] // 261220Ch 追加: MC 待ちの間のモデル変更も、先に受け付けた要求へ混ぜない
+    public void Ebsd_ChangesBetweenRequestAndBetheBuild() => CheckEbsd(true, false, true);
+
+    // private void CheckEbsd(bool changeModel, bool dressedTail)
+    private void CheckEbsd(bool changeModel, bool dressedTail, bool beforeBuild = false) // 261220Ch
     {
         var old = BetheMethod.ElasticIonModel;
         double[] Build(Action<Crystal> change)
         {
             BetheMethod.ElasticIonModel = ElasticIonModel.Neutral;
             var c = SiIon();
-            var ebsd = new EBSD();
+            // var ebsd = new EBSD();
+            // 261220Ch: 空きの変動で従来の方式に切り替わらないよう、物理メモリの入力だけを固定する。
+            var ebsd = new EBSD { DressedTailMemoryForTest = (64L << 30, 32L << 30) };
             using var done = new ManualResetEventSlim(); EBSD.MasterPatternCompletedEventArgs result = null;
             ebsd.MasterPatternCompleted += (_, e) => { result = e; done.Set(); };
             var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
             try
             {
-                Assert.True(ebsd.RunMasterPatternBuild(new EBSD.MasterPatternBuildRequest(c, 24, [5.0], [10.0, 20.0], 16, BetheMethod.Solver.Auto, 1, includeTDSBackground: true,
-                    beamSelection: dressedTail ? BetheMethod.EbsdBeamSelectionMethod.DressedTail : BetheMethod.EbsdBeamSelectionMethod.Legacy)));
-                change?.Invoke(c);
+                // 261220Ch: 要求を作ってから実行するまでにも、MC 前処理が入る。
+                var request = new EBSD.MasterPatternBuildRequest(c, 24, [5.0], [10.0, 20.0], 16, BetheMethod.Solver.Auto, 1, includeTDSBackground: true,
+                    beamSelection: dressedTail ? BetheMethod.EbsdBeamSelectionMethod.DressedTail : BetheMethod.EbsdBeamSelectionMethod.Legacy);
+                if (beforeBuild) change?.Invoke(c);
+                Assert.True(ebsd.RunMasterPatternBuild(request));
+                if (!beforeBuild) change?.Invoke(c);
                 Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
             }
             finally { SynchronizationContext.SetSynchronizationContext(context); }
             Assert.Null(result.Error);
+            Assert.Empty(result.MasterPattern.BeamSelectionFallbackReason); // 261220Ch
             Assert.Equal(dressedTail ? "DressedTail" : "Legacy", result.MasterPattern.BeamSelectionUsed);
             return [.. result.MasterPattern.PositivePlanes.Concat(result.MasterPattern.NegativePlanes).SelectMany(p => p).Select(x => (double)x)];
         }

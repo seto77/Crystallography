@@ -20,6 +20,12 @@ public class MacroListTests
     [InlineData("", "A1 B1", "A1", "A1 B1")] // 両方が同じものを追加
     [InlineData("A1 A2", "A1 A3", "A1 A2 B1", "A1 A3 B1")] // 同じ名前のマクロが 2 つ
     [InlineData("A1 B1", "B1 A1", "A1 B1 C1", "A1 B1 C1")] // 並べ替えだけなら、保存されている順のまま
+    [InlineData("A1 A2", "A2", "A1", "")] // 261220Ch: 違う方を削除
+    [InlineData("A1 A2", "A1", "A2", "")]
+    [InlineData("A1 A2", "A2", "A3 A2", "A3 A2")]
+    [InlineData("A1 A2", "A2 A3", "A1 B1", "A3 B1")]
+    [InlineData("A1 A2", "A2 A3", "A1 A4", "A2 A3 A (2)4")] // 261220Ch: 2 件とも編集
+    [InlineData("A1 A2", "A1 A4", "A2 A3", "A2 A4 A (2)3")]
     public void MergesMacrosOfSeveralWindows(string loaded, string mine, string stored, string expected)
     {
         // "A1" は名前 A・本文 1

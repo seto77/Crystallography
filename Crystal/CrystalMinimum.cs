@@ -245,13 +245,36 @@ public partial class Crystal2
 
         foreach (Atoms a in c.Atoms)
         {
+            // 261220Ch: 例として .3330 を .333 と書くと、再読で意図せず 1/3 になる。
+            string[] positions = [Compose(a.X, a.X_err), Compose(a.Y, a.Y_err), Compose(a.Z, a.Z_err)];
+            if (c2.sym is >= 430 and <= 488)
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    if (positions[i].Contains('('))
+                    {
+                        // 261220Ch: Compose は誤差の桁で切り捨てるため、2/3 が .666 になり三回軸を外れる。
+                        // 循環小数の特殊座標は分数を識別できる桁まで丸め、括弧内の不確かさも同じ桁に合わせる。
+                        var (value, error) = i == 0 ? (a.X, a.X_err) : i == 1 ? (a.Y, a.Y_err) : (a.Z, a.Z_err);
+                        if (value * 12 == Math.Round(value * 12) && value * 4 != Math.Round(value * 4))
+                        {
+                            int places = Math.Max(4, 1 - (int)Math.Floor(Math.Log10(error)));
+                            positions[i] = value.ToString("F" + places, culture)
+                                + "(" + (error * Math.Pow(10, places)).ToString("F0", culture) + ")";
+                        }
+                    }
+                    else if (!positions[i].Contains('E') && positions[i].Contains('.')
+                        && Decompose(positions[i], c2.sym).Value != Decompose(positions[i]).Value)
+                        positions[i] += "0";
+                }
+
             var atom2 = new Atoms2
             {
                 Label = a.Label,
                 AtomNo = (byte)a.AtomicNumber,
                 SubXray = (byte)a.SubNumberXray,
                 SubElectron = (byte)a.SubNumberElectron,
-                PositionTexts = [Compose(a.X, a.X_err), Compose(a.Y, a.Y_err), Compose(a.Z, a.Z_err)],
+                // PositionTexts = [Compose(a.X, a.X_err), Compose(a.Y, a.Y_err), Compose(a.Z, a.Z_err)],
+                PositionTexts = positions, // 261220Ch
                 OccText = Compose(a.Occ, a.Occ_err),
                 IsIso = a.Dsf.UseIso,
                 IsU = a.Dsf.OriginalType == DiffuseScatteringFactor.Type.U,
@@ -565,8 +588,17 @@ public partial class Crystal2
                 frac = 5.0 / 6.0;
             else if (str.Contains(".9167") || str.Contains(".91667") || str.Contains(".916667"))
                 frac = 11.0 / 12.0;
+            // 261220Ch: 元の末尾の 0、指数を含めた最終桁で丸めて一致する分数だけ戻す。
+            // if (!double.IsNaN(frac))
+            //     return (Math.CopySign(Math.Floor(Math.Abs(full)) + frac, full), err * expValue);
             if (!double.IsNaN(frac))
-                return (Math.CopySign(Math.Floor(Math.Abs(full)) + frac, full), err * expValue); // 誤差にも指数を掛ける (旧は掛けていなかった)
+            {
+                int point = valStr.IndexOf('.');
+                int places = point < 0 ? 0 : valStr.Length - point - 1;
+                double exact = Math.CopySign(Math.Floor(Math.Abs(full)) + frac, full);
+                if (Math.Abs(full - exact) <= 0.5 * Math.Pow(10, -places) * expValue)
+                    return (exact, err * expValue);
+            } // 誤差にも指数を掛ける (旧は掛けていなかった)
         }
 
         if ((i = valStr.IndexOf("/", Ord)) >= 0)

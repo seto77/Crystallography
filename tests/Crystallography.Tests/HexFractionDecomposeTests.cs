@@ -16,6 +16,11 @@ public class HexFractionDecomposeTests
     [InlineData("0.3333|2|", 1.0 / 3.0)]
     [InlineData("0.333E-1", 0.0333)]
     [InlineData("0.25", 0.25)]
+    [InlineData("0.3339", 0.3339)] // 261220Ch
+    [InlineData("0.3330", 0.3330)]
+    [InlineData("-1.6679", -1.6679)]
+    [InlineData("3.330|2|E-1", 0.333)]
+    [InlineData("1.08338", 1.08338)]
     public void HexValuesKeepSignIntegerPartAndExponent(string text, double expected)
     {
         var (value, _) = Crystal2.Decompose(text, IsHex: true);

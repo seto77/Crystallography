@@ -173,7 +173,8 @@ public partial class BetheMethod
         // 261110Cl 変更: 着衣と基底で同時に生きる nQ 行の行列 ≈ 3 nS (H_QS・H_SQ・X₀) + 10 nM (T・X₀V・疎な積の作業・R・X̃・E X̃・基底の一時)。早い選び分けなら nM ≈ 0.65 nS
         double nMEst = double.IsFinite(set.EarlyModeTau) && set.EarlyModeTau > 0 ? 0.65 * nSEst : nSEst;
         long perPatch = (long)Math.Min(long.MaxValue / 4, (3 * nSEst + 10 * nMEst) * nQEst * 16);
-        var (total, free) = PhysicalMemory();
+        // var (total, free) = PhysicalMemory();
+        var (total, free) = DressedTailMemoryForTest ?? PhysicalMemory(); // 261220Ch
         long reserve = Math.Max(2L << 30, (long)(0.15 * total));
         long budget = CbedMemoryBudgetOverride > 0 ? CbedMemoryBudgetOverride : Math.Min(total / 2, free - reserve);
         // 261111Cl 追加: 候補のプールと差の表・結合の表 (CSR) のメモリの見積もり。候補の数より速く増える (強い結合の数が単位胞とともに増える)。
@@ -378,7 +379,8 @@ public partial class BetheMethod
             perPatch = (long)Math.Min(long.MaxValue / 4, (3.0 * maxNS + 10.0 * nMReal) * maxNQ * 16);
             // long outMem = (long)nDir * nOut * tLen * 16; // 261111Cl 変更前
             long outMem = (long)nAll * nOut * tLen * 16; // 261111Cl 変更: 対称で写した後の全方向
-            var (total2, free2) = PhysicalMemory();
+            // var (total2, free2) = PhysicalMemory();
+            var (total2, free2) = DressedTailMemoryForTest ?? PhysicalMemory(); // 261220Ch
             long budget2 = (CbedMemoryBudgetOverride > 0 ? CbedMemoryBudgetOverride : Math.Min(total2 / 2, free2 - reserve)) - outMem;
             byBudget = (int)Math.Min(int.MaxValue, Math.Max(0, budget2 / Math.Max(1, perPatch)));
             if (byBudget < 1)

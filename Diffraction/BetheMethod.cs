@@ -964,6 +964,7 @@ public partial class BetheMethod
                 UseNonLocalAbsorption = UseNonLocalAbsorption, CbedLegacyUseSymmetry = CbedLegacyUseSymmetry,
                 CbedBeamSelection = beamSelection ?? CbedBeamSelection, CbedDressedTail = dressedTail ?? CbedDressedTail ?? CbedDressedTailDefaults,
                 CbedMemoryBudgetOverride = CbedMemoryBudgetOverride,
+                DressedTailMemoryForTest = DressedTailMemoryForTest, // 261220Ch: 試験で固定した物理メモリを CBED の作業用の写しにも渡す。
                 CbedCheckFlagsForTest = CbedCheckFlagsForTest, // 261118Cl 追加 (試験専用)
                 cbedAnisotropicAbsorption = AnisotropicAbsorption, // 261202Cl 追加 (B1 の続き): 異方性の吸収の形を受理のときに固定する
                 CbedCompiledDisksHookForTest = CbedCompiledDisksHookForTest, // 261118Cl 追加 (試験専用、codex2 第 10 回)
@@ -7180,6 +7181,15 @@ public partial class BetheMethod
     //   RunAlchemi は読む前に Clear していなかったので、同じ BetheMethod で先に別の電圧の SAED を計算すると U0 が 14 % 違い、
     //   ALCHEMI の結果が相対 4.6e-6 ずれた (tools/AlchemiCheck staleu0)。U0 は 1 回の計算で 1 度しか読まないので、常にその電圧で評価する
     public (Complex Real, Complex Imag) getU(double voltage) => getU(voltage, new Beam((0, 0, 0), new Vector3DBase(0, 0, 0)), cache: false);
+
+    /// <summary>261220Ch 追加: MC 開始時に吸収長用の構造と散乱模型を固定する。エネルギーは MC の後で決まる。</summary>
+    public static BetheMethod ForMonteCarloAbsorption(Crystal crystal)
+    {
+        var settings = RunSettings.Capture();
+        var copy = new Crystal(crystal);
+        copy.FillMissingB();
+        return new BetheMethod(copy) { pinnedRunSettings = settings };
+    }
 
     /// <summary>260923Cl 追加: Bloch 波の平均吸収長 λ_abs(E) = K/(2π U'_0) [nm] (強度の減衰、経路長) をエネルギー格子 [keV] ごとに返す。
     /// U'_0 は g = 0 の吸収ポテンシャル (熱散漫、<see cref="AbsorptionElasticModel"/> に従う)、K は真空の波数 (結晶内との差は U₀/2K² ≈ 10⁻⁴)。

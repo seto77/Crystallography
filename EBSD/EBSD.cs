@@ -51,6 +51,9 @@ public class EBSD
         }
 
         /// <summary>計算対象の結晶。</summary>
+        // 261220Ch 追加: MC 前処理が始まる時点の散乱モデルを Clone でも引き継ぐ。
+        internal BetheMethod.RunSettings Settings { get; private init; } = BetheMethod.RunSettings.Capture();
+
         public Crystal Crystal { get; }
 
         /// <summary>Bethe 計算で使うブロッホ波の最大数。</summary>
@@ -90,11 +93,13 @@ public class EBSD
         public int DivisionCount => Math.Max(1, GridSize * GridSize * Math.Max(1, Energies.Length) * 2); // (260321Ch) MasterPattern は常に全球計算する
 
         /// <summary> 非同期実行中に UI 側の配列が変更されても影響しないよう、配列も複製して保持する。 </summary>
-        public MasterPatternBuildRequest Clone()
+        // public MasterPatternBuildRequest Clone()
+        public MasterPatternBuildRequest Clone(double[]? energies = null, double[]? depths = null) // 261220Ch: MC から決まる格子のみ後から反映
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground); // 260919Cl 変更前
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground); // 260919Cl // 261110Cl 変更前
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection); // 261110Cl: 方式も写す // 261110Cl 変更前
-            => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings); // 261110Cl: 新方式の設定も
+            // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings); // 261110Cl: 新方式の設定も 変更前
+            => new(Crystal, MaxNumOfBloch, energies ?? Energies, depths ?? Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings) { Settings = Settings }; // 261220Ch
     }
 
     /// <summary>MasterPattern 作成中の進捗情報。</summary>
@@ -228,6 +233,9 @@ public class EBSD
     /// <summary>261107Cl 追加: MasterPattern の構築で前計算を同時に持つ代表方向の数 (<see cref="BetheMethod.EbsdRepresentativeChunkSize"/> へ渡す)。0 (既定) = 自動。</summary>
     public int MasterPatternRepresentativeChunkSize { get; set; } = 0;
 
+    // 261220Ch 追加: 試験時だけ物理メモリの総量と空き [byte] を構築ごとに固定する。
+    internal (long total, long free)? DressedTailMemoryForTest { get; init; }
+
     /// <summary>MasterPattern 作成中の進捗通知。</summary>
     public event EventHandler<MasterPatternProgressChangedEventArgs>? MasterPatternProgressChanged;
 
@@ -271,7 +279,8 @@ public class EBSD
         masterPatternAssumedB = frozen.FillMissingB();
         masterPatternBethe = new BetheMethod(frozen)
         {
-            pinnedRunSettings = BetheMethod.RunSettings.Capture(),
+            // pinnedRunSettings = BetheMethod.RunSettings.Capture(), 変更前
+            pinnedRunSettings = currentMasterPatternBuildRequest.Settings, // 261220Ch
             // EbsdRepresentativeDirectionBlockSize = currentMasterPatternBuildRequest.GridSize <= 512 ? 1
             //     : currentMasterPatternBuildRequest.GridSize <= 1024 ? 3 : 5, // (260321Ch) 解像度に応じて 1 / 3 / 5 をその場で決める // 261118Cl 変更前
             // 261118Cl 変更 (作者の決定 2026-11-18 AskUserQuestion「1536 以上も 3 に」): ブロック 5 は 3 の 1.4〜1.7 倍の誤差 (格子 512・1024 の測定、
@@ -280,6 +289,7 @@ public class EBSD
             UseLocalSurfacePerBeamDirection = false, // (260321Ch) 新経路では結晶を回すので、既存 worker 側の局所表面近似は使わない
             // EbsdRepresentativeChunkSize = MasterPatternRepresentativeChunkSize // 261107Cl 追加 // 261110Cl 変更前
             EbsdRepresentativeChunkSize = MasterPatternRepresentativeChunkSize, // 261107Cl 追加
+            DressedTailMemoryForTest = this.DressedTailMemoryForTest, // 261220Ch
             EbsdBeamSelection = currentMasterPatternBuildRequest.BeamSelection, // 261110Cl 追加: ビーム選択の方式 (要求)
             // 261110Cl 追加 (作者の判断 2026-11-10、AskUserQuestion「欄を使えるようにする」): 新方式では要求の本数 (FormEBSD の「回折波の数」) を E1 の基準の本数 N に使う。
             //   既定 300 なら既定の設定と同じ (版は DT1-261110)、それ以外は +custom-指紋。従来の方式ではこの設定を読まない

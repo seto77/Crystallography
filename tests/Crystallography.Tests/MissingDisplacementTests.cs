@@ -142,7 +142,9 @@ public class MissingDisplacementTests(ITestOutputHelper output)
         (MasterPattern MP, MasterPatternFileInfo Info, Crystal C) Build(double first, double second)
         {
             var c = GaAs(first, second);
-            var ebsd = new EBSD();
+            // var ebsd = new EBSD();
+            // 261220Ch: 空きの変動で従来の方式に切り替わらないよう、物理メモリの入力だけを固定する。
+            var ebsd = new EBSD { DressedTailMemoryForTest = (64L << 30, 32L << 30) };
             using var done = new ManualResetEventSlim(); EBSD.MasterPatternCompletedEventArgs result = null;
             ebsd.MasterPatternCompleted += (_, e) => { result = e; done.Set(); };
             var request = new EBSD.MasterPatternBuildRequest(c, 24, [5.0], [10.0, 20.0], 16, BetheMethod.Solver.Auto, 1, includeTDSBackground: true,
@@ -151,6 +153,7 @@ public class MissingDisplacementTests(ITestOutputHelper output)
             try { Assert.True(ebsd.RunMasterPatternBuild(request)); Assert.True(done.Wait(TimeSpan.FromMinutes(5))); }
             finally { SynchronizationContext.SetSynchronizationContext(context); }
             Assert.Null(result.Error);
+            Assert.Empty(result.MasterPattern.BeamSelectionFallbackReason); // 261220Ch
             Assert.Equal(dressedTail ? "DressedTail" : "Legacy", result.MasterPattern.BeamSelectionUsed);
             Assert.Equal([first, second], c.Atoms.Select(a => a.Dsf.Iso));
             return (result.MasterPattern, MasterPatternFileInfo.FromBuildRequest(request, 20, "", result.MasterPattern), c);

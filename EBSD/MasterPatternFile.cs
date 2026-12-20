@@ -158,7 +158,8 @@ public static class MasterPatternFile
     // public const string PhysicsVersion = "261124"; // 261125Cl 変更 (codex2 の 11-25 の議論 第 1 回 §1-1): v.4.954 で保存したマスターは旧い物理と知らせる // 261127Cl 変更前
     // public const string PhysicsVersion = "261127"; // 261127Cl 変更 (作者の決定 11-27): ビーム候補の列挙を C に。261124 は未公開の中間版 // 261128Cl 変更前
     // public const string PhysicsVersion = "261128"; // 261128Cl 変更 (作者の決定 11-28): 弾性の散乱因子の表の既定を Kirkland に (BetheMethod.ElasticFactorTable) // 261201Cl 変更前
-    public const string PhysicsVersion = "261201"; // 261201Cl 変更 (作者の決定 12-01): 負の B を 0 とみなす (正定値でない異方性 ADP を持つ結晶だけ結果が変わる。負の等方 B は、以前は計算できなかった)
+    // public const string PhysicsVersion = "261201"; // 261201Cl 変更 (作者の決定 12-01): 負の B を 0 とみなす (正定値でない異方性 ADP を持つ結晶だけ結果が変わる。負の等方 B は、以前は計算できなかった)
+    public const string PhysicsVersion = "261220"; // 261220Ch: 等価位置と ADP の判定を統一。
 
     // 261124Cl 追加: 形式 v2 の区画の種類・方式・大きさ
     const int KindPlanePositive = 1, KindPlaneNegative = 2, KindElectrons = 3;
@@ -834,7 +835,9 @@ public static class MasterPatternFile
     /// <param name="includeIonModel">261125Cl 追加: false なら、イオン模型の項 (原子ごとの ",e…" と末尾の "ion=…;") を入れない旧い形 (物理の版 261118 以前のファイルの指紋) を返す。
     /// 照合には <see cref="FingerprintIncludesIonModel"/> で決めた値を渡す</param>
     // public static string CrystalFingerprint(Crystal crystal) // 261125Cl 旧シグネチャ
-    public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true)
+    /// <param name="includeMultiplicity">261220Ch 追加。以前のマスターパターンを照合するときだけ false。</param>
+    // public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true)
+    public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true, bool includeMultiplicity = true) // 261220Ch
     {
         ArgumentNullException.ThrowIfNull(crystal);
         var ci = CultureInfo.InvariantCulture;
@@ -856,6 +859,7 @@ public static class MasterPatternFile
             //if (BetheMethod.ElasticIonModel != ElasticIonModel.Neutral) // 261125Cl 変更前
             if (includeIonModel && BetheMethod.ElasticIonModel != ElasticIonModel.Neutral) // 261125Cl 変更
                 sb.Append(string.Format(ci, ",e{0}", a.SubNumberElectron));
+            if (includeMultiplicity) sb.Append(",m").Append(a.Multiplicity.ToString(ci)); // 261220Ch
             sb.Append(';');
         }
         //if (BetheMethod.ElasticIonModel != ElasticIonModel.Neutral) // 261124Cl 追加: 模型の名前も (末尾。原子の区切りの後なので、先頭の数を読む道具の解釈は変わらない) // 261125Cl 変更前
@@ -871,6 +875,42 @@ public static class MasterPatternFile
     public static bool FingerprintIncludesIonModel(MasterPatternFileInfo info)
         => !(string.IsNullOrEmpty(info.PhysicsVersion) || info.PhysicsVersion == "261118") || (info.CrystalFingerprint?.Contains(";ion=") ?? false);
 
+    // 261220Ch 追加: 旧版では多重度が記録されていない。旧判定が残した操作と現在の展開が同じときだけ再利用する。
+    public static bool MatchesCrystal(MasterPatternFileInfo info, Crystal crystal)
+    {
+        bool recorded = info.PhysicsVersion == PhysicsVersion || info.CrystalFingerprint?.Contains(",m") == true;
+        if (info.CrystalFingerprint != CrystalFingerprint(crystal, FingerprintIncludesIonModel(info), recorded)) return false;
+        if (recorded) return true;
+
+        static bool oldMatch(double x, double y) // 261220Ch 追加: 4.956 までの非対称な周期境界
+        {
+            double d = Math.Abs(x - y);
+            d -= Math.Floor(d);
+            return d <= 0.00015 || d > 1 - 2 * 0.00015;
+        }
+        var operations = SymmetryStatic.WyckoffPositions[crystal.SymmetrySeriesNumber][0].PositionGenerator;
+        foreach (var atom in crystal.Atoms)
+        {
+            int n = 0;
+            foreach (var op in operations)
+            {
+                var (x, y, z) = op.Apply(atom.X, atom.Y, atom.Z);
+                int j = 0;
+                for (; j < n; j++)
+                {
+                    var p = atom.Atom[j];
+                    if (oldMatch(z, p.Z) && oldMatch(x, p.X) && oldMatch(y, p.Y)) break;
+                }
+                if (j < n) continue;
+                if (n >= atom.Atom.Length) return false;
+                var q = atom.Atom[n++];
+                if (q.X != x - Math.Floor(x) || q.Y != y - Math.Floor(y) || q.Z != z - Math.Floor(z)) return false;
+            }
+            if (n != atom.Atom.Length) return false;
+        }
+        return true;
+    }
+
     /// <summary>作成条件が今の結晶・電圧と一致するか。一致しなければ理由を返す (一致なら null)</summary>
     /// <param name="beamSelectionUsed">261110Cl 追加 (codex2 第 34 回): null 以外なら、ビーム選択の方式 (Legacy・DressedTail) も一致を求める (較正や複数のマスターを組み合わせる道具用。表示は従来どおり方式を問わない)</param>
     /// <param name="beamSelectionSettingsVersion">261110Cl 追加: null 以外なら、新方式の設定の版 (DT1-261110、+custom-指紋) も一致を求める</param>
@@ -884,8 +924,9 @@ public static class MasterPatternFile
         ArgumentNullException.ThrowIfNull(crystal);
         if (beamCandidateCut is "") throw new ArgumentException("Pass null to skip the beam-candidate-cut check; an empty requirement would match unrecorded files.", nameof(beamCandidateCut)); // 261118Cl 追加 (codex2 第 16 回)
         //if (info.CrystalFingerprint != CrystalFingerprint(crystal)) // 261125Cl 変更前
-        if (info.CrystalFingerprint != CrystalFingerprint(crystal, FingerprintIncludesIonModel(info))) // 261125Cl 変更: 旧いファイルは旧い形の指紋で
-            return $"The file was made for a different crystal (\"{info.CrystalName}\"), or the cell, atoms or B differ.";
+        // if (info.CrystalFingerprint != CrystalFingerprint(crystal, FingerprintIncludesIonModel(info))) // 261125Cl 変更: 旧いファイルは旧い形の指紋で
+        if (!MatchesCrystal(info, crystal)) // 261220Ch
+            return $"The file was made for a different crystal (\"{info.CrystalName}\"), or its cell, equivalent positions or displacement parameters differ. Rebuild the master pattern if the site multiplicities changed."; // 261220Ch
         if (!double.IsFinite(info.BeamEnergyKeV) || info.BeamEnergyKeV <= 0) // 261124Cl 追加 (codex2 査読 中 5): NaN は下の比べで「一致」になってしまう
             return "The file does not record a valid beam energy.";
         if (!double.IsFinite(beamEnergyKeV) || beamEnergyKeV <= 0) // 261124Cl 追加 (codex2 査読 2 往復目 中 2): 比べ先が NaN でも「一致」になる

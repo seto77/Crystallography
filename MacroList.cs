@@ -16,6 +16,7 @@ public static class MacroList
         if (mine.SequenceEqual(loaded)) return [.. stored];
         if (stored.SequenceEqual(loaded)) return [.. mine];
 
+        /* 261220Ch 変更前
         // 同じ名前のマクロが 2 つ以上あってもよいので、(名前, その名前の何番目か) で対応させる
         static List<((string Name, int Number) Key, string Body)> numbered(IEnumerable<KeyValuePair<string, string>> list)
         {
@@ -23,6 +24,49 @@ public static class MacroList
             return [.. list.Select(m => ((m.Key, count[m.Key] = count.GetValueOrDefault(m.Key) + 1), m.Value))];
         }
         var (old, my) = (numbered(loaded).ToDictionary(m => m.Key, m => m.Body), numbered(mine).ToDictionary(m => m.Key, m => m.Body));
+        */
+        // 261220Ch: 削除で同名の件数が減った場合だけ双方で本文を優先する。通常の置換は順番で対応させる。
+        // 編集した本文が別の項目の旧本文と同じでも、未編集とみなして失わない。
+        var original = loaded.ToArray();
+        var reduced = original.GroupBy(m => m.Key)
+            .Where(g => mine.Count(m => m.Key == g.Key) < g.Count() || stored.Count(m => m.Key == g.Key) < g.Count())
+            .Select(g => g.Key).ToHashSet();
+        List<((string Name, int Number) Key, string Body)> numbered(IEnumerable<KeyValuePair<string, string>> list) // 261220Ch 追加
+        {
+            var items = list.ToArray();
+            var used = new bool[original.Length];
+            var index = new int[items.Length];
+            for (int i = 0; i < items.Length; i++)
+            {
+                index[i] = -1;
+                if (!reduced.Contains(items[i].Key)) continue; // 261220Ch
+                for (int j = 0; j < original.Length; j++)
+                    if (!used[j] && items[i].Equals(original[j]))
+                    {
+                        used[j] = true;
+                        index[i] = j;
+                        break;
+                    }
+            }
+            var added = new Dictionary<string, int>();
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (index[i] >= 0) continue;
+                string name = items[i].Key;
+                for (int j = 0; j < original.Length; j++)
+                    if (!used[j] && name == original[j].Key)
+                    {
+                        used[j] = true;
+                        index[i] = j;
+                        break;
+                    }
+                if (index[i] < 0) index[i] = added[name] = added.GetValueOrDefault(name, original.Length) + 1;
+            }
+            return [.. items.Select((m, i) => ((m.Key, index[i]), m.Value))];
+        }
+        var old = original.Select((m, i) => (m.Key, i, m.Value)).ToDictionary(m => (m.Key, m.i), m => m.Value);
+        var mineNumbered = numbered(mine);
+        var my = mineNumbered.ToDictionary(m => m.Key, m => m.Body);
         var names = loaded.Concat(mine).Concat(stored).Select(m => m.Key).ToHashSet();
         var result = new List<KeyValuePair<string, string>>();
         var seen = new HashSet<(string, int)>();
@@ -45,7 +89,7 @@ public static class MacroList
             }
         }
         // 保存されている一覧にないもの: 自分が追加・編集したものは加え、変えていないもの (ほかで削除された) は加えない
-        result.AddRange(numbered(mine).Where(m => !seen.Contains(m.Key) && !(old.TryGetValue(m.Key, out var before) && before == m.Body)).Select(m => KeyValuePair.Create(m.Key.Name, m.Body)));
+        result.AddRange(mineNumbered.Where(m => !seen.Contains(m.Key) && !(old.TryGetValue(m.Key, out var before) && before == m.Body)).Select(m => KeyValuePair.Create(m.Key.Name, m.Body)));
         return result;
     }
 }

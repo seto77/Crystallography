@@ -11,8 +11,9 @@ namespace Crystallography;
 public readonly struct WyckoffPosition
 {
     #region 定数
-    const double th = 0.00015;
-    const double one_th = 1 - th * 2;
+    // const double th = 0.00015;
+    // const double one_th = 1 - th * 2;
+    internal const double PositionTolerance = 0.00015; // 261220Ch
     #endregion
 
     #region フィールド、プロパティ
@@ -92,6 +93,9 @@ public readonly struct WyckoffPosition
     /// <returns></returns>
     public readonly Vector3D[] GeneratePositions(in double x, in double y, in double z)
     {
+        // 261220Ch: 同じ軌道の分類を ADP の席対称操作にも使う。出力座標は丸めない。
+        Span<int> representative = stackalloc int[PositionGenerator.Length];
+        ClassifyPositions(x, y, z, representative, PositionTolerance);
         var pos = new List<Vector3D>(PositionGenerator.Length);
 
         for (int i = 0; i < PositionGenerator.Length; i++)
@@ -100,7 +104,8 @@ public readonly struct WyckoffPosition
 
             //当たり判定
             // (260320Ch) LINQ All をループへ置き換えてホットパスの割り当てを減らす
-            if (ContainsPosition(pos, X, Y, Z))
+            // if (ContainsPosition(pos, X, Y, Z))
+            if (representative[i] != i) // 261220Ch
                 continue;
 
             var v = new Vector3D(X, Y, Z, false);
@@ -121,12 +126,14 @@ public readonly struct WyckoffPosition
         foreach (var g in PositionGenerator)
         {
             var (X, Y, Z) = g.Apply(x, y, z);
-            if (chk(X, x) && chk(Y, y) && chk(Z, z))
+            // if (chk(X, x) && chk(Y, y) && chk(Z, z))
+            if (SamePosition(X, Y, Z, x, y, z, PositionTolerance)) // 261220Ch
                 return true;
         }
         return false;
     }
 
+    /* 261220Ch 変更前
     // (260320Ch) 重複位置の判定をループ化してクロージャ生成を避ける
     private static bool ContainsPosition(List<Vector3D> positions, double x, double y, double z)
     {
@@ -143,6 +150,90 @@ public readonly struct WyckoffPosition
         if (d >= 1 || d < 0) d -= Math.Floor(d);
         if (d > one_th) d -= 1;
         return d <= th;
+    }
+    */
+    // 261220Ch 追加: 周期の両側で同じ距離を用いる。
+    static bool chk(double a, double b, double tolerance = PositionTolerance)
+    {
+        double d = Math.Abs(a - b);
+        return d <= tolerance || Math.Abs(d - Math.Round(d)) <= tolerance;
+    }
+
+    // 261220Ch 追加: 六方軸の対称操作は x、y、x-y を符号付きで入れ替える。入力した等価位置に依存しない判定。
+    private readonly bool SamePosition(double u, double v, double w, double x, double y, double z, double tolerance)
+    {
+        return chk(w, z, tolerance) && chk(u, x, tolerance) && chk(v, y, tolerance)
+            && (!SymmetryStatic.IsHexBySeries[SymmetrySeriesNumber] || chk(u - v, x - y, tolerance));
+    }
+
+    // 261220Ch 追加: 一般位置の先頭は恒等操作。各操作が移す先を最初の代表の番号で表す。
+    // 許容差の端では「近い」は推移的でなく、近傍の操作が群にならないこともある。
+    // 候補の平均を固定する操作が候補と一致するときだけ、その位置で軌道を分類する。
+    // 判定が曖昧なら、もとの座標で数値誤差以内の一致だけを採る。
+    internal readonly void ClassifyPositions(double x, double y, double z, Span<int> representative, double tolerance)
+    {
+        int n = PositionGenerator.Length;
+        const double roundoff = 1e-10;
+        if (PositionOperations != null && n > 1)
+        {
+            Span<bool> fixedSite = stackalloc bool[n];
+            double dx = 0, dy = 0, dz = 0;
+            int count = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var (u, v, w) = PositionGenerator[i].Apply(x, y, z);
+                fixedSite[i] = SamePosition(u, v, w, x, y, z, tolerance); // 261220Ch
+                if (!fixedSite[i]) continue;
+                dx += u - x - Math.Round(u - x);
+                dy += v - y - Math.Round(v - y);
+                dz += w - z - Math.Round(w - z);
+                count++;
+            }
+            if (count == 1)
+            {
+                for (int i = 0; i < n; i++) representative[i] = i;
+                return;
+            }
+            if (count > 1 && n % count == 0)
+            {
+                double a = x + dx / count, b = y + dy / count, c = z + dz / count;
+                int i = 0;
+                for (; i < n; i++)
+                {
+                    var (u, v, w) = PositionGenerator[i].Apply(a, b, c);
+                    if (fixedSite[i] != SamePosition(u, v, w, a, b, c, roundoff)) break; // 261220Ch
+                }
+                if (i == n) (x, y, z) = (a, b, c);
+            }
+            tolerance = roundoff;
+        }
+
+        Span<(double X, double Y, double Z)> points = stackalloc (double, double, double)[n];
+        for (int i = 0; i < n; i++)
+        {
+            var p = points[i] = PositionGenerator[i].Apply(x, y, z);
+            representative[i] = i;
+            for (int j = 0; j < i; j++)
+            {
+                if (representative[j] != j) continue;
+                var q = points[j];
+                if (!SamePosition(p.X, p.Y, p.Z, q.X, q.Y, q.Z, tolerance)) continue; // 261220Ch
+                representative[i] = j;
+                break;
+            }
+        }
+
+        // 261220Ch: 丸め誤差の境界でも一部の等価位置だけを落とさない。
+        if (PositionOperations == null || n < 2) return;
+        Span<int> sizes = stackalloc int[n];
+        sizes.Clear();
+        foreach (int j in representative) sizes[j]++;
+        foreach (int j in representative)
+            if (sizes[j] != sizes[0])
+            {
+                for (int i = 0; i < n; i++) representative[i] = i;
+                break;
+            }
     }
     #endregion
 

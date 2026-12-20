@@ -86,6 +86,9 @@ public partial class BetheMethod
     static long s_dressedTailReserved;
     static readonly object s_dressedTailBudgetGate = new();
 
+    // 261220Ch 追加: 試験用の物理メモリ [byte]。通常の構築では開始前も方向ごとの再検査も OS の現在値を使う。
+    internal (long total, long free)? DressedTailMemoryForTest { get; init; }
+
     /// <summary>261110Cl 追加: 構築の開始前に、新方式を使えるか・作業の数を決める。使えなければ (null, 理由)</summary>
     private (EbsdDressedTailOptions? opt, DressedTailNativeRun? run, string? reason) TryCreateDressedTailProduction(int threads, bool tds)
     {
@@ -101,7 +104,8 @@ public partial class BetheMethod
         DressedTailNativeRun run; int workers;
         lock (s_dressedTailBudgetGate) // 261110Cl 追加: 予算の計算と見込みの登録を一度に (同時に始めた構築が同じ空きを二重に数えない)
         {
-        var (total, free) = PhysicalMemory(); // 261110Cl: OS の物理メモリと使えるメモリ (GlobalMemoryStatusEx)
+        // var (total, free) = PhysicalMemory(); // 261110Cl: OS の物理メモリと使えるメモリ (GlobalMemoryStatusEx)
+        var (total, free) = DressedTailMemoryForTest ?? PhysicalMemory(); // 261220Ch
         long reserve = Math.Max(2L << 30, (long)(0.15 * total));
         // long budget = Math.Min(total / 2, free - reserve); // 261110Cl 変更前
         long others = s_dressedTailReserved; // 261110Cl 追加: 走っているほかの構築の見込み (もう確保した分は free にも出るので保守的に二重に数える)
@@ -238,8 +242,13 @@ public partial class BetheMethod
             // if (need > perWorkerBudget) // 261110Cl 変更前
             // 261110Cl 変更: 見積もりは裾を芯の球で数えるので、繰り上げた高次の明示のまわりの近傍が多い設定 (芯を小さくした軽い設定など) では実際の裾が数倍になる
             //   (Si・N64・芯 25 で見積もりの約 4 倍)。許す量を超えても、そのときの物理メモリの空き (予約を引いて作業で割った分) に収まれば進める。収まらなければ止める
-            if (need > perWorkerBudget && need > (double)(PhysicalMemory().free - Math.Max(2L << 30, (long)(0.15 * PhysicalMemory().total))) / workerCount)
-                throw new InvalidOperationException($"Dressed-tail beam selection: a direction needs {need / 1e9:f2} GB (explicit {nS}, tail {nQ}), more than the per-worker budget {perWorkerBudget / 1e9:f2} GB. Build again with fewer threads or with the conventional beam selection.");
+            // if (need > perWorkerBudget && need > (double)(PhysicalMemory().free - Math.Max(2L << 30, (long)(0.15 * PhysicalMemory().total))) / workerCount)
+            if (need > perWorkerBudget) // 261220Ch: 再検査の総量と空きは同時に取得する。
+            {
+                var (total, free) = bm.DressedTailMemoryForTest ?? PhysicalMemory();
+                if (need > (double)(free - Math.Max(2L << 30, (long)(0.15 * total))) / workerCount)
+                    throw new InvalidOperationException($"Dressed-tail beam selection: a direction needs {need / 1e9:f2} GB (explicit {nS}, tail {nQ}), more than the per-worker budget {perWorkerBudget / 1e9:f2} GB. Build again with fewer threads or with the conventional beam selection.");
+            }
             var sHkl = new int[3 * nS]; var qHkl = new int[3 * nQ]; var ds = new double[nS]; var dq = new double[nQ]; var qCol = new int[nQ];
             for (int i = 0; i < nS; i++) { var (h, k, l) = hkl[b.SArr[i]]; sHkl[3 * i] = h; sHkl[3 * i + 1] = k; sHkl[3 * i + 2] = l; ds[i] = b.D[b.SArr[i]]; }
             for (int r = 0; r < nQ; r++) { var (h, k, l) = hkl[b.QArr[r]]; qHkl[3 * r] = h; qHkl[3 * r + 1] = k; qHkl[3 * r + 2] = l; dq[r] = b.D[b.QArr[r]]; qCol[r] = poolCol[b.QArr[r]]; }

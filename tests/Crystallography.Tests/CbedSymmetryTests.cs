@@ -147,6 +147,27 @@ Si1 Si 0 0 0 0.46
         Assert.Equal("", sym.CbedSymmetryDetail);
     }
 
+    // 261220Ch 追加: 予約分を除いた空きが表と 1 区画に足りない場合は、計算前に従来の方式へ戻して理由を残す。
+    [Fact]
+    public void DressedTailCbed_ReportsMemoryFallback()
+    {
+        var crystal = ConvertCrystalData.ConvertFromCifText(SiOrigin1Cif).ToCrystal();
+        var bethe = new BetheMethod(crystal)
+        {
+            CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail,
+            CbedDressedTail = BetheMethod.CbedDressedTailDefaults with { N = 60, PoolRadiusNm = 20, CoreRadiusNm = double.NaN, NeighborRadiusNm = double.NaN, PatchRadiusMrad = 1e-6 },
+            DressedTailMemoryForTest = (8L << 30, (2L << 30) + (96L << 20)),
+        };
+        using var done = new ManualResetEventSlim();
+        Exception error = null;
+        bethe.CBED_Completed += (_, e) => { error = e.Error; done.Set(); };
+        bethe.RunCBED(64, 200, ZoneToZ(crystal, 1, 1, 0), [40, 80], Grid(6, 0.3e-3), false, BetheMethod.Solver.Auto, 4);
+        Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "CBED did not finish");
+        Assert.Null(error);
+        Assert.Equal(BetheMethod.CbedBeamSelectionMethod.Legacy, bethe.CbedBeamSelectionUsed);
+        Assert.Contains("exceeds the budget", bethe.CbedBeamSelectionFallbackReason);
+    }
+
     /// <summary>新方式 (着衣の裾) の対称の写し: 各方向を自分の区画で解く設定 (区画 1e−6 mrad) なら、写した振幅は全方向を解いた振幅と単精度の裾の積の丸め (1e−6) の範囲で一致する。
     /// 軽い設定 (N60・候補の半径 20 nm⁻¹・裾は全部) で、Si [110] 200 kV は 2 回回転と 2 つの鏡映を使う</summary>
     [Fact]
@@ -159,7 +180,13 @@ Si1 Si 0 0 0 0.46
         double[] thick = [40, 80];
         BetheMethod Run(bool sym)
         {
-            var bethe = new BetheMethod(crystal) { CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail };
+            // var bethe = new BetheMethod(crystal) { CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail };
+            // 261220Ch: 表・区画・出力の予算判定を通したまま、試験中の空きメモリの変動を除く。
+            var bethe = new BetheMethod(crystal)
+            {
+                CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail,
+                DressedTailMemoryForTest = (64L << 30, 32L << 30),
+            };
             bethe.CbedDressedTail = BetheMethod.CbedDressedTailDefaults with { N = 60, PoolRadiusNm = 20, CoreRadiusNm = double.NaN, NeighborRadiusNm = double.NaN, PatchRadiusMrad = 1e-6, UseSymmetry = sym };
             using var done = new ManualResetEventSlim();
             Exception error = null;
@@ -167,6 +194,7 @@ Si1 Si 0 0 0 0.46
             bethe.RunCBED(64, 200, rot, thick, dirs, false, BetheMethod.Solver.Auto, 4);
             Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "CBED did not finish");
             Assert.Null(error);
+            Assert.Null(bethe.CbedBeamSelectionFallbackReason); // 261220Ch
             Assert.Equal(BetheMethod.CbedBeamSelectionMethod.DressedTail, bethe.CbedBeamSelectionUsed);
             return bethe;
         }
@@ -198,7 +226,13 @@ Si1 Si 0 0 0 0.46
         BetheMethod Run(bool eigen)
         {
             BetheMethod.EigenEnabled = eigen;
-            var bethe = new BetheMethod(crystal) { CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail };
+            // var bethe = new BetheMethod(crystal) { CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail };
+            // 261220Ch: 表・区画・出力の予算判定を通したまま、試験中の空きメモリの変動を除く。
+            var bethe = new BetheMethod(crystal)
+            {
+                CbedBeamSelection = BetheMethod.CbedBeamSelectionMethod.DressedTail,
+                DressedTailMemoryForTest = (64L << 30, 32L << 30),
+            };
             bethe.CbedDressedTail = BetheMethod.CbedDressedTailDefaults with { N = 60, PoolRadiusNm = 20, CoreRadiusNm = double.NaN, NeighborRadiusNm = double.NaN, PatchRadiusMrad = 1e-6, UseSymmetry = false };
             using var done = new ManualResetEventSlim();
             Exception error = null;
@@ -206,6 +240,7 @@ Si1 Si 0 0 0 0.46
             bethe.RunCBED(64, 200, rot, thick, dirs, false, BetheMethod.Solver.Auto, 4);
             Assert.True(done.Wait(TimeSpan.FromMinutes(10)), "CBED did not finish");
             Assert.Null(error);
+            Assert.Null(bethe.CbedBeamSelectionFallbackReason); // 261220Ch
             Assert.Equal(BetheMethod.CbedBeamSelectionMethod.DressedTail, bethe.CbedBeamSelectionUsed);
             return bethe;
         }

@@ -36,6 +36,7 @@ public static class AdpSiteSymmetry
         return r;
     }
 
+    /* 261220Ch 変更前
     static double Frac(double d) => Math.Abs(d - Math.Round(d));
 
     /// <summary>位置 (x, y, z) を動かさない操作 (席の対称操作) の回転部。恒等も含む</summary>
@@ -49,6 +50,20 @@ public static class AdpSiteSymmetry
             if (Frac(px + t.U - x) <= tolerance && Frac(py + t.V - y) <= tolerance && Frac(pz + t.W - z) <= tolerance)
                 list.Add(Rotation(op));
         }
+        return list;
+    }
+
+    */
+    /// <summary>等価位置の生成で入力位置と同じ位置に分類した操作の回転部。恒等を含む。</summary>
+    public static List<double[,]> SiteRotations(int sym, double x, double y, double z, double tolerance = WyckoffPosition.PositionTolerance) // 261220Ch
+    {
+        var ops = Operations(sym);
+        var list = new List<double[,]>();
+        if (ops.Length == 0) return list;
+        Span<int> representative = stackalloc int[ops.Length];
+        SymmetryStatic.WyckoffPositions[sym][0].ClassifyPositions(x, y, z, representative, tolerance);
+        for (int i = 0; i < ops.Length; i++)
+            if (representative[i] == 0) list.Add(Rotation(ops[i]));
         return list;
     }
 
