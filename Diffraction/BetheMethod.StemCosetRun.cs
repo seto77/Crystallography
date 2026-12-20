@@ -31,6 +31,18 @@ public partial class BetheMethod
         public int FirstLaueZone { get; init; } = 1;
         /// <summary>261219Cl 追加: 同時に計算する組に使ってよいメモリ (バイト)</summary>
         public double Budget { get; init; }
+        /// <summary>261220Cl 追加 (codex2 a51 A-1): 基底の半径 (弾性散乱角の上限) を指定したか</summary>
+        public bool RadiusGiven { get; init; }
+        /// <summary>261220Cl 追加 (codex2 a50 ②): STEM-EDX を求めるときの基底の半径の既定 (nm⁻¹、求めないときは 0) と、自動でそれより狭めた理由 (狭めていなければ None・空)。
+        /// 理由は、種類ごとに最も狭い半径で断られたときのもの。EdxObstacle は使った半径のすぐ上で断られた種類</summary>
+        public double EdxRadius { get; init; }
+        public StemCosetObstacle EdxObstacle { get; init; }
+        public string EdxReason { get; init; } = "";
+        /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある</summary>
+        public double SmallestB { get; init; }
+        /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm) = 1 / 層の間隔。同じ構造をくり返しただけの単位胞でも縮めない
+        /// (像に効く最初のラウエ帯の番号で割ると、3 層に 1 層だけ微量の元素がある結晶のように、弾性散乱では見えない周期を見落とす。codex2 a51 A-3)</summary>
+        public double Period { get; init; }
     }
 
     /// <summary>行列共有の方法で走るときの条件 (RunSTEM の複製だけが持つ)。null なら入射方向別の方法</summary>
@@ -44,24 +56,33 @@ public partial class BetheMethod
     /// options.AngularStep は必ず数で渡す。空きメモリも見るので、実際の計算までに変わることがある (使った方法は結果の Method)</summary>
     /// <param name="images">像の数 (厚さ × 焦点)</param>
     /// <param name="pixels">1 枚の画素の数</param>
+    /// <param name="edxChannels">STEM-EDX のチャネルの数 (メモリの見積もりに使う)</param>
     /// <param name="conventionalBasis">入射方向別の方法だけの基底の指定 (RunSTEM の holzBothSides・holzImportance) を渡すつもりか</param>
     public StemMethodForecast ForecastStemMethod(StemCalculationOptions options, double voltage, Matrix3D baseRotation, double convergenceAngle, int images, int pixels,
-        Solver solver = Solver.Auto, int thread = 0, bool edx = false, StemTdsKernel? tdsKernel = null, bool conventionalBasis = false)
+        Solver solver = Solver.Auto, int thread = 0, int edxChannels = 0, StemTdsKernel? tdsKernel = null, bool conventionalBasis = false) // 261220Cl 変更: 旧 bool edx
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
         if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
-        var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edx, conventionalBasis, tdsKernel, images, pixels);
+        var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels);
         return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN)
             : new(StemMethod.Coset, StemCosetObstacle.None, "", plan.Matrices, plan.Labels, Math.Asin(Math.Min(1, plan.PMax * UniversalConstants.Convert.EnergyToElectronWaveLength(voltage))))
             { HolzLayers = plan.HolzLayers, HolzObstacle = plan.LayerObstacle, IncidentCount = plan.Grid.IncidentCount, AngularStep = plan.Grid.EffectiveStep };
     }
 
-    /// <summary>行列共有の方法の基底の半径 (nm⁻¹) の既定の下限。収束の円の外に 20 nm⁻¹ の余裕をとり、30 を下回らない
+    /// <summary>行列共有の方法の基底の半径 (nm⁻¹) の既定の下限 (像だけを求めるとき)。収束の円の外に 20 nm⁻¹ の余裕をとり、30 を下回らない
     /// (200 kV・25 mrad で 30。Si [001]・B = 0.5 Å²・40 nm までの BF・ABF・LAADF が凍結フォノンのコヒーレントな像と 1 % 以内で一致した値)</summary>
     private static double DefaultStemCosetPMax(double convergenceRadius) => Math.Max(30, convergenceRadius + 20);
+
+    /// <summary>261220Cl 追加: STEM-EDX も求めるときの、基底の半径 (nm⁻¹) の既定。電離は原子のすぐそばで起きるので、高い角へ散乱した波の一次の干渉が効き、像より広い基底が要る。
+    /// 干渉の項は exp(−B p²/2) の程度で弱まるので、熱振動が弱いほど広くする (codex2 a50 B)。測った残りの誤差 (65〜90 nm⁻¹ との差。像の平均、入射方向の格子は共通):
+    /// <para>B ≥ 0.3 Å²: 像だけのときより 10 広い。200 kV・25 mrad の 40 nm⁻¹ (100 mrad) で、B = 0.5 Å² の Si・SrTiO₃・GaAs・Au は 0.7 % 以下 (30 nm⁻¹ では Ti-K 1.3 %、Au-L 4 %)、300 kV・30 mrad で 1.2 % 以下</para>
+    /// <para>0 &lt; B &lt; 0.3 Å²: 20 広い。B = 0.2 Å² の 50 nm⁻¹ で Sr-K 0.3 %、Au-L 0.7 % (40 nm⁻¹ では 1.4 % と 2.9 %)</para>
+    /// <para>B = 0 (熱振動の無い原子がある): 30 広い。SrTiO₃ の 60 nm⁻¹ でも Ti-K 0.8 %、Sr-K 2.4 % 低く (50 nm⁻¹ では 1.8 % と 4.9 %、40 nm⁻¹ では 4.3 % と 9.8 %)、収束が遅いので、結果に注意を付ける。ここまでは 0 層に固定した値。自動の条件 (1 層・60 nm⁻¹) と 1 層・95 nm⁻¹ との差は、平均が SrTiO₃ で 2.3 % 以下・Au で 1.5〜3.9 %、最大の画素が 3.3 % 以下・4〜11 %</para></summary>
+    /// <param name="smallestB">占有率が 0 でない原子の等方性の B の最小 (nm²)</param>
+    private static double EdxStemCosetPMax(double convergenceRadius, double smallestB) => DefaultStemCosetPMax(convergenceRadius) + (smallestB >= 0.003 ? 10 : smallestB > 0 ? 20 : 30);
 
     /// <summary>第 1 ラウエ帯 (FOLZ) の輪が像に効くとき、基底の半径を輪の半径の何倍まで広げるか。静止格子の Si [001]・200 kV・40 nm で、
     /// 30 nm⁻¹ (輪の 0.76 倍) では BF が 4.7 % 過大、1.26 倍では 1.5 倍との差が画素でも 0.2 % 以下</summary>
@@ -90,8 +111,8 @@ public partial class BetheMethod
     /// RunSTEM の複製 (電圧・向き・結晶・設定を入れた後) で呼ぶ。
     /// <para>検出器の角では方法を変えない: Si [001]・200 kV・40 nm の 65–120 mrad で、凍結フォノンに対する合計は剰余類 +1 %・従来 −8 %、像の形の差も剰余類のほうが小さい (261219)。
     /// 弾性の像が基底の半径で切れる (30 nm⁻¹ = 75 mrad) のは入射方向別の方法も同じで (N80 の 90–120 mrad の弾性は 3 %)、結果の要約に書く</para></summary>
-    private (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) PlanStemCoset(StemCalculationOptions options, double convergenceAngle, Solver solver, int thread, bool edx,
-        bool conventionalBasis, StemTdsKernel? kernel, int images, int pixels)
+    private (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) PlanStemCoset(StemCalculationOptions options, double convergenceAngle, Solver solver, int thread, int ions,
+        bool conventionalBasis, StemTdsKernel? kernel, int images, int pixels, bool rawIq = false)
     {
         // 指定の値の誤り (方法の選び方とは別に断る)
         if (!Enum.IsDefined(options.Method)) throw new ArgumentOutOfRangeException(nameof(options), options.Method, "Unknown STEM method.");
@@ -103,9 +124,9 @@ public partial class BetheMethod
             throw new ArgumentOutOfRangeException(nameof(options), options.PMax, FormattableString.Invariant($"PMax must be between the radius of the probe aperture ({conv:g4} nm^-1) and half the wave number ({0.5 * kvac:g4} nm^-1), or NaN."));
 
         bool auto = options.Method == StemMethod.Auto;
-        if (edx) return (null, StemCosetObstacle.Edx, "STEM-EDX is calculated with the per-direction method");
         if (!NativeWrapper.Enabled) return (null, StemCosetObstacle.NoNativeLibrary, "the native library is not available");
         if (conventionalBasis) return (null, StemCosetObstacle.ConventionalSettings, "the HOLZ basis options apply to the per-direction method only");
+        if (rawIq) return (null, StemCosetObstacle.ConventionalSettings, "the Fourier coefficients of the EDX images (CaptureRawIq) are kept by the per-direction method only"); // 261220Cl 追加 (codex2 a49)
         if (kernel == StemTdsKernel.Midpoint) return (null, StemCosetObstacle.ConventionalSettings, "the midpoint TDS kernel belongs to the per-direction method");
         if (solver != Solver.Auto) return (null, StemCosetObstacle.ConventionalSettings, "a solver was specified for the per-direction method");
         if (UseNonLocalAbsorption) return (null, StemCosetObstacle.NonLocalAbsorption, "non-local absorption is not supported by the shared-matrix method");
@@ -141,6 +162,7 @@ public partial class BetheMethod
         // 261220Cl 変更 (codex2 a31 §1-2・a34 A-5): 散乱がほとんど消えている低い番号の帯は飛ばす。ビームの方向に同じ構造をくり返した単位胞で、以前は必要な帯を丸ごと落としていた
         var (first, ringVisible) = FirstLaueZone(zolzGrid, l => zoneRing(l).Damping);
         var (ring, folz, damping) = zoneRing(first);
+        double last40 = EdxStemCosetPMax(conv, 1); StemDirectionGrid? holzGrid = null; // 261220Cl 追加: EDX のふつうの半径、HOLZ を入れる格子 (半径を変えて試すときに作り直さない)
 
         // if (options.HolzLayers is { } given) return given > 0 && ringVisible && plan(given, true) is { Plan: not null } reached ? reached : plan(given, false); // 261220Cl 変更前
         if (options.HolzLayers is { } given) return given >= first && ringVisible && plan(given, true) is { Plan: not null } reached ? reached : plan(given, false);
@@ -158,11 +180,26 @@ public partial class BetheMethod
         var flat = plan(0, false);
         return flat.Plan == null ? flat : (flat.Plan with { LayerObstacle = refused.Obstacle, LayerReason = refused.Reason }, flat.Obstacle, flat.Reason);
 
-        // reach = 基底の半径を輪の外まで広げる (半径の指定があるとき・輪が半波数の外のときは広げられない)
+        // 261220Cl 追加: EDX を求めるときは広い基底から順に試し、メモリや行列の大きさで使えなければ 10 nm⁻¹ ずつ狭める (最後は EDX なしのときと同じ半径)。狭めた理由は計画に残す (codex2 a50 ②。結果の要約・状態の欄・条件の記録に出る)
         (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) plan(int layers, bool reach)
         {
+            double last = DefaultStemCosetPMax(conv), target = ions > 0 ? EdxStemCosetPMax(conv, biso) : 0; var refusals = new List<(StemCosetObstacle Obstacle, string Reason)>();
+            for (double radius = ions > 0 && double.IsNaN(options.PMax) ? target : last; ; radius -= 10)
+            {
+                var r = planAt(layers, reach, radius);
+                if (r.Plan is { } p)
+                    return (p with { EdxRadius = target, EdxObstacle = p.PMax < target && refusals.Count > 0 ? refusals[^1].Obstacle : StemCosetObstacle.None,
+                        EdxReason = p.PMax < target ? string.Join("; ", refusals.GroupBy(x => x.Obstacle).Select(g => g.Last().Reason)) : "" }, r.Obstacle, r.Reason);
+                refusals.Add((r.Obstacle, FormattableString.Invariant($"at {(reach ? Math.Max(radius, StemCosetFolzMargin * folz) : radius):g4} nm^-1, {r.Reason}"))); // 261220Cl 変更 (codex2 a51 A-2): 半径ごとに違う制限に当たることがある
+                if (radius < last + 5 || r.Obstacle is StemCosetObstacle.HolzOffGrid or StemCosetObstacle.NoNativeLibrary) return r; // 半径を変えても同じ理由
+            }
+        }
+
+        // reach = 基底の半径を輪の外まで広げる (半径の指定があるとき・輪が半波数の外のときは広げられない)
+        (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) planAt(int layers, bool reach, double defaultRadius) // 261220Cl 変更: 旧 plan。defaultRadius を追加
+        {
             StemDirectionGrid grid;
-            try { grid = layers == 0 ? zolzGrid : StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: StemCosetGridGrowth)!; }
+            try { grid = layers == 0 ? zolzGrid : holzGrid ??= StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: StemCosetGridGrowth)!; } // 261220Cl 変更: holzGrid
             catch (ArgumentOutOfRangeException) { return (null, StemCosetObstacle.HolzOffGrid, "a direction grid common to the HOLZ reflections would have too many directions (the projected potential, 0 HOLZ layers, can be used)"); }
             if (layers > 0 && !grid.HolzAligned) // 入射方向の間の、HOLZ を介した干渉項が欠ける。Coset の指定でも断る (0 層なら使える)
                 return (null, StemCosetObstacle.HolzOffGrid, (grid.C1Rational == null || grid.C2Rational == null ? "the HOLZ reflections do not fall on a common direction grid for this zone axis" : "a direction grid common to the HOLZ reflections would need too many directions")
@@ -170,28 +207,32 @@ public partial class BetheMethod
 
             // 基底の半径
             double area = Math.Abs(grid.B1.X * grid.B2.Y - grid.B1.Y * grid.B2.X);
-            double pMax = double.IsNaN(options.PMax) ? DefaultStemCosetPMax(conv) : options.PMax;
+            double pMax = double.IsNaN(options.PMax) ? defaultRadius : options.PMax;
             if (reach)
             {
                 double wide = Math.Max(pMax, StemCosetFolzMargin * folz);
-                if (!double.IsNaN(options.PMax) || !(wide < 0.5 * kvac)) return (null, StemCosetObstacle.None, "");
-                pMax = wide;
+                // if (!double.IsNaN(options.PMax) || !(wide < 0.5 * kvac)) return (null, StemCosetObstacle.None, ""); // 261220Cl 変更前
+                if (!double.IsNaN(options.PMax)) return (null, StemCosetObstacle.None, "the elastic scattering limit was specified");
+                pMax = wide; // 261220Cl 変更 (codex2 a51 A-1): 半波数の外なら、下で理由 (LowVoltage) を付けて断る
             }
             bool missingRing = ringVisible && (layers < first || folz > pMax); // 261220Cl 変更: 旧 layers == 0
-            if (!(pMax < 0.5 * kvac)) return (null, StemCosetObstacle.LowVoltage, "the accelerating voltage is too low for the shared-matrix method");
+            if (!(pMax < 0.5 * kvac)) return (null, StemCosetObstacle.LowVoltage, FormattableString.Invariant($"the basis radius must be smaller than half the electron wave number at this accelerating voltage ({0.5 * kvac:g4} nm^-1)")); // 261220Cl 変更 (codex2 a53 2-3): 断ったのはこの半径で、方法ではない
 
             // 大きさとメモリ。1 つの剰余類は parts 個の ZOLZ の剰余類に分かれ、出口の p はその全部で共通
             double zolz = Math.PI * pMax * pMax / area, labels = zolz * (2 * layers + 1); // 次元 = (基底の円の面積 / ZOLZ の胞の面積) × 層の数
             bool thermal = Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.Biso > 0);
-            if (thermal && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering"); // 261219Cl 追加
+            bool deep = thermal || ions > 0; // 261220Cl 追加: 深さの積分 (TDS・電離) をする
+            if (deep && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering and EDX"); // 261219Cl 追加
             // int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1; // 261220Cl 変更前 (収束の円の中に現れない組を数えていないので、収束角が小さいと 10 倍以上の過大な見積もりになった)
             // 261220Cl 変更 (codex2 a31 §2-1): 組の入射が、層の移動で実際に届く ZOLZ の剰余類の数 (実行のときと同じ数え方) の最大
             var groups = Enumerable.Range(0, grid.Points.Length).Where(n => grid.Incident[n]).GroupBy(n => layers > 0 ? (grid.Coset[n], 0) : (((grid.Points[n].I % grid.M1) + grid.M1) % grid.M1, ((grid.Points[n].J % grid.M2) + grid.M2) % grid.M2)).ToArray();
             int parts = groups.Max(g => grid.ExitResidues(g, layers));
             double exitP = zolz * parts; // 261219Cl 移動
-            bool limited = auto || reach || options.HolzLayers is null && layers > 0;
-            if (limited && labels > StemCosetAutoMaxLabels || thermal && exitP > (limited ? StemCosetAutoMaxExit : StemCosetMaxExit)) // 261219Cl 変更: TDS の核の大きさも見る
-                return (null, StemCosetObstacle.TooManyBeams, FormattableString.Invariant($"the shared-matrix method would need matrices of dimension about {labels:f0}") + (labels > StemCosetAutoMaxLabels ? "" : FormattableString.Invariant($" and a thermal diffuse scattering kernel of dimension about {exitP:f0}")));
+            bool limited = auto || reach || options.HolzLayers is null && layers > 0 || ions > 0 && defaultRadius > last40 + 5; // 261220Cl 変更: 熱振動が弱いときに EDX のために広げる分 (最後の項) は、方法を指定したときも大きさを抑える
+            // 261220Cl 変更 (codex2 a53 2-4): 断った条件と、理由に書く数をそろえた (以前は、方法を指定したときに核の大きさで断っても、行列の次元だけを書くことがあった)
+            int maxExit = limited ? StemCosetAutoMaxExit : StemCosetMaxExit; bool labelsTooLarge = limited && labels > StemCosetAutoMaxLabels, exitTooLarge = deep && exitP > maxExit; // 261219Cl: TDS の核の大きさも見る
+            if (labelsTooLarge || exitTooLarge)
+                return (null, StemCosetObstacle.TooManyBeams, "the shared-matrix method would need " + string.Join(" and ", new[] { labelsTooLarge ? FormattableString.Invariant($"matrices of dimension about {labels:f0} (limit {StemCosetAutoMaxLabels})") : "", exitTooLarge ? FormattableString.Invariant($"a TDS/EDX kernel of dimension about {exitP:f0} (limit {maxExit})") : "" }.Where(x => x != "")));
             int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count(); // 261219Cl 変更 (codex2 a27): イオン種も区別する
             int matrices = grid.Points.Select(x => (((x.I % grid.M1) + grid.M1) % grid.M1, ((x.J % grid.M2) + grid.M2) % grid.M2)).Distinct().Count();
             // double members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点 // 261219Cl 変更前 (平均)
@@ -201,10 +242,10 @@ public partial class BetheMethod
             // 261219Cl 変更 (行列を作らない伝播): 組ごと = StemCosetGroupBytes (厚さと焦点の内訳は分からないので全部を厚さとみなす。並進の z の成分の種類は、層を入れるとき 4 とみなす。実行のときに実際の値で決め直す)。
             //   スレッドごと = 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積
             // double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal); // 261220Cl 変更前
-            // 261220Cl 変更: TDS の核は層の差 2·layers まで持つ (実行のときの wM と同じ。以前は layers と数えて 3〜4 割少なく、空きが少ないと計画を通ったあとで止まった)。並進の z の成分は 6 回のらせんまで考えて 6 種類とみなす
-            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 6 : 1, images, 1, 1, species, layers, 2 * layers, thermal);
+            // 261220Cl 変更: 核の層の差は、実行のときと同じ式 StemCosetKernelLayers で決める (codex2 a50 ①。一時 2·layers と多く数えていて、EDX の基底を早く狭めすぎた。製品は、層の間の結合 = layers、電離の核 = 0)。並進の z の成分は 6 回のらせんまで考えて 6 種類とみなす
+            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 6 : 1, images, 1, 1, species, layers, StemCosetKernelLayers(layers, layers, thermal, ions, 0).Max, thermal, ions);
             if (thread <= 0) thread = Environment.ProcessorCount;
-            double shared = StemCosetSharedBytes(labels, members, exitP, grid.IncidentCount, images, pixels, 2 * species + 2, thread, thermal); // 261220Cl 変更: 式を StemCosetSharedBytes へ移した (実行のときと共有)
+            double shared = StemCosetSharedBytes(labels, members, exitP, grid.IncidentCount, images, pixels, 2 * species + 4 + 2 * ions, thread, thermal, ions); // 261220Cl 変更: 式を StemCosetSharedBytes へ移した (実行のときと共有)。表 = TDS の核、実空間のポテンシャル、対称の照合 (U・U'・電離)、電離の核
             // var (total, free) = PhysicalMemory(); // 261220Cl 変更前
             // double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared; // 261220Cl 変更前
             // 261220Cl 変更: 空きが予備 (全体の 15 %) より少なくても、空きの半分までは使う。1 組に要るのはふつう 0.1〜0.5 GB なので、以前は 64 GB の機械で空きが 10 GB を切っただけで使えなくなっていた
@@ -214,7 +255,7 @@ public partial class BetheMethod
             string memory = FormattableString.Invariant($"estimate {perWorker / 1e9:f2} GB per group of directions, budget {budget / 1e9:f1} GB (total {total / 1e9:f1}, free {free / 1e9:f1})");
             if (workers < 1) return (null, StemCosetObstacle.Memory, $"not enough memory for the shared-matrix method ({memory})");
             return (new StemCosetPlan(grid, pMax, layers, thermal, kernel ?? StemTdsKernel.Momentum, matrices, (int)Math.Ceiling(labels), workers, memory, missingRing ? Math.Asin(folz / kvac) : double.NaN)
-            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, FirstLaueZone = first, Budget = budget }, StemCosetObstacle.None, "");
+            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, FirstLaueZone = first, Budget = budget, SmallestB = biso, Period = 1 / height, RadiusGiven = !double.IsNaN(options.PMax) }, StemCosetObstacle.None, "");
         }
     }
 
@@ -266,7 +307,7 @@ public partial class BetheMethod
 
     /// <summary>行列共有の方法の STEM のワーカー (RunSTEM の複製で走る)。結果は完了の直前に 1 度だけ、元のインスタンスへ公開する</summary>
     private void StemCosetDoWork(DoWorkEventArgs e, int thread, double cs, double delta, double convergenceAngle, double detAngleInner, double detAngleOuter,
-        double[] thicknesses, double[] defocusses, Size imageSize, double resolution, double sourceSize, long runId)
+        double[] thicknesses, double[] defocusses, Size imageSize, double resolution, double sourceSize, StemIonizationRequest[] requests, IonizationData[] ionData, long runId) // 261220Cl 変更: requests・ionData を追加
     {
         var plan = stemCosetPlan!;
         if (thread <= 0) thread = Environment.ProcessorCount;
@@ -274,22 +315,39 @@ public partial class BetheMethod
         string label = FormattableString.Invariant($"shared matrices, {thread} threads");
         void report(double fraction) => bwSTEM.ReportProgress((int)(1E6 * fraction), new StemProgressInfo(StemStage.CosetMatrix, fraction, label));
         report(0);
-        var settings = new StemCosetSettings(ExactKernel: plan.Kernel == StemTdsKernel.Momentum, Budget: plan.Budget);
+        var settings = new StemCosetSettings(ExactKernel: plan.Kernel == StemTdsKernel.Momentum, Budget: plan.Budget, UseSymmetry: StemUseSymmetry); // 261220Cl 変更: UseSymmetry を追加 (入射方向別の方法と同じ指定に従う)
         StemCosetResult? r;
         try
         {
             r = StemCosetCore(plan.Grid, plan.PMax, AccVoltage, cs, delta, imageSize, resolution, sourceSize, BaseRotation!, thicknesses, defocusses, convergenceAngle, [(detAngleInner, detAngleOuter)],
-                thread, plan.HolzLayers, plan.PMax, plan.HolzLayers, plan.Thermal, 3 * plan.HolzLayers, settings, plan.Workers, () => bwSTEM.CancellationPending, x => report(0.95 * x)); // 残りの 5 % は像の合成
+                thread, plan.HolzLayers, plan.PMax, plan.HolzLayers, plan.Thermal, 3 * plan.HolzLayers, settings, plan.Workers, () => bwSTEM.CancellationPending, x => report(0.95 * x), ionData); // 残りの 5 % は像の合成
         }
         catch (AggregateException ex) when (ex.InnerExceptions.Count > 0) { ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw(); throw; } // 並列のループの中の例外は、最初の 1 つを元の型で渡す
         if (r is null || bwSTEM.CancellationPending) { e.Cancel = true; return; }
-        report(1);
 
         int pixels = imageSize.Width * imageSize.Height;
         var ela = r.ImageEla;
         var tds = r.ImageTdsByDetector?[0] ?? [.. thicknesses.Select(_ => defocusses.Select(_ => new double[pixels]).ToArray())];
         var clamp = ClampStemImages(ela, tds);
         var both = ela.Select((x, t) => x.Select((y, d) => { var v = new double[pixels]; for (int i = 0; i < pixels; i++) v[i] = y[i] + tds[t][d][i]; return v; }).ToArray()).ToArray();
+
+        // 261220Cl 追加: STEM-EDX。量の意味・規格化・負の画素の扱いは入射方向別の方法と同じ。I(−q) = I(q)* は対 (a, b) と (b, a) を両方足すので丸めの範囲で成り立つ (入射方向別のような補間の誤差は無い)
+        var edx = new StemSignalMap[requests.Length];
+        for (int c = 0; c < edx.Length; c++)
+        {
+            if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+            var planes = r.ImageIonByChannel![c]; double tolerance = StemEdxTolerance(requests[c]);
+            StemClampStats[] negative = [.. planes.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))]; // 261220Cl 変更 (codex2 a50 ④): 負の画素を弾性・TDS の像と同じように記録する
+            if (r.IonHermitian![c] > tolerance || r.IonQ0Imag![c] > tolerance) throw new InvalidOperationException(FormattableString.Invariant($"STEM-EDX: non-Hermitian residual {r.IonHermitian[c]:e3} (q=0 imag {r.IonQ0Imag![c]:e3}) exceeds the tolerance {tolerance:e3}."));
+            if (r.IonMean![c].SelectMany(x => x).Zip(r.IonScale![c].SelectMany(x => x)).Any(x => x.First < -1e-9 * x.Second)) throw new InvalidOperationException("STEM-EDX: the total vacancy generation is significantly negative.");
+            var (tail, truncated, bound) = ShapeFlags(ionData[c]);
+            edx[c] = new StemSignalMap
+            {
+                Data = ionData[c], Quantity = XrayLineSeries.IsLineSeries(ionData[c].Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,
+                Normalization = SignalNormalization.ModelAbsoluteNotAudited, Image = new StemImageStack(imageSize, planes), HermitianResidualMax = r.IonHermitian[c], HermitianToleranceApplied = tolerance,
+                QZeroImagMax = r.IonQ0Imag[c], MinPixelBeforeClamp = negative.Min(x => x.MinBeforeClamp), ClampStats = negative, UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound, Iq = new System.Numerics.Complex[0, thicknesses.Length, defocusses.Length],
+            };
+        }
 
         // 真空で検出器に入る入射方向の数 (像と同じ格子。角は従来と同じく sin θ で比べる)
         // double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), inner2 = Math.Pow(Math.Sin(detAngleInner), 2), outer2 = Math.Pow(Math.Sin(detAngleOuter), 2); // 261220Cl 変更前
@@ -304,8 +362,9 @@ public partial class BetheMethod
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
         { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping,
-            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce }; // 261220Cl 追加
+            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Length, EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.SmallestB == 0, Period = plan.Period }; // 261220Cl 追加
         if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+        report(1); // 261220Cl 移動 (codex2 a50 ⑥): 像の検査の後
         Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult
         {
             RunId = runId,
@@ -317,8 +376,8 @@ public partial class BetheMethod
             ImageEla = new StemImageStack(imageSize, ela),
             ImageTDS = new StemImageStack(imageSize, tds),
             ImageBoth = new StemImageStack(imageSize, both),
-            EdxSignals = [],
-            QIndices = [],
+            EdxSignals = edx, // 261220Cl 変更: 旧 []
+            QIndices = [], // q ごとの係数 (Iq) は入射方向別の方法だけが残す
             QEntryCounts = [],
             // I(−q) = I(q)* の残差は測っていない (NaN)。像の虚部 / 実部は弾性と TDS を合わせた最大。最小の画素は光源のぼかしの後の値
             ReferenceQuality = new StemReferenceQuality(double.NaN, double.NaN, double.NaN, double.NaN, clamp.Where(c => !c.Tds).Min(c => c.MinBeforeClamp), clamp.Where(c => c.Tds).Min(c => c.MinBeforeClamp), r.MaxImaginaryRatio, r.MaxImaginaryRatio),
@@ -329,9 +388,17 @@ public partial class BetheMethod
             Method = StemMethod.Coset,
             Coset = summary,
             PathDetail = plan.MemoryDetail,
-            Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", "", summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault }.Where(x => x != "")])),
+            Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", "", summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault, summary.EdxBasisNotDefault }.Where(x => x != "")])), // 261220Cl 変更: EdxBasisNotDefault
         });
     }
+
+    /// <summary>261220Cl 追加 (StemDoWorkCore の中の式を 2 つの方法で共有): 電離の形状因子の評価で、表の外を外挿したか・0 で打ち切ったか・打ち切った分の上界</summary>
+    private static (bool Tail, bool Truncated, double Bound) ShapeFlags(IonizationData data) => data.Shape switch
+    {
+        IonizationTableShape s => (s.UsedTailExtrapolation, s.TruncatedBeyondSMax, s.TruncationBound),
+        IonizationLTotalShape s => (s.UsedTailExtrapolation, s.TruncatedBeyondSMax, s.TruncationBound),
+        _ => (false, false, 0),
+    };
 
     /// <summary>261219Cl 追加 (StemDoWorkCore の中の処理を関数にした): 弾性・TDS の像の負の画素を 0 にし、直前の最小・最大・負の画素の割合・平均の増分を像ごとに返す。
     /// 261220Cl 変更 (codex2 a31 §1-1): 有限でない画素があれば失敗にする (NaN は大小の比較をすり抜けるので、和で見る)</summary>
@@ -341,21 +408,24 @@ public partial class BetheMethod
         for (int t = 0; t < ela.Length; t++)
             for (int d = 0; d < ela[t].Length; d++)
                 foreach (var (img, isTds) in new[] { (ela[t][d], false), (tds[t][d], true) })
-                {
-                    double mn = double.PositiveInfinity, mx = double.NegativeInfinity, increment = 0, kept = 0; // 261220Cl 変更: kept (0 にしなかった画素の和) を追加
-                    int negative = 0;
-                    for (int i = 0; i < img.Length; i++)
-                    {
-                        var v = img[i];
-                        if (v < mn) mn = v;
-                        if (v > mx) mx = v;
-                        if (v < 0) { negative++; increment -= v; img[i] = 0; }
-                        else kept += v;
-                    }
-                    // if (!double.IsFinite(kept + increment)) throw new InvalidOperationException("The STEM calculation produced values that are not finite numbers."); // 261220Cl 変更前
-                    if (!double.IsFinite(kept + increment)) throw new NotFiniteNumberException("The STEM calculation produced values that are not finite numbers."); // 261220Cl 変更: 呼ぶ側が数値の失敗と分かる型
-                    stats.Add(new StemClampStats(t, d, isTds, mn, mx, (double)negative / img.Length, increment / img.Length, kept / img.Length));
-                }
+                    stats.Add(ClampStemPlane(img, t, d, isTds)); // 261220Cl 変更: 1 枚の処理を関数にした (STEM-EDX と共有)
         return [.. stats];
+    }
+
+    /// <summary>261220Cl 追加 (ClampStemImages から分けた): 1 枚の像の負の画素を 0 にし、その直前の診断を返す。有限でない画素があれば失敗にする</summary>
+    internal static StemClampStats ClampStemPlane(double[] img, int thickness, int defocus, bool tds)
+    {
+        double mn = double.PositiveInfinity, mx = double.NegativeInfinity, increment = 0, kept = 0; // kept = 0 にしなかった画素の和
+        int negative = 0;
+        for (int i = 0; i < img.Length; i++)
+        {
+            var v = img[i];
+            if (v < mn) mn = v;
+            if (v > mx) mx = v;
+            if (v < 0) { negative++; increment -= v; img[i] = 0; }
+            else kept += v;
+        }
+        if (!double.IsFinite(kept + increment)) throw new NotFiniteNumberException("The STEM calculation produced values that are not finite numbers."); // 呼ぶ側が数値の失敗と分かる型
+        return new StemClampStats(thickness, defocus, tds, mn, mx, (double)negative / img.Length, increment / img.Length, kept / img.Length);
     }
 }

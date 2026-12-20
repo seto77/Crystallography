@@ -437,7 +437,7 @@ public class StemCosetTests(ITestOutputHelper output)
     [NativeStemFact]
     public void Forecast_MatchesTheRun()
     {
-        static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, bool edx = false, BetheMethod.Solver solver = BetheMethod.Solver.Auto, StemTdsKernel? kernel = null)
+        static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, int edx = 0, BetheMethod.Solver solver = BetheMethod.Solver.Auto, StemTdsKernel? kernel = null)
             => new BetheMethod(c).ForecastStemMethod(options, kv, c.RotationMatrix, Conv, 1, 16, solver, 4, edx, kernel);
         var options = new StemCalculationOptions { AngularStep = 0.005 };
         var si = Si(0.5);
@@ -465,7 +465,6 @@ public class StemCosetTests(ITestOutputHelper output)
         foreach (var (g, obstacle) in new[]
         {
             (Forecast(tilted, options), StemCosetObstacle.NotZoneAxis),
-            (Forecast(si, options, edx: true), StemCosetObstacle.Edx),
             (Forecast(si, options, solver: BetheMethod.Solver.Eigen_Eigen), StemCosetObstacle.ConventionalSettings),
             (Forecast(si, options, kernel: StemTdsKernel.Midpoint), StemCosetObstacle.ConventionalSettings),
             (Forecast(aniso, options), StemCosetObstacle.AnisotropicDisplacement),
@@ -476,11 +475,12 @@ public class StemCosetTests(ITestOutputHelper output)
             Assert.Equal((StemMethod.Conventional, obstacle), (g.Method, g.Obstacle));
             Assert.Equal(obstacle == StemCosetObstacle.None, g.Reason == "");
         }
+        Assert.Equal(StemMethod.Coset, Forecast(si, options, edx: 2).Method); // 261220Cl 追加: EDX を指定しても行列共有の方法
         Assert.Throws<ArgumentException>(() => Forecast(si, new())); // 角度の刻みが要る
     }
 
     /// <summary>試験の間だけ環境変数を変える</summary>
-    private sealed class EnvironmentScope : IDisposable
+    internal sealed class EnvironmentScope : IDisposable
     {
         private readonly (string Name, string Old)[] saved;
         public EnvironmentScope(params (string Name, string Value)[] values)

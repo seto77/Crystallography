@@ -51,10 +51,10 @@ public partial class BetheMethod
 
     /// <summary>261219Cl 追加: TDS の検出器の核 W(z) = Σ_d W_d e^{2πi d g₃ z} (出口の p の np × np、エルミート) を、正方の区画 (上三角の側だけ) に分けて持つもの。
     /// 区画は CPU のキャッシュに収まる大きさで、W(z) の組み立てと行列の積を区画の中で済ませる (大きな行列を主記憶から何度も読まない)</summary>
-    private sealed class StemCosetKernel(int np, int m, int kinds)
+    private sealed class StemCosetKernel(int np, int m, int[] layers) // 261220Cl 変更: 旧 int kinds。layers = 種類ごとの層の差の上限 (m 以下。それを超える W_d の区画は null)
     {
-        public const int Size = 96; public readonly int Np = np, M = m, Kinds = kinds, Tiles = (np + Size - 1) / Size;
-        readonly Complex[][] data = new Complex[kinds * ((np + Size - 1) / Size) * ((np + Size - 1) / Size) * (2 * m + 1)][];
+        public const int Size = 96; public readonly int Np = np, M = m, Kinds = layers.Length, Tiles = (np + Size - 1) / Size; public readonly int[] Layers = layers;
+        readonly Complex[][] data = new Complex[layers.Length * ((np + Size - 1) / Size) * ((np + Size - 1) / Size) * (2 * m + 1)][];
         public int Length(int tile) => Math.Min(Size, Np - tile * Size);
         /// <summary>W_d の区画 (行 = tile i、列 = tile j、i ≤ j)。列優先</summary>
         public Complex[] this[int kind, int d, int i, int j] { get => data[((kind * (2 * M + 1) + d + M) * Tiles + i) * Tiles + j]; set => data[((kind * (2 * M + 1) + d + M) * Tiles + i) * Tiles + j] = value; }
@@ -72,27 +72,38 @@ public partial class BetheMethod
     /// <param name="half">a/2 = π/2 × 周波数の上限 × 区間の長さ</param>
     internal static int StemCosetNodeCount(double half) => (int)Math.Ceiling(half + 2 * Math.Cbrt(half) + 5);
 
+    /// <summary>261220Cl 追加 (codex2 a50 ①): 出口の核が持つ層の差 |d| の上限。計画 (メモリの見積もり) と実行で同じ式を使う</summary>
+    /// <param name="potentialLayers">層の間の結合の上限 M (製品は波の層 L と同じ)</param><param name="ionLayers">電離の核の層の差の指定 (製品は 0 = 深さ方向に平均した核)</param>
+    /// <returns>TDS の核 (層の間の結合と同じ)、電離の核、その大きいほう (熱振動が無ければ TDS の分は要らない)</returns>
+    private static (int Couple, int Ion, int Max) StemCosetKernelLayers(int potentialLayers, int holzLayers, bool tds, int ions, int ionLayers)
+    {
+        int couple = Math.Min(Math.Max(potentialLayers, 0), 2 * holzLayers), ion = ions > 0 ? Math.Min(ionLayers, 2 * holzLayers) : 0;
+        return (couple, ion, Math.Max(tds ? couple : 0, ion));
+    }
+
     /// <summary>1 つの組 (同時に計算する単位) が計算中に持つメモリ (バイト) の見積もり。計画 (空きメモリとの照合) と実行 (同時に走らせる組の数) の両方で使う</summary>
     /// <param name="np">出口の p の数</param><param name="labels">1 つの行列の次元</param><param name="r">組の入射方向の数</param><param name="nz">並進の z の成分の種類の数</param>
-    /// <param name="kinds">検出器の数</param><param name="species">(原子の種類、熱振動) の種類の数</param>
-    private static double StemCosetGroupBytes(double np, double labels, double r, int nz, int thicknesses, int defocusses, int kinds, int species, int layers, int potentialLayers, bool tds)
+    /// <param name="kinds">検出器の数</param><param name="species">(原子の種類、熱振動) の種類の数</param><param name="potentialLayers">出口の核が持つ層の差の上限 (<see cref="StemCosetKernelLayers"/> の Max)</param>
+    private static double StemCosetGroupBytes(double np, double labels, double r, int nz, int thicknesses, int defocusses, int kinds, int species, int layers, int potentialLayers, bool tds, int ions = 0)
     {
+        bool deep = tds || ions > 0; int all = (tds ? kinds : 0) + ions; // 261220Cl 追加: ions = 電離のチャネルの数。all = 出口の核の種類の数
         np += 4 * Math.Sqrt(np) + 4; labels += 4 * Math.Sqrt(labels) + 4; // 261220Cl 追加 (codex2 a46): 円の中の格子点の数は、面積から求めた数より多いことがある (縁の分)
-        double outputs = tds ? StemCosetOutputs(labels * r, true) : Math.Min(StemCosetOutputs(labels * r, false), thicknesses), np2 = np * np;
+        double outputs = deep ? StemCosetOutputs(labels * r, true) : Math.Min(StemCosetOutputs(labels * r, false), thicknesses), np2 = np * np;
         return 16 * labels * r * (outputs + 3) + 16 * np * r * (nz * (double)thicknesses + 2) // 伝播の波、出口の振幅
-            + 16 * r * r * (defocusses + 3 + (tds ? (double)nz * kinds * (thicknesses + 1 + StemCosetMaxOutputs / StemCosetTdsChunk) : 0)) // レンズの因子、TDS の対の和
-            + 16.0 * nz * 5 * r * kinds * (tds ? 2 : 1) * thicknesses * defocusses // 像の Fourier 係数 (q の数は入射の約 4 倍)
-            + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species + kinds * (2 * potentialLayers + 1)) + 8 * 6 * 256 * np // 核: 節点の和の表、その作業場所、区画に分けた W_d (複素数、上三角)
-                + 8 * StemCosetKernel.Size * np * kinds * (2 * potentialLayers + 1) : 0); // 261220Cl 追加 (codex2 a46): 対角の区画は下三角の分も持つ
+            + 16 * r * r * (defocusses + 3 + (double)nz * all * (thicknesses + 1 + StemCosetMaxOutputs / StemCosetTdsChunk)) // レンズの因子、TDS と電離の対の和 (261220Cl 変更: 旧は TDS の kinds だけ)
+            + 16.0 * nz * 5 * r * (kinds + all) * thicknesses * defocusses // 像の Fourier 係数 (q の数は入射の約 4 倍)
+            + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species) + 8 * 6 * 256 * np : 0) // 運動量を区別した TDS の核: 節点の和の表、その作業場所 // 261220Cl 変更: 検出器の分だけ
+            + (8 * np2 + 8 * StemCosetKernel.Size * np) * ((tds ? kinds : 0) * (2.0 * potentialLayers + 1) + ions); // 核 (TDS と電離): 区画に分けた W_d (複素数、上三角) // 261220Cl 追加 (codex2 a46): 対角の区画は下三角の分も持つ
     }
 
     /// <summary>261220Cl 追加: すべての組が共有するメモリと、スレッドごとの作業領域 (バイト) の見積もり。計画と実行の両方で使う</summary>
     /// <param name="images">厚さ × 焦点の数</param><param name="tables">これから作る表 (核の位相・実空間のポテンシャル) の数</param>
-    private static double StemCosetSharedBytes(double labels, double members, double exitP, int incident, int images, int pixels, double tables, int thread, bool tds)
+    private static double StemCosetSharedBytes(double labels, double members, double exitP, int incident, int images, int pixels, double tables, int thread, bool tds, int ions = 0)
     {
-        int outputs = tds ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
-        double perThread = labels * lane * (4 + 2 * outputs + 6) + (tds ? 64 * StemCosetTdsChunk * exitP * members : 0); // 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積 (ArrayPool は 2 のべき乗の長さを返すので、最大 2 倍)
-        return 16.0 * images * 2 * 4 * incident + 5 * 8.0 * images * pixels + thread * perThread + 16 * 6 * labels * tables; // 像の Fourier 係数 (q の数は入射方向の約 4 倍)、像、表 (2 倍の半径の円を囲む長方形 ≈ 円の面積の 16/π 倍)
+        bool deep = tds || ions > 0; // 261220Cl 追加: ions = 電離のチャネルの数
+        int outputs = deep ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
+        double perThread = labels * lane * (4 + 2 * outputs + 6) + (deep ? 64 * StemCosetTdsChunk * exitP * members : 0); // 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積 (ArrayPool は 2 のべき乗の長さを返すので、最大 2 倍)
+        return 16.0 * images * (2 + ions) * 4 * incident + (5 + ions) * 8.0 * images * pixels + thread * perThread + 16 * 6 * labels * tables; // 像の Fourier 係数 (q の数は入射方向の約 4 倍)、像、表 (2 倍の半径の円を囲む長方形 ≈ 円の面積の 16/π 倍)
     }
 
     /// <summary>dst += c · src</summary>
@@ -110,11 +121,12 @@ public partial class BetheMethod
     /// <summary>組の中の部分を一緒に伝播し、厚さごとの出口の振幅 (ap[θ][厚さ] = np × r) と、TDS の B (tdsB[種類][θ][厚さ] = r × r) を求める</summary>
     /// <param name="w">TDS の核。null なら TDS なし</param>
     /// <param name="coreLayers">TDS の被積分関数の、層の位相から来る周波数の上限 (2L + M)</param>
+    /// <param name="sideLayers">261220Cl 追加: 側波の層の数 (ポテンシャルの層の差 × 2 + 核の層の差)。以前は 3 × w.M (どちらの層の差も同じ)</param>
     /// <param name="nodeScale">TDS の深さの求積の点の数の倍率 (1 = 既定。収束の検査用)</param>
     /// <param name="segment">1 回の展開で進む深さの上限 (nm)</param>
     /// <param name="progress">進んだ深さの割合 (増分)</param>
     private static (double PropSeconds, double TdsSeconds, int Terms, int Nodes, double NormError) StemCosetPropagate(StemCosetPart[] parts, int np, int r, double[] thicknesses, double g3, double[] theta,
-        Complex[][][] ap, StemCosetKernel? w, Complex[][][][]? tdsB, int coreLayers, double nodeScale, double segment, double tol, Func<bool> stop, StemCosetFft fft, ParallelOptions parallel, Action<double> progress)
+        Complex[][][] ap, StemCosetKernel? w, Complex[][][][]? tdsB, int coreLayers, int sideLayers, double nodeScale, double segment, double tol, Func<bool> stop, StemCosetFft fft, ParallelOptions parallel, Action<double> progress)
     {
         const int Chunk = StemCosetTdsChunk; int maxOutputs = StemCosetOutputs(parts.Sum(p => (double)p.N * p.Members.Length), w != null);
         var sw = new Stopwatch(); var swT = new Stopwatch();
@@ -125,7 +137,7 @@ public partial class BetheMethod
         // 1 次までという見積もりは証明ではないので、結合の強い条件 (PbTe・Au、30〜80 kV、層 1〜3) で、厳密な上限・その 1.5 倍を使った値と 1e-10 以下で同じことを確かめた (261219Cl。試験 Propagation_HeavyAtomsAtLowVoltage)
         // double omega = props.Max(p => p.Hi) - props.Min(p => p.Lo) + coreLayers * Math.Abs(g3); // 261219Cl 変更前 (点の数は ⌈Ωh⌉ + 5 で、Ω に近い周波数の成分の積分が正しくなかった。codex2 a25)
         double omega = Math.Min(props.Max(p => p.Hi) - props.Min(p => p.Lo) + coreLayers * Math.Abs(g3),
-            parts.Max(p => p.Kinetic(g3).Max()) - parts.Min(p => p.Kinetic(g3).Min()) + fft.ReHi - fft.ReLo + 3 * (w?.M ?? 0) * Math.Abs(g3));
+            parts.Max(p => p.Kinetic(g3).Max()) - parts.Min(p => p.Kinetic(g3).Min()) + fft.ReHi - fft.ReLo + sideLayers * Math.Abs(g3)); // 261220Cl 変更: 旧 3 * (w?.M ?? 0)
         int NodeCount(double h) => (int)Math.Ceiling(StemCosetNodeCount(Math.PI / 2 * omega * h) * nodeScale);
         if (w != null) { double room = Math.Max((maxOutputs - 1) / nodeScale - 5, 0.5); segment = Math.Min(segment, Math.Max(room - 2 * Math.Cbrt(room), 0.3) / (Math.PI / 2 * omega)); } // 点の数が maxOutputs − 1 に収まる長さ
         var order = Enumerable.Range(0, thicknesses.Length).OrderBy(t => thicknesses[t]).ToArray();
@@ -215,14 +227,14 @@ public partial class BetheMethod
                         for (int j = i; j < w.Tiles; j++)
                         {
                             int ni = w.Length(i), nj = w.Length(j); Complex half = i == j ? 0.5 : 1;
-                            if (w.M == 0) // W が深さに依らない: 求積点をまとめて掛ける
+                            if (w.Layers[kind] == 0) // W が深さに依らない: 求積点をまとめて掛ける // 261220Cl 変更: 旧 w.M == 0
                             {
                                 StemCosetGemm(NativeWrapper.GemmOperation.Normal, ni, r * nq, nj, half, w[kind, 0, i, j], ni, a[(j * T)..], np, Complex.One, wa[(i * T)..], np); continue;
                             }
                             for (int q = 0; q < nq; q++)
                             {
                                 var t = tile.AsSpan(0, ni * nj); w[kind, 0, i, j].CopyTo(t);
-                                for (int d = -w.M; d <= w.M; d++) if (d != 0) AddScaled(t, w[kind, d, i, j], phase[q * (2 * w.M + 1) + d + w.M]);
+                                for (int d = -w.Layers[kind]; d <= w.Layers[kind]; d++) if (d != 0) AddScaled(t, w[kind, d, i, j], phase[q * (2 * w.M + 1) + d + w.M]);
                                 StemCosetGemm(NativeWrapper.GemmOperation.Normal, ni, r, nj, half, t, ni, a.Slice(np * r * q + j * T, np * r - j * T), np, Complex.One, wa.Slice(np * r * q + i * T, np * r - i * T), np);
                             }
                         }

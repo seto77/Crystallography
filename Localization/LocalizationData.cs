@@ -124,9 +124,9 @@ internal static class LocalizationData
             new("groupBoxThermalPressure", "Text", "Thermal pressure", "熱圧力", "Thermischer Druck", "Pression thermique", "Presión térmica", "Pressão térmica", "Pressione termica", "Термическое давление", "热压", "熱壓力", "열압력"),
             new("radioButtonTdependenceK0andV0", "Text", "T-dependence K₀ && V₀", "K₀ と V₀ の温度依存性", "T-Abhängigkeit K₀ && V₀", "Dépendance en T de K₀ && V₀", "Dependencia con T de K₀ && V₀", "Dependência de T de K₀ && V₀", "Dipendenza da T di K₀ && V₀", "T-зависимость K₀ && V₀", "K₀ && V₀ 的温度依赖性", "K₀ 與 V₀ 的溫度相依性", "K₀ && V₀의 T 의존성"),
             new("groupBoxIsothermalPressure", "Text", "Isothermal pressure at T₀", "T₀ における等温圧力", "Isothermer Druck bei T₀", "Pression isotherme à T₀", "Presión isotérmica a T₀", "Pressão isotérmica em T₀", "Pressione isoterma a T₀", "Изотермическое давление при T₀", "T₀ 下的等温压力", "T₀ 時的等溫壓力", "T₀에서의 등온 압력"),
-            new("numericBoxEOS_Kp0", "HeaderText", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K\\'₀", "K'₀", "K'₀", "K'₀", "K'₀"),
-            new("numericBoxEOS_Kpp0", "HeaderText", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K\\'\\'₀", "K''₀", "K''₀", "K''₀", "K''₀"),
-            new("numericBoxEOS_KpInfinity", "HeaderText", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K\\'∞", "K'∞", "K'∞", "K'∞", "K'∞"),
+            new("numericBoxEOS_Kp0", "HeaderText", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀", "K'₀"),
+            new("numericBoxEOS_Kpp0", "HeaderText", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀", "K''₀"),
+            new("numericBoxEOS_KpInfinity", "HeaderText", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞", "K'∞"),
         };
         reg["ElasticityControl"] = new Localization.Entry[]
         {
@@ -203,7 +203,7 @@ internal static class LocalizationData
             new("this", "Text", "Dynamic compression", "動的圧縮", "Dynamische Kompression", "Compression dynamique", "Compresión dinámica", "Compressão dinâmica", "Compressione dinamica", "Динамическое сжатие", "动态压缩", "動態壓縮", "동적 압축"), // 261105Cl // 261105Cl 変更 (作者決定 K5: 英語の表示を sentence case に)
             new("groupBoxCompressedRotation", "Text", "Rotation distribution", "回転分布", "Rotationsverteilung", "Distrib. de rotation", "Distrib. de rotación", "Distrib. de rotação", "Distrib. di rotazione", "Распр. поворотов", "旋转分布", "旋轉分布", "회전 분포"),
             new("groupBoxReleasedRotation", "Text", "Rotation distribution", "回転分布", "Rotationsverteilung", "Distrib. de rotation", "Distrib. de rotación", "Distrib. de rotação", "Distrib. di rotazione", "Распр. поворотов", "旋转分布", "旋轉分布", "회전 분포"),
-            new("numericBoxEOS_Kprime", "HeaderText", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K\\'0", "K'0", "K'0", "K'0", "K'0"),
+            new("numericBoxEOS_Kprime", "HeaderText", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0", "K'0"),
             new("groupBoxShockedPlane", "Text", "Shocked plane", "衝撃面", "Stoßwellenebene", "Plan choqué", "Plano de choque", "Plano de choque", "Piano d'urto", "Ударная плоскость", "冲击面", "衝擊面", "충격면"),
             new("buttonSimulate", "Text", "Simulate", "開始", "Simulieren", "Simuler", "Simular", "Simular", "Simula", "Моделировать", "模拟", "模擬", "시뮬레이션"),
             new("checkBoxSkipDrawing", "Text", "Skip drawing during execution", "実行中は描画を省略", "Zeichnen überspringen", "Ignorer le tracé", "Omitir el dibujo", "Pular o desenho", "Salta il disegno", "Без отрисовки", "执行期间跳过绘制", "執行期間略過繪製", "실행 중 그리기 건너뛰기"),
@@ -220,7 +220,7 @@ internal static class LocalizationData
             new("textBoxFileName", "Text", "pattern", "パターン", "Muster", "motif", "patrón", "padrão", "pattern", "картина", "图样", "圖樣", "패턴"),
             new("label8", "Text", "File name: ", "ファイル名: ", "Dateiname: ", "Nom du fichier : ", "Nombre de archivo: ", "Nome do arquivo: ", "Nome file: ", "Имя файла: ", "文件名： ", "檔名: ", "파일 이름: "),
             new("groupBoxOutputParameters", "Text", "Output parameters", "出力パラメータ", "Ausgabeparameter", "Paramètres de sortie", "Parámetros de salida", "Parâmetros de saída", "Parametri di output", "Выходные параметры", "输出参数", "輸出參數", "출력 매개변수"),
-            new("checkBoxOmegaStep", "Text", "Increment Ω", "増分 Ω", "Schrittweite Ω", "Incrément Ω", "Incremento Ω", "Incremento Ω", "Incremento Ω", "Шаг Ω", "增量 Ω", "增量 Ω", "증분 Ω"),
+            new("checkBoxOmegaStep", "Text", "Increment Ω", "Ω を一定刻みで変更", "Schrittweite Ω", "Incrément Ω", "Incremento Ω", "Incremento Ω", "Incremento Ω", "Шаг Ω", "增量 Ω", "增量 Ω", "증분 Ω"),
             new("numericBoxDivisionOfRotationAngle", "HeaderText", "rotation speed", "回転速度", "Rotationsgeschw.", "vitesse de rotation", "vel. de rotación", "vel. de rotação", "velocità di rotazione", "скор. вращения", "转速", "旋轉速度", "회전 속도"),
             new("numericBoxDivisionOfRotationAxis", "HeaderText", "Division of rotation axis", "回転軸の分割数", "Unterteil. Rotationsachse", "Division de l'axe de rotation", "División del eje de rotación", "Divisão do eixo de rotação", "Divisione asse rotazione", "Деление оси вращения", "旋转轴分割数", "旋轉軸分割數", "회전축 분할"),
             new("trackBarAdvancedTime", "HeaderText", "Time", "時間", "Zeit", "Temps", "Tiempo", "Tempo", "Tempo", "Время", "时间", "時間", "시간"),
@@ -237,9 +237,9 @@ internal static class LocalizationData
             new("label4", "Text", "Brightness", "明るさ", "Helligkeit", "Luminosité", "Brillo", "Brilho", "Luminosità", "Яркость", "亮度", "亮度", "밝기"),
             //new("label10", "Text", "Opacity", "透明度", "Deckkraft", "Opacité", "Opacidad", "Opacidade", "Opacità", "Непрозрачность", "不透明度", "不透明度", "불투명도"), // 261105Cl 変更前
             new("label10", "Text", "Opacity", "不透明度", "Deckkraft", "Opacité", "Opacidad", "Opacidade", "Opacità", "Непрозрачность", "不透明度", "不透明度", "불투명도"), // 261105Cl 変更 (監査 K3): ja「透明度」は意味が逆 (ツールチップは「不透明度(0-100%)」)
-            new("label22", "Text", "Scale 2", "スケール 2", "Maßstab 2", "Échelle 2", "Escala 2", "Escala 2", "Scala 2", "Масштаб 2", "比例 2", "比例尺 2", "배율 2"),
-            new("label23", "Text", "Scale 1", "スケール 1", "Maßstab 1", "Échelle 1", "Escala 1", "Escala 1", "Scala 1", "Масштаб 1", "比例 1", "比例尺 1", "배율 1"),
-            new("label24", "Text", "Gradient", "スケール", "Gradient", "Dégradé", "Gradiente", "Gradiente", "Gradiente", "Градиент", "渐变", "漸層", "그라데이션"),
+            new("label22", "Text", "Scale 2", "カラースケール", "Maßstab 2", "Échelle 2", "Escala 2", "Escala 2", "Scala 2", "Масштаб 2", "比例 2", "比例尺 2", "배율 2"),
+            new("label23", "Text", "Scale 1", "強度スケール", "Maßstab 1", "Échelle 1", "Escala 1", "Escala 1", "Scala 1", "Масштаб 1", "比例 1", "比例尺 1", "배율 1"),
+            new("label24", "Text", "Gradient", "ネガ/ポジ", "Gradient", "Dégradé", "Gradiente", "Gradiente", "Gradiente", "Градиент", "渐变", "漸層", "그라데이션"),
             new("sizeControl1", "HeaderText", "Detector", "検出器", "Detektor", "Détecteur", "Detector", "Detector", "Rivelatore", "Детектор", "探测器", "偵測器", "검출기"),
             //new("numericBoxFootX", "HeaderText", "Foot:  fx", "裾:  fx", "Fuß:  fx", "Pied :  fx", "Pie:  fx", "Pé:  fx", "Piede:  fx", "Подн.:  fx", "脚点:  fx", "落點:  fx", "푸트:  fx"), // 261105Cl 変更前
             // 261105Cl 変更 (監査 K9): Foot は試料から検出器面へ下ろした垂線の足。ja「裾」はピークの裾の意味。この窓のツールチップ・回折シミュレータ・IPAnalyzer の ja「垂線の足」に揃える
@@ -270,7 +270,7 @@ internal static class LocalizationData
             //new("label10", "Text", "Max semiangle of electron beam (CBED mode): ", "電子ビームの最大半収束角 (CBEDモード): ", "Max. Halbwinkel des Elektronenstrahls (CBED-Modus): ", "Demi-angle max. du faisceau d'électrons (mode CBED) : ", "Semiángulo máx. del haz de electrones (modo CBED): ", "Semiângulo máx. do feixe de elétrons (modo CBED): ", "Semiangolo max del fascio elettronico (modalità CBED): ", "Макс. полуугол электронного пучка (режим CBED): ", "电子束最大半角 (CBED 模式)： ", "電子束最大半張角 (CBED 模式)： ", "전자빔 최대 반각 (CBED 모드): "), // 261105Cl 変更前
             //new("label10", "Text", "Convergence semi-angle α (CBED mode): ", "収束半角 α (CBED モード): ", "Max. Halbwinkel des Elektronenstrahls (CBED-Modus): ", "Demi-angle max. du faisceau d'électrons (mode CBED) : ", "Semiángulo máx. del haz de electrones (modo CBED): ", "Semiângulo máx. do feixe de elétrons (modo CBED): ", "Semiangolo max del fascio elettronico (modalità CBED): ", "Макс. полуугол электронного пучка (режим CBED): ", "电子束最大半角 (CBED 模式)： ", "電子束最大半張角 (CBED 模式)： ", "전자빔 최대 반각 (CBED 모드): "), // 261105Cl 変更 (作者決定 K1-A2: 収束半角) // 261106Cl 変更前
             new("label10", "Text", "Convergence semi-angle α (CBED mode): ", "収束半角 α (CBED モード): ", "Konvergenz-Halbwinkel α (CBED-Modus): ", "Demi-angle de convergence α (mode CBED) : ", "Semiángulo de convergencia α (modo CBED): ", "Semiângulo de convergência α (modo CBED): ", "Semiangolo di convergenza α (modalità CBED): ", "Полуугол сходимости α (режим CBED): ", "会聚半角 α (CBED 模式)： ", "會聚半角 α (CBED 模式)： ", "수렴 반각 α (CBED 모드): "), // 261106Cl 変更 (作者決定 K1-A2 を 9 言語へ: 収束半角 α)
-            new("checkBoxAutoRowSize", "Text", "Auto resize row width", "行の幅を自動調整", "Zeilenbreite automatisch anpassen", "Ajuster auto. la largeur des lignes", "Ajustar ancho de fila automáticamente", "Ajustar largura da linha automaticamente", "Adatta larghezza riga automaticamente", "Автоподбор ширины строки", "自动调整行宽", "自動調整列寬", "행 너비 자동 조정"),
+            new("checkBoxAutoRowSize", "Text", "Auto-fit column widths", "列幅を自動調整", "Spaltenbreite automatisch anpassen", "Ajuster auto. la largeur des colonnes", "Ajustar ancho de columna automáticamente", "Ajustar largura da coluna automaticamente", "Adatta larghezza colonna automaticamente", "Автоподбор ширины столбцов", "自动调整列宽", "自動調整欄寬", "열 너비 자동 조정"),
             new("numericBoxEffectiveDigit", "HeaderText", "Effective digit", "有効桁数", "Effektive Stelle", "Chiffre significatif", "Dígito efectivo", "Dígito efetivo", "Cifra significativa", "Значащая цифра", "有效位数", "有效位數", "유효 자릿수"),
         };
         // 260805Cl 追加: 3Dプリント用モデル出力ダイアログ (ReciPro/StructureViewer/FormExport3DModel)。
@@ -403,9 +403,9 @@ internal static class LocalizationData
             //new("groupBoxPatterns", "Text", "Simulated / refference patterns", "シミュレーション / 参照パターン", "Simulierte / Referenzmuster", "Motifs simulés / de référence", "Patrones simulados / de referencia", "Padrões simulados / de referência", "Pattern simulati / di riferimento", "Смоделированные / эталонные картины", "模拟 / 参考图样", "模擬／參考圖樣", "시뮬레이션 / 참조 패턴"), // 261105Cl 変更前 (英語の誤字 refference)
             new("groupBoxPatterns", "Text", "Simulated / reference patterns", "シミュレーション / 参照パターン", "Simulierte / Referenzmuster", "Motifs simulés / de référence", "Patrones simulados / de referencia", "Padrões simulados / de referência", "Pattern simulati / di riferimento", "Смоделированные / эталонные картины", "模拟 / 参考图样", "模擬／參考圖樣", "시뮬레이션 / 참조 패턴"), // 261105Cl 変更 (監査 K25)
             new("groupBoxAppearance", "Text", "Appearance", "表示", "Darstellung", "Apparence", "Apariencia", "Aparência", "Aspetto", "Вид", "外观", "外觀", "외관"),
-            new("label26", "Text", "Scale 2", "スケール 2", "Maßstab 2", "Échelle 2", "Escala 2", "Escala 2", "Scala 2", "Масштаб 2", "比例 2", "比例尺 2", "배율 2"),
-            new("label30", "Text", "Gradient", "スケール", "Gradient", "Dégradé", "Gradiente", "Gradiente", "Gradiente", "Градиент", "渐变", "漸層", "그라데이션"),
-            new("label28", "Text", "Scale 1", "スケール 1", "Maßstab 1", "Échelle 1", "Escala 1", "Escala 1", "Scala 1", "Масштаб 1", "比例 1", "比例尺 1", "배율 1"),
+            new("label26", "Text", "Scale 2", "カラースケール", "Maßstab 2", "Échelle 2", "Escala 2", "Escala 2", "Scala 2", "Масштаб 2", "比例 2", "比例尺 2", "배율 2"),
+            new("label30", "Text", "Gradient", "ネガ/ポジ", "Gradient", "Dégradé", "Gradiente", "Gradiente", "Gradiente", "Градиент", "渐变", "漸層", "그라데이션"),
+            new("label28", "Text", "Scale 1", "強度スケール", "Maßstab 1", "Échelle 1", "Escala 1", "Escala 1", "Scala 1", "Масштаб 1", "比例 1", "比例尺 1", "배율 1"),
             new("buttonRemoveReferrencePattern", "Text", "Remove", "削除", "Entfernen", "Supprimer", "Quitar", "Remover", "Rimuovi", "Удалить", "删除", "移除", "제거"),
             //new("tabPage1", "Text", "Simulated Pattern", "シミュレーションパターン", "Simuliertes Muster", "Motif simulé", "Patrón simulado", "Padrão simulado", "Pattern simulato", "Смоделированная картина", "模拟图样", "模擬圖樣", "시뮬레이션 패턴"), // 261105Cl 変更前
             new("tabPage1", "Text", "Simulated pattern", "シミュレーションパターン", "Simuliertes Muster", "Motif simulé", "Patrón simulado", "Padrão simulado", "Pattern simulato", "Смоделированная картина", "模拟图样", "模擬圖樣", "시뮬레이션 패턴"), // 261105Cl 変更 (作者決定 K5: 英語の表示を sentence case に)

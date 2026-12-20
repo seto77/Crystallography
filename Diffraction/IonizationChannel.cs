@@ -153,6 +153,11 @@ public sealed class StemSignalMap
     public double QZeroImagMax { get; init; }
     /// <summary>clamp 前の最小画素値 (負値診断)</summary>
     public double MinPixelBeforeClamp { get; init; }
+    /// <summary>261220Cl 追加 (codex2 a50 ④): 負の画素を 0 にする直前の、像ごと (厚さ × 焦点) の診断</summary>
+    public StemClampStats[] ClampStats { get; init; } = [];
+    /// <summary>261220Cl 追加: 知らせる大きさの負の値 (最大の画素の 5 % より深いか、0 にしたことで平均が 1 % より増えた) のうち、最も深いもの。無ければ null。
+    /// 電離の数は弾性・TDS の割合よりずっと小さいので、<see cref="StemClampStats.Significant"/> の絶対値の条件は使わない</summary>
+    public StemClampStats? WorstNegative => ClampStats.Where(c => c.MinBeforeClamp < -0.05 * c.MaxBeforeClamp || c.MeanIncrement > 0.01 * c.Mean).MaxBy(c => c.RelativeDepth);
     /// <summary>形状評価が s>4 Å⁻¹ の tail 外挿を使ったか (診断フラグ、silent extrapolation 禁止の契約)。
     /// ⚠ dataset v5 (formatVersion 4) 以降は外挿しないので常に false。
     /// 代わりに <see cref="TruncatedBeyondSMax"/> を見ること</summary>
@@ -163,7 +168,7 @@ public sealed class StemSignalMap
     /// <summary>260810Cl 追加: 打ち切った領域で保証する |F| の上界 ε (合成殻は Σ wᵢ·εᵢ)。
     /// 打ち切っていなければ 0。**外挿と違って誤差の大きさが宣言される**</summary>
     public double TruncationBound { get; init; }
-    /// <summary>対称化後の I(q,t,d) (検証・回帰用の生値。設計書 §6.2「保存対象は最終画像だけでなく」)</summary>
+    /// <summary>対称化後の I(q,t,d) (検証・回帰用の生値。設計書 §6.2「保存対象は最終画像だけでなく」)。行列共有の方法では残さない (q の長さ 0 の配列。261220Cl)</summary>
     public Complex[,,] Iq { get; init; } = null!;
     /// <summary>±q 対称化前の I(q,t,d) (CaptureRawIq=true の run のみ、通常 run は null。fixture 用 §6.3 — 対称化後だけでは位相符号・共役ミスが隠れるため)</summary>
     public Complex[,,]? IqBeforeSymmetrization { get; init; }
@@ -184,9 +189,9 @@ public sealed class StemSimulationResult
     public StemImageStack ImageBoth { get; init; } = null!;
     /// <summary>EDX 信号 (要求順を保持。EDX off の run では空配列、null にはならない)</summary>
     public StemSignalMap[] EdxSignals { get; init; } = null!;
-    /// <summary>EDX の q 次元に対応する combined hkl (全チャネル共通。EDX off では空配列)</summary>
+    /// <summary>EDX の q 次元に対応する combined hkl (全チャネル共通。EDX off と、行列共有の方法 (261220Cl) では空配列)</summary>
     public (int H, int K, int L)[] QIndices { get; init; } = null!;
-    /// <summary>各 q のエントリ数 (aperture 重なりで有効だった方向数。0 = 未計算。EDX off では空配列)</summary>
+    /// <summary>各 q のエントリ数 (aperture 重なりで有効だった方向数。0 = 未計算。EDX off と、行列共有の方法 (261220Cl) では空配列)</summary>
     public int[] QEntryCounts { get; init; } = null!;
 
     /// <summary>260802Cl 追加: 参照像 (弾性・TDS) の数値品質。設計書 §3.4 の規律を EDX 以外にも広げた際の実測値。
@@ -216,8 +221,10 @@ public sealed class StemSimulationResult
     /// <summary>261220Cl 追加 (codex2 a31 §1-1): 成分 (弾性か TDS) の、知らせる大きさの負の値のうち最も深いもの。無ければ null</summary>
     public StemClampStats? WorstNegative(bool tds) => ClampStats.Where(c => c.Tds == tds && c.Significant).MaxBy(c => c.RelativeDepth);
     /// <summary>261220Cl 追加: 物理的にありえない値についての注意 (英語の文)。画面の状態の欄のツールチップとマクロの BasisSummary に出す。無ければ空</summary>
-    public string[] NegativeNotes => [.. new[] { false, true }.Select(WorstNegative).OfType<StemClampStats>().Select(c => FormattableString.Invariant(
-        $"Negative {(c.Tds ? "TDS" : "elastic")} intensities, which are physically impossible, were set to 0. The largest negative value relative to the peak (thickness {Thicknesses[c.ThicknessIndex]:g6} nm, defocus {Defocusses[c.DefocusIndex] + 0.0:g6} nm): down to {c.MinBeforeClamp:g3} against a largest pixel of {c.MaxBeforeClamp:g3}, {c.NegativeFraction * 100:0.#} % of the pixels; setting them to 0 raised the mean from {c.Mean - c.MeanIncrement:g3} to {c.Mean:g3}. Treat the {(c.Tds ? "TDS" : "elastic")} part with caution."))];
+    // public string[] NegativeNotes => [.. new[] { false, true }.Select(WorstNegative).OfType<StemClampStats>().Select(c => …)]; // 261220Cl 変更前
+    public string[] NegativeNotes => [.. (((string Part, StemClampStats? Stats)[])[("elastic", WorstNegative(false)), ("TDS", WorstNegative(true)), .. (EdxSignals ?? []).Select(s => ($"{s.Channel.ShortLabel} EDX", s.WorstNegative))])
+        .Where(x => x.Stats != null).Select(x => (x.Part, c: x.Stats!)).Select(x => FormattableString.Invariant(
+        $"Negative {x.Part} intensities, which are physically impossible, were set to 0. The largest negative value relative to the peak (thickness {Thicknesses[x.c.ThicknessIndex]:g6} nm, defocus {Defocusses[x.c.DefocusIndex] + 0.0:g6} nm): down to {x.c.MinBeforeClamp:g3} against a largest pixel of {x.c.MaxBeforeClamp:g3}, {x.c.NegativeFraction * 100:0.#} % of the pixels; setting them to 0 raised the mean from {x.c.Mean - x.c.MeanIncrement:g3} to {x.c.Mean:g3}. Treat the {x.Part} part with caution."))];
 
     /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)
     /// 261219Cl 変更: 行列共有の方法では null (<see cref="Coset"/> を見る)</summary>
@@ -277,17 +284,17 @@ public sealed class StemSimulationResult
 public enum StemTdsKernel { Local, Midpoint, Momentum }
 
 /// <summary>261219Cl 追加: STEM の弾性と TDS の計算の方法。
-/// <para>Conventional = 入射の方向ごとに固有値の問題を解き、K+q の振幅を正方の格子から補間する、261219 より前からの方法。どの向きの結晶でも使え、EDX も計算できる。
+/// <para>Conventional = 入射の方向ごとに固有値の問題を解き、K+q の振幅を正方の格子から補間する、261219 より前からの方法。どの向きの結晶でも使える。
 /// 方向ごとに基底の打ち切りが違うことと補間のために、厚い試料や低角の検出器で強度が数 % 以上ずれることがある。</para>
 /// <para>Coset = 逆格子にそろえた入射方向の格子を使い、逆格子でつながる方向の組 (剰余類) ごとに 1 つの散乱行列を解く方法。方向の間の補間が無い。0 次のラウエ帯だけなら弾性の強度の収支は丸めの範囲で合い、HOLZ の層を入れると打ち切りによる残差 (Si [001] で 0.2 % 程度) が残る。
-/// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。</para>
+/// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。EDX はどちらの方法でも計算できる (261220Cl)。</para>
 /// <para>画面・マクロ・MCP での名前 (作者の判断 12-19): Coset = 行列共有 / Shared matrix ('shared_matrix')、Conventional = 入射方向別 / Per direction ('per_direction')。</para>
 /// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para></summary>
 public enum StemMethod { Auto, Coset, Conventional }
 
 /// <summary>261219Cl 追加: 行列共有の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
 /// ConventionalSettings = 入射方向別の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
-public enum StemCosetObstacle { None, Edx, NoNativeLibrary, ConventionalSettings, NonLocalAbsorption, TiltedSurface, AnisotropicDisplacement, UnknownAngularStep, NotZoneAxis, HolzOffGrid, LowVoltage, TooManyBeams, Memory }
+public enum StemCosetObstacle { None, NoNativeLibrary, ConventionalSettings, NonLocalAbsorption, TiltedSurface, AnisotropicDisplacement, UnknownAngularStep, NotZoneAxis, HolzOffGrid, LowVoltage, TooManyBeams, Memory }
 
 /// <summary>261219Cl 追加: <see cref="BetheMethod.ForecastStemMethod"/> の答え。Matrices (解く行列の個数。対称で省く前なので上限)・Dimension (1 つの行列の次元 = ビームの数の見積もり)・ElasticMaxAngle (弾性の像に入る散乱角の上限、rad) は行列共有の方法のときだけ</summary>
 public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obstacle, string Reason, int Matrices, int Dimension, double ElasticMaxAngle)
@@ -311,7 +318,7 @@ public sealed record StemCalculationOptions
     public StemMethod Method { get; init; } = StemMethod.Auto;
     /// <summary>行列共有の方法の入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み</summary>
     public double AngularStep { get; init; } = double.NaN;
-    /// <summary>行列共有の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
+    /// <summary>行列共有の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)、STEM-EDX も求めるときは、B の最小が 0.3 Å² 以上なら 10、それより小さければ 20、熱振動の無い原子があれば 30 広い (メモリや大きさの都合で狭めることがある)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
     public double PMax { get; init; } = double.NaN;
     /// <summary>行列共有の方法で入れる HOLZ の層 (|l| ≤ HolzLayers)。0 = 投影ポテンシャル、1 = 第 1 ラウエ帯まで。
     /// null (既定) = 自動: 熱振動が弱く第 1 ラウエ帯の輪が像に効くときだけ 1、ほかは 0 (室温の結晶の多くは 0 で、BF〜LAADF の差は 1 % 以内、80–250 mrad は 0〜5 % 高い)。
@@ -382,15 +389,44 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     {
         ElasticTruncated ? FormattableString.Invariant($"Elastic scattering is included up to {ElasticMaxAngle * 1e3:f0} mrad; the detector reaches {DetectorOuter * 1e3:f0} mrad{(HasTds ? " (thermal diffuse scattering is included over the whole detector)" : "")}.") : "",
         double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"{RingName} {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high.")
-            + (HolzReason == "" ? "" : $" It could not be included: {HolzReason}."),
+            + (HolzReason == "" ? "" : $" It could not be included: {HolzReason}.")
+            // 261220Cl 追加 (codex2 a51 E-1): SrTiO₃ [001]・200 kV・25 mrad・B = 0・20 nm・60 nm⁻¹ で、0 層の Sr-K は 1 層より約 35 % 高い
+            + (EdxChannels > 0 ? " EDX intensities can change more when HOLZ reflections are omitted; check the convergence with both the HOLZ layers and the elastic scattering limit." : ""),
         FluxNotable ? FormattableString.Invariant($"With {HolzLayers} HOLZ layer(s), the total elastic intensity {(HasTds ? "exceeds" : "differs from")} the incident intensity by up to {FluxError * 100:0.0} %, which shows a limitation of the finite HOLZ basis. Compare with more HOLZ layers before using the intensities quantitatively.") : "", // 261220Cl 追加
+        // 261220Cl 追加 (codex2 a50): EDX の基底が既定より狭いとき (自動で狭めたときは理由も)・熱振動の無い原子があるとき・入射の方向の周期が長いとき
+        !EdxBasisNarrow ? "" : (!RadiusGiven ? FormattableString.Invariant($"For EDX, the basis radius was reduced from {EdxRadius:g4} to {PMax:g4} nm^-1: {EdxReason}.") : FormattableString.Invariant($"The specified basis radius ({PMax:g4} nm^-1) is smaller than the default for EDX ({EdxRadius:g4} nm^-1)."))
+            + " The EDX intensities of the inner shells of heavy atoms may be off, in some crystals by more than 10 %.",
+        EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). The EDX intensities then converge slowly with the basis radius, and those of the inner shells of heavy atoms may be off by several percent. Set the displacement parameters (B) of the atoms for quantitative EDX." : "",
+        EdxChannels > 0 && Period > 1 ? FormattableString.Invariant($"The unit cell repeats every {Period:g3} nm along the beam, and the ionization probability is averaged over this period. The EDX intensity of an element located at only a few heights in the period may differ by about 10 %.") : "",
     }.Where(x => x != "")];
 
     internal string TdsKernelNotDefault => HasTds && TdsKernel == StemTdsKernel.Local ? "TDS kernel: local" : "";
 
     /// <summary>計算の条件の記録に書く 1 行</summary>
     internal string SettingsText => FormattableString.Invariant($"shared-matrix method, {LayerText}, basis radius {PMax:g6} nm^-1 (elastic scattering up to {ElasticMaxAngle * 1e3:f0} mrad), angular step {AngularStep * 1e3:g4} mrad, ")
-        + (HasTds ? $"TDS kernel {(TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved")}" : "no TDS (static lattice)");
+        + (HasTds ? $"TDS kernel {(TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved")}" : "no TDS (static lattice)")
+        + (EdxChannels == 0 ? "" : FormattableString.Invariant($", EDX: {EdxChannels} channel(s), {EdxKernelText}")); // 261220Cl 追加
+
+    /// <summary>261220Cl 追加: 一緒に計算した STEM-EDX のチャネルの数</summary>
+    public int EdxChannels { get; init; }
+    /// <summary>261220Cl 追加: STEM-EDX を求めるときの基底の半径の既定 (nm⁻¹。熱振動が弱いほど広い)。メモリの不足や弾性散乱角の上限の指定でこれより狭いとき、<see cref="Notes"/> に注意を出す</summary>
+    public double EdxRadius { get; init; }
+    /// <summary>261220Cl 追加 (codex2 a50 ②): 自動で、基底の半径を <see cref="EdxRadius"/> より狭めた理由 (狭めていないか、弾性散乱角の上限の指定で狭いときは None・空)</summary>
+    public StemCosetObstacle EdxObstacle { get; init; }
+    public string EdxReason { get; init; } = "";
+    /// <summary>261220Cl 追加 (codex2 a51 A-1): 基底の半径 (弾性散乱角の上限) を指定したか</summary>
+    public bool RadiusGiven { get; init; }
+    /// <summary>261220Cl 追加 (codex2 a51 A-1): 自動で、EDX の基底を既定より狭めたか</summary>
+    public bool EdxBasisReduced => EdxBasisNarrow && !RadiusGiven;
+    /// <summary>261220Cl 追加: 熱振動の無い (B = 0 の) 原子があるか</summary>
+    public bool StaticAtoms { get; init; }
+    /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm)。電離の核はこの周期で平均する</summary>
+    public double Period { get; init; }
+    private bool EdxBasisNarrow => EdxChannels > 0 && PMax < EdxRadius * (1 - 1e-9);
+    /// <summary>261220Cl 追加: EDX の基底を既定より狭めた (指定した) ことの短い句。計算の条件の記録 (RunInfo、TIFF) に残す。既定どおりなら空</summary>
+    public string EdxBasisNotDefault => !EdxBasisNarrow ? "" : RadiusGiven ? FormattableString.Invariant($"basis radius below the default for EDX ({EdxRadius:g4} nm^-1)")
+        : FormattableString.Invariant($"basis radius for EDX reduced from {EdxRadius:g4} to {PMax:g4} nm^-1 ({EdxObstacle switch { StemCosetObstacle.Memory => "memory", StemCosetObstacle.TooManyBeams => "matrix size", StemCosetObstacle.LowVoltage => "low voltage", _ => "HOLZ ring" }})");
+    private const string EdxKernelText = "local ionization kernel averaged over one period along the beam";
 
     /// <summary>ツールチップとマクロの詳しい文 (英語、複数行)</summary>
     public string DetailText => string.Join("\r\n", (string[])
@@ -401,6 +437,7 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
         // FormattableString.Invariant($"First-order Laue zone ring: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"), // 261220Cl 変更前
         FormattableString.Invariant($"{RingName}: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"), // 261220Cl 変更
         !HasTds ? "No TDS (static lattice)" : "TDS kernel: " + (TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved"),
+        .. EdxChannels == 0 ? Array.Empty<string>() : [FormattableString.Invariant($"EDX: {EdxChannels} channel(s), {EdxKernelText}")], // 261220Cl 追加
         .. Notes,
         FormattableString.Invariant($"Time: {TotalSeconds:f1} s ({Workers} threads)"),
     ]);

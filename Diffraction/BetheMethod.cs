@@ -4010,9 +4010,9 @@ public partial class BetheMethod
         if (defocusses is not { Length: > 0 } || defocusses.Any(d => !double.IsFinite(d))) throw new ArgumentException("The defocus values must be finite.", nameof(defocusses));
         if (requests.Select(r => r.Channel).Distinct().Count() != requests.Length)
             throw new ArgumentException("STEM-EDX: duplicate (Z, Shell) channels are not allowed — pass each channel once", nameof(ionizations));
-        // 261220Cl 追加 (codex2 a34 A-10): 像の配列 (厚さ × 焦点 × 画素、弾性・TDS・合計) が物理メモリに入らない指定は、確保の前に断る (画素の数は配列の添字の範囲にも収まること)
+        // 261220Cl 追加 (codex2 a34 A-10): 像の配列 (厚さ × 焦点 × 画素、弾性・TDS・合計・EDX のチャネル) が物理メモリに入らない指定は、確保の前に断る (画素の数は配列の添字の範囲にも収まること)
         long stemPixels = (long)imageSize.Width * imageSize.Height;
-        if (stemPixels > Array.MaxLength || 24.0 * stemPixels * thicknesses.Length * defocusses.Length > PhysicalMemory().total)
+        if (stemPixels > Array.MaxLength || 8.0 * (3 + requests.Length) * stemPixels * thicknesses.Length * defocusses.Length > PhysicalMemory().total)
             throw new ArgumentException($"The images ({thicknesses.Length} thickness x {defocusses.Length} defocus values, {imageSize.Width} x {imageSize.Height} pixels) are too large for the memory of this computer.", nameof(imageSize));
         // 261217Cl 追加 (N1-44): 計算する方向 (円の中、StemDoWork の inside と同じ判定) の null は受け付けない (以前は対称の計算などで NRE)。円の外は計算しないので null でよい
         int stemDiameter = (int)Math.Sqrt(beamDirections.Length);
@@ -4079,8 +4079,8 @@ public partial class BetheMethod
         stem.stemCosetPlan = null; stem.stemMethodReason = ""; stem.stemMethodObstacle = StemCosetObstacle.None;
         if (options is { Method: not StemMethod.Conventional })
         {
-            (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length > 0, holzBothSides != null || holzImportance != null, tdsKernel,
-                thicknesses.Length * defocusses.Length, imageSize.Width * imageSize.Height);
+            (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length, holzBothSides != null || holzImportance != null, tdsKernel,
+                checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
             if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset && stem.stemMethodObstacle == StemCosetObstacle.Memory) // 261220Cl 追加: 呼ぶ側がメモリの不足と分かる型
                 throw new InsufficientMemoryException($"The shared-matrix STEM method cannot be used: {methodReason}.");
             if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The shared-matrix STEM method cannot be used: {methodReason}.");
@@ -4155,6 +4155,9 @@ public partial class BetheMethod
     /// <summary>261212Cl 追加: 受理のときに読んだ値 (設定されていなければ null)</summary>
     private string? StemEnv(string name) => stemEnvironment.TryGetValue(name, out var v) ? v
         : StemEnvironmentNames.Contains(name) ? null : throw new ArgumentException($"{name} is not listed in StemEnvironmentNames.");
+    /// <summary>261220Cl 追加 (StemDoWorkCore から移した。行列共有の方法と共有): STEM-EDX の、I(−q) = I(q)* からのずれの許容値。要求の値 (0.01 まで) か、研究用の環境変数 (受理のときに読んだ値。有限の正の値だけ。NaN は残差の比較をすり抜ける)</summary>
+    private double StemEdxTolerance(StemIonizationRequest request) => double.TryParse(StemEnv("RECIPRO_STEM_EDX_HERMTOL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+        && double.IsFinite(v) && v > 0 ? v : Math.Min(request.HermitianTolerance, 0.01);
     /// <summary>261212Cl 追加: 計算の値を変える環境変数のうち、既定と違う値のもの ("名前=値")。基底の選び方と TDS の核の 4 つは、マクロの引数でも決まるので StemBasisSummary の実際の値で示す。
     /// 速さだけを変えるもの (SYMMETRY・ALLSLICE・FOLD など。像は丸めの範囲で同じ) は入れない</summary>
     private static IEnumerable<string> StemEnvironmentNotDefault(Dictionary<string, string> env, StemIonizationRequest[] edx, bool holzBothSides)
@@ -4280,9 +4283,9 @@ public partial class BetheMethod
         var stem = (((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!).Item17;
         if (stem.stemCosetPlan != null) // 261219Cl 追加: 行列共有の方法
         {
-            var (_, thread, cs, delta, _, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, _, _, runId, _)
+            var (_, thread, cs, delta, _, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId, _)
                 = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!;
-            stem.StemCosetDoWork(e, thread, cs, delta, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, runId);
+            stem.StemCosetDoWork(e, thread, cs, delta, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId); // 261220Cl 変更: requests・ionData を渡す
             return;
         }
         stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
@@ -6509,10 +6512,7 @@ public partial class BetheMethod
             //壊して残差を押し上げる (実測: Au 200kV Cs1mm Δf-57.8nm で div53²=2.9e-2/132²=1.2e-2、Cs=0 なら 3e-4)。
             //その残差が「対称化平均で消える良性ノイズ」かを div 収束で実測するための診断用 (EdxCheck aberr、指示書 §2.5)。
             //var hermTol = Math.Min(ionization.HermitianTolerance, 0.01);//260805Cl 変更前
-            var hermTol = double.TryParse(StemEnv("RECIPRO_STEM_EDX_HERMTOL"), // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
-                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tolEnv)
-                && double.IsFinite(tolEnv) && tolEnv > 0 // 261212Cl 追加 (束 S1.4、C7): 有限の正の値だけ。NaN は残差の比較 (hermMax > tol) をすり抜けて検査を無効にしていた
-                ? tolEnv : Math.Min(ionization.HermitianTolerance, 0.01);
+            var hermTol = StemEdxTolerance(ionization); // 261220Cl 変更: 式を StemEdxTolerance へ移し、行列共有の方法と共有
 
             //±q 対称化 (§3.4 の順序厳守: 独立計算 → 残差記録 → 許容超過は補正せず fail → 合格時のみ対称化 → q=0 実部固定)
             double iScale = 0;
@@ -6633,13 +6633,9 @@ public partial class BetheMethod
         //                ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
 
             //丸め/有限 q 打切り由来の小負値のみ clamp (量は MinPixelBeforeClamp で診断可視化)
-            for (int t = 0; t < Thicknesses.Length; t++)
-                for (int d = 0; d < dLen; d++)
-                {
-                    if (image_edx[t][d].Any(v => !double.IsFinite(v))) throw new NotFiniteNumberException("The STEM-EDX calculation produced values that are not finite numbers."); // 261220Cl 追加 (codex2 a34 A-9): 弾性・TDS の像と同じ
-                    for (int i = 0; i < width * height; i++)
-                        if (image_edx[t][d][i] < 0) image_edx[t][d][i] = 0;
-                }
+            // 261220Cl 変更 (codex2 a34 A-9・a50 ④): 弾性・TDS の像と同じ処理で、有限でない画素は失敗にし、0 にした負の画素を像ごとに記録する (厚さは指定の順)
+            image_edx = inOrder(image_edx);
+            StemClampStats[] edxClamp = [.. image_edx.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))];
 
             //edxResult = new StemEdxResult {...};//260801Cl 変更前 (v0a の 1 チャネル内部形。git 履歴 4e0f39e 参照)
             edxSignals[chIndex] = new StemSignalMap
@@ -6648,31 +6644,17 @@ public partial class BetheMethod
                 //Quantity = SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更前
                 Quantity = XrayLineSeries.IsLineSeries(chData.Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更: 線の系列は光子の生成数
                 Normalization = SignalNormalization.ModelAbsoluteNotAudited,
-                Image = new StemImageStack(new Size(width, height), inOrder(image_edx)), // 261220Cl 変更: 指定の厚さの順
+                Image = new StemImageStack(new Size(width, height), image_edx), // 261220Cl 変更: 指定の厚さの順 (上で並べ替えた)
+                ClampStats = edxClamp, // 261220Cl 追加
                 HermitianResidualMax = hermMax,
                 HermitianToleranceApplied = hermTol,
                 QZeroImagMax = q0ImagMax,
                 MinPixelBeforeClamp = double.IsPositiveInfinity(minPix) ? 0 : minPix,
-                UsedTailExtrapolation = chData.Shape switch
-                {
-                    IonizationTableShape ts => ts.UsedTailExtrapolation,
-                    IonizationLTotalShape ls => ls.UsedTailExtrapolation,
-                    _ => false,
-                },
+                UsedTailExtrapolation = ShapeFlags(chData).Tail, // 261220Cl 変更: 式を ShapeFlags へ移し、行列共有の方法と共有 (下の 2 つも)
                 //260810Cl 追加: dataset v5 は外挿しない代わりに s>s_cert を 0 で打ち切り、
                 //その領域の上界 ε を宣言する。**外挿フラグと違って「誤差の大きさ」が付く**
-                TruncatedBeyondSMax = chData.Shape switch
-                {
-                    IonizationTableShape ts => ts.TruncatedBeyondSMax,
-                    IonizationLTotalShape ls => ls.TruncatedBeyondSMax,
-                    _ => false,
-                },
-                TruncationBound = chData.Shape switch
-                {
-                    IonizationTableShape ts => ts.TruncationBound,
-                    IonizationLTotalShape ls => ls.TruncationBound,
-                    _ => 0.0,
-                },
+                TruncatedBeyondSMax = ShapeFlags(chData).Truncated,
+                TruncationBound = ShapeFlags(chData).Bound,
                 Iq = inOrderQ(I_Edx),//対称化後の生値 (検証・回帰用、§6.2) // 261220Cl 変更: 指定の厚さの順
                 IqBeforeSymmetrization = iqRaw is null ? null : inOrderQ(iqRaw),//fixture 用 (通常 null)
             };
