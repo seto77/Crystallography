@@ -76,11 +76,14 @@ public partial class BetheMethod
     /// (200 kV・25 mrad で 30。Si [001]・B = 0.5 Å²・40 nm までの BF・ABF・LAADF が凍結フォノンのコヒーレントな像と 1 % 以内で一致した値)</summary>
     private static double DefaultStemCosetPMax(double convergenceRadius) => Math.Max(30, convergenceRadius + 20);
 
+    // 261220Ch 測定例を更新。半径だけを広げた比較と HOLZ の最高次数も上げた比較を分ける。
     /// <summary>261220Cl 追加: STEM-EDX も求めるときの、基底の半径 (nm⁻¹) の既定。電離は原子のすぐそばで起きるので、高い角へ散乱した波の一次の干渉が効き、像より広い基底が要る。
-    /// 干渉の項は exp(−B p²/2) の程度で弱まるので、熱振動が弱いほど広くする (codex2 a50 B)。測った残りの誤差 (65〜90 nm⁻¹ との差。像の平均、入射方向の格子は共通):
-    /// <para>B ≥ 0.3 Å²: 像だけのときより 10 広い。200 kV・25 mrad の 40 nm⁻¹ (100 mrad) で、B = 0.5 Å² の Si・SrTiO₃・GaAs・Au は 0.7 % 以下 (30 nm⁻¹ では Ti-K 1.3 %、Au-L 4 %)、300 kV・30 mrad で 1.2 % 以下</para>
-    /// <para>0 &lt; B &lt; 0.3 Å²: 20 広い。B = 0.2 Å² の 50 nm⁻¹ で Sr-K 0.3 %、Au-L 0.7 % (40 nm⁻¹ では 1.4 % と 2.9 %)</para>
-    /// <para>B = 0 (熱振動の無い原子がある): 30 広い。SrTiO₃ の 60 nm⁻¹ でも Ti-K 0.8 %、Sr-K 2.4 % 低く (50 nm⁻¹ では 1.8 % と 4.9 %、40 nm⁻¹ では 4.3 % と 9.8 %)、収束が遅いので、結果に注意を付ける。ここまでは 0 層に固定した値。自動の条件 (1 層・60 nm⁻¹) と 1 層・95 nm⁻¹ との差は、平均が SrTiO₃ で 2.3 % 以下・Au で 1.5〜3.9 %、最大の画素が 3.3 % 以下・4〜11 %</para></summary>
+    /// 干渉の項は exp(−B p²/2) の程度で弱まるので、熱振動が弱いほど広くする (codex2 a50 B)。以下は [001] 入射で、入射方向の格子をそろえた単位胞平均の差の例。まず HOLZ の最高次数 L を 0 に固定し、基底の半径 p だけを変えた場合。
+    /// <para>B ≥ 0.3 Å² では像だけのときより 10 nm⁻¹ 広い。B = 0.5 Å²・200 kV・25 mrad の p = 40 nm⁻¹ (約 100 mrad) で Au-L は 65 nm⁻¹ との差が最大 0.66 % (30 nm⁻¹ では 4.24 %)。300 kV・30 mrad では最大 1.17 %。</para>
+    /// <para>0 &lt; B &lt; 0.3 Å² では 20 nm⁻¹ 広い。B = 0.2 Å²・200 kV・25 mrad・20 nm で p = 50 と 80 nm⁻¹ の差は SrTiO₃ の Sr-K で 0.32 %、Au-L で 0.78 %。</para>
+    /// <para>B = 0 の原子があるときは 30 nm⁻¹ 広い。SrTiO₃ で全原子の B = 0、同じ入射条件・厚さで p = 60 と 90 nm⁻¹ の差は Ti-K で 0.79 %、Sr-K で 2.44 % (50 nm⁻¹ では 1.83 % と 4.88 %、40 nm⁻¹ では 4.34 % と 9.79 %)。</para>
+    /// <para>B = 0 の Au [001] (200 kV・25 mrad・5 nm と 20 nm) で自動の L = 1・p = 60 nm⁻¹ と比較。Au-L・Au-M の平均差の絶対値は L = 1・p = 95 nm⁻¹ を参照にすると 1.5〜3.9 %、L = 3・p = 90 nm⁻¹ では 9.1〜24.5 %。
+    /// 画素ごとの絶対差の最大を参照像の最大強度で割ると、それぞれ 4.4〜11.3 % と 29.1〜64.4 %。いずれも有限の基底同士の比較。</para></summary>
     /// <param name="smallestB">占有率が 0 でない原子の等方性の B の最小 (nm²)</param>
     private static double EdxStemCosetPMax(double convergenceRadius, double smallestB) => DefaultStemCosetPMax(convergenceRadius) + (smallestB >= 0.003 ? 10 : smallestB > 0 ? 20 : 30);
 

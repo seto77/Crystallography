@@ -396,7 +396,8 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
         // 261220Cl 追加 (codex2 a50): EDX の基底が既定より狭いとき (自動で狭めたときは理由も)・熱振動の無い原子があるとき・入射の方向の周期が長いとき
         !EdxBasisNarrow ? "" : (!RadiusGiven ? FormattableString.Invariant($"For EDX, the basis radius was reduced from {EdxRadius:g4} to {PMax:g4} nm^-1: {EdxReason}.") : FormattableString.Invariant($"The specified basis radius ({PMax:g4} nm^-1) is smaller than the default for EDX ({EdxRadius:g4} nm^-1)."))
             + " The EDX intensities of the inner shells of heavy atoms may be off, in some crystals by more than 10 %.",
-        EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). The EDX intensities then converge slowly with the basis radius, and those of the inner shells of heavy atoms may be off by several percent. Set the displacement parameters (B) of the atoms for quantitative EDX." : "",
+        // EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). The EDX intensities then converge slowly with the basis radius, and those of the inner shells of heavy atoms may be off by several percent. Set the displacement parameters (B) of the atoms for quantitative EDX." : "", // 261220Ch 変更前
+        EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). EDX intensities then converge slowly. In a test on Au [001] (20 nm), the mean Au-L intensity on Auto was 24.5 % higher than with more HOLZ layers and a higher elastic scattering limit. Set the displacement parameters (B) of the atoms for quantitative EDX." : "", // 261220Ch
         EdxChannels > 0 && Period > 1 ? FormattableString.Invariant($"The unit cell repeats every {Period:g3} nm along the beam, and the ionization probability is averaged over this period. The EDX intensity of an element located at only a few heights in the period may differ by about 10 %.") : "",
     }.Where(x => x != "")];
 
