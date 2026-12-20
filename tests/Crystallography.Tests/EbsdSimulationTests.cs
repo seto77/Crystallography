@@ -54,6 +54,31 @@ public class EbsdSimulationTests(ITestOutputHelper output) : IDisposable
         Assert.Throws<ArgumentException>(() => CrystalOrientation.FromSurface(Cells[0], (0, 0, 1), (0, 0, 0)));
     }
 
+    // 面の中の最も短い方向: 指数を総当たりした答えと同じ (長さが同じときの選び方も)
+    [Fact]
+    public void ShortestInPlane_AgreesWithExhaustiveSearch()
+    {
+        (int H, int K, int L)[] planes = [(0, 0, 1), (0, 0, -2), (1, 0, 0), (0, 1, 0), (1, 1, 0), (1, -1, 0), (1, 1, 1), (1, -2, 3), (-1, 0, 2), (0, 3, 5), (2, 4, 6), (7, 9, 37), (-9, 6, 4), (5, 0, -7)];
+        foreach (var c in Cells)
+            foreach (var p in planes)
+            {
+                double length((int U, int V, int W) d) => (d.U * c.A_Axis + d.V * c.B_Axis + d.W * c.C_Axis).Length;
+                var range = Enumerable.Range(-12, 25);
+                var want = (from u in range from v in range from w in range where p.H * u + p.K * v + p.L * w == 0 && (u, v, w) != (0, 0, 0) select (U: u, V: v, W: w))
+                    .ToList();
+                var shortest = want.Min(length);
+                Assert.Equal(want.Where(d => length(d) < shortest + 1E-9).OrderBy(d => Math.Abs(d.U) + Math.Abs(d.V) + Math.Abs(d.W)).ThenByDescending(d => d).First(), CrystalOrientation.ShortestInPlane(c, p));
+            }
+        Assert.Equal((4, 1, -1), CrystalOrientation.ShortestInPlane(Cells[0], (7, 9, 37)));
+        Assert.Equal((1, 0, 0), CrystalOrientation.ShortestInPlane(Cells[0], (0, 0, 1)));
+        Assert.Throws<ArgumentException>(() => CrystalOrientation.ShortestInPlane(Cells[0], (0, 0, 0)));
+        // 面の符号を逆にしても同じ方向。わずかに違う軸の長さを取り違えない
+        foreach (var c in Cells)
+            foreach (var (h, k, l) in planes)
+                Assert.Equal(CrystalOrientation.ShortestInPlane(c, (h, k, l)), CrystalOrientation.ShortestInPlane(c, (-h, -k, -l)));
+        Assert.Equal((0, 1, 0), CrystalOrientation.ShortestInPlane(Cell(0.400000004, 0.4, 0.5, 90, 90, 90, 47), (0, 0, 1)));
+    }
+
     /// <summary>画素 (col, row) が参照するはずの、結晶の座標での方向 (単位ベクトル)。検出器の面の点から書き下したもの</summary>
     static double[] Expected(Matrix3D r, double col, double row, double tiltDet, double x, double y, double z, double pixel, int w, int h, double mirror, double s)
     {
@@ -157,6 +182,20 @@ public class EbsdSimulationTests(ITestOutputHelper output) : IDisposable
                 var n = Math.Sqrt(u * u + v * v + w * w); // 立方晶なので [uvw] の向きはそのまま直交座標
                 Assert.True(Math.Abs(q[0] + u / n) + Math.Abs(q[1] + v / n) + Math.Abs(q[2] + w / n) < 1e-9, $"[{u} {v} {w}]");
             }
+        }
+    }
+
+    // 試料を傾けず、検出器を表面の高さに置くと、下の半分には電子が届かない。そこの晶帯軸は返さない
+    [Fact]
+    public void ZoneAxes_AreNotInTheShadowOfTheSpecimen()
+    {
+        var c = EbsdMemoOrderTests.RockSalt("A", 0.42, 12, 8, 0.005, 0.005);
+        foreach (var mirror in new[] { -1.0, 1.0 })
+        {
+            var det = new EbsdDetectorGeometry(Math.PI / 2, 2, -35, 0, 0.2, 400, 300, mirror, 0);
+            var axes = EbsdSimulation.ZoneAxes(c, CrystalOrientation.FromSurface(c, (1, -2, 3), (3, 0, -1)), det, maxCount: 100);
+            Assert.True(axes.Count >= 3);
+            Assert.All(axes, a => Assert.True(a.Row < 149.5, $"{a.Index} at row {a.Row}")); // ビームの点の高さは画面の中央 (行 149.5)。行は下へ数え、表面の上の側が上半分
         }
     }
 

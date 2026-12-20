@@ -265,7 +265,7 @@ public partial class BetheMethod
                 + "and reported as a bound, not extrapolated. Reduce MaxNumOfBloch or narrow the scan.");
         //設計 §5.4 の初期目安 (警告閾値であって最終判定ではない — 最終判定は expanded-basis 収束誤差)
         if (tiltSpan > 30e-3)
-            warnings.Add($"tilt span {tiltSpan * 1e3:f1} mrad exceeds 30 mrad — outside the v1 FixedUnion guarantee (use TiledUnion, v1.1)");
+            warnings.Add($"tilt span {tiltSpan * 1e3:f1} mrad exceeds 30 mrad — outside the guaranteed range of a fixed union basis (narrow the scan range)");
         else if (tiltSpan > 10e-3)
             warnings.Add($"tilt span {tiltSpan * 1e3:f1} mrad is in the 10-30 mrad range — a true union plus the expanded-basis check is mandatory here");
         if (union.Length > 4 * Math.Max(centerOnly, 1))

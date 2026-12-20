@@ -154,7 +154,7 @@ public sealed class EbsdSimulation
         return inside;
     }
 
-    /// <summary>検出器の中に写る晶帯軸を、その晶帯に属する強い反射の多い順に返す。位置は画素の中心を整数とする座標 (左上の画素の中心が (0, 0))。
+    /// <summary>検出器の中に写る晶帯軸を、その晶帯に属する反射の強さの和の大きい順に返す (像の明るさから測った順ではない)。位置は画素の中心を整数とする座標 (左上の画素の中心が (0, 0))。
     /// 写るのは試料から検出器へ向かう向きなので、指数の符号もその向きのもの</summary>
     public static List<((int U, int V, int W) Index, double Col, double Row)> ZoneAxes(Crystal crystal, Matrix3D rotation, EbsdDetectorGeometry detector, int maxCount = 12, int maxIndex = 3)
     {
@@ -169,6 +169,7 @@ public sealed class EbsdSimulation
         foreach (var node in EbsdZoneAxisIndexer.BuildCatalog(c, 400, maxIndex).OrderByDescending(n => n.Weight).ThenBy(n => Math.Abs(n.Index.U) + Math.Abs(n.Index.V) + Math.Abs(n.Index.W)))
         {
             var s = rotation * new Vector3DBase(node.Dir.X, node.Dir.Y, node.Dir.Z);
+            if (!(s.Z > 0)) continue; // 表面より下へ向かう方向 (検出器の、電子の届かない部分)
             if (detector.SampleDirectionToPixel(new V3(s.X, s.Y, s.Z)) is not { } p) continue;
             if (p.Col < -0.5 || p.Col > detector.WidthPx - 0.5 || p.Row < -0.5 || p.Row > detector.HeightPx - 0.5) continue;
             result.Add((node.Index, p.Col, p.Row));

@@ -1,5 +1,6 @@
 ﻿// 261217Cl 変更: null 許容の注釈
 using System;
+using System.Linq;
 
 namespace Crystallography;
 
@@ -60,6 +61,42 @@ public static class CrystalOrientation
         var xVector = Vector3D.VectorProduct(yVector, zVector);
         // xVector,yVector,zVector が (100),(010),(001) に一致すればよい (Matrix3D のコンストラクタは列の順なので、逆行列 = 行が x,y,z)
         return (Matrix3D.Inverse(new Matrix3D(xVector, yVector, zVector)), (h, k, l));
+    }
+
+    /// <summary>261220Cl 追加: 面 (hkl) の中 (hu+kv+lw=0) にある、整数の指数の最も短い方向 [uvw]。面の中の格子の基底を作り、2 次元の格子の簡約 (Gauss) をするので、指数の大きい面でも最短を逃さない。
+    /// 長さが同じなら、指数の絶対値の和の小さいもの、並びの大きいもの ([100] を [010] や [-100] より先に)。複合格子の面心・体心の並進 (半整数の指数) は数えない。
+    /// 面が零なら <see cref="ArgumentException"/></summary>
+    public static (int U, int V, int W) ShortestInPlane(Crystal crystal, (int H, int K, int L) surface)
+    {
+        if (surface == (0, 0, 0)) throw new ArgumentException("The plane must not be zero.");
+        if (crystal.A_Axis == null) crystal.SetAxis();
+        var (h, k, l) = Reduce(surface.H, surface.K, surface.L);
+        // 面の中の整数の格子の基底 p, q。h = k = 0 なら a, b。ほかは g = gcd(h, k) = h·x + k·y として p = (k, −h, 0)/g、q = (−l·x, −l·y, g) (gcd(g, l) = 1 なので、これで全部の格子点を張る)
+        (long U, long V, long W) p = (1, 0, 0), q = (0, 1, 0);
+        if (h != 0 || k != 0)
+        {
+            long g = h, r = k, x = 1, x1 = 0, y = 0, y1 = 1; // 拡張ユークリッド
+            while (r != 0)
+            {
+                var n = g / r;
+                (g, r, x, x1, y, y1) = (r, g - n * r, x1, x - n * x1, y1, y - n * y1);
+            }
+            (p, q) = ((k / g, -h / g, 0), (-l * x, -l * y, g));
+        }
+        Vector3DBase vector((long U, long V, long W) d) => d.U * crystal.A_Axis! + d.V * crystal.B_Axis! + d.W * crystal.C_Axis!;
+        for (int i = 0; i < 100; i++) // 数回で終わる
+        {
+            if (vector(p).Length > vector(q).Length) (p, q) = (q, p);
+            var n = (long)Math.Round(vector(p) * vector(q) / (vector(p) * vector(p)));
+            if (n == 0) break;
+            q = (q.U - n * p.U, q.V - n * p.V, q.W - n * p.W);
+        }
+        // 簡約した基底では、最も短いものは ±p, ±q, ±(p+q), ±(p−q) のどれか (長さが同じものもこの中)
+        var ends = new[] { p, q, (p.U + q.U, p.V + q.V, p.W + q.W), (p.U - q.U, p.V - q.V, p.W - q.W) };
+        var shortest = ends.Min(d => vector(d).Length) * (1 + 1E-9); // 丸めの誤差の内なら同じ長さとみなす
+        return ends.Where(d => vector(d).Length <= shortest).SelectMany(d => new[] { d, (-d.Item1, -d.Item2, -d.Item3) })
+            .Select(d => ((int U, int V, int W))(checked((int)d.Item1), checked((int)d.Item2), checked((int)d.Item3)))
+            .OrderBy(d => Math.Abs(d.U) + Math.Abs(d.V) + Math.Abs(d.W)).ThenByDescending(d => d).First();
     }
 
     /// <summary>261220Cl 追加: 試料の表面に平行な面と、表面の中の方向から、結晶 → 試料の回転行列を返す (EBSD)。
