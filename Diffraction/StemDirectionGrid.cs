@@ -162,6 +162,15 @@ public sealed class StemDirectionGrid
         return ((int)Math.Round(u), (int)Math.Round(v), on, u, v);
     }
 
+    /// <summary>261220Cl 追加: 入射の組 (格子点の番号) が、層 |l| ≤ layers の移動で出口に届く ZOLZ の剰余類の数 (出口の横の波数の数の見積もりに使う。整列していない格子では層の数そのもの)</summary>
+    internal int ExitResidues(IEnumerable<int> members, int layers)
+    {
+        if (layers == 0 || !HolzAligned) return layers == 0 ? members.Select(n => Residue(Points[n].I, Points[n].J)).Distinct().Count() : 2 * layers + 1;
+        int c1 = M1 / C1Rational!.Value.Den * C1Rational.Value.Num, c2 = M2 / C2Rational!.Value.Den * C2Rational.Value.Num;
+        return members.SelectMany(n => Enumerable.Range(-layers, 2 * layers + 1).Select(l => Residue(Points[n].I + l * c1, Points[n].J + l * c2))).Distinct().Count();
+        (int, int) Residue(int i, int j) => (((i % M1) + M1) % M1, ((j % M2) + M2) % M2);
+    }
+
     /// <summary>要約 (例 "zone [1 1 0] (F), b1 3.19 b2 3.19 nm⁻¹ at 70.5°, c = (1/2, 0), m = 6 x 6, aligned (HOLZ on grid), 1234 directions (1234 incident), 18 groups of incident directions, step 0.31 mrad")</summary>
     public string Summary()
     {
@@ -300,7 +309,8 @@ public sealed class StemDirectionGrid
         double f1 = Math.Sqrt(e2.X * e2.X + e2.Y * e2.Y) / Math.Abs(detE), f2 = Math.Sqrt(e1.X * e1.X + e1.Y * e1.Y) / Math.Abs(detE); // |i| ≤ R·|f1|、|j| ≤ R·|f2|
         double R = kc + extraRadius, tol = 1e-12;
         int iMax = (int)Math.Ceiling(R * f1) + 1, jMax = (int)Math.Ceiling(R * f2) + 1;
-        if ((2.0 * iMax + 1) * (2.0 * jMax + 1) > 5e7) throw new ArgumentOutOfRangeException(nameof(requestedStep), "Too many directions for the requested step.");
+        // if ((2.0 * iMax + 1) * (2.0 * jMax + 1) > 5e7) throw new ArgumentOutOfRangeException(nameof(requestedStep), "Too many directions for the requested step."); // 261220Cl 変更前 (方向 1 つに約 100 バイトの一覧を作るので、数 GB になりえた)
+        if ((2.0 * iMax + 1) * (2.0 * jMax + 1) > 6e6) throw new ArgumentOutOfRangeException(nameof(requestedStep), "Too many directions for the requested step.");
         var points = new List<(int, int)>(); var dirs = new List<Vector3DBase>(); var inc = new List<bool>();
         for (int j = -jMax; j <= jMax; j++)
             for (int i = -iMax; i <= iMax; i++)

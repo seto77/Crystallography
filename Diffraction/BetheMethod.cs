@@ -3998,16 +3998,31 @@ public partial class BetheMethod
             if (!double.IsFinite(r.HermitianTolerance) || r.HermitianTolerance < 0)//NaN は残差比較 (hermMax > tol) をすり抜けるため run 前に拒否
                 throw new ArgumentException($"STEM-EDX: HermitianTolerance must be finite and >= 0 (got {r.HermitianTolerance})", nameof(ionizations));
         }
+        // 261220Cl 追加 (codex2 a31 §2-4): 角度などの誤りもここで断る (検出器の内角と外角が逆だと、弾性は 0、TDS は意味の無い値になっていた)
+        CheckStemInput(convergenceAngle, detAngleInner, detAngleOuter);
+        if (!(voltage > 0 && double.IsFinite(voltage))) throw new ArgumentException("The accelerating voltage must be positive.", nameof(voltage));
+        if (!(resolution > 0 && double.IsFinite(resolution)) || imageSize.Width < 1 || imageSize.Height < 1) throw new ArgumentException("The pixel size and the image size must be positive.", nameof(resolution));
+        ArgumentNullException.ThrowIfNull(beamDirections); // 261220Cl 追加
+        if (!(sourceSize >= 0 && double.IsFinite(sourceSize))) throw new ArgumentException("The source size must be finite and not negative.", nameof(sourceSize));
+        if (!(delta >= 0 && double.IsFinite(delta)) || !double.IsFinite(cs)) throw new ArgumentException("Cs and the chromatic defocus spread must be finite (the spread not negative).", nameof(cs));
         // 261219Cl 追加 (codex2 a25): 厚さ・焦点の誤りはここで断る (NaN の厚さは深さのループが終わらない)
         if (thicknesses is not { Length: > 0 } || thicknesses.Any(t => !(t >= 0 && double.IsFinite(t)))) throw new ArgumentException("The thicknesses must be finite and not negative.", nameof(thicknesses));
         if (defocusses is not { Length: > 0 } || defocusses.Any(d => !double.IsFinite(d))) throw new ArgumentException("The defocus values must be finite.", nameof(defocusses));
         if (requests.Select(r => r.Channel).Distinct().Count() != requests.Length)
             throw new ArgumentException("STEM-EDX: duplicate (Z, Shell) channels are not allowed — pass each channel once", nameof(ionizations));
+        // 261220Cl 追加 (codex2 a34 A-10): 像の配列 (厚さ × 焦点 × 画素、弾性・TDS・合計) が物理メモリに入らない指定は、確保の前に断る (画素の数は配列の添字の範囲にも収まること)
+        long stemPixels = (long)imageSize.Width * imageSize.Height;
+        if (stemPixels > Array.MaxLength || 24.0 * stemPixels * thicknesses.Length * defocusses.Length > PhysicalMemory().total)
+            throw new ArgumentException($"The images ({thicknesses.Length} thickness x {defocusses.Length} defocus values, {imageSize.Width} x {imageSize.Height} pixels) are too large for the memory of this computer.", nameof(imageSize));
         // 261217Cl 追加 (N1-44): 計算する方向 (円の中、StemDoWork の inside と同じ判定) の null は受け付けない (以前は対称の計算などで NRE)。円の外は計算しないので null でよい
         int stemDiameter = (int)Math.Sqrt(beamDirections.Length);
+        // 261220Cl 変更 (codex2 a34 A-10): 方向の数が正方形でない指定と、円の中の有限でない方向・長さ 0 の方向も断る (RunCBED と同じ)
+        if (stemDiameter < 1 || stemDiameter * stemDiameter != beamDirections.Length) throw new ArgumentException($"the number of beam directions ({beamDirections.Length}) must be a positive square number", nameof(beamDirections));
         for (int i = 0; i < beamDirections.Length; i++)
-            if (beamDirections[i] is null && CbedInside(i, stemDiameter))
-                throw new ArgumentException("beam directions inside the convergence disk must not be null", nameof(beamDirections));
+            // if (beamDirections[i] is null && CbedInside(i, stemDiameter)) // 261220Cl 変更前 (2 行)
+            //     throw new ArgumentException("beam directions inside the convergence disk must not be null", nameof(beamDirections));
+            if (CbedInside(i, stemDiameter) && !(beamDirections[i] is { } dir && double.IsFinite(dir.X) && double.IsFinite(dir.Y) && double.IsFinite(dir.Z) && dir.Length2 > 0))
+                throw new ArgumentException("each beam direction inside the convergence disk must be a finite non-zero vector", nameof(beamDirections));
         var ionData = new IonizationData[requests.Length];
         for (int i = 0; i < requests.Length; i++)
             ionData[i] = IonizationDataProvider.Resolve(requests[i].Channel, voltage);
@@ -4066,11 +4081,24 @@ public partial class BetheMethod
         {
             (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length > 0, holzBothSides != null || holzImportance != null, tdsKernel,
                 thicknesses.Length * defocusses.Length, imageSize.Width * imageSize.Height);
+            if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset && stem.stemMethodObstacle == StemCosetObstacle.Memory) // 261220Cl 追加: 呼ぶ側がメモリの不足と分かる型
+                throw new InsufficientMemoryException($"The shared-matrix STEM method cannot be used: {methodReason}.");
             if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The shared-matrix STEM method cannot be used: {methodReason}.");
             stem.stemMethodReason = methodReason;
         }
+        if (stem.stemCosetPlan == null && !(sliceThickness > 0 && double.IsFinite(sliceThickness))) // 261220Cl 追加 (codex2 a34 A-10): 入射方向別の方法だけが使う
+            throw new ArgumentException("The slice thickness must be positive.", nameof(sliceThickness));
         if (stem.stemCosetPlan == null && tdsKernel == StemTdsKernel.Momentum)
             throw new InvalidOperationException("The momentum-resolved TDS kernel needs the shared-matrix STEM method" + (stem.stemMethodReason == "" ? "." : $", which cannot be used: {stem.stemMethodReason}."));
+        // 261220Cl 追加 (codex2 a31 §2-3): 入射方向別の方法は深さを薄いほうから積み上げるので、厚さを並べ替えて計算し、結果を指定の順に戻す
+        // (以前は、厚い順など昇順でない指定で、薄くなる所からの TDS と EDX が誤っていた。行列共有の方法は自分で並べ替える)
+        stem.stemThicknessRank = null;
+        if (stem.stemCosetPlan == null && thicknesses.Zip(thicknesses.Skip(1)).Any(x => x.First > x.Second))
+        {
+            int[] order = [.. Enumerable.Range(0, thicknesses.Length).OrderBy(i => thicknesses[i])];
+            stem.Thicknesses = [.. order.Select(i => thicknesses[i])];
+            stem.stemThicknessRank = [.. thicknesses.Select((_, i) => Array.IndexOf(order, i))];
+        }
         // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (結果に付けて公開する)。基底の選び方と TDS の核は、計算で決まる分があるので完了時に StemBasisSummary から足す (RunInfo.Basis)
         stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
             [FormattableString.Invariant($"convergence {convergenceAngle * 1E3:g6} mrad"), FormattableString.Invariant($"detector {detAngleInner * 1E3:g6}-{detAngleOuter * 1E3:g6} mrad"),
@@ -4087,6 +4115,29 @@ public partial class BetheMethod
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
         bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, stem.Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId, stem)); // 261105Cl stem を追加
     }
+
+    /// <summary>261220Cl 追加: 指定の順の i 番目の厚さが、計算の順 (昇順) の何番目か。昇順で指定されたときと、行列共有の方法では null (RunSTEM の複製だけが持つ)</summary>
+    private int[]? stemThicknessRank;
+
+    /// <summary>261220Cl 追加 (codex2 a31 §1-3): 入射方向の正方の格子の、一辺の数の上限</summary>
+    public const int StemMaxDirectionsAcross = 2000;
+
+    /// <summary>261220Cl 追加 (codex2 a31 §1-3・§2-4): STEM の角度の指定の誤りを例外 (英語の文) にする。<see cref="RunSTEM"/> のほか、画面が入射方向の配列を作る前にも呼ぶ</summary>
+    /// <param name="angularStep">入射方向の格子の刻み rad。NaN なら見ない</param>
+    public static void CheckStemInput(double convergenceAngle, double detAngleInner, double detAngleOuter, double angularStep = double.NaN)
+    {
+        static string mrad(double v) => FormattableString.Invariant($"{v * 1e3:g6} mrad");
+        if (!(convergenceAngle > 0 && convergenceAngle < Math.PI / 2)) throw new ArgumentException($"The convergence angle must be positive and smaller than 90° (now {mrad(convergenceAngle)}).");
+        if (!(detAngleInner >= 0 && detAngleInner < detAngleOuter && detAngleOuter <= Math.PI / 2))
+            throw new ArgumentException($"The inner angle of the STEM detector must be smaller than the outer angle (now {mrad(detAngleInner)} and {mrad(detAngleOuter)}).");
+        if (double.IsNaN(angularStep)) return;
+        if (!(angularStep > 0 && angularStep < convergenceAngle)) throw new ArgumentException($"The angular resolution ({mrad(angularStep)}) must be smaller than the convergence angle ({mrad(convergenceAngle)}).");
+        if (2.1 * convergenceAngle / angularStep is var across && across > StemMaxDirectionsAcross)
+            throw new ArgumentException(FormattableString.Invariant($"The angular resolution {mrad(angularStep)} divides the probe cone into {across:f0} x {across:f0} incident directions; the limit is {StemMaxDirectionsAcross} x {StemMaxDirectionsAcross}. Use a coarser angular resolution."));
+    }
+
+    /// <summary>261220Cl 追加 (codex2 a31 §2-5): 光源の大きさ (Gauss の半値全幅 fwhm、nm) が STEM 像の空間周波数 q (q2 = q²、nm⁻²) の成分を弱める割合 exp(−2π²σ²q²)、σ = fwhm / √(8 ln 2)</summary>
+    internal static double SourceSizeEnvelope(double fwhm, double q2) => fwhm > 0 ? Math.Exp(-Math.PI * Math.PI * fwhm * fwhm * q2 / (4 * Math.Log(2))) : 1;
 
     /// <summary>261212Cl 追加 (束 S1.4、C7): STEM の計算が見る研究用の環境変数の名前。ここに無い名前は StemEnv が例外にする (読み取りと記録の漏れを防ぐ)</summary>
     private static readonly string[] StemEnvironmentNames =
@@ -4192,6 +4243,9 @@ public partial class BetheMethod
     /// <summary>261210Cl 追加 (試験専用、既定 null = 自動の選択 (と環境変数 RECIPRO_STEM_ALLSLICE)): STEM の全スライスの透過係数の物化 (useAllSliceTc) を固定する。
     /// false なら画面の既定の条件 (N80・薄いスライス) と同じ slice-major の作り直しの経路で走る (TDS のまとめと軌道をその経路でも確かめるため)</summary>
     internal bool? StemAllSliceForTest { get; set; }
+
+    /// <summary>261220Cl 追加 (試験専用、既定 null = 実際の値): STEM の計画が見る物理メモリの全体と空き (バイト)</summary>
+    internal Func<(long total, long free)>? StemPhysicalMemoryForTest { get; set; } // 261220Cl 変更: 計画と実行のあいだで空きが変わる場合も試せるように、関数にした
 
     /// <summary>261210Cl 追加 (作者の判断 12-10「試作して測る」→「周期則 48 点を既定に」。既定 null = 環境変数 RECIPRO_STEM_TDS_PHI、それも無ければ 48 点の周期則):
     /// STEM の TDS の検出器の核 (局所・中点の両方) の φ の求積。正の値は Gauss–Legendre の点の数 (20 = 12-10 までの既定)、負の −M は M 点の等しい重みの周期則
@@ -4753,6 +4807,14 @@ public partial class BetheMethod
         //最大のK値(計算したK0ベクトルの中で最もXY成分が大きいもの)を求める。収束角ではないことに注意(5%大きい)。
         var maxK = k_xy.Max(e => e.X);
         double coeff1 = radiusPix - 0.5, coeff2 = (radiusPix - 0.5) / maxK, coeff3 = (uint)(diameterPix - 1);
+        // 261220Cl 追加 (codex2 a34 A-10): 方向と q の組の表は、方向の数 × 収束の円の面積 / 逆格子の面積 に比例する。作る前に大きさを見積もり (2 つの円の重なり)、空きメモリを超えるときは断る
+        // (以前は、細かい角度の刻みで作っている途中にメモリが尽きた)。1 つの組 = 添字 4 個・比 4 個・焦点ごとのレンズ関数と、その配列の見出し
+        {
+            double radius = tcPArray.Max(i => k_xy[i].Length), pairs = tcPArray.Length * qList.Sum(q => q.Vec!.ToPointD.Length / (2 * radius) is var x && x < 1 ? 2 / Math.PI * (Math.Acos(x) - x * Math.Sqrt(1 - x * x)) : 0);
+            double need = pairs * (176 + 16.0 * dLen), free = PhysicalMemory().free;
+            if (need > 0.9 * free)
+                throw new InsufficientMemoryException(FormattableString.Invariant($"Not enough memory: with {tcPArray.Length} incident directions, the per-direction STEM calculation needs about {need / 1e9:f1} GB for its interpolation table ({free / 1e9:f1} GB is free). Use a coarser angular resolution."));
+        }
         tcP.ForAll(kIndex =>
         {
             list[kIndex] = [];
@@ -4815,12 +4877,18 @@ public partial class BetheMethod
         //  RECIPRO_STEM_ALLSLICE=0/1 と試験の StemAllSliceForTest は従来どおり優先する
         long nB = bLen, nB2 = nB * nB, nWorker = thread;
         long nRep = depthResearchHook == null ? solveIdx.Length : insideCount, nCh = ionData?.Length ?? 0;
-        long estAllSlice = 16 * ((long)sliceTotal * BeamDirections.Length * nB + 2 * nWorker * nB2);
+        long estAllSlice = 16 * ((long)sliceTotal * BeamDirections.Length * nB + 2 * nWorker * nB2)
+            + (StemEnv("RECIPRO_STEM_USTREAM") == "0" ? 16 * (1 + nCh) * qList.Count * nB2 : 0); // 261220Cl 追加 (codex2 a46): 研究の切り替えで、検出核をまとめて持つとき
         long estSliceMajor = 16 * (nRep * nB2 + (1 + nCh) * qList.Count * nB2 + BeamDirections.Length * nB + nWorker * nB2);
-        var (memTotal, memFree) = PhysicalMemory();
+        var (memTotal, memFree) = StemPhysicalMemoryForTest?.Invoke() ?? PhysicalMemory(); // 261220Cl 変更: 旧 PhysicalMemory()
         long memReserve = Math.Max(2L << 30, (long)(0.15 * memTotal)), fastBudget = Math.Min(memTotal / 4, memFree - memReserve);
         var useAllSliceTc = useNativeSolver && (StemAllSliceForTest ?? (allSliceEnv != "0" &&
-            (allSliceEnv == "1" || estAllSlice <= fastBudget || estAllSlice <= estSliceMajor)));
+            (allSliceEnv == "1" || estAllSlice <= fastBudget || estAllSlice <= estSliceMajor)))
+            && (long)BeamDirections.Length * bLen <= Array.MaxLength; // 261220Cl 追加 (codex2 a34 A-10): この経路は全方向 × 全ビームの配列を使う。1 つの配列に入らない大きさなら、方向ごとに持つ経路へ
+        // 261220Cl 変更 (codex2 a43 #3): 実際に選んだ経路の見積もりで断る (以前は 2 つの経路の小さいほうを見ていたので、配列の長さの制限や解き方で大きいほうを選んだときに通っていた)
+        // if ((useAllSliceTc ? estAllSlice : estSliceMajor) is var estPath && estPath > memTotal) // 261220Cl 変更前: 空きが足りないと、ディスクへの退避で事実上終わらない計算を始めていた (codex2 a46 #3)
+        if ((useAllSliceTc ? estAllSlice : estSliceMajor) is var estPath && estPath > memFree)
+            throw new InsufficientMemoryException(FormattableString.Invariant($"Not enough memory: the per-direction STEM calculation needs about {estPath / 1e9:f1} GB with {BeamDirections.Length} incident directions and {bLen} beams ({memFree / 1e9:f1} GB is free). Close other programs, or use a coarser angular resolution or fewer beams."));
         // 260711Cl 追加 (説明は下の allThick の前) // 261212Cl 移動 (束 S1.4): 経路の説明の文にも使う
         var useUStream = useAllSliceTc && StemEnv("RECIPRO_STEM_USTREAM") != "0"; // 261212Cl 変更 (束 S1.4、C7): 受理のときに読んだ値 (旧 Environment.GetEnvironmentVariable)
         // var stemPathDetail = (useAllSliceTc ? "all-slice (q-major)" : "slice-major") + ": " + (... // 261212Cl 変更前 (RECIPRO_STEM_USTREAM=0 でも q-major と書いた)
@@ -6252,10 +6320,12 @@ public partial class BetheMethod
         //   (3) q を外側ループにして I_Elas/I_Inel の (t,d) 連続アクセス化。各 (t,d) 加算器への q 加算順序は従来と同一。
         int qLen = qList.Count, tdLen = Thicknesses.Length * dLen;
         var qVecXY = new PointD[qLen];
+        var sourceEnvelope = new double[qLen]; // 261220Cl 追加 (codex2 a31 §2-5): 光源の大きさは、像の Fourier 係数に Gauss の伝達関数を掛けて入れる (行頭などで位相を作り直すときに掛ける)
         var stepPhasor = new Complex[qLen];
         for (int qIndex = 0; qIndex < qLen; qIndex++)
         {
             qVecXY[qIndex] = qList[qIndex].Vec!.ToPointD;
+            sourceEnvelope[qIndex] = SourceSizeEnvelope(sourceSize, qVecXY[qIndex].Length2); // 261220Cl 追加
             stepPhasor[qIndex] = Exp(qVecXY[qIndex].X * resolution * TwoPiI);//x が 1 画素進むときの位相回転
         }
         //260802Cl 追加: .Real 化で丸め/有限 q 打切り由来の小負値が出得るので、clamp 前の最小値を診断として残す (EDX と同じ作法)
@@ -6277,7 +6347,8 @@ public partial class BetheMethod
                     {
                         var rVec = new PointD(resolution * (x - cX), -resolution * (y - cY)) + shift;//Y座標はマイナス。
                         for (int qIndex = 0; qIndex < qLen; qIndex++)
-                            phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI);
+                            // phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI); // 261220Cl 変更前
+                            phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI) * sourceEnvelope[qIndex]; // 261220Cl 変更: 光源の大きさ
                     }
                     elasAcc.AsSpan(0, tdLen).Clear();
                     tdsAcc.AsSpan(0, tdLen).Clear();
@@ -6339,17 +6410,19 @@ public partial class BetheMethod
         //ガウスブラーを適用
         // 261105Cl 修正: sourceSize は実効光源サイズの半値全幅 (FWHM。FormImageSimulator は STEM_SourceSizeFWHM を渡す) だが、
         //  GaussianBlurFast の第 3 引数は半値半幅 (HWHM。カーネル exp(−d²·ln2/hwhm²)) なので、ぼかしが 2 倍に広がっていた。FWHM/2 を渡す。
-        if (sourceSize > 0)
-            for (int t = 0; t < Thicknesses.Length; t++)
-                for (int d = 0; d < dLen; d++)
-                {
-                    //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution); // 261105Cl 変更前
-                    //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution); // 261105Cl 変更前
-                    //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
-                    //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
-                    ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
-                    ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更
-                }
+        // 261220Cl 変更 (codex2 a31 §2-5): 画素にした後の像をぼかすのをやめ、上の sourceEnvelope (Fourier 係数に掛ける Gauss) で入れる。
+        // 以前は半値全幅が画素の 2/3 より小さいと全く効かず、視野の端では外側の像が入らなかった (下は変更前)
+        //if (sourceSize > 0)
+        //    for (int t = 0; t < Thicknesses.Length; t++)
+        //        for (int d = 0; d < dLen; d++)
+        //        {
+        //            //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution); // 261105Cl 変更前
+        //            //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution); // 261105Cl 変更前
+        //            //ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
+        //            //ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2); // 261105Cl // 261210Cl 変更前
+        //            ImageProcess.GaussianBlurFast(ref image_ela[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
+        //            ImageProcess.GaussianBlurFast(ref image_tds[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更
+        //        }
 
         //260802Cl 追加: 弾性・TDS は非負量なので、丸め/有限 q 打切り由来の小負値だけ 0 へ寄せる。
         //旧 .Magnitude は絶対値なので負値そのものが存在せず、異常の証拠も同時に消していた。量は MinPixel* で可視化する
@@ -6362,6 +6435,16 @@ public partial class BetheMethod
         //         }
         //261218Cl 変更 (codex2 261218 a3 §G-1): 0 にする直前 (光源のぼかしの後) の像ごとの最小・最大・負の画素の割合・0 にしたことによる平均の増分を残す。
         //  MinPixel* (ReferenceQuality) はぼかしの前の値なので、ぼかしの後の最大と比べると時点がずれた
+        // 261220Cl 追加 (codex2 a31 §2-3): 厚さの昇順で計算した像を、指定の順に戻す (RunSTEM の stemThicknessRank)
+        T[] inOrder<T>(T[] a) => stemThicknessRank is { } rank ? [.. rank.Select(i => a[i])] : a;
+        Complex[,,] inOrderQ(Complex[,,] a)
+        {
+            if (stemThicknessRank is not { } rank) return a;
+            var b = new Complex[a.GetLength(0), a.GetLength(1), a.GetLength(2)];
+            for (int q = 0; q < a.GetLength(0); q++) for (int t = 0; t < a.GetLength(1); t++) for (int d = 0; d < a.GetLength(2); d++) b[q, t, d] = a[q, rank[t], d];
+            return b;
+        }
+        (image_ela, image_tds) = (inOrder(image_ela), inOrder(image_tds));
         var clampStats = ClampStemImages(image_ela, image_tds); // 261219Cl 変更: 行列共有の方法と共有する関数へ移した (BetheMethod.StemCosetRun.cs。処理は同じ)
 
         var image_both = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
@@ -6509,7 +6592,8 @@ public partial class BetheMethod
                         {
                             var rVec = new PointD(resolution * (x - cX), -resolution * (y - cY)) + shift;
                             for (int qIndex = 0; qIndex < qLen; qIndex++)
-                                phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI);
+                                // phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI); // 261220Cl 変更前
+                                phasor[qIndex] = Exp(qVecXY[qIndex] * rVec * TwoPiI) * sourceEnvelope[qIndex]; // 261220Cl 変更: 光源の大きさ
                         }
                         acc.AsSpan(0, tdLen).Clear();
                         for (int qIndex = 0; qIndex < qLen; qIndex++)
@@ -6539,18 +6623,23 @@ public partial class BetheMethod
                 }
             });
 
-            if (sourceSize > 0)
-                for (int t = 0; t < Thicknesses.Length; t++)
-                    for (int d = 0; d < dLen; d++)
-                        //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution); // 261105Cl 変更前
-                        //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2); // 261105Cl 修正: sourceSize は FWHM、引数は HWHM (弾性・TDS 像と同じ) // 261210Cl 変更前
-                        ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
+        // 261220Cl 変更 (codex2 a31 §2-5): 画素にした後の像をぼかすのをやめ、上の sourceEnvelope (Fourier 係数に掛ける Gauss) で入れる。
+        // 以前は半値全幅が画素の 2/3 より小さいと全く効かず、視野の端では外側の像が入らなかった (下は変更前)
+        //    if (sourceSize > 0)
+        //        for (int t = 0; t < Thicknesses.Length; t++)
+        //            for (int d = 0; d < dLen; d++)
+        //                //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution); // 261105Cl 変更前
+        //                //ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2); // 261105Cl 修正: sourceSize は FWHM、引数は HWHM (弾性・TDS 像と同じ) // 261210Cl 変更前
+        //                ImageProcess.GaussianBlurFast(ref image_edx[t][d], width, sourceSize / resolution / 2, thread); // 261210Cl 変更: ぼかしも並列の本数 thread を守る
 
             //丸め/有限 q 打切り由来の小負値のみ clamp (量は MinPixelBeforeClamp で診断可視化)
             for (int t = 0; t < Thicknesses.Length; t++)
                 for (int d = 0; d < dLen; d++)
+                {
+                    if (image_edx[t][d].Any(v => !double.IsFinite(v))) throw new NotFiniteNumberException("The STEM-EDX calculation produced values that are not finite numbers."); // 261220Cl 追加 (codex2 a34 A-9): 弾性・TDS の像と同じ
                     for (int i = 0; i < width * height; i++)
                         if (image_edx[t][d][i] < 0) image_edx[t][d][i] = 0;
+                }
 
             //edxResult = new StemEdxResult {...};//260801Cl 変更前 (v0a の 1 チャネル内部形。git 履歴 4e0f39e 参照)
             edxSignals[chIndex] = new StemSignalMap
@@ -6559,7 +6648,7 @@ public partial class BetheMethod
                 //Quantity = SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更前
                 Quantity = XrayLineSeries.IsLineSeries(chData.Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更: 線の系列は光子の生成数
                 Normalization = SignalNormalization.ModelAbsoluteNotAudited,
-                Image = new StemImageStack(new Size(width, height), image_edx),
+                Image = new StemImageStack(new Size(width, height), inOrder(image_edx)), // 261220Cl 変更: 指定の厚さの順
                 HermitianResidualMax = hermMax,
                 HermitianToleranceApplied = hermTol,
                 QZeroImagMax = q0ImagMax,
@@ -6584,8 +6673,8 @@ public partial class BetheMethod
                     IonizationLTotalShape ls => ls.TruncationBound,
                     _ => 0.0,
                 },
-                Iq = I_Edx,//対称化後の生値 (検証・回帰用、§6.2)
-                IqBeforeSymmetrization = iqRaw,//fixture 用 (通常 null)
+                Iq = inOrderQ(I_Edx),//対称化後の生値 (検証・回帰用、§6.2) // 261220Cl 変更: 指定の厚さの順
+                IqBeforeSymmetrization = iqRaw is null ? null : inOrderQ(iqRaw),//fixture 用 (通常 null)
             };
         }
         #endregion
@@ -6600,7 +6689,7 @@ public partial class BetheMethod
             RunId = runId,
             Size = new Size(width, height),
             Resolution = resolution,
-            Thicknesses = [.. thicknesses],
+            Thicknesses = [.. inOrder(thicknesses)], // 261220Cl 変更: 指定の厚さの順
             Defocusses = [.. defocusses],
             Rotation = new Matrix3D(BaseRotation!),
             ImageEla = new StemImageStack(new Size(width, height), image_ela),

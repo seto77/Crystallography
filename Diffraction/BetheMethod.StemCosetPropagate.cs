@@ -77,11 +77,22 @@ public partial class BetheMethod
     /// <param name="kinds">検出器の数</param><param name="species">(原子の種類、熱振動) の種類の数</param>
     private static double StemCosetGroupBytes(double np, double labels, double r, int nz, int thicknesses, int defocusses, int kinds, int species, int layers, int potentialLayers, bool tds)
     {
+        np += 4 * Math.Sqrt(np) + 4; labels += 4 * Math.Sqrt(labels) + 4; // 261220Cl 追加 (codex2 a46): 円の中の格子点の数は、面積から求めた数より多いことがある (縁の分)
         double outputs = tds ? StemCosetOutputs(labels * r, true) : Math.Min(StemCosetOutputs(labels * r, false), thicknesses), np2 = np * np;
         return 16 * labels * r * (outputs + 3) + 16 * np * r * (nz * (double)thicknesses + 2) // 伝播の波、出口の振幅
             + 16 * r * r * (defocusses + 3 + (tds ? (double)nz * kinds * (thicknesses + 1 + StemCosetMaxOutputs / StemCosetTdsChunk) : 0)) // レンズの因子、TDS の対の和
             + 16.0 * nz * 5 * r * kinds * (tds ? 2 : 1) * thicknesses * defocusses // 像の Fourier 係数 (q の数は入射の約 4 倍)
-            + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species + kinds * (2 * potentialLayers + 1)) + 8 * 6 * 256 * np : 0); // 核: 節点の和の表、その作業場所、区画に分けた W_d (複素数、上三角)
+            + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species + kinds * (2 * potentialLayers + 1)) + 8 * 6 * 256 * np // 核: 節点の和の表、その作業場所、区画に分けた W_d (複素数、上三角)
+                + 8 * StemCosetKernel.Size * np * kinds * (2 * potentialLayers + 1) : 0); // 261220Cl 追加 (codex2 a46): 対角の区画は下三角の分も持つ
+    }
+
+    /// <summary>261220Cl 追加: すべての組が共有するメモリと、スレッドごとの作業領域 (バイト) の見積もり。計画と実行の両方で使う</summary>
+    /// <param name="images">厚さ × 焦点の数</param><param name="tables">これから作る表 (核の位相・実空間のポテンシャル) の数</param>
+    private static double StemCosetSharedBytes(double labels, double members, double exitP, int incident, int images, int pixels, double tables, int thread, bool tds)
+    {
+        int outputs = tds ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
+        double perThread = labels * lane * (4 + 2 * outputs + 6) + (tds ? 64 * StemCosetTdsChunk * exitP * members : 0); // 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積 (ArrayPool は 2 のべき乗の長さを返すので、最大 2 倍)
+        return 16.0 * images * 2 * 4 * incident + 5 * 8.0 * images * pixels + thread * perThread + 16 * 6 * labels * tables; // 像の Fourier 係数 (q の数は入射方向の約 4 倍)、像、表 (2 倍の半径の円を囲む長方形 ≈ 円の面積の 16/π 倍)
     }
 
     /// <summary>dst += c · src</summary>
@@ -161,7 +172,7 @@ public partial class BetheMethod
         }
         if (stop()) return default;
         double norm = props.Max(p => p.MaxNorm().Max), deviation = props.Max(p => p.MaxNorm().Deviation);
-        if (!(norm < 1.01)) throw new InvalidOperationException(FormattableString.Invariant($"The propagation is unstable (total intensity {norm:g4} for one incident electron).")); // 丸めの検査: 吸収が無ければ 1、あれば 1 以下
+        if (!(norm < 1.01)) throw new NotFiniteNumberException(FormattableString.Invariant($"The propagation is unstable (total intensity {norm:g4} for one incident electron).")); // 丸めの検査: 吸収が無ければ 1、あれば 1 以下
         return (sw.Elapsed.TotalSeconds, swT.Elapsed.TotalSeconds, props.Sum(p => p.Terms), nodes, deviation);
 
         Complex[][] Step(double[] z) // 出力の置き場所は使い回す (次の Step まで有効)

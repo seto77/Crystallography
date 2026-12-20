@@ -20,9 +20,9 @@ public class StemCosetTests(ITestOutputHelper output)
 
     /// <summary>Si、4×4 画素の STEM。完了の引数と結果を返す</summary>
     private static (StemSimulationResult Result, RunWorkerCompletedEventArgs Done) Run(Crystal crystal, StemCalculationOptions options, double inner, double outer, double[] thicknesses,
-        StemTdsKernel? kernel = null, int div = 9, bool cancel = false, double defocus = -5, double kv = KV)
+        StemTdsKernel? kernel = null, int div = 9, bool cancel = false, double defocus = -5, double kv = KV, Func<(long, long)> memory = null)
     {
-        var bethe = new BetheMethod(crystal);
+        var bethe = new BetheMethod(crystal) { StemPhysicalMemoryForTest = memory };
         using var done = new ManualResetEventSlim();
         RunWorkerCompletedEventArgs args = null;
         bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
@@ -36,6 +36,7 @@ public class StemCosetTests(ITestOutputHelper output)
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
+        if (!cancel && args.Error is InsufficientMemoryException error) throw error; // 261220Cl 追加
         if (!cancel) Assert.True(args.Error is null, args.Error?.ToString());
         return (bethe.ResultStem, args);
     }
@@ -183,6 +184,7 @@ public class StemCosetTests(ITestOutputHelper output)
             Assert.Equal(1, full.SymmetryOrder);
             Assert.True(mapped.SolvedCosets < full.SolvedCosets, name);
             Assert.True(ela < 1e-9, $"{name}: {ela:e2}");
+            Assert.True(Math.Abs(mapped.MaxFluxDiagonal - full.MaxFluxDiagonal) < 1e-9 && Math.Abs(mapped.MaxFluxExcess - full.MaxFluxExcess) < 1e-9, $"{name}: {mapped.MaxFluxDiagonal:e6} / {full.MaxFluxDiagonal:e6}"); // 261220Cl 追加 (codex2 a34 A-1): 全体の強度の点検も、対称で省いた入射方向を含む
             Assert.True(tds < 1e-5, $"{name}: {tds:e2}"); // φ の 36 点の周期則が鏡映に合わない向きでは、求積の誤差だけ残る
         }
     }
@@ -325,6 +327,69 @@ public class StemCosetTests(ITestOutputHelper output)
         si.Atoms = [.. si.Atoms, ghost];
         var (r, _) = Run(si, new() { AngularStep = 0.005 }, 0, 0.02, [5.0]);
         Assert.Equal((StemMethod.Coset, StemTdsKernel.Momentum), (r.Method, r.Coset.TdsKernel));
+    }
+
+    /// <summary>261220Cl 追加: 空きメモリの規則。大きいメモリの機械で空きが予備 (15 %) を切っても使え、計画を通る最小の空きでも実際の計算が止まらない
+    /// (以前は TDS の核の層の差を計画だけ少なく数えていて、空きが少ないと計画を通ったあとで失敗した)</summary>
+    [NativeStemFact]
+    public void Memory_PlanThatPassesAlsoRuns()
+    {
+        var ortho = ConvertCrystalData.ConvertFromCifText(StemDirectionGridTests.OrthoCifText).ToCrystal(); // 原子が 2 種類以上
+        foreach (var a in ortho.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], ortho.CellValue);
+        ortho.RotationMatrix = new Matrix3D();
+        const long total = 68L << 30;
+        foreach (var (crystal, layers) in new[] { (Si(0.5), 0), (Si(0.5), 1), (ortho, 1) })
+        {
+            var options = new StemCalculationOptions { Method = StemMethod.Auto, HolzLayers = layers, AngularStep = 0.005 };
+            StemMethodForecast forecast(long free) => new BetheMethod(crystal) { StemPhysicalMemoryForTest = () => (total, free) }.ForecastStemMethod(options, KV, crystal.RotationMatrix, Conv, 1, 16, thread: 4);
+            Assert.Equal(StemMethod.Coset, forecast(6L << 30).Method); // 予備は 10 GiB
+            long low = 1 << 20, high = 6L << 30;
+            Assert.Equal((StemMethod.Conventional, StemCosetObstacle.Memory), (forecast(low).Method, forecast(low).Obstacle));
+            while (high - low > 1 << 18) { long mid = (low + high) / 2; if (forecast(mid).Method == StemMethod.Coset) high = mid; else low = mid; }
+            output.WriteLine($"{crystal.Name} {layers}: {high / 1e6:f1} MB");
+            var (r, _) = Run(crystal, options with { Method = StemMethod.Coset }, 0, 0.02, [5.0], memory: () => (total, high));
+            Assert.Equal((StemMethod.Coset, layers), (r.Method, r.Coset.HolzLayers));
+            Assert.Throws<InsufficientMemoryException>(() => Run(crystal, options with { Method = StemMethod.Coset }, 0, 0.02, [5.0], memory: () => (total, low)));
+        }
+    }
+
+    /// <summary>261220Cl 追加 (codex2 a46 #10): 計画のあとで空きが減ったとき。同時に計算する組の数を今の空きで減らし、1 組も入らなければ断る (以前は計画のときの予算のまま走った)</summary>
+    [NativeStemFact]
+    public void Memory_ShrinksWhenFreeMemoryDropsAfterThePlan()
+    {
+        const long total = 68L << 30;
+        StemSimulationResult run(long later)
+        {
+            int call = 0;
+            return Run(Si(0.5), new() { Method = StemMethod.Coset, HolzLayers = 1, AngularStep = 0.005 }, 0, 0.02, [5.0], memory: () => (total, call++ == 0 ? 40L << 30 : later)).Result;
+        }
+        var (plenty, tight) = (run(40L << 30), run(90L << 20));
+        output.WriteLine($"{plenty.Coset.GroupsAtOnce} {tight.Coset.GroupsAtOnce}");
+        Assert.InRange(tight.Coset.GroupsAtOnce, 1, plenty.Coset.GroupsAtOnce - 1);
+        foreach (var (a, b) in plenty.ImageBoth.Planes[0][0].Zip(tight.ImageBoth.Planes[0][0])) Assert.Equal(a, b, 1e-12);
+        Assert.Throws<InsufficientMemoryException>(() => run(10L << 20));
+    }
+
+    /// <summary>261220Cl 追加 (codex2 a43 #3): 入射方向別の計算は、実際に選んだ経路の見積もりで断る。薄い試料では全スライスの経路が小さく、固有ベクトルを全部持つ経路が大きい</summary>
+    [NativeStemFact]
+    public void Memory_PerDirectionChecksTheChosenPath()
+    {
+        static RunWorkerCompletedEventArgs run(bool? allSlice)
+        {
+            var si = Si(0.5);
+            var bethe = new BetheMethod(si) { StemPhysicalMemoryForTest = () => (1L << 36, allSlice == false ? 600_000 : 1L << 34), StemAllSliceForTest = allSlice };
+            using var done = new ManualResetEventSlim();
+            RunWorkerCompletedEventArgs args = null;
+            bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
+            var context = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, si.RotationMatrix, [2.0], [-5], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0, 0.02, thread: 4, options: new() { Method = StemMethod.Conventional }); }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
+            Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
+            return args;
+        }
+        Assert.Null(run(null).Error);
+        Assert.IsType<InsufficientMemoryException>(run(false).Error);
     }
 
     /// <summary>層の数の自動の境目 (261219Cl 追加): 晶帯軸に沿う入射の第 1 ラウエ帯の輪での減衰 0.2 の両側、熱振動の無い原子が混ざる結晶、行列が大きくて輪まで広げられない・第 1 ラウエ帯を入れられない場合</summary>

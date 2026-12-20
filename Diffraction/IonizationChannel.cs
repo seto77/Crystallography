@@ -213,6 +213,11 @@ public sealed class StemSimulationResult
 
     /// <summary>261218Cl 追加: 負の画素を 0 にする直前 (光源のぼかしの後) の像ごとの診断 (厚さ × 焦点 × 弾性・TDS)</summary>
     public StemClampStats[] ClampStats { get; init; } = [];
+    /// <summary>261220Cl 追加 (codex2 a31 §1-1): 成分 (弾性か TDS) の、知らせる大きさの負の値のうち最も深いもの。無ければ null</summary>
+    public StemClampStats? WorstNegative(bool tds) => ClampStats.Where(c => c.Tds == tds && c.Significant).MaxBy(c => c.RelativeDepth);
+    /// <summary>261220Cl 追加: 物理的にありえない値についての注意 (英語の文)。画面の状態の欄のツールチップとマクロの BasisSummary に出す。無ければ空</summary>
+    public string[] NegativeNotes => [.. new[] { false, true }.Select(WorstNegative).OfType<StemClampStats>().Select(c => FormattableString.Invariant(
+        $"Negative {(c.Tds ? "TDS" : "elastic")} intensities, which are physically impossible, were set to 0. The largest negative value relative to the peak (thickness {Thicknesses[c.ThicknessIndex]:g6} nm, defocus {Defocusses[c.DefocusIndex] + 0.0:g6} nm): down to {c.MinBeforeClamp:g3} against a largest pixel of {c.MaxBeforeClamp:g3}, {c.NegativeFraction * 100:0.#} % of the pixels; setting them to 0 raised the mean from {c.Mean - c.MeanIncrement:g3} to {c.Mean:g3}. Treat the {(c.Tds ? "TDS" : "elastic")} part with caution."))];
 
     /// <summary>261210Cl 追加 (作者の判断 (1)、12-10): この run で使ったビームの基底の要約 (本数・HOLZ の層ごとの内訳・検出の環へ届く弾性のビーム・選び方・TDS の核)
     /// 261219Cl 変更: 行列共有の方法では null (<see cref="Coset"/> を見る)</summary>
@@ -300,6 +305,9 @@ public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obs
 /// 下の 3 つの項目は行列共有の方法だけのもので、Auto が Conventional を選んだときは使わない</summary>
 public sealed record StemCalculationOptions
 {
+    /// <summary>261220Cl 追加: <see cref="HolzLayers"/> に指定できる上限。自動もこれを超えない</summary>
+    public const int MaxHolzLayers = 8;
+
     public StemMethod Method { get; init; } = StemMethod.Auto;
     /// <summary>行列共有の方法の入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み</summary>
     public double AngularStep { get; init; } = double.NaN;
@@ -341,14 +349,28 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public string HolzReason { get; init; } = "";
     /// <summary>晶帯軸に沿う入射の、第 1 ラウエ帯の輪の角 (rad)</summary>
     public double FolzAngle { get; init; } = double.NaN;
-    /// <summary>その輪での熱振動の減衰 exp(−B p²/2) の見積もり (B は原子の中の最小)。自動はこれが 0.2 以上のとき第 1 ラウエ帯まで入れる</summary>
+    // /// <summary>その輪での熱振動の減衰 exp(−B p²/2) の見積もり (B は原子の中の最小)。自動はこれが 0.2 以上のとき第 1 ラウエ帯まで入れる</summary> // 261220Cl 変更前
+    /// <summary>その輪への散乱の熱振動の減衰 exp(−B|G|²/2) の見積もり (B は原子の中の最小。輪の方位で平均し、晶帯軸に沿う入射と収束の円の端の入射の大きいほう)。自動は、これに帯の散乱の強さによる重み (1 以下) を掛けた値が 0.2 以上のとき、その帯まで入れる (BetheMethod.FirstLaueZone)</summary>
     public double FolzDamping { get; init; } = double.NaN;
+    /// <summary>261220Cl 追加: 同時に計算した組 (1 つの行列を共有する入射方向のまとまり) の数の上限。空きメモリで決まる</summary>
+    public int GroupsAtOnce { get; init; } = 1;
+    /// <summary>261220Cl 追加 (codex2 a31 §1-2): 像に効く最初のラウエ帯の番号 (<see cref="FolzAngle"/>・<see cref="MissingFolzAngle"/> はこの帯の輪)。ふつうは 1。
+    /// ビームの方向に同じ構造を n 回くり返した単位胞 (スーパーセル) では多くの場合 n (経験的な目安で決める)</summary>
+    public int FirstLaueZone { get; init; } = 1;
+    /// <summary>261220Cl 追加 (codex2 a31 §1-1): HOLZ の層の数が有限のために、弾性の波の全体の強度が入射の強度からずれた割合の最大 (計算したすべての入射方向と厚さ)。異常を見つける目印で、像の精度の見積もりではない。熱振動があるとき (吸収で減る) は、入射を超えた分だけ</summary>
+    public double FluxError { get; init; }
 
     /// <summary>検出器が、弾性の像に入る角の外まで広がっているか (外側の弾性は像に入っていない)</summary>
     public bool ElasticTruncated => DetectorOuter > ElasticMaxAngle * (1 + 1e-9);
 
     /// <summary>第 1 ラウエ帯の環の一部が基底に入っているか (出口の波数は環の半径以上なので、晶帯軸に沿う入射の環の角が上限より外なら、環は全く入らない)</summary>
-    public bool FolzPartlyIncluded => HolzLayers > 0 && FolzAngle <= ElasticMaxAngle;
+    // public bool FolzPartlyIncluded => HolzLayers > 0 && FolzAngle <= ElasticMaxAngle; // 261220Cl 変更前
+    public bool FolzPartlyIncluded => HolzLayers >= FirstLaueZone && FolzAngle <= ElasticMaxAngle; // 261220Cl 変更 (codex2 a34 A-4): 輪の帯の手前の層までしか入れていなければ、輪は全く入らない
+
+    /// <summary>261220Cl 追加: <see cref="FluxError"/> が知らせる大きさ (0.5 % より大きい) か。静止格子の [001]・200 kV・α 10 mrad・0〜5 mrad・10〜100 nm の実測で、1 層の全強度のずれと、3 層にしたときの像の平均の変化は、
+    /// Si 0.01 % と 0.3 %、GaAs 0.1 % と 1 %、SrTiO₃ 0.5 % と 4 %、Au 0.9 % と 7 %。熱振動があるときの FluxError は入射を超えた分だけなので、小さくても層が足りるとは限らない</summary>
+    public bool FluxNotable => FluxError > 0.005;
+    private string RingName => FirstLaueZone == 1 ? "The first-order Laue zone ring" : FormattableString.Invariant($"The ring of Laue zone {FirstLaueZone} (the lower ones are nearly absent)"); // 261220Cl 追加
 
     private string LayerText => HolzLayers == 0 ? "zero-order Laue zone only" : HolzLayers == 1 ? "Laue zones up to the first" : $"Laue zones up to order {HolzLayers.ToString(CultureInfo.InvariantCulture)}";
 
@@ -359,8 +381,9 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public string[] Notes => [.. new[]
     {
         ElasticTruncated ? FormattableString.Invariant($"Elastic scattering is included up to {ElasticMaxAngle * 1e3:f0} mrad; the detector reaches {DetectorOuter * 1e3:f0} mrad{(HasTds ? " (thermal diffuse scattering is included over the whole detector)" : "")}.") : "",
-        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"The first-order Laue zone ring {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high.")
+        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"{RingName} {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high.")
             + (HolzReason == "" ? "" : $" It could not be included: {HolzReason}."),
+        FluxNotable ? FormattableString.Invariant($"With {HolzLayers} HOLZ layer(s), the total elastic intensity {(HasTds ? "exceeds" : "differs from")} the incident intensity by up to {FluxError * 100:0.0} %, which shows a limitation of the finite HOLZ basis. Compare with more HOLZ layers before using the intensities quantitatively.") : "", // 261220Cl 追加
     }.Where(x => x != "")];
 
     internal string TdsKernelNotDefault => HasTds && TdsKernel == StemTdsKernel.Local ? "TDS kernel: local" : "";
@@ -375,7 +398,8 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
         FormattableString.Invariant($"Shared-matrix method along [{Zone.U} {Zone.V} {Zone.W}]: {IncidentCount} incident directions, angular step {AngularStep * 1e3:g4} mrad"),
         FormattableString.Invariant($"Matrices: {EigenCount}{(SymmetryOrder > 1 ? $" (reduced by {SymmetryOrder.ToString(CultureInfo.InvariantCulture)} symmetry operations)" : "")}, dimension (beams in one matrix) {MatrixMin}-{MatrixMax} (basis radius {PMax:g6} nm^-1 = {ElasticMaxAngle * 1e3:f0} mrad, {LayerText}{(AutoHolzLayers ? ", chosen automatically" : "")})"),
         "Solver: wave propagation with fast Fourier transforms (the matrices are not stored or diagonalized)", // 261219Cl 追加
-        FormattableString.Invariant($"First-order Laue zone ring: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"),
+        // FormattableString.Invariant($"First-order Laue zone ring: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"), // 261220Cl 変更前
+        FormattableString.Invariant($"{RingName}: {FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}"), // 261220Cl 変更
         !HasTds ? "No TDS (static lattice)" : "TDS kernel: " + (TdsKernel == StemTdsKernel.Local ? "local" : "momentum-resolved"),
         .. Notes,
         FormattableString.Invariant($"Time: {TotalSeconds:f1} s ({Workers} threads)"),
@@ -657,7 +681,16 @@ public sealed record StemReferenceQuality(
 /// <param name="MaxBeforeClamp">最大の画素</param>
 /// <param name="NegativeFraction">負の画素の割合</param>
 /// <param name="MeanIncrement">負を 0 にしたことで像の平均が増えた量 = Σ max(−I, 0) / 画素数</param>
-public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool Tds, double MinBeforeClamp, double MaxBeforeClamp, double NegativeFraction, double MeanIncrement);
+// public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool Tds, double MinBeforeClamp, double MaxBeforeClamp, double NegativeFraction, double MeanIncrement); // 261220Cl 変更前
+/// <param name="Mean">負を 0 にした後の像の平均 (261220Cl 追加)。0 にする前の平均は Mean − MeanIncrement</param>
+public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool Tds, double MinBeforeClamp, double MaxBeforeClamp, double NegativeFraction, double MeanIncrement, double Mean)
+{
+    /// <summary>261220Cl 追加 (MCP の注記の条件をここへ移し、画面・マクロと共通にした。codex2 a31 §1-1): 利用者に知らせる大きさの負の値か。
+    /// 最小が −1e-8 より深く、かつ、最大の画素の 5 % より深いか、0 にしたことによる平均の増分が、0 にした後の平均の 1 % を超えるもの</summary>
+    public bool Significant => MinBeforeClamp < -1e-8 && (MinBeforeClamp < -0.05 * MaxBeforeClamp || MeanIncrement > 0.01 * Mean);
+    /// <summary>261220Cl 追加: 最大の画素に対する負の深さ</summary>
+    public double RelativeDepth => -MinBeforeClamp / Math.Max(MaxBeforeClamp, 1e-300);
+}
 
 /// <summary>260802Cl 追加: STEM run の進捗ステージ (設計書 §5.9-8)。値は GUI の "Stage n" 表示と一致させてある。</summary>
 // public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5 } // 261219Cl 変更前

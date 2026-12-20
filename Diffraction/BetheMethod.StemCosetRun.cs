@@ -27,6 +27,8 @@ public partial class BetheMethod
         /// <summary>晶帯軸に沿う入射の、第 1 ラウエ帯の輪の半径 (nm⁻¹) と、そこでの熱振動の減衰 exp(−B p²/2)</summary>
         public double RingRadius { get; init; }
         public double RingDamping { get; init; }
+        /// <summary>261220Cl 追加: 像に効く最初のラウエ帯の番号 (輪の半径と減衰はこの帯のもの)。<see cref="FirstLaueZone(StemDirectionGrid, Func{int, double})"/></summary>
+        public int FirstLaueZone { get; init; } = 1;
         /// <summary>261219Cl 追加: 同時に計算する組に使ってよいメモリ (バイト)</summary>
         public double Budget { get; init; }
     }
@@ -50,7 +52,7 @@ public partial class BetheMethod
         if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
         if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
         var w = (BetheMethod)MemberwiseClone();
-        (w.AccVoltage, w.BaseRotation) = (voltage, new Matrix3D(baseRotation));
+        (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
         var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edx, conventionalBasis, tdsKernel, images, pixels);
         return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN)
             : new(StemMethod.Coset, StemCosetObstacle.None, "", plan.Matrices, plan.Labels, Math.Asin(Math.Min(1, plan.PMax * UniversalConstants.Convert.EnergyToElectronWaveLength(voltage))))
@@ -93,7 +95,7 @@ public partial class BetheMethod
     {
         // 指定の値の誤り (方法の選び方とは別に断る)
         if (!Enum.IsDefined(options.Method)) throw new ArgumentOutOfRangeException(nameof(options), options.Method, "Unknown STEM method.");
-        if (options.HolzLayers is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(options), options.HolzLayers, "HolzLayers must be between 0 and 8.");
+        if (options.HolzLayers is < 0 or > StemCalculationOptions.MaxHolzLayers) throw new ArgumentOutOfRangeException(nameof(options), options.HolzLayers, "HolzLayers must be between 0 and 8.");
         if (!double.IsNaN(options.AngularStep) && !(options.AngularStep > 0 && options.AngularStep < convergenceAngle)) throw new ArgumentOutOfRangeException(nameof(options), options.AngularStep, "AngularStep must be positive and smaller than the convergence angle (or NaN).");
         double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(AccVoltage);
         double conv = Math.Sin(convergenceAngle) / lambda;
@@ -122,20 +124,34 @@ public partial class BetheMethod
         if (zolzGrid == null) return (null, StemCosetObstacle.NotZoneAxis, "the beam is not parallel to a low-index zone axis");
 
         // 第 1 ラウエ帯 (FOLZ) の輪の半径 (ν = 層の間隔)。見えるかは晶帯軸に沿う入射の輪 √(2kν − ν²) の減衰で決め、基底の半径は収束の円の端の入射の輪 (√(k² − p²) = √(k² − K²) − ν) に届かせる
-        double spacing = Math.Abs((BaseRotation! * Crystal.MatrixInverseTransposed * zolzGrid.H3).Z);
-        double ring = spacing < kvac ? Math.Sqrt(2 * kvac * spacing - spacing * spacing) : double.NaN;
-        double z = Math.Sqrt(kvac * kvac - conv * conv) - spacing, folz = z > 0 ? Math.Sqrt(kvac * kvac - z * z) : double.NaN;
+        // double spacing = Math.Abs((BaseRotation! * Crystal.MatrixInverseTransposed * zolzGrid.H3).Z); // 261220Cl 変更前
+        // double ring = spacing < kvac ? Math.Sqrt(2 * kvac * spacing - spacing * spacing) : double.NaN;
+        // double z = Math.Sqrt(kvac * kvac - conv * conv) - spacing, folz = z > 0 ? Math.Sqrt(kvac * kvac - z * z) : double.NaN;
         double biso = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => a.Dsf.IsZero || !(a.Dsf.Biso > 0) ? 0 : a.Dsf.Biso).DefaultIfEmpty(0).Min();
-        double damping = ring > 0 && folz > 0 ? Math.Exp(-biso * ring * ring / 2) : 0;
-        bool ringVisible = damping >= StemCosetFolzDamping;
+        // double damping = ring > 0 && folz > 0 ? Math.Exp(-biso * ring * ring / 2) : 0; // 261220Cl 変更前
+        // 261220Cl 変更 (codex2 a31 §2-2): 減衰は散乱ベクトル G の長さで決まる。輪の方位で平均し (⟨exp(−B|p − K|²/2)⟩ = exp(−B((p − K)² + ν²)/2)·e^{−x}I₀(x)、x = B p K)、晶帯軸に沿う入射と収束の円の端の入射の大きいほうをとる
+        double height = Math.Abs((BaseRotation! * Crystal.MatrixInverseTransposed * zolzGrid.H3).Z);
+        (double Ring, double Folz, double Damping) zoneRing(int l) // l 番目のラウエ帯の輪
+        {
+            double spacing = l * height, ring = spacing < kvac ? Math.Sqrt(2 * kvac * spacing - spacing * spacing) : double.NaN;
+            double z = Math.Sqrt(kvac * kvac - conv * conv) - spacing, folz = z > 0 ? Math.Sqrt(kvac * kvac - z * z) : double.NaN;
+            double dampingAt(double p, double k) => Math.Exp(-biso * ((p - k) * (p - k) + spacing * spacing) / 2) * MathNet.Numerics.SpecialFunctions.BesselIScaled(0, biso * p * k);
+            return (ring, folz, ring > 0 && folz > 0 ? Math.Max(dampingAt(ring, 0), dampingAt(folz, conv)) : 0);
+        }
+        // 261220Cl 変更 (codex2 a31 §1-2・a34 A-5): 散乱がほとんど消えている低い番号の帯は飛ばす。ビームの方向に同じ構造をくり返した単位胞で、以前は必要な帯を丸ごと落としていた
+        var (first, ringVisible) = FirstLaueZone(zolzGrid, l => zoneRing(l).Damping);
+        var (ring, folz, damping) = zoneRing(first);
 
-        if (options.HolzLayers is { } given) return given > 0 && ringVisible && plan(given, true) is { Plan: not null } reached ? reached : plan(given, false);
+        // if (options.HolzLayers is { } given) return given > 0 && ringVisible && plan(given, true) is { Plan: not null } reached ? reached : plan(given, false); // 261220Cl 変更前
+        if (options.HolzLayers is { } given) return given >= first && ringVisible && plan(given, true) is { Plan: not null } reached ? reached : plan(given, false);
         // 層の数の自動: 輪が見えるときだけ第 1 ラウエ帯まで入れる。輪の外まで届く基底 → 既定の半径の基底 (輪は入らない) → 投影ポテンシャルの順に試し、入れられなかった理由を残す
         (StemCosetObstacle Obstacle, string Reason) refused = (StemCosetObstacle.None, "");
-        if (ringVisible)
+        // 261220Cl 追加 (codex2 a43): 自動でも、指定できる上限までにする (選ばれた層の数を指定して、同じ計算をもう一度できるように)
+        if (ringVisible && first > StemCalculationOptions.MaxHolzLayers) refused = (StemCosetObstacle.TooManyBeams, FormattableString.Invariant($"more than {StemCalculationOptions.MaxHolzLayers} HOLZ layers would be needed to reach the first Laue zone with noticeable scattering"));
+        else if (ringVisible)
             foreach (var reach in (bool[])[true, false])
             {
-                var r = plan(1, reach);
+                var r = plan(first, reach); // 261220Cl 変更: 旧 plan(1, reach)
                 if (r.Plan != null) return r;
                 refused = (r.Obstacle, r.Reason);
             }
@@ -161,14 +177,17 @@ public partial class BetheMethod
                 if (!double.IsNaN(options.PMax) || !(wide < 0.5 * kvac)) return (null, StemCosetObstacle.None, "");
                 pMax = wide;
             }
-            bool missingRing = ringVisible && (layers == 0 || folz > pMax);
+            bool missingRing = ringVisible && (layers < first || folz > pMax); // 261220Cl 変更: 旧 layers == 0
             if (!(pMax < 0.5 * kvac)) return (null, StemCosetObstacle.LowVoltage, "the accelerating voltage is too low for the shared-matrix method");
 
             // 大きさとメモリ。1 つの剰余類は parts 個の ZOLZ の剰余類に分かれ、出口の p はその全部で共通
             double zolz = Math.PI * pMax * pMax / area, labels = zolz * (2 * layers + 1); // 次元 = (基底の円の面積 / ZOLZ の胞の面積) × 層の数
             bool thermal = Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.Biso > 0);
             if (thermal && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering"); // 261219Cl 追加
-            int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1;
+            // int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1; // 261220Cl 変更前 (収束の円の中に現れない組を数えていないので、収束角が小さいと 10 倍以上の過大な見積もりになった)
+            // 261220Cl 変更 (codex2 a31 §2-1): 組の入射が、層の移動で実際に届く ZOLZ の剰余類の数 (実行のときと同じ数え方) の最大
+            var groups = Enumerable.Range(0, grid.Points.Length).Where(n => grid.Incident[n]).GroupBy(n => layers > 0 ? (grid.Coset[n], 0) : (((grid.Points[n].I % grid.M1) + grid.M1) % grid.M1, ((grid.Points[n].J % grid.M2) + grid.M2) % grid.M2)).ToArray();
+            int parts = groups.Max(g => grid.ExitResidues(g, layers));
             double exitP = zolz * parts; // 261219Cl 移動
             bool limited = auto || reach || options.HolzLayers is null && layers > 0;
             if (limited && labels > StemCosetAutoMaxLabels || thermal && exitP > (limited ? StemCosetAutoMaxExit : StemCosetMaxExit)) // 261219Cl 変更: TDS の核の大きさも見る
@@ -176,25 +195,74 @@ public partial class BetheMethod
             int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count(); // 261219Cl 変更 (codex2 a27): イオン種も区別する
             int matrices = grid.Points.Select(x => (((x.I % grid.M1) + grid.M1) % grid.M1, ((x.J % grid.M2) + grid.M2) % grid.M2)).Distinct().Count();
             // double members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点 // 261219Cl 変更前 (平均)
-            double members = Enumerable.Range(0, grid.Points.Length).Where(n => grid.Incident[n]).GroupBy(n => layers > 0 ? (grid.Coset[n], 0) : (((grid.Points[n].I % grid.M1) + grid.M1) % grid.M1, ((grid.Points[n].J % grid.M2) + grid.M2) % grid.M2)).Max(g => g.Count()), series = 16.0 * images; // 組の入射方向の数 (最大)
+            double members = groups.Max(g => g.Count()); // 組の入射方向の数 (最大)
             // 固有分解 (行列・固有ベクトル・逆行列と作業領域) と TDS の行列の積 (W・W C・C†W C・S) の大きいほう + 部分ごとに残す固有ベクトル + 出口の核 + 出口の振幅と像の Fourier 係数 // 261219Cl 変更前
             // double perWorker = 16 * labels * labels * ((thermal ? 8 : 6) + parts) + (thermal ? 8 * exitP * exitP * (species * (layers + 1) + species + 2) : 0) + series * (exitP * members + 2 * members * members);
             // 261219Cl 変更 (行列を作らない伝播): 組ごと = StemCosetGroupBytes (厚さと焦点の内訳は分からないので全部を厚さとみなす。並進の z の成分の種類は、層を入れるとき 4 とみなす。実行のときに実際の値で決め直す)。
             //   スレッドごと = 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積
-            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal);
-            int outputs = thermal ? StemCosetOutputs(labels * members, true) : Math.Min(StemCosetMaxOutputs, images), lane = 8 * System.Numerics.Vector<double>.Count;
+            // double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal); // 261220Cl 変更前
+            // 261220Cl 変更: TDS の核は層の差 2·layers まで持つ (実行のときの wM と同じ。以前は layers と数えて 3〜4 割少なく、空きが少ないと計画を通ったあとで止まった)。並進の z の成分は 6 回のらせんまで考えて 6 種類とみなす
+            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 6 : 1, images, 1, 1, species, layers, 2 * layers, thermal);
             if (thread <= 0) thread = Environment.ProcessorCount;
-            double perThread = labels * lane * (4 + 2 * outputs + 6) + (thermal ? 64 * StemCosetTdsChunk * exitP * members : 0); // 261219Cl 変更 (codex2 a27): 32 → 64 (ArrayPool は 2 のべき乗の長さを返すので、最大 2 倍)
-            double shared = series * 2 * 4 * grid.IncidentCount + 5 * 8.0 * images * pixels + thread * perThread; // 像の Fourier 係数 (q の数は入射方向の約 4 倍) と像
-            var (total, free) = PhysicalMemory();
-            double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared;
+            double shared = StemCosetSharedBytes(labels, members, exitP, grid.IncidentCount, images, pixels, 2 * species + 2, thread, thermal); // 261220Cl 変更: 式を StemCosetSharedBytes へ移した (実行のときと共有)
+            // var (total, free) = PhysicalMemory(); // 261220Cl 変更前
+            // double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared; // 261220Cl 変更前
+            // 261220Cl 変更: 空きが予備 (全体の 15 %) より少なくても、空きの半分までは使う。1 組に要るのはふつう 0.1〜0.5 GB なので、以前は 64 GB の機械で空きが 10 GB を切っただけで使えなくなっていた
+            var (total, free) = StemPhysicalMemoryForTest?.Invoke() ?? PhysicalMemory();
+            double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, Math.Max(free - reserve, free / 2.0)) - shared;
             int workers = (int)Math.Min(thread, Math.Floor(budget / perWorker));
             string memory = FormattableString.Invariant($"estimate {perWorker / 1e9:f2} GB per group of directions, budget {budget / 1e9:f1} GB (total {total / 1e9:f1}, free {free / 1e9:f1})");
             if (workers < 1) return (null, StemCosetObstacle.Memory, $"not enough memory for the shared-matrix method ({memory})");
             return (new StemCosetPlan(grid, pMax, layers, thermal, kernel ?? StemTdsKernel.Momentum, matrices, (int)Math.Ceiling(labels), workers, memory, missingRing ? Math.Asin(folz / kvac) : double.NaN)
-            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, Budget = budget }, StemCosetObstacle.None, "");
+            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, FirstLaueZone = first, Budget = budget }, StemCosetObstacle.None, "");
         }
     }
+
+    /// <summary>261220Cl 追加 (codex2 a31 §1-2・a34 A-5): 像に効く最初のラウエ帯の番号 (<see cref="StemDirectionGrid.H3"/> の層を 1 と数える。ふつうは 1) と、その輪が見えるか。経験的な目安で、消滅則を調べるものではない。
+    /// <para>帯の散乱の強さ = |G| ≤ 15 nm⁻¹ の弾性の構造因子の二乗和の、ゼロ次の帯 (透過を除く) に対する比。輪が見える = min(1, 25 × 比) × 熱振動の減衰 が <see cref="StemCosetFolzDamping"/> 以上。
+    /// 比が 1/25 以上の最初の帯 (強い帯) までで、輪の見える最も番号の大きい帯をとる。その先も強い帯の番号の 4 倍まで調べ、見える散乱 (比 × 減衰) が手前の帯の合計の 5 倍を超える帯があれば、そこまで広げる
+    /// (規則化や変位で周期が 2 倍・3 倍になった結晶では、手前の帯が弱い超格子の反射だけになる)。見える帯が無ければ、最初の強い帯 (それも無ければ 1) を返す。
+    /// ビームの方向に同じ構造を n 回くり返した単位胞では、多くの場合 n になる</para></summary>
+    /// <param name="damping">帯の番号から、輪での熱振動の減衰</param>
+    private (int Zone, bool Visible) FirstLaueZone(StemDirectionGrid grid, Func<int, double> damping)
+    {
+        var mat = BaseRotation! * Crystal.MatrixInverseTransposed;
+        var (b1, b2, b3) = (grid.B1, grid.B2, grid.B3);
+        // 面内に大きな単位胞では、1 つの帯で調べる反射の数を抑える (画面の操作のたびに呼ばれるので、原子の数も見る)
+        int reflections = Math.Clamp(400000 / Math.Max(1, Crystal.Atoms.Sum(a => a.Atom.Length)), 200, 2000);
+        double det = Math.Abs(b1.X * b2.Y - b1.Y * b2.X), gMax = Math.Min(15, Math.Sqrt(reflections * det / Math.PI)), height = Math.Abs((mat * grid.H3).Z);
+        int m1 = (int)(gMax * Math.Sqrt(b2.X * b2.X + b2.Y * b2.Y) / det) + 2, m2 = (int)(gMax * Math.Sqrt(b1.X * b1.X + b1.Y * b1.Y) / det) + 2;
+        double strength(int l)
+        {
+            double sum = 0, r2 = Math.Min(gMax * gMax, 15 * 15 - l * l * height * height);
+            // c の端数は (−½, ½] なので、層 l の中心は l·c だけずれる
+            int o1 = (int)Math.Round(l * grid.C.C1), o2 = (int)Math.Round(l * grid.C.C2);
+            for (int n1 = -m1 - o1; n1 <= m1 - o1; n1++)
+                for (int n2 = -m2 - o2; n2 <= m2 - o2; n2++)
+                {
+                    double x = n1 * b1.X + n2 * b2.X + l * b3.X, y = n1 * b1.Y + n2 * b2.Y + l * b3.Y;
+                    if (x * x + y * y > r2 || (n1, n2, l) == (0, 0, 0)) continue;
+                    var hkl = (n1 * grid.H1.H + n2 * grid.H2.H + l * grid.H3.H, n1 * grid.H1.K + n2 * grid.H2.K + l * grid.H3.K, n1 * grid.H1.L + n2 * grid.H2.L + l * grid.H3.L);
+                    sum += elastic(hkl);
+                }
+            return sum;
+        }
+        double elastic((int H, int K, int L) hkl) { var u = GetUCore(AccVoltage, new Beam(hkl, mat * hkl), null, double.NaN, double.NaN, 60, 20, cache: true, fixedOrientation: false, elasticOnly: true).Real; return u.Real * u.Real + u.Imaginary * u.Imaginary; }
+        double strong = Math.Max(strength(0) / 25, 1e-6 * elastic((0, 0, 0))); // ゼロ次の帯に透過以外の反射がほとんど無いときは、平均のポテンシャルと比べる
+        int zone = 0, visible = 0; double below = 0; // 最初の強い帯・輪の見える帯・手前の帯の見える散乱の合計
+        for (int l = 1; l * height < 15 && l <= (zone > 0 ? 4 * zone : 64); l++)
+        {
+            double ratio = strong > 0 ? strength(l) / strong : 0, seen = ratio * damping(l);
+            if (Math.Min(seen, damping(l)) >= StemCosetFolzDamping && (zone == 0 || seen > 5 * below)) visible = l;
+            if (zone == 0 && ratio >= 1) zone = l;
+            below += seen;
+        }
+        return visible > 0 ? (visible, true) : (Math.Max(zone, 1), false);
+    }
+
+    /// <summary>261220Cl 追加 (codex2 a34 A-7): 検出器の縁の角 (rad) に対応する面内の波数の二乗 (sin θ / λ)²。縁にちょうど乗る方向 (計算の順で 1e-16 程度ずれる) が、
+    /// 出口の波でも真空の割合でも同じ側 (縁以上) に入るように、ごくわずかに小さくする</summary>
+    private static double StemDetectorEdge(double angle, double lambda) => Math.Pow(Math.Sin(angle) / lambda, 2) * (1 - 1e-10);
 
     /// <summary>行列共有の方法の STEM のワーカー (RunSTEM の複製で走る)。結果は完了の直前に 1 度だけ、元のインスタンスへ公開する</summary>
     private void StemCosetDoWork(DoWorkEventArgs e, int thread, double cs, double delta, double convergenceAngle, double detAngleInner, double detAngleOuter,
@@ -224,15 +292,19 @@ public partial class BetheMethod
         var both = ela.Select((x, t) => x.Select((y, d) => { var v = new double[pixels]; for (int i = 0; i < pixels; i++) v[i] = y[i] + tds[t][d][i]; return v; }).ToArray()).ToArray();
 
         // 真空で検出器に入る入射方向の数 (像と同じ格子。角は従来と同じく sin θ で比べる)
-        double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), inner2 = Math.Pow(Math.Sin(detAngleInner), 2), outer2 = Math.Pow(Math.Sin(detAngleOuter), 2);
+        // double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), inner2 = Math.Pow(Math.Sin(detAngleInner), 2), outer2 = Math.Pow(Math.Sin(detAngleOuter), 2); // 261220Cl 変更前
+        // 261220Cl 変更 (codex2 a31 §2-6・a34 A-7): 出口の波の判定 (StemCosetCore) と同じ縁 (面内の波数の二乗) で比べる
+        double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(AccVoltage), inner2 = StemDetectorEdge(detAngleInner, lambda), outer2 = StemDetectorEdge(detAngleOuter, lambda);
+        double e1x = plan.Grid.B1.X / plan.Grid.M1, e1y = plan.Grid.B1.Y / plan.Grid.M1, e2x = plan.Grid.B2.X / plan.Grid.M2, e2y = plan.Grid.B2.Y / plan.Grid.M2;
         int vacuum = 0;
         for (int n = 0; n < plan.Grid.Points.Length; n++)
-            if (plan.Grid.Incident[n] && plan.Grid.Directions[n] is var d && d.X * d.X + d.Y * d.Y is var s2 && s2 >= inner2 && s2 < outer2) vacuum++;
+            if (plan.Grid.Incident[n] && plan.Grid.Points[n] is var (i, j) && new PointD(i * e1x + j * e2x, i * e1y + j * e2y).Length2 is var k2 && k2 >= inner2 && k2 < outer2) vacuum++;
 
         var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, 3 * plan.HolzLayers, plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
-        { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping };
+        { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping,
+            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce }; // 261220Cl 追加
         if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
         Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult
         {
@@ -261,7 +333,8 @@ public partial class BetheMethod
         });
     }
 
-    /// <summary>261219Cl 追加 (StemDoWorkCore の中の処理を関数にした): 弾性・TDS の像の負の画素を 0 にし、直前の最小・最大・負の画素の割合・平均の増分を像ごとに返す</summary>
+    /// <summary>261219Cl 追加 (StemDoWorkCore の中の処理を関数にした): 弾性・TDS の像の負の画素を 0 にし、直前の最小・最大・負の画素の割合・平均の増分を像ごとに返す。
+    /// 261220Cl 変更 (codex2 a31 §1-1): 有限でない画素があれば失敗にする (NaN は大小の比較をすり抜けるので、和で見る)</summary>
     private static StemClampStats[] ClampStemImages(double[][][] ela, double[][][] tds)
     {
         var stats = new List<StemClampStats>();
@@ -269,7 +342,7 @@ public partial class BetheMethod
             for (int d = 0; d < ela[t].Length; d++)
                 foreach (var (img, isTds) in new[] { (ela[t][d], false), (tds[t][d], true) })
                 {
-                    double mn = double.PositiveInfinity, mx = double.NegativeInfinity, increment = 0;
+                    double mn = double.PositiveInfinity, mx = double.NegativeInfinity, increment = 0, kept = 0; // 261220Cl 変更: kept (0 にしなかった画素の和) を追加
                     int negative = 0;
                     for (int i = 0; i < img.Length; i++)
                     {
@@ -277,8 +350,11 @@ public partial class BetheMethod
                         if (v < mn) mn = v;
                         if (v > mx) mx = v;
                         if (v < 0) { negative++; increment -= v; img[i] = 0; }
+                        else kept += v;
                     }
-                    stats.Add(new StemClampStats(t, d, isTds, mn, mx, (double)negative / img.Length, increment / img.Length));
+                    // if (!double.IsFinite(kept + increment)) throw new InvalidOperationException("The STEM calculation produced values that are not finite numbers."); // 261220Cl 変更前
+                    if (!double.IsFinite(kept + increment)) throw new NotFiniteNumberException("The STEM calculation produced values that are not finite numbers."); // 261220Cl 変更: 呼ぶ側が数値の失敗と分かる型
+                    stats.Add(new StemClampStats(t, d, isTds, mn, mx, (double)negative / img.Length, increment / img.Length, kept / img.Length));
                 }
         return [.. stats];
     }

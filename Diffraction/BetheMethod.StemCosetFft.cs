@@ -359,7 +359,7 @@ public partial class BetheMethod
             var last = js.Select(j => { int k = kMax; double tail = 0; while (k > 0 && (tail += bound * Math.Abs(j[k]) * Math.Cosh(k * u)) < tol) k--; return k; }).ToArray(); kMax = last.Max(); // 省く項の和 < tol
             // 261219Cl 追加 (codex2 a25): 項の大きさの和 × 丸め = 桁落ちの上限。MaxStep の下限の長さまで短くしても吸収が強すぎるときは、黙って桁を失わずに止める (ふつうの結晶では 1e-12 以下)
             var longest = js[^1]; double size = 0; for (int k = 0; k <= kMax; k++) size += bound * Math.Abs(longest[k]) * Math.Cosh(k * u);
-            if (!(size * 1e-15 < 1e-8)) throw new InvalidOperationException(FormattableString.Invariant($"The propagation cannot be calculated accurately (absorption too strong: terms up to {size:e1})."));
+            if (!(size * 1e-15 < 1e-8)) throw new NotFiniteNumberException(FormattableString.Invariant($"The propagation cannot be calculated accurately (absorption too strong: terms up to {size:e1})."));
             Terms += kMax;
             var phase = z.Select(x => Complex.Exp(new Complex(0, 2 * Math.PI) * c * x)).ToArray();
             Parallel.For(0, (rs + w - 1) / w, options, batch =>

@@ -147,7 +147,8 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     [Fact]
     public void RingEdges_AreHalfOpen_AtAnIntenseBoundary()
     {
-        var empty = Run(9, 0, 0, [0.0]);
+        // var empty = Run(9, 0, 0, [0.0]); // 261220Cl 変更前
+        var empty = Run(9, 0, 1e-200, [0.0]); // 261220Cl 変更: 幅 0 の検出器は入口で断るようにした。1e-200 は二乗すると 0 になるので、判定は [0, 0) と同じ
         var center = Run(9, 0, 1e-4, [0.0]);
         double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = 1.0 / center.IncidentDirectionCount;
         double centerDev = Plane(center.ImageEla, 0).Max(v => Math.Abs(v - expected)) / expected;
