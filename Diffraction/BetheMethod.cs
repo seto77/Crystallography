@@ -841,6 +841,9 @@ public partial class BetheMethod
     /// <summary>261118Cl 追加 (単位 5): <see cref="RunCBED"/> が受理した run の情報。ValidDirectionCount は円の中の方向の数 (進捗の分母)</summary>
     public sealed record CbedRunInfo(long RunId, int DirectionCount, int ValidDirectionCount);
 
+    // 261221Ch 追加: SymmetryDetail は対称を使ったときだけ埋める (MCP の既存の記録を保つ)。
+    public enum CbedSymmetrySkipReason { None, Disabled, NonLocalAbsorption, TensorAbsorption, NoVerifiedMapping }
+
     /// <summary>261118Cl 追加 (単位 5): 成功した CBED の run の結果 (完了の通知の e.Result、<see cref="ResultCbed"/>)。
     /// Beams は CBED の出射のビーム (SAED の <see cref="Beams"/> とは別)。BeamDirections・Thicknesses は受理の時点の写し。
     /// AccVoltage・BaseRotation は計算した条件 (研究用の道具が着衣の部品を同じ条件で呼ぶため)。Detail は着衣で解いたときだけ (それ以外は "")</summary>
@@ -853,6 +856,7 @@ public partial class BetheMethod
         /// <summary>261202Cl 追加 (B1 の続き): 異方性の原子の吸収に実際に使った形。"" = 異方性の原子が無い、または従来 (DirectionalB)。
         /// Tensor で解いたときは節点の数と刻み、着衣の裾の新方式で解いたときは従来のまま解いた旨</summary>
         public string AbsorptionDetail { get; init; } = "";
+        public CbedSymmetrySkipReason SymmetrySkipReason { get; init; } // 261221Ch 追加
     }
     /// <summary>261202Cl 追加 (B1 の続き): CBED の異方性の吸収の形 (受理のときに全体の設定 <see cref="AnisotropicAbsorption"/> を写す。専用の BetheMethod だけが使う)</summary>
     private AnisotropicAbsorptionModel cbedAnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
@@ -910,15 +914,21 @@ public partial class BetheMethod
     /// <param name="dressedTail">261118Cl 追加: 着衣の設定 (null なら所有元の <see cref="CbedDressedTail"/>)</param>
     /// <param name="releasePreviousResult">261118Cl 追加: true なら受理の時点で前回の結果 (<see cref="ResultCbed"/>・<see cref="Disks"/>) を手放す
     /// (結果を完了の処理で使い切る Spot ID が、次の run の間に前回の大きな配列を持ち続けないように)</param>
+    /// <param name="spots">261221Ch 追加: Spot ID v2 の規格化した観測。指定時は全方向を直接採点し、完了通知に CbedSpotFit を返す。</param>
     /// <returns>261118Cl 追加: 受理した run の情報 (進捗の分母 = ValidDirectionCount)</returns>
     // 261118Cl 旧シグネチャ: public void RunCBED(int maxNumOfBloch, double voltage, Matrix3D rotation, double[] thickness, Vector3DBase[] beamDirections, bool LACBED, Solver solver = Solver.Auto, int thread = 1)
     // 261118Cl 変更 (codex2 第 3・4 回の単位 5): 以前は受理の前に所有元の MaxNumOfBloch・AccVoltage・BaseRotation・BeamDirections・Thicknesses を書き、
     //   方向と厚さは呼び出し側の配列をそのまま持っていた (二重起動の判定も無く、走っている worker が途中で新しい値を読みえた。SAED・EBSD の入力も上書きした)。
     //   今は引数を検査し、門 (cbedActive) を取ってから、結晶と入力と設定の写しを持つ専用の BetheMethod を作って、その上で計算する (ALCHEMI の PrepareAlchemi と同じ形)。
     //   進捗・取消・完了の通知は所有元の bwCBED が担う (cbed_DoWork が専用の BetheMethod へ転送する)。所有元に書くのは進捗の分母 RotationArrayValidLength だけ
+    // 261221Ch 変更前
+    // public CbedRunInfo RunCBED(int maxNumOfBloch, double voltage, Matrix3D rotation,
+        // double[] thickness, Vector3DBase[] beamDirections, bool LACBED, Solver solver = Solver.Auto, int thread = 1,
+        // CbedBeamSelectionMethod? beamSelection = null, CbedDressedTailSettings? dressedTail = null, bool releasePreviousResult = false)
     public CbedRunInfo RunCBED(int maxNumOfBloch, double voltage, Matrix3D rotation,
         double[] thickness, Vector3DBase[] beamDirections, bool LACBED, Solver solver = Solver.Auto, int thread = 1,
-        CbedBeamSelectionMethod? beamSelection = null, CbedDressedTailSettings? dressedTail = null, bool releasePreviousResult = false)
+        CbedBeamSelectionMethod? beamSelection = null, CbedDressedTailSettings? dressedTail = null, bool releasePreviousResult = false,
+        (int H, int K, int L, double Intensity)[]? spots = null) // 261221Ch 追加
     {
         // MaxNumOfBloch = maxNumOfBloch; // 261118Cl 変更前 (5 行)
         // AccVoltage = voltage;
@@ -929,6 +939,9 @@ public partial class BetheMethod
 
         // (a) 引数の検査 (ここでは何も書かない)。261118Cl (codex2 第 6 回): 先に写し、写した値を検査する (検査と写しの間の呼び出し側の編集がすり抜けない)
         ArgumentNullException.ThrowIfNull(rotation); ArgumentNullException.ThrowIfNull(thickness); ArgumentNullException.ThrowIfNull(beamDirections);
+        // 261221Ch 追加: 直接採点は Spot ID v2 の従来の基底・方向格子に限る。
+        if (spots != null && (LACBED || (beamSelection ?? CbedBeamSelection) != CbedBeamSelectionMethod.Legacy))
+            throw new ArgumentException("Spot refinement requires the conventional CBED beam selection.", nameof(spots));
         if (!(voltage > 0) || !double.IsFinite(voltage)) throw new ArgumentOutOfRangeException(nameof(voltage), voltage, "voltage must be positive and finite");
         var dirsCopy = beamDirections.Select(d => d is null ? null : new Vector3DBase(d.X, d.Y, d.Z)).ToArray();
         double[] thickCopy = [.. thickness];
@@ -961,7 +974,10 @@ public partial class BetheMethod
                 pinnedRunSettings = RunSettings.Capture(),
                 MaxNumOfBloch = maxNumOfBloch, AccVoltage = voltage, BaseRotation = rotCopy, BeamDirections = dirs, Thicknesses = thickCopy, // 261118Cl 変更: 検査した写し
                 Surface = new Vector3D(Surface.X, Surface.Y, Surface.Z), UseLocalSurfacePerBeamDirection = UseLocalSurfacePerBeamDirection,
-                UseNonLocalAbsorption = UseNonLocalAbsorption, CbedLegacyUseSymmetry = CbedLegacyUseSymmetry,
+                // 261221Ch 変更前
+                // UseNonLocalAbsorption = UseNonLocalAbsorption, CbedLegacyUseSymmetry = CbedLegacyUseSymmetry,
+                UseNonLocalAbsorption = UseNonLocalAbsorption, CbedLegacyUseSymmetry = spots == null && CbedLegacyUseSymmetry,
+                cbedSpots = spots == null ? null : [.. spots], CbedSpotScoreHookForTest = CbedSpotScoreHookForTest, // 261221Ch 追加
                 CbedBeamSelection = beamSelection ?? CbedBeamSelection, CbedDressedTail = dressedTail ?? CbedDressedTail ?? CbedDressedTailDefaults,
                 CbedMemoryBudgetOverride = CbedMemoryBudgetOverride,
                 DressedTailMemoryForTest = DressedTailMemoryForTest, // 261220Ch: 試験で固定した物理メモリを CBED の作業用の写しにも渡す。
@@ -988,6 +1004,14 @@ public partial class BetheMethod
             Volatile.Write(ref cbedActive, 0);
             throw;
         }
+    }
+
+    // 261221Ch 追加: 通常・着衣とも 000 は先頭。全反射が必要なのは伝播とその検査まで。
+    private static Complex[] CbedDirectBeam(Complex[] wave, int beams, int thicknesses)
+    {
+        var direct = new Complex[thicknesses];
+        for (int t = 0; t < thicknesses; t++) direct[t] = wave[t * beams];
+        return direct;
     }
 
     /// <summary>CBED計算</summary>
@@ -1061,7 +1085,9 @@ public partial class BetheMethod
         if (CbedBeamSelection == CbedBeamSelectionMethod.DressedTail)
         {
             var (dBeams, dAmp) = SolveCbedDressedTail(kvac, u0, beamDirectionsValid!, Thicknesses!, thread, solver, () => bwCBED.CancellationPending,
-                c => { if (c % 50 == 0) bwCBED.ReportProgress(c, "Dressed tail "); });
+                // 261221Ch 変更前
+                // c => { if (c % 50 == 0) bwCBED.ReportProgress(c, "Dressed tail "); });
+                c => { if (c % 50 == 0) bwCBED.ReportProgress(c, "Dressed tail "); }, directOnly: LACBED); // 261221Ch
             if (bwCBED.CancellationPending) { e.Cancel = true; return; } // 261110Cl (codex2 第 37 回): 取り消されたらディスクを組み立てない
             if (dBeams != null) { Beams = dBeams; dressedAmplitudes = dAmp; CbedBeamSelectionUsed = CbedBeamSelectionMethod.DressedTail; numeric.IntegratorBackend = numeric.EvdBackend = "dressed-tail (not checked)"; } // 261118Cl: 新方式は検査の経路を通らない
         }
@@ -1116,13 +1142,22 @@ public partial class BetheMethod
         int bLen = Beams!.Length, tLen = Thicknesses!.Length;
         var directionPotential = absorptionNodes == null ? null : new ThreadLocal<Complex[]>(() => new Complex[bLen * bLen]); // 261202Cl 追加 (B1 の続き): 方向ごとの V (長さちょうど N²。getEigenMatrix は長さが違うと従来の V を作り直す)
         var toCrystalDir = BaseRotation!.Inverse(); // 261202Cl 追加: 内部入射方向を結晶のデカルトへ戻す
-        // 261111Cl 追加: 従来の CBED でも晶帯軸の対称を使う (CbedLegacyUseSymmetry、既定は使わない)。軌道の最小の番号の方向を代表に解き、残りは振幅を位相込みで写す
+        // 261221Ch 変更: 通常の CBED は既定で検査。着衣の裾は専用の差の表を検査して展開済み。
+        // 従来法へ戻った場合も、実際に使う基底・吸収で改めて判定する。
+        var symmetrySkip = dressedAmplitudes != null
+            ? (CbedDressedTail.UseSymmetry ? CbedSymmetrySkipReason.None : CbedSymmetrySkipReason.Disabled)
+            : !CbedLegacyUseSymmetry ? CbedSymmetrySkipReason.Disabled
+            : UseNonLocalAbsorption ? CbedSymmetrySkipReason.NonLocalAbsorption
+            : absorptionNodes != null ? CbedSymmetrySkipReason.TensorAbsorption
+            : CbedSymmetrySkipReason.None;
         if (dressedAmplitudes == null) CbedSymmetryDetail = ""; // 新方式で解いたときは SolveCbedDressedTail が入れた値のまま
         (string Name, int[] DirMap, int[] BeamMap, (double, double, double) W, int[] K)[] legOps = [];
         int[]? legRep = null; (int rep, int op)[]? legMap = null;
         // if (dressedAmplitudes == null && CbedLegacyUseSymmetry) // 261111Cl 変更前
         // if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption) // 261111Cl 変更: 非局所の吸収 (U' が g と h の組に依る) では判定が単独の g の U しか照合しないので使わない // 261202Cl 変更前
-        if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption && absorptionNodes == null) // 261202Cl 変更 (B1 の続き): Tensor の吸収は方向ごとに V が変わり、判定が照合する 1 枚の V と違うので使わない
+        // 261221Ch 変更前
+        // if (dressedAmplitudes == null && CbedLegacyUseSymmetry && !UseNonLocalAbsorption && absorptionNodes == null) // 261202Cl 変更 (B1 の続き): Tensor の吸収は方向ごとに V が変わり、判定が照合する 1 枚の V と違うので使わない
+        if (dressedAmplitudes == null && symmetrySkip == CbedSymmetrySkipReason.None) // 261221Ch 変更
         {
             var bIdx = new Dictionary<(int, int, int), int>(bLen); for (int b = 0; b < bLen; b++) bIdx[Beams[b].Index] = b;
             // 261111Cl 追加 (codex2 第 39 回): 実際に解くポテンシャル行列の全要素で V_{Tg,Th} = exp(2πi(h_{Tg} − h_{Th})·w) V_{g,h} を照合する (w の候補の選び分けの中で)
@@ -1168,6 +1203,8 @@ public partial class BetheMethod
                 else CbedSymmetryDetail = $"symmetry {string.Join(" ", legOps.Select(o => o.Name))}: {legRep.Length} of {nV} directions solved";
             }
         }
+        if (symmetrySkip == CbedSymmetrySkipReason.None && CbedSymmetryDetail.Length == 0)
+            symmetrySkip = CbedSymmetrySkipReason.NoVerifiedMapping; // 261221Ch 追加: 全方向を解いた理由を結果に添える。
         var validToFull = Enumerable.Range(0, BeamDirections.Length).Where(inside).ToArray(); // 261118Cl 追加: 円の中の方向の番号 → 元の画素の番号
         // var beamDirectionsP = beamDirectionsValid.AsParallel().WithDegreeOfParallelism(thread); // 261111Cl 変更前
         var beamDirectionsP = (legRep == null ? beamDirectionsValid : legRep.Select(i => beamDirectionsValid[i]).ToList()).AsParallel().WithDegreeOfParallelism(thread); // 261111Cl 変更: 対称を使うときは代表だけ
@@ -1175,6 +1212,9 @@ public partial class BetheMethod
         //ここからdiskValid[t*tLen +g]を計算.
         // var diskAmplitudeValid = beamDirectionsP.Select(beamDirection => // 261110Cl 変更前
         // var diskAmplitudeValid = dressedAmplitudes ?? beamDirectionsP.Select(beamDirection => // 261110Cl 変更: 新方式なら計算済みの振幅 // 261118Cl 変更前
+        // 261221Ch 追加: 方向ごとに書く場所を分ける。並列計算が終わるまで所有元に結果を渡さない。
+        var matches = cbedSpots == null ? null : MatchCbedSpots(Beams.Select(b => b.Index).ToArray(), cbedSpots);
+        var scores = matches == null ? null : new (int Thickness, double Scale, double Residual)[BeamDirections.Length];
         Complex[]?[] diskAmplitudeValid; // 261118Cl 変更: 数値の失敗を Parallel の包みから外すために try で囲む (下の catch)
         try { // 261118Cl 追加 (字下げは変えない)
         diskAmplitudeValid = dressedAmplitudes ?? beamDirectionsP.Select((beamDirection, solvedIndex) => // 261118Cl 変更: 失敗の場所に解いた順の番号を使う
@@ -1304,7 +1344,10 @@ public partial class BetheMethod
                         result[t * bLen + b] *= Exp(PiI * (beams[b].P - 2 * kvac * Surface.Z) * Thicknesses[t]);
                 // 261118Cl 追加 (codex2 第 8 回、第 9 回で出射面の位相の後へ移した): どの経路でも、公開する直前の振幅の有限性を確かめる (行列指数 (Auto の既定) と managed は状態を返さない)
                 for (int r = 0; r < bLen * tLen; r++)
-                    if (!double.IsFinite(result[r].Real) || !double.IsFinite(result[r].Imaginary))
+                    // 261221Ch 変更前
+                    // if (!double.IsFinite(result[r].Real) || !double.IsFinite(result[r].Imaginary))
+                    if (!double.IsFinite(result[r].Real) || !double.IsFinite(result[r].Imaginary)
+                        || (matches != null && !double.IsFinite(result[r].MagnitudeSquared()))) // 261221Ch: ディスク化後の強度検査も省かない
                     {
                         var f = new NumericFailure(0, pixel, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.NonFiniteOutput, null, r / bLen);
                         acc.RecordFailure(f);
@@ -1316,7 +1359,14 @@ public partial class BetheMethod
                     // bwCBED.ReportProgress(count, reportString);//進捗状況を報告 // 261111Cl 変更前
                     bwCBED.ReportProgress(legRep == null ? count : (int)((long)count * beamDirectionsValid.Count / legRep.Length), reportString);//進捗状況を報告 (261111Cl 変更: 対称で代表だけを解くときは全方向に換算)
 
-                return result;
+                if (matches != null) // 261221Ch 追加: 重なりを加える前の振幅で採点して解を手放す。
+                {
+                    scores![pixel] = ScoreCbedDirection(result, bLen, pixel, matches);
+                    return null;
+                }
+                // 261221Ch 変更前
+                // return result;
+                return LACBED ? CbedDirectBeam(result, bLen, tLen) : result; // 261221Ch
             }
             finally { Shared.Return(eigenMatrix); ArrayPool<Beam>.Shared.Return(beams); }
         }).ToArray();
@@ -1335,16 +1385,39 @@ public partial class BetheMethod
             directionPotential?.Dispose(); // 261202Cl 追加
         }
         // 261111Cl 追加: 対称で残りの方向へ写す。ψ_{Tg}(Td) = ψ_g(d) exp(+2πi h_{Tg}·w) (新方式と同じ規約。出射面の位相は T で変わらない)
+        if (scores != null) // 261221Ch 追加: 同点なら厚さの添字、次に元の画素番号の小さい方 (完了順によらない)。
+        {
+            if (bwCBED.CancellationPending) { e.Cancel = true; return; }
+            int t = -1, pixel = -1;
+            double scale = 0, residual = double.PositiveInfinity;
+            foreach (int i in validToFull)
+            {
+                var candidate = scores[i];
+                if (candidate.Residual < residual || (candidate.Residual == residual && candidate.Thickness < t))
+                    (t, pixel, scale, residual) = (candidate.Thickness, i, candidate.Scale, candidate.Residual);
+            }
+            if (bwCBED.CancellationPending) e.Cancel = true;
+            else e.Result = new CbedSpotFit(runId, new Matrix3D(BaseRotation), t, pixel,
+                t < 0 ? 0 : Thicknesses[t], pixel < 0 ? new Vector3DBase() : BeamDirections[pixel]!, scale, residual);
+            return;
+        }
+
         if (legRep != null) // 取り消しで代表の解が null なら写した先も null
         {
-            var oPh = legOps.Select(op => Beams.Select(b => { var (h, k, l) = b.Index; return Exp(new Complex(0, 2 * Math.PI * (h * op.W.Item1 + k * op.W.Item2 + l * op.W.Item3))); }).ToArray()).ToArray();
+            // 261221Ch 変更前
+            // var oPh = legOps.Select(op => Beams.Select(b => { var (h, k, l) = b.Index; return Exp(new Complex(0, 2 * Math.PI * (h * op.W.Item1 + k * op.W.Item2 + l * op.W.Item3))); }).ToArray()).ToArray();
+            var oPh = LACBED ? null : legOps.Select(op => Beams.Select(b => { var (h, k, l) = b.Index; return Exp(new Complex(0, 2 * Math.PI * (h * op.W.Item1 + k * op.W.Item2 + l * op.W.Item3))); }).ToArray()).ToArray(); // 261221Ch
             var full = new Complex[]?[beamDirectionsValid.Count];
             for (int r = 0; r < legRep.Length; r++) full[legRep[r]] = diskAmplitudeValid[r];
             for (int i = 0; i < full.Length; i++)
             {
                 var (r, k) = legMap![i];
                 if (r < 0 || diskAmplitudeValid[r] == null) continue;
-                var src = diskAmplitudeValid[r]!; var dst = new Complex[src.Length]; var bm = legOps[k].BeamMap; var ph = oPh[k];
+                // 261221Ch 変更前
+                // var src = diskAmplitudeValid[r]!; var dst = new Complex[src.Length]; var bm = legOps[k].BeamMap; var ph = oPh[k];
+                // 261221Ch 変更: 000 はどの操作でも 000 に写り、並進の位相は 1。転置まで読み出すだけ。
+                if (LACBED) { full[i] = diskAmplitudeValid[r]; continue; }
+                var src = diskAmplitudeValid[r]!; var dst = new Complex[src.Length]; var bm = legOps[k].BeamMap; var ph = oPh![k];
                 for (int t = 0; t < tLen; t++) for (int b = 0; b < bLen; b++) dst[t * bLen + bm[b]] = src[t * bLen + b] * ph[bm[b]];
                 full[i] = dst;
             }
@@ -1374,7 +1447,9 @@ public partial class BetheMethod
                 var amplitudes = new Complex[BeamDirections.Length];
                 for (int r = 0; r < BeamDirections.Length; r++)
                     if (diskAmplitude[r] is not null)
-                        amplitudes[r] = diskAmplitude[r]![t * bLen];
+                        // 261221Ch 変更前
+                        // amplitudes[r] = diskAmplitude[r]![t * bLen];
+                        amplitudes[r] = diskAmplitude[r]![t]; // 261221Ch
 
                 Disks[t]![0] = new CBED_Disk([Beams[0].H, Beams[0].K, Beams[0].L], Beams[0].Vec!, Thicknesses[t], amplitudes) { Amplitudes = amplitudes };
             });
@@ -1520,7 +1595,9 @@ public partial class BetheMethod
                 CbedBeamSelectionUsed, CbedBeamSelectionFallbackReason, CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? CbedBeamSelectionDetail : "",
                 CbedSymmetryDetail, [.. CbedDressedTailStageSeconds], reportString, AccVoltage, new Matrix3D(BaseRotation))
             // { NumericStats = numeric.Build(NumericRunState.Completed) }; // 261118Cl 追加 // 261202Cl 変更前
-            { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail }; // 261202Cl 変更 (B1 の続き): 実際に使った吸収の形
+            // 261221Ch 変更前
+            // { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail }; // 261202Cl 変更 (B1 の続き): 実際に使った吸収の形
+            { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail, SymmetrySkipReason = symmetrySkip }; // 261221Ch
     }
 
     private static readonly int[] pow = [4, 1]; 

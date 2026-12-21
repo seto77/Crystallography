@@ -44,10 +44,12 @@ public partial class BetheMethod
     /// 2 の内訳 (DressCore の段): 11 選択、12 密なブロック、13 X₀ と H_SQ X₀、14 H_b の固有分解、15 着衣の残り (選び分け・T・倍率)、16 疎な積 1、17 疎な積 2)</summary>
     public double[] CbedDressedTailStageSeconds { get; } = new double[18];
 
-    /// <summary>261111Cl 追加: 従来の CBED (N 本の固定のビーム) でも晶帯軸の対称を使う (既定は使わない)。表面の法線・方向の格子・ビームの組・ポテンシャル (並進の位相込み) を
+    /// <summary>261221Ch 変更: 従来の CBED・LACBED でも晶帯軸の対称を既定で検査する。表面の法線・方向の格子・ビームの組・ポテンシャル (並進の位相込み) を
     /// 正確に移す操作 (<see cref="CbedSymmetryOps"/>) があれば、各軌道の代表の方向だけを解き、残りは振幅を位相込みで写す (各方向は独立に解くので結果は丸めの範囲で同じ)。
     /// ビームの組がその操作で閉じていなければ (末尾の同点の組の扱いなど) その操作は使わない。非局所の吸収 (UseNonLocalAbsorption) のときは使わない</summary>
-    public bool CbedLegacyUseSymmetry { get; set; }
+    // 261221Ch 変更前
+    // public bool CbedLegacyUseSymmetry { get; set; }
+    public bool CbedLegacyUseSymmetry { get; set; } = true; // 261221Ch 変更: GUI・MCP 共通。全方向との比較には false を明示。
     /// <summary>261111Cl 追加: 直前の CBED (新方式・従来) で使った晶帯軸の対称と、解いた代表の方向の数 (使わなければ空)</summary>
     public string CbedSymmetryDetail { get; private set; } = "";
 
@@ -130,9 +132,14 @@ public partial class BetheMethod
     /// <param name="progressed">終わった方向の累計を知らせる</param>
     /// <param name="kV">261118Cl 追加: 加速電圧。研究の道具が所有元で直接呼ぶときに渡す (NaN ならこの BetheMethod の値。CBED の専用の BetheMethod では RunCBED が設定済み)</param>
     /// <param name="rotation">261118Cl 追加: 基準の方位 (null ならこの BetheMethod の値)</param>
+    /// <param name="directOnly">261221Ch 追加: LACBED では方向の解から厚さごとの 000 だけを残す。基底と精度検査は通常と同じ。</param>
     // 261118Cl シグネチャ変更 (kV・rotation を追加)。旧: public (Beam[] beams, Complex[][] amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads, Solver solver = Solver.Eigen_Eigen, Func<bool> cancelled = null, Action<int> progressed = null)
+    // 261221Ch 変更前
+    // public (Beam[]? beams, Complex[]?[]? amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads,
+        // Solver solver = Solver.Eigen_Eigen, Func<bool>? cancelled = null, Action<int>? progressed = null, double kV = double.NaN, Matrix3D? rotation = null)
     public (Beam[]? beams, Complex[]?[]? amplitudes) SolveCbedDressedTail(double kvac, double u0, IReadOnlyList<Vector3DBase> directions, double[] thicknesses, int threads,
-        Solver solver = Solver.Eigen_Eigen, Func<bool>? cancelled = null, Action<int>? progressed = null, double kV = double.NaN, Matrix3D? rotation = null)
+        Solver solver = Solver.Eigen_Eigen, Func<bool>? cancelled = null, Action<int>? progressed = null, double kV = double.NaN, Matrix3D? rotation = null,
+        bool directOnly = false) // 261221Ch 追加
     {
         // 261118Cl 追加 (codex2 の単位 5): RunCBED は所有元の電圧・方位を書かなくなった (専用の BetheMethod で計算する)。所有元で直接呼ぶ道具は kV と rotation を渡す。
         //   どちらも無いときに、黙って既定 (0 kV・null) の値で解かないよう止める
@@ -378,7 +385,12 @@ public partial class BetheMethod
             double nMReal = double.IsFinite(set.EarlyModeTau) && set.EarlyModeTau > 0 ? 0.75 * maxNS : maxNS;
             perPatch = (long)Math.Min(long.MaxValue / 4, (3.0 * maxNS + 10.0 * nMReal) * maxNQ * 16);
             // long outMem = (long)nDir * nOut * tLen * 16; // 261111Cl 変更前
-            long outMem = (long)nAll * nOut * tLen * 16; // 261111Cl 変更: 対称で写した後の全方向
+            // 261221Ch 変更前
+            // long outMem = (long)nAll * nOut * tLen * 16; // 261111Cl 変更: 対称で写した後の全方向
+            // 261221Ch 変更: 保存分と、区画で解いている間だけ必要な全反射の波を区別する。
+            int retained = directOnly ? 1 : nOut;
+            long outMem = (long)nAll * retained * tLen * 16;
+            if (directOnly) perPatch += (long)nOut * tLen * 16;
             // var (total2, free2) = PhysicalMemory();
             var (total2, free2) = DressedTailMemoryForTest ?? PhysicalMemory(); // 261220Ch
             long budget2 = (CbedMemoryBudgetOverride > 0 ? CbedMemoryBudgetOverride : Math.Min(total2 / 2, free2 - reserve)) - outMem;
@@ -393,10 +405,15 @@ public partial class BetheMethod
             // if (CbedMemoryBudgetOverride <= 0 && 3.6 * outMem > budget2 + outMem) // 261111Cl 変更前 (3.6 倍は上限ではない: 座標の配列があり、厚さ 1 なら約 5.5 倍、codex2 第 39 回)
             // 261111Cl 変更: 主な配列の和 M ≈ 16VBT (方向ごとの振幅) + 32GBT (生の振幅と重ねた後の振幅) + 24GB (ディスクの画素の座標) + 8GTC (重ねるときの強度の一時、C = 同時に組み立てるビーム)、
             //   G = 正方格子の全画素 ≈ V·4/π (円の外も含む)。配列の管理の分の余裕に 1.1 倍
-            double gPix = Math.Ceiling(nAll * 4 / Math.PI) + 2 * Math.Sqrt(nAll) + 1, asmMem = 1.1 * (16.0 * nAll * nOut * tLen + 32.0 * gPix * nOut * tLen + 24.0 * gPix * nOut + 8.0 * gPix * tLen * threads);
+            // 261221Ch 変更前
+            // double gPix = Math.Ceiling(nAll * 4 / Math.PI) + 2 * Math.Sqrt(nAll) + 1, asmMem = 1.1 * (16.0 * nAll * nOut * tLen + 32.0 * gPix * nOut * tLen + 24.0 * gPix * nOut + 8.0 * gPix * tLen * threads);
+            double gPix = Math.Ceiling(nAll * 4 / Math.PI) + 2 * Math.Sqrt(nAll) + 1;
+            double asmMem = 1.1 * (outMem + 32.0 * gPix * retained * tLen + 24.0 * gPix * retained + 8.0 * gPix * tLen * threads); // 261221Ch
             if (CbedMemoryBudgetOverride <= 0 && asmMem > budget2 + outMem)
             {
-                CbedBeamSelectionFallbackReason = $"assembling the disks would need about {asmMem / 1e9:f1} GB ({nOut} output beams × {nAll} directions × {tLen} thicknesses), more than the budget {(budget2 + outMem) / 1e9:f1} GB";
+                // 261221Ch 変更前
+                // CbedBeamSelectionFallbackReason = $"assembling the disks would need about {asmMem / 1e9:f1} GB ({nOut} output beams × {nAll} directions × {tLen} thicknesses), more than the budget {(budget2 + outMem) / 1e9:f1} GB";
+                CbedBeamSelectionFallbackReason = $"assembling the disks would need about {asmMem / 1e9:f1} GB ({retained} output beams × {nAll} directions × {tLen} thicknesses), more than the budget {(budget2 + outMem) / 1e9:f1} GB"; // 261221Ch
                 return (null, null);
             }
         }
@@ -901,7 +918,9 @@ public partial class BetheMethod
                     for (int t = 0; t < tLen; t++)
                         psi![o + t * nOut] *= Complex.Exp(Math.PI * Complex.ImaginaryOne * (p - 2 * kvac * surfZ) * thicknesses[t]);
                 }
-                amplitudes[di] = psi!;
+                // 261221Ch 変更前
+                // amplitudes[di] = psi!;
+                amplitudes[di] = directOnly ? CbedDirectBeam(psi!, nOut, tLen) : psi!; // 261221Ch
                 int dn = Interlocked.Increment(ref done);
                 // progressed?.Invoke(dn); // 261111Cl 変更前
                 progressed?.Invoke(nAll == nDir ? dn : (int)((long)dn * nAll / nDir)); // 261111Cl 変更: 対称の代表だけを解くときは全方向に換算
@@ -954,7 +973,9 @@ public partial class BetheMethod
         {
             var outPos = new Dictionary<int, int>(nOut); for (int o = 0; o < nOut; o++) outPos[outPool[o]] = o;
             var oMap = new int[symOps.Length][]; var oPh = new Complex[symOps.Length][];
-            for (int k = 0; k < symOps.Length; k++)
+            // 261221Ch 変更前
+            // for (int k = 0; k < symOps.Length; k++)
+            for (int k = 0; !directOnly && k < symOps.Length; k++) // 261221Ch: 000 は並べ替えず位相も不変
             {
                 oMap[k] = new int[nOut]; oPh[k] = new Complex[nOut]; var (w1, w2, w3) = symOps[k].W;
                 for (int o = 0; o < nOut; o++)
@@ -970,6 +991,7 @@ public partial class BetheMethod
             {
                 var (r, k) = mapFrom![i];
                 if (r < 0 || amplitudes[r] == null) continue;
+                if (directOnly) { full[i] = amplitudes[r]; continue; } // 261221Ch 追加: 000 の読み取り専用の列
                 var src = amplitudes[r]!; var dst = new Complex[src.Length]; var om = oMap[k]; var ph = oPh[k];
                 for (int t = 0; t < tLen; t++) for (int o = 0; o < nOut; o++) dst[t * nOut + om[o]] = src[t * nOut + o] * ph[o];
                 full[i] = dst;

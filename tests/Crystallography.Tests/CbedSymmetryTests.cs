@@ -5,7 +5,9 @@ namespace Crystallography.Tests;
 
 /// <summary>261111Cl 追加: CBED の晶帯軸の対称の利用 (BetheMethod.CbedLegacyUseSymmetry) で、代表の方向から写した振幅が、全方向を解いた振幅と丸めの範囲で一致することを確かめる。</summary>
 [Collection("Bethe global settings")]
-public class CbedSymmetryTests
+// 261221Ch 変更前
+// public class CbedSymmetryTests
+public partial class CbedSymmetryTests // 261221Ch 変更: 方向ごとの出力の試験でも同じ方向格子・参照計算を使う。
 {
     // private const string GaAsCif = """ //261210Cl 変更前
     //261210Cl 変更: internal (STEM の試験 StemSymmetryTests の TDS の軌道でも使う)
