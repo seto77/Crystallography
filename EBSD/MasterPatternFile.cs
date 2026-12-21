@@ -50,6 +50,9 @@ public sealed class MasterPatternFileInfo
     public double McEnergyThresholdKeV { get; set; } = double.NaN;
     /// <summary>電子を作った MC の入射電子数</summary>
     public int McIncidentCount { get; set; }
+    /// <summary>261221Ch 追加: 射出電子の生成条件。記録のないファイルからは輸送の一致を推定しない。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EbsdTransportKey? McTransport { get; set; }
     /// <summary>261110Cl 追加: ビーム選択の方式 (要求・実際・新方式の設定の版・従来へ戻した理由)。項目の無い古いファイルは従来 (Legacy)</summary>
     public string BeamSelectionRequested { get; set; } = "Legacy";
     public string BeamSelectionUsed { get; set; } = "Legacy";
@@ -837,23 +840,29 @@ public static class MasterPatternFile
     // public static string CrystalFingerprint(Crystal crystal) // 261125Cl 旧シグネチャ
     /// <param name="includeMultiplicity">261220Ch 追加。以前のマスターパターンを照合するときだけ false。</param>
     // public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true)
-    public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true, bool includeMultiplicity = true) // 261220Ch
+    // public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true, bool includeMultiplicity = true) // 261220Ch // 261221Ch 変更前
+    public static string CrystalFingerprint(Crystal crystal, bool includeIonModel = true, bool includeMultiplicity = true, bool fullPrecision = false) // 261221Ch 変更: 実行中の変更の検出だけ丸めない。ファイルの指紋は従来どおり。
     {
         ArgumentNullException.ThrowIfNull(crystal);
         var ci = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
-        sb.Append(string.Format(ci, "cell={0:F6},{1:F6},{2:F6},{3:F4},{4:F4},{5:F4};sg={6};",
-            crystal.A, crystal.B, crystal.C, crystal.Alpha * 180 / Math.PI, crystal.Beta * 180 / Math.PI, crystal.Gamma * 180 / Math.PI, crystal.SymmetrySeriesNumber));
+        if (fullPrecision) // 261221Ch 追加: 角度も元のラジアンのまま比較
+            sb.Append(ci, $"cell={crystal.A:R},{crystal.B:R},{crystal.C:R},{crystal.Alpha:R},{crystal.Beta:R},{crystal.Gamma:R};sg={crystal.SymmetrySeriesNumber};");
+        else
+            sb.Append(string.Format(ci, "cell={0:F6},{1:F6},{2:F6},{3:F4},{4:F4},{5:F4};sg={6};",
+                crystal.A, crystal.B, crystal.C, crystal.Alpha * 180 / Math.PI, crystal.Beta * 180 / Math.PI, crystal.Gamma * 180 / Math.PI, crystal.SymmetrySeriesNumber));
         foreach (var a in crystal.Atoms)
         {
             //sb.Append(string.Format(ci, "{0}:{1:F5},{2:F5},{3:F5},{4:F4},{5:F6};", a.AtomicNumber, a.X, a.Y, a.Z, a.Occ, a.Dsf?.BisoEffective ?? 0)); // 261105Cl 変更前
-            sb.Append(string.Format(ci, "{0}:{1:F5},{2:F5},{3:F5},{4:F4},{5:F6}", a.AtomicNumber, a.X, a.Y, a.Z, a.Occ, a.Dsf?.BisoEffective ?? 0));
+            // sb.Append(string.Format(ci, "{0}:{1:F5},{2:F5},{3:F5},{4:F4},{5:F6}", a.AtomicNumber, a.X, a.Y, a.Z, a.Occ, a.Dsf?.BisoEffective ?? 0)); // 261221Ch 変更前
+            sb.Append(string.Format(ci, fullPrecision ? "{0}:{1:R},{2:R},{3:R},{4:R},{5:R}" : "{0}:{1:F5},{2:F5},{3:F5},{4:F4},{5:F6}", a.AtomicNumber, a.X, a.Y, a.Z, a.Occ, a.Dsf?.BisoEffective ?? 0)); // 261221Ch 変更
             // 261105Cl 追加: 異方性の原子は β の 6 成分 (無次元, 11,22,33,12,23,31) も入れる。等価な B だけでは、非対角成分だけが違う結晶
             // (構造因子は違う) を区別できない (Codex2 r3)。また 261105Cl の温度因子の修正 (β の非対角の係数・B_eq の式) の前に作った異方性の結晶のファイルは、
             // ここが違うので読み込まれない (古い計算のパターンを受け入れない)。等方の原子は以前と同じ文字列なので、等方の結晶のファイルはそのまま読める。
             // 数値だけをカンマで足すので、指紋を読む側 (tools/EbsdOccupancy の ParseFingerprint) は先頭の 5 つだけを読んで動く
             if (a.Dsf is { UseIso: false } d)
-                sb.Append(string.Format(ci, ",{0:E6},{1:E6},{2:E6},{3:E6},{4:E6},{5:E6}", d.B11, d.B22, d.B33, d.B12, d.B23, d.B31));
+                // sb.Append(string.Format(ci, ",{0:E6},{1:E6},{2:E6},{3:E6},{4:E6},{5:E6}", d.B11, d.B22, d.B33, d.B12, d.B23, d.B31)); // 261221Ch 変更前
+                sb.Append(string.Format(ci, fullPrecision ? ",{0:R},{1:R},{2:R},{3:R},{4:R},{5:R}" : ",{0:E6},{1:E6},{2:E6},{3:E6},{4:E6},{5:E6}", d.B11, d.B22, d.B33, d.B12, d.B23, d.B31)); // 261221Ch 変更
             // 261124Cl 追加 (codex2 査読 C1-16): イオン模型のとき、電子散乱因子の種類 (SubNumberElectron) で散乱因子と価数が変わるので入れる。
             //  中性原子の模型では使わない (計算でも 0 として扱う) ので入れない。既存の (中性で作った) ファイルの指紋は変わらない
             //if (BetheMethod.ElasticIonModel != ElasticIonModel.Neutral) // 261125Cl 変更前

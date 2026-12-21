@@ -413,17 +413,18 @@ public class MonteCarlo
         BandGapEv = bandGapEv is >= 0 ? bandGapEv.Value : 0.0; // (260331Ch)
         ElasticComponents = atoms is null ? [] : BuildElasticSpecies(atoms, ρ); // (260401Ch) 配布版は generated data だけから Mott sampler を構築する
         // 260919Cl 追加: 組成平均の等方 B [nm²] (Atoms.Dsf は nm² 格納)。B 未設定の結晶でも零点振動相当の下限 1e-3 nm² を入れる
-        {
-            double sumB = 0, sumW = 0;
-            if (atoms != null)
-                foreach (var atomsItem in atoms)
-                {
-                    double b = atomsItem.Dsf?.BisoEffective ?? 0; // 選択規則は Dsf.BisoEffective に集約
-                    double w = atomsItem.Occ * Math.Max(1, atomsItem.Atom?.Length ?? 1);
-                    sumB += b * w; sumW += w;
-                }
-            MeanDebyeWallerBNm2 = Math.Max(DiffuseScatteringFactor.BisoFloorNm2, sumW > 0 ? sumB / sumW : 0);
-        }
+        // { // 261221Ch 変更前
+            // double sumB = 0, sumW = 0; // 261221Ch 変更前
+            // if (atoms != null) // 261221Ch 変更前
+                // foreach (var atomsItem in atoms) // 261221Ch 変更前
+                // { // 261221Ch 変更前
+                    // double b = atomsItem.Dsf?.BisoEffective ?? 0; // 選択規則は Dsf.BisoEffective に集約 // 261221Ch 変更前
+                    // double w = atomsItem.Occ * Math.Max(1, atomsItem.Atom?.Length ?? 1); // 261221Ch 変更前
+                    // sumB += b * w; sumW += w; // 261221Ch 変更前
+                // } // 261221Ch 変更前
+            // MeanDebyeWallerBNm2 = Math.Max(DiffuseScatteringFactor.BisoFloorNm2, sumW > 0 ? sumB / sumW : 0); // 261221Ch 変更前
+        // } // 261221Ch 変更前
+        MeanDebyeWallerBNm2 = GetMeanDebyeWallerBNm2(atoms); // 261221Ch 変更: 標本の照合と同じ値
         for (int i = 0; i < ElasticComponents.Length; i++)
             TotalElasticNumberDensityPerNm3 += ElasticComponents[i].NumberDensityPerNm3;
 
@@ -496,6 +497,20 @@ public class MonteCarlo
         if (Gos == null) BulkLossSamplerCache = BuildBulkLossSamplerCache(); // (260331Ch) 簡易 bulk DIIMFP sampler / 261106Cl GOS では使わないので作らない
         if (InelasticScatteringModel == InelasticScatteringModels.DiscreteDrudeValenceInnerShell) //260922Cl 追加
             (DrudeLossSamplerEnergiesKev, DrudeLossSamplerCache) = BuildDrudeLossSamplerCache();
+    }
+
+    // 261221Ch 追加: 最後の非干渉事象の記録に使う組成平均。未設定の補完は呼び出し側で行う。
+    internal static double GetMeanDebyeWallerBNm2(IEnumerable<Atoms>? atoms)
+    {
+        double sumB = 0, sumW = 0;
+        if (atoms != null)
+            foreach (var item in atoms)
+            {
+                double b = item.Dsf?.BisoEffective ?? 0;
+                double w = item.Occ * Math.Max(1, item.Atom?.Length ?? 1);
+                sumB += b * w; sumW += w;
+            }
+        return Math.Max(DiffuseScatteringFactor.BisoFloorNm2, sumW > 0 ? sumB / sumW : 0);
     }
 
     /// <summary>混合物の各元素の原子番号と重みから、TPP-2M に使う平均価電子数 Nv を重み付き平均で求める。
