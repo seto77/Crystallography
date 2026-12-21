@@ -237,4 +237,84 @@ public class StemSeriesTests(ITestOutputHelper output)
         Assert.Equal(-5e-4, r.WorstNegative(true).MinBeforeClamp);
         Assert.Contains("Negative TDS intensities", Assert.Single(r.NegativeNotes));
     }
+
+    // 261221Ch 追加: 入力の指定と実際に解いた近似、格子、核、出力軸が同じ計算の記録であること。
+    [NativeStemFact]
+    public void RunRecord_UsesTheAcceptedMethodAndOriginalSeriesOrder()
+    {
+        foreach (var method in new[] { StemMethod.Conventional, StemMethod.Auto })
+        {
+            var options = new StemCalculationOptions { Method = method, AngularStep = 0.002, HolzLayers = 0 };
+            double[] thickness = [12, 6], focus = [0, 5];
+            var r = Run(Si(0.5), options, 0.01, 0, 0.02, thickness, focus, div: 13);
+            thickness[0] = focus[0] = 99;
+            Assert.Equal(new double[] { 12, 6 }, r.Thicknesses);
+            Assert.Equal(new double[] { 0, 5 }, r.Defocusses);
+            Assert.Equal(method, r.MethodRequested);
+            bool shared = method == StemMethod.Auto;
+            Assert.Equal(shared ? StemMethod.Coset : StemMethod.Conventional, r.Method);
+            Assert.Equal(shared ? "square-root diagonal, common 2k" : "P row scaling", r.Approximation);
+            Assert.Contains(r.Approximation, r.Run.DetailText);
+            Assert.Contains($"method requested {method}, used {r.Method}", r.Run.DetailText);
+            Assert.Equal(shared ? r.Coset.ShortText : r.Basis.ShortText, r.BasisText);
+            Assert.Equal(shared ? r.Coset.TdsKernel : r.Basis.TdsKernel, r.TdsKernel);
+            Assert.Equal(shared ? r.Coset.AngularStep : 2 * Math.Sin(0.0105) / 12, r.AngularStep, 12);
+        }
+    }
+
+    // 261221Ch 追加: 殻を入れ替えても殻ごとの像・規格化は同じ。2 番目が失敗したら前回の成功を置き換えない。
+    [NativeStemFact]
+    public void EdxShellOrder_AndFailureAfterFirstShell()
+    {
+        var l = new StemIonizationRequest(new(79, IonizationShell.LTotal));
+        var m = new StemIonizationRequest(new(79, IonizationShell.MTotal));
+        foreach (var method in new[] { StemMethod.Coset, StemMethod.Conventional })
+        {
+            var crystal = FromCif(Au, 0);
+            var bethe = new BetheMethod(crystal);
+            var options = new StemCalculationOptions { Method = method, AngularStep = 0.00175, HolzLayers = 0 };
+            using var done = new ManualResetEventSlim();
+            Exception error = null;
+            bethe.StemCompleted += (_, e) => { error = e.Error; done.Set(); };
+            // 261221Ch 追加
+            void Calculate(StemIonizationRequest first, StemIonizationRequest second)
+            {
+                done.Reset();
+                var context = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(null);
+                try
+                {
+                    bethe.RunSTEM(32, KV, 0, 0, 2, new System.Drawing.Size(4, 4), 0.02, 0.02, crystal.RotationMatrix,
+                        [12, 6], [0, 5], DynamicalRuns.Grid(48, Math.Sin(0.0105)), 0.01, 0, 0.02,
+                        thread: 8, ionizations: [first, second], options: options);
+                }
+                finally { SynchronizationContext.SetSynchronizationContext(context); }
+                Assert.True(done.Wait(TimeSpan.FromMinutes(2)));
+            }
+            Calculate(l, m);
+            Assert.Null(error);
+            var first = bethe.ResultStem;
+            Calculate(m, l);
+            Assert.Null(error);
+            var last = bethe.ResultStem;
+            Assert.NotSame(first, last);
+            Assert.Equal(m.Channel, last.EdxSignals[0].Channel);
+            Assert.Equal(l.Channel, last.EdxSignals[1].Channel);
+            foreach (var (a, b) in first.EdxSignals.Zip(last.EdxSignals.Reverse()))
+            {
+                Assert.Equal(a.Channel, b.Channel);
+                Assert.Equal(a.Normalization, b.Normalization);
+                Assert.Equal(a.HermitianResidualMax, b.HermitianResidualMax, 12);
+                foreach (var (x, y) in a.Image.Planes.SelectMany(t => t).Zip(b.Image.Planes.SelectMany(t => t)))
+                    Assert.True(MaxDiff(x, y) <= 1e-12 * x.Max());
+            }
+            if (method == StemMethod.Conventional)
+            {
+                Assert.True(last.EdxSignals[0].HermitianResidualMax > 0);
+                Calculate(l, m with { HermitianTolerance = 0 });
+                Assert.Contains("Au-M", Assert.IsType<StemEdxResidualException>(error).Summary);
+                Assert.Same(last, bethe.ResultStem);
+            }
+        }
+    }
 }

@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Numerics; // 261221Ch 追加
+using System.Globalization;
 using Xunit;
 
 namespace Crystallography.Tests;
@@ -107,5 +108,32 @@ public class StemEdxResidualTests
         Assert.Contains("Au-L", failure.Summary);
         Assert.Contains((pitch * 1000).ToString("G6", CultureInfo.InvariantCulture) + " mrad", failure.Message);
         Assert.Null(bethe.ResultStem);
+    }
+
+    // 261221Ch 追加: 両方式共用。分母は全平面、q=0 は虚部だけ、負の総量の検査用には各面の最大も返す。
+    [Fact]
+    public void StemResidual_UsesUncorrectedPairsAndFailsClosedForEdx()
+    {
+        var channel = new IonizationChannelSpec(79, IonizationShell.MTotal);
+        Complex[][] data = [[new(1, 2), 4], [new(3, 4), 0], [new(1, -1), 4]];
+        // 261221Ch 追加
+        ReadOnlySpan<Complex> Read(int q, bool reverse) => data[reverse ? 2 - q : q];
+        var scale = new double[2];
+        var r = BetheMethod.MeasureStemResidual(3, 1, scale, Read, channel, 17);
+        Assert.Equal(new double[] { 5, 4 }, scale);
+        Assert.Equal((0.2, 0.8, 5.0), r);
+        foreach (var (zero, n) in new[] { (-1, 17), (1, 0) })
+        {
+            var e = Assert.Throws<StemEdxResidualException>(() => BetheMethod.MeasureStemResidual(3, zero, new double[2], Read, channel, n));
+            Assert.Contains("Au-M", e.Summary);
+            Assert.Contains("q=0", e.Message);
+        }
+        data[2] = [];
+        var missing = Assert.Throws<StemEdxResidualException>(() => BetheMethod.MeasureStemResidual(3, 1, new double[2], Read, channel, 17));
+        Assert.Contains("Au-M", missing.Summary);
+        Assert.Contains("−q", missing.Message);
+        Assert.Equal(5, BetheMethod.MeasureStemResidual(3, 1, new double[2], Read).Scale);
+        data = [[0, 0], [0, 0], [0, 0]];
+        Assert.Equal((0.0, 0.0, 0.0), BetheMethod.MeasureStemResidual(3, 1, new double[2], Read, channel, 17));
     }
 }

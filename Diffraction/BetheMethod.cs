@@ -4125,7 +4125,8 @@ public partial class BetheMethod
         //  このインスタンスの MaxNumOfBloch・AccVoltage・BaseRotation・BeamDirections・Thicknesses は書き換えない (回折の固有解の再利用の判定や、
         //  CBED の結果を読む ReciPro の Spot ID を乱さないため)。結果 (ResultStem) だけを、worker の最後にこのインスタンスへ公開する。
         var stem = (BetheMethod)MemberwiseClone(); // 261105Cl 追加
-        stem.stemOwner = this; // 261105Cl 追加
+        // 261221Ch 変更前
+        // stem.stemOwner = this; // 261105Cl 追加
         stem.lastStemRun = null; // 261105Cl 追加 (MemberwiseClone で前回の複製への参照を引き継がない)
         // stem.uDictionary = []; // 261105Cl 追加 // 261118Cl 変更前
         stem.uDictionary = new(); // 261118Cl 変更: UCache
@@ -4135,7 +4136,11 @@ public partial class BetheMethod
         stem.BaseRotation = new Matrix3D(baseRotation); // 261105Cl 追加
         // stem.BeamDirections = (Vector3DBase[])beamDirections.Clone(); // 261105Cl 追加 (260801Cl と同じく呼び出し元の配列の参照は渡さない) // 261212Cl 変更前
         stem.BeamDirections = [.. beamDirections.Select(d => d is null ? null : new Vector3DBase(d.X, d.Y, d.Z))]; // 261212Cl 変更 (束 S1.4): 方向も写す (Vector3DBase は書き換えられる。CBED と同じ)
-        stem.Thicknesses = (double[])thicknesses.Clone(); // 261105Cl 追加
+        // 261221Ch 変更前
+        // stem.Thicknesses = (double[])thicknesses.Clone(); // 261105Cl 追加
+        stem.Thicknesses = [.. thicknesses]; // 261221Ch: 並べ替える前の写しを結果にも使う。
+        var inputThicknesses = stem.Thicknesses;
+        defocusses = [.. defocusses];
         stem.Surface = new Vector3D(Surface); // 261105Cl 追加 (Surface は可変のオブジェクト)
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
         stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
@@ -4157,44 +4162,71 @@ public partial class BetheMethod
         stem.stemTdsKernel = tdsKernel ?? (stem.StemEnv("RECIPRO_STEM_TDS_NONLOCAL") == "1" ? StemTdsKernel.Midpoint : StemTdsKernel.Local); // 261210Cl 追加 (作者の判断 (3))
         stem.StemUseSymmetry = StemUseSymmetry && stem.StemEnv("RECIPRO_STEM_SYMMETRY") != "0"; // 261210Cl 追加 (codex2 第 11 回 §2): 晶帯軸の対称を受理のときに固定
         // 261219Cl 追加: 計算の方法を受理のときに決める
-        stem.stemCosetPlan = null; stem.stemMethodReason = ""; stem.stemMethodObstacle = StemCosetObstacle.None;
-        if (options is { Method: not StemMethod.Conventional })
+        // 261221Ch 変更前
+        // stem.stemCosetPlan = null; stem.stemMethodReason = ""; stem.stemMethodObstacle = StemCosetObstacle.None;
+        // if (options is { Method: not StemMethod.Conventional })
+        // {
+            // (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length, holzBothSides != null || holzImportance != null, tdsKernel,
+                // checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
+            // if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset && stem.stemMethodObstacle == StemCosetObstacle.Memory) // 261220Cl 追加: 呼ぶ側がメモリの不足と分かる型
+                // throw new InsufficientMemoryException($"The shared-matrix STEM method cannot be used: {methodReason}.");
+            // if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The shared-matrix STEM method cannot be used: {methodReason}.");
+            // stem.stemMethodReason = methodReason;
+        // }
+        // 261221Ch 変更: 予測と同じ判定を受理した写しでやり直す。明示指定の不成立だけはエラー。
+        (stem.stemCosetPlan, var obstacle, var reason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
+            holzBothSides != null || holzImportance != null, tdsKernel, checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
+        if (stem.stemCosetPlan == null && options?.Method == StemMethod.Coset)
         {
-            (stem.stemCosetPlan, stem.stemMethodObstacle, var methodReason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length, holzBothSides != null || holzImportance != null, tdsKernel,
-                checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
-            if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset && stem.stemMethodObstacle == StemCosetObstacle.Memory) // 261220Cl 追加: 呼ぶ側がメモリの不足と分かる型
-                throw new InsufficientMemoryException($"The shared-matrix STEM method cannot be used: {methodReason}.");
-            if (stem.stemCosetPlan == null && options.Method == StemMethod.Coset) throw new InvalidOperationException($"The shared-matrix STEM method cannot be used: {methodReason}.");
-            stem.stemMethodReason = methodReason;
+            string message = $"The shared-matrix STEM method cannot be used: {reason}.";
+            throw obstacle == StemCosetObstacle.Memory ? new InsufficientMemoryException(message) : new InvalidOperationException(message);
         }
         if (stem.stemCosetPlan == null && !(sliceThickness > 0 && double.IsFinite(sliceThickness))) // 261220Cl 追加 (codex2 a34 A-10): 入射方向別の方法だけが使う
             throw new ArgumentException("The slice thickness must be positive.", nameof(sliceThickness));
         if (stem.stemCosetPlan == null && tdsKernel == StemTdsKernel.Momentum)
-            throw new InvalidOperationException("The momentum-resolved TDS kernel needs the shared-matrix STEM method" + (stem.stemMethodReason == "" ? "." : $", which cannot be used: {stem.stemMethodReason}."));
+            // 261221Ch 変更前
+            // throw new InvalidOperationException("The momentum-resolved TDS kernel needs the shared-matrix STEM method" + (stem.stemMethodReason == "" ? "." : $", which cannot be used: {stem.stemMethodReason}."));
+            throw new InvalidOperationException("The momentum-resolved TDS kernel needs the shared-matrix STEM method" + (reason == "" ? "." : $", which cannot be used: {reason}."));
         // 261220Cl 追加 (codex2 a31 §2-3): 入射方向別の方法は深さを薄いほうから積み上げるので、厚さを並べ替えて計算し、結果を指定の順に戻す
         // (以前は、厚い順など昇順でない指定で、薄くなる所からの TDS と EDX が誤っていた。行列共有の方法は自分で並べ替える)
         stem.stemThicknessRank = null;
-        if (stem.stemCosetPlan == null && thicknesses.Zip(thicknesses.Skip(1)).Any(x => x.First > x.Second))
+        // 261221Ch 変更前
+        // if (stem.stemCosetPlan == null && thicknesses.Zip(thicknesses.Skip(1)).Any(x => x.First > x.Second))
+        if (stem.stemCosetPlan == null && inputThicknesses.Zip(inputThicknesses.Skip(1)).Any(x => x.First > x.Second)) // 261221Ch
         {
-            int[] order = [.. Enumerable.Range(0, thicknesses.Length).OrderBy(i => thicknesses[i])];
-            stem.Thicknesses = [.. order.Select(i => thicknesses[i])];
-            stem.stemThicknessRank = [.. thicknesses.Select((_, i) => Array.IndexOf(order, i))];
+            // 261221Ch 変更前
+            // int[] order = [.. Enumerable.Range(0, thicknesses.Length).OrderBy(i => thicknesses[i])];
+            // stem.Thicknesses = [.. order.Select(i => thicknesses[i])];
+            // stem.stemThicknessRank = [.. thicknesses.Select((_, i) => Array.IndexOf(order, i))];
+            int[] order = [.. Enumerable.Range(0, inputThicknesses.Length).OrderBy(i => inputThicknesses[i])]; // 261221Ch
+            stem.Thicknesses = [.. order.Select(i => inputThicknesses[i])];
+            stem.stemThicknessRank = [.. inputThicknesses.Select((_, i) => Array.IndexOf(order, i))];
         }
         // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (結果に付けて公開する)。基底の選び方と TDS の核は、計算で決まる分があるので完了時に StemBasisSummary から足す (RunInfo.Basis)
+        // 261221Ch 変更前
+        // stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
+        var input = new StemInput(stem, runId, solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter,
+            inputThicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, options?.Method ?? StemMethod.Conventional, obstacle, reason); // 261221Ch 追加
         stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
             [FormattableString.Invariant($"convergence {convergenceAngle * 1E3:g6} mrad"), FormattableString.Invariant($"detector {detAngleInner * 1E3:g6}-{detAngleOuter * 1E3:g6} mrad"),
              FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"), FormattableString.Invariant($"source size FWHM {sourceSize * 1E3:g6} pm"),
              // FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261219Cl 変更前
+             $"method requested {input.Requested}, used {input.Model.Method}, approximation: {input.Model.Approximation}", // 261221Ch 追加
              .. stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
                  ? new[] { $"direction grid: {cosetPlan.Grid.Summary()}" }
                  : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}",
-                    .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
-             .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
+                    // 261221Ch 変更前
+                    // .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
+             // .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
+                    .. reason == "" ? Array.Empty<string>() : [$"per-direction method because {reason}"]],
+             .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
             stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, requests, stem.stemHolzBothSides));
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
-        bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, stem.Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId, stem)); // 261105Cl stem を追加
+        // 261221Ch 変更前
+        // bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, stem.Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId, stem)); // 261105Cl stem を追加
+        bwSTEM.RunWorkerAsync(input); // 261221Ch
     }
 
     /// <summary>261220Cl 追加: 指定の順の i 番目の厚さが、計算の順 (昇順) の何番目か。昇順で指定されたときと、行列共有の方法では null (RunSTEM の複製だけが持つ)</summary>
@@ -4259,8 +4291,18 @@ public partial class BetheMethod
     /// <summary>261212Cl 追加 (束 S1.4): この STEM の実行が受理した条件 (RunSTEM の複製だけが持つ)</summary>
     private RunConditions? stemConditions;
 
+    // 261221Ch 変更前
     /// <summary>261105Cl 追加: STEM 専用の複製 (RunSTEM で作る) のとき、結果を公開する元のインスタンス。それ以外は null</summary>
-    private BetheMethod? stemOwner;
+    // private BetheMethod? stemOwner;
+    // 261221Ch 追加: 受理した計算だけの値。Worker に結晶・方向・基準方位と実際の基底の選択を固定済み。
+    internal sealed record StemInput(BetheMethod Worker, long RunId, Solver Solver, int Threads, double Cs, double Delta, double Slice,
+        double Convergence, double Inner, double Outer, double[] Thicknesses, double[] Defocusses, Size Size, double Resolution, double SourceSize,
+        StemIonizationRequest[] Requests, IonizationData[] Ions, StemMethod Requested, StemCosetObstacle Obstacle, string Reason)
+    {
+        internal (StemMethod Method, string Approximation) Model { get; } = Worker.stemCosetPlan == null
+            ? (StemMethod.Conventional, "P row scaling") : (StemMethod.Coset, "square-root diagonal, common 2k"); // 261221Ch 追加
+        internal Matrix3D Rotation { get; } = new(Worker.BaseRotation!); // 261221Ch 追加
+    }
 
     /// <summary>261105Cl 追加: 直近の RunSTEM が作った専用の複製 (完了時に StemBeams を受け取るため)。それ以外は null</summary>
     private BetheMethod? lastStemRun;
@@ -4361,18 +4403,28 @@ public partial class BetheMethod
     /// 本体はラムダが捕まえる変数の入れ物をメソッドの入口で作るので、以前のように本体の中で複製へ転送すると、使わない入れ物 (約 0.7 KB) を毎回 1 個余分に作っていた</summary>
     public void StemDoWork(object? sender, DoWorkEventArgs e)
     {
-        var stem = (((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!).Item17;
-        if (stem.stemCosetPlan != null) // 261219Cl 追加: 行列共有の方法
-        {
-            var (_, thread, cs, delta, _, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId, _)
-                = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!;
-            stem.StemCosetDoWork(e, thread, cs, delta, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId); // 261220Cl 変更: requests・ionData を渡す
-            return;
-        }
-        stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
+        // 261221Ch 変更前
+        // var stem = (((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!).Item17;
+        // if (stem.stemCosetPlan != null) // 261219Cl 追加: 行列共有の方法
+        // {
+            // var (_, thread, cs, delta, _, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId, _)
+                // = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!;
+            // stem.StemCosetDoWork(e, thread, cs, delta, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId); // 261220Cl 変更: requests・ionData を渡す
+            // return;
+        // }
+        // stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
+        // 261221Ch 変更: どちらも完成した結果だけを所有元へ戻す。途中の例外は BackgroundWorker に任せる。
+        var input = (StemInput)e.Argument!;
+        if (input.Model.Method == StemMethod.Coset) input.Worker.StemCosetDoWork(e, input);
+        else input.Worker.StemDoWorkCore(e, input);
+        if (e.Cancel || bwSTEM.CancellationPending) e.Cancel = true;
+        else Volatile.Write(ref _resultStem, (StemSimulationResult)e.Result!);
+        e.Result = null;
     }
 
-    private unsafe void StemDoWorkCore(object? sender, DoWorkEventArgs e) // 261207Cl 変更: 本体 (旧 StemDoWork)
+    // 261221Ch 変更前
+    // private unsafe void StemDoWorkCore(object? sender, DoWorkEventArgs e) // 261207Cl 変更: 本体 (旧 StemDoWork)
+    private unsafe void StemDoWorkCore(DoWorkEventArgs e, StemInput input) // 261221Ch 変更
     {
         //MathNetの行列の内部は、1列目の要素、2列目の要素、という順番で格納されている
 
@@ -4380,8 +4432,12 @@ public partial class BetheMethod
         //    = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest, IonizationData, long))e.Argument;//260801Cl 変更前 (1 チャネル)
         //var (solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId)
         //    = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long))e.Argument;//260801Cl 多チャネル化 (codex 20巡) // 261105Cl 変更前
-        var (solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId, stem)
-            = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!; // 261105Cl stem を追加
+        // 261221Ch 変更前
+        // var (solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, runId, stem)
+            // = ((Solver, int, double, double, double, double, double, double, double[], double[], Size, double, double, StemIonizationRequest[], IonizationData[], long, BetheMethod))e.Argument!; // 261105Cl stem を追加
+        var (_, _, solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter,
+            _, defocusses, imageSize, resolution, sourceSize, requests, ionData, _, _, _) = input; // 261221Ch
+        var thicknesses = Thicknesses!; // 入射方向別の積分だけ厚さの昇順
         // 261105Cl 追加: 本体は RunSTEM が作ったこの実行専用の複製で走らせる (共有のインスタンスの状態を読み書きしない。RunSTEM の説明を参照)。
         //  複製の中では this == stem。e (取り消しの e.Cancel) と sender はそのまま渡す。
         // if (!ReferenceEquals(stem, this)) // 261207Cl 変更前 (5 行): 転送は入口 (StemDoWork) へ移した
@@ -4891,6 +4947,7 @@ public partial class BetheMethod
         //最大のK値(計算したK0ベクトルの中で最もXY成分が大きいもの)を求める。収束角ではないことに注意(5%大きい)。
         var maxK = k_xy.Max(e => e.X);
         double coeff1 = radiusPix - 0.5, coeff2 = (radiusPix - 0.5) / maxK, coeff3 = (uint)(diameterPix - 1);
+        double actualStep = 1.0 / (coeff2 * kvac); // 261221Ch 追加: 残差検査と実行記録に同じ方向余弦の差を渡す。
         // 261220Cl 追加 (codex2 a34 A-10): 方向と q の組の表は、方向の数 × 収束の円の面積 / 逆格子の面積 に比例する。作る前に大きさを見積もり (2 つの円の重なり)、空きメモリを超えるときは断る
         // (以前は、細かい角度の刻みで作っている途中にメモリが尽きた)。1 つの組 = 添字 4 個・比 4 個・焦点ごとのレンズ関数と、その配列の見出し
         {
@@ -6305,67 +6362,91 @@ public partial class BetheMethod
         var qIndexOfAll = new Dictionary<(int, int, int), int>(qList.Count);
         for (int i = 0; i < qList.Count; i++) qIndexOfAll[qList[i].Index] = i;
         //261210Cl シグネチャ変更 (projected を追加)。旧: static (double Herm, double Q0Imag) MeasureHermitian(Complex[,,] iq, List<Beam> qs, Dictionary<(int, int, int), int> indexOf, int tLen2, int dLen2)
-        static (double Herm, double Q0Imag) MeasureHermitian(Complex[,,] iq, List<Beam> qs,
-            Dictionary<(int, int, int), int> indexOf, int tLen2, int dLen2, bool projected = false)
+        // 261221Ch 変更前
+        // static (double Herm, double Q0Imag) MeasureHermitian(Complex[,,] iq, List<Beam> qs,
+            // Dictionary<(int, int, int), int> indexOf, int tLen2, int dLen2, bool projected = false)
+        int qZeroIndex = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
+        int qLen = qList.Count, tdLen = Thicknesses.Length * dLen;
+        // 261221Ch 追加: [q,t,d] の後ろの 2 軸は連続。弾性と EDX で同じ辞書を使い、コピーせずに検査する。
+        (double Herm, double Q0Imag, double Scale) MeasureHermitian(Complex[,,] iq, IonizationChannelSpec? channel = null, int incident = 0)
+        {
+            // 261221Ch 追加
+            ReadOnlySpan<Complex> Coefficients(int q, bool reverse)
+            {
+                var (h, k, l) = qList[q].Index;
+                if (reverse && !qIndexOfAll.TryGetValue((-h, -k, -l), out q)) return default;
+                return MemoryMarshal.CreateReadOnlySpan(ref iq[q, 0, 0], tdLen);
+            }
+            return MeasureStemResidual(qLen, qZeroIndex, new double[tdLen], Coefficients, channel, incident, () => bwSTEM.CancellationPending);
+        }
+
+        // 261221Ch 追加: TDS は投影してから測る。
+        static (double Herm, double Q0Imag) MeasureProjectedHermitian(Complex[,,] iq, List<Beam> qs, int tLen2, int dLen2)
         {
             //261210Cl 追加 (codex2 第 14 回): projected なら、像が見る面内の成分 F(q_xy) = Σ_{q_xy が同じ q} I(q) で測る (キーは 10⁻⁶ nm⁻¹ の丸め。
             //  Round は符号に対称なので −q_xy のキーは符号を変えたもの)。TDS の I(q) は層のまとめ (群の和を代表の q に入れる) と q の軌道で q ごとの値が
             //  変わるが、F は丸めの範囲で変わらない。分母は max|F|、q_xy = 0 の虚部は F(0) の虚部
-            if (projected)
+            // 261221Ch 変更前
+            // if (projected)
+            // {
+            int n = tLen2 * dLen2;
+            var F = new Dictionary<(long, long), Complex[]>();
+            for (int q = 0; q < qs.Count; q++)
             {
-                int n = tLen2 * dLen2;
-                var F = new Dictionary<(long, long), Complex[]>();
-                for (int q = 0; q < qs.Count; q++)
-                {
-                    var key = ((long)Math.Round(qs[q].Vec!.X * 1e6), (long)Math.Round(qs[q].Vec!.Y * 1e6));
-                    if (!F.TryGetValue(key, out var f)) F[key] = f = new Complex[n];
-                    for (int t = 0, i = 0; t < tLen2; t++)
-                        for (int d = 0; d < dLen2; d++, i++)
-                            f[i] += iq[q, t, d];
-                }
-                double scaleF = 0;
-                foreach (var f in F.Values) foreach (var v in f) scaleF = Math.Max(scaleF, v.Magnitude); // 非有限があれば NaN が残り、残差も NaN になる (codex2 第 15 回)
-                if (scaleF == 0) return (0, 0);
-                double hermF = 0, q0F = 0;
-                foreach (var (key, f) in F)
-                {
-                    if (key == (0, 0))
-                    {
-                        foreach (var v in f) q0F = Math.Max(q0F, Math.Abs(v.Imaginary) / scaleF);
-                        continue;
-                    }
-                    if (!F.TryGetValue((-key.Item1, -key.Item2), out var g)) continue; // −q_xy が無い (集合の切り詰め)
-                    for (int i = 0; i < n; i++) hermF = Math.Max(hermF, (f[i] - Conjugate(g[i])).Magnitude / scaleF);
-                }
-                return (hermF, q0F);
+                var key = ((long)Math.Round(qs[q].Vec!.X * 1e6), (long)Math.Round(qs[q].Vec!.Y * 1e6));
+                if (!F.TryGetValue(key, out var f)) F[key] = f = new Complex[n];
+                for (int t = 0, i = 0; t < tLen2; t++)
+                    for (int d = 0; d < dLen2; d++, i++)
+                        f[i] += iq[q, t, d];
             }
-            double scale = 0;
-            for (int q = 0; q < qs.Count; q++)
-                for (int t = 0; t < tLen2; t++)
-                    for (int d = 0; d < dLen2; d++)
-                        scale = Math.Max(scale, iq[q, t, d].Magnitude);
-            if (scale <= 0) return (0, 0);
-            double herm = 0, q0 = 0;
-            for (int q = 0; q < qs.Count; q++)
+            double scaleF = 0;
+            foreach (var f in F.Values) foreach (var v in f) scaleF = Math.Max(scaleF, v.Magnitude); // 非有限があれば NaN が残り、残差も NaN になる (codex2 第 15 回)
+            if (scaleF == 0) return (0, 0);
+            double hermF = 0, q0F = 0;
+            foreach (var (key, f) in F)
             {
-                var (qh, qk, ql) = qs[q].Index;
-                if ((qh, qk, ql) == (0, 0, 0))
+                if (key == (0, 0))
                 {
-                    for (int t = 0; t < tLen2; t++)
-                        for (int d = 0; d < dLen2; d++)
-                            q0 = Math.Max(q0, Math.Abs(iq[q, t, d].Imaginary) / scale);
+                    foreach (var v in f) q0F = Math.Max(q0F, Math.Abs(v.Imaginary) / scaleF);
                     continue;
                 }
-                if (!indexOf.TryGetValue((-qh, -qk, -ql), out var neg)) continue;//−q が無い q は残差を定義できない (集合の切り詰め)
-                for (int t = 0; t < tLen2; t++)
-                    for (int d = 0; d < dLen2; d++)
-                        herm = Math.Max(herm, (iq[q, t, d] - Conjugate(iq[neg, t, d])).Magnitude / scale);
+                if (!F.TryGetValue((-key.Item1, -key.Item2), out var g)) continue; // −q_xy が無い (集合の切り詰め)
+                for (int i = 0; i < n; i++) hermF = Math.Max(hermF, (f[i] - Conjugate(g[i])).Magnitude / scaleF);
             }
-            return (herm, q0);
+            return (hermF, q0F);
+            // 261221Ch 変更前
+            // }
+            // double scale = 0;
+            // for (int q = 0; q < qs.Count; q++)
+                // for (int t = 0; t < tLen2; t++)
+                    // for (int d = 0; d < dLen2; d++)
+                        // scale = Math.Max(scale, iq[q, t, d].Magnitude);
+            // if (scale <= 0) return (0, 0);
+            // double herm = 0, q0 = 0;
+            // for (int q = 0; q < qs.Count; q++)
+            // {
+                // var (qh, qk, ql) = qs[q].Index;
+                // if ((qh, qk, ql) == (0, 0, 0))
+                // {
+                    // for (int t = 0; t < tLen2; t++)
+                        // for (int d = 0; d < dLen2; d++)
+                            // q0 = Math.Max(q0, Math.Abs(iq[q, t, d].Imaginary) / scale);
+                    // continue;
+                // }
+                // if (!indexOf.TryGetValue((-qh, -qk, -ql), out var neg)) continue;//−q が無い q は残差を定義できない (集合の切り詰め)
+                // for (int t = 0; t < tLen2; t++)
+                    // for (int d = 0; d < dLen2; d++)
+                        // herm = Math.Max(herm, (iq[q, t, d] - Conjugate(iq[neg, t, d])).Magnitude / scale);
+            // }
+            // return (herm, q0);
         }
-        var (elaHerm, elaQ0) = MeasureHermitian(I_Elas, qList, qIndexOfAll, tLen, dLen);
+        // 261221Ch 変更前
+        // var (elaHerm, elaQ0) = MeasureHermitian(I_Elas, qList, qIndexOfAll, tLen, dLen);
+        var (elaHerm, elaQ0, _) = MeasureHermitian(I_Elas);
         // var (tdsHerm, tdsQ0) = MeasureHermitian(I_Inel, qList, qIndexOfAll, tLen, dLen); //261210Cl 変更前
-        var (tdsHerm, tdsQ0) = MeasureHermitian(I_Inel, qList, qIndexOfAll, tLen, dLen, projected: true); //261210Cl 変更: 面内の成分 F(q_xy) で (層のまとめ・q の軌道に依らない)
+        // 261221Ch 変更前
+        // var (tdsHerm, tdsQ0) = MeasureHermitian(I_Inel, qList, qIndexOfAll, tLen, dLen, projected: true); //261210Cl 変更: 面内の成分 F(q_xy) で (層のまとめ・q の軌道に依らない)
+        var (tdsHerm, tdsQ0) = MeasureProjectedHermitian(I_Inel, qList, tLen, dLen);
 
         #region 各ピクセルの計算
         //imagesを初期化
@@ -6380,29 +6461,43 @@ public partial class BetheMethod
         //  これで像は「入射電子 1 個あたりの検出確率」になり、全面の検出器・厚さ 0 で 1 になる。
         //  旧値は新値の N₀/radiusPix² 倍 (radiusPix² < N₀。div32: 688/256、div48: 1568/576、div64: 2828/1024) で div に依存するので、
         //  旧版の TIFF とは一律の倍率では比べられない。qEntryK は native の経路でしか作らないので、list から数える。
-        var qZeroAdf = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
-        int incidentDirectionCount = 0;
-        if (qZeroAdf >= 0)
-            foreach (var kIndex in tcPArray)
-                foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
-                    if (qIndex == qZeroAdf) incidentDirectionCount++;
+        // 261221Ch 変更前
+        // var qZeroAdf = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
+        // 261221Ch 変更前
+        // int incidentDirectionCount = 0;
+        int incidentDirectionCount = 0, vacuumHits = 0;
+        // 261221Ch 変更前
+        // if (qZeroAdf >= 0)
+            // foreach (var kIndex in tcPArray)
+                // foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
+                    // if (qIndex == qZeroAdf) incidentDirectionCount++;
+        foreach (var kIndex in tcPArray)
+            foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
+                if (qIndex == qZeroIndex)
+                {
+                    incidentDirectionCount++;
+                    if (D(k_xy[kIndex])) vacuumHits++;
+                }
         if (incidentDirectionCount == 0)
             throw new InvalidOperationException("STEM: q=(0,0,0) のエントリが無い — 像を入射電子 1 個あたりへ規格化できない");
         double adfNorm = incidentDirectionCount;
         //261218Cl 追加 (codex2 261218 a2 §D-1): 真空 (厚さ 0) で検出器に入る入射電子の割合を、同じ離散化 (q=0 の有効なエントリの方向と半開区間の D) で数える。
         //  真空では T_g(k) = δ_g0 なので弾性像は一様で Σ_{q=0 のエントリ} D(k) / N₀ (q≠0 の項は T_{−q} = 0、q=0 のレンズ因子は 1)。BF・ABF の真空の基準
-        int vacuumHits = 0;
-        if (qZeroAdf >= 0)
-            foreach (var kIndex in tcPArray)
-                foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
-                    if (qIndex == qZeroAdf && D(k_xy[kIndex])) vacuumHits++;
+        // 261221Ch 変更前
+        // int vacuumHits = 0;
+        // 261221Ch 変更前
+        // if (qZeroAdf >= 0)
+            // foreach (var kIndex in tcPArray)
+                // foreach (var (qIndex, _, _, _) in CollectionsMarshal.AsSpan(list[kIndex]))
+                    // if (qIndex == qZeroAdf && D(k_xy[kIndex])) vacuumHits++;
         //var shift = (Crystal.RotationMatrix * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更前: 実行中に結晶を回すと途中の向きを読んだ
         // var shift = ((CrystalRotation ?? Crystal.RotationMatrix) * (Crystal.A_Axis + Crystal.B_Axis + Crystal.C_Axis) / 2).ToPointD; // 261105Cl 変更: RunSTEM の時点の向き //261210Cl 変更前: 層のまとめの前へ移した (同じ式)
         // 260610Cl 変更: (1) q·r は t,d 非依存なので位相計算を t,d ループの外 (画素×q 単位) へ。
         //   (2) 行方向は等間隔 (Δ(q·r) = q.X·resolution) なので位相回転再帰 (複素乗算1回/画素/q) に置換し、
         //       Exp は行頭と 256 画素ごとの再アンカーのみに削減。位相ドリフトは 256·eps ~ 1e-13 オーダー。
         //   (3) q を外側ループにして I_Elas/I_Inel の (t,d) 連続アクセス化。各 (t,d) 加算器への q 加算順序は従来と同一。
-        int qLen = qList.Count, tdLen = Thicknesses.Length * dLen;
+        // 261221Ch 変更前
+        // int qLen = qList.Count, tdLen = Thicknesses.Length * dLen;
         var qVecXY = new PointD[qLen];
         var sourceEnvelope = new double[qLen]; // 261220Cl 追加 (codex2 a31 §2-5): 光源の大きさは、像の Fourier 係数に Gauss の伝達関数を掛けて入れる (行頭などで位相を作り直すときに掛ける)
         var stepPhasor = new Complex[qLen];
@@ -6531,11 +6626,12 @@ public partial class BetheMethod
         (image_ela, image_tds) = (inOrder(image_ela), inOrder(image_tds));
         var clampStats = ClampStemImages(image_ela, image_tds); // 261219Cl 変更: 行列共有の方法と共有する関数へ移した (BetheMethod.StemCosetRun.cs。処理は同じ)
 
-        var image_both = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
-        for (int t = 0; t < Thicknesses.Length; t++)
-            for (int d = 0; d < dLen; d++)
-                for (int i = 0; i < width * height; i++)
-                    image_both[t][d][i] = image_ela[t][d][i] + image_tds[t][d][i];
+        // 261221Ch 変更前
+        // var image_both = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
+        // for (int t = 0; t < Thicknesses.Length; t++)
+            // for (int d = 0; d < dLen; d++)
+                // for (int i = 0; i < width * height; i++)
+                    // image_both[t][d][i] = image_ela[t][d][i] + image_tds[t][d][i];
 
         #endregion
 
@@ -6556,15 +6652,20 @@ public partial class BetheMethod
         //div とともに動いたのに対し、I(q=0)/entries/(σtN/V) は全 div で 1.00586 一定 = 生の q 空間量は正しかった。
         //ADF (ela/tds/both) 側の radiusPix² は**変更しない** — 相対強度表示の既存規約であり、§6.2 の byte-exact 回帰対象。
         //  → 261209Cl: ADF 側も同じ N₀ で割るよう改めた (Q2、作者回答 §8)。上の incidentDirectionCount と edxImageNorm は同じ数になる
-        var qZeroIndex = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
-        if (requests.Length > 0 && (qZeroIndex < 0 || edxQEntryCounts[qZeroIndex] == 0))
-            throw new InvalidOperationException("STEM-EDX: q=(0,0,0) が qList に無い、またはエントリ数 0 — 像の絶対規格化ができない");
-        var edxImageNorm = requests.Length == 0 ? 1.0 : edxQEntryCounts[qZeroIndex];
+        // 261221Ch 変更前
+        // var qZeroIndex = qList.FindIndex(e1 => e1.Index == (0, 0, 0));
+        // 261221Ch 変更前
+        // if (requests.Length > 0 && (qZeroIndex < 0 || edxQEntryCounts[qZeroIndex] == 0))
+            // throw new InvalidOperationException("STEM-EDX: q=(0,0,0) が qList に無い、またはエントリ数 0 — 像の絶対規格化ができない");
+        // var edxImageNorm = requests.Length == 0 ? 1.0 : edxQEntryCounts[qZeroIndex];
+        int edxImageNorm = edxQEntryCounts.ElementAtOrDefault(qZeroIndex); // 261221Ch: q=0 と入射本数を MeasureStemResidual で検査
         //−q 対応付けの hkl 辞書は qList にしか依存しないのでチャネルループの外で 1 度だけ作る (§5.7-6。純粋な hkl→index で浮動小数は通らない)
-        var qIndexOf = new Dictionary<(int, int, int), int>(qList.Count);
-        for (int i = 0; i < qList.Count; i++) qIndexOf.Add(qList[i].Index, i);
+        // 261221Ch 変更前
+        // var qIndexOf = new Dictionary<(int, int, int), int>(qList.Count);
+        // for (int i = 0; i < qList.Count; i++) qIndexOf.Add(qList[i].Index, i);
         //worker-local Uq バッファはチャネル間で再利用する (§5.3。TDS パスの同名バッファとは別物なので名前を分ける)
-        using var threadLocalUqEdx = new ThreadLocal<Complex[]>(() => GC.AllocateUninitializedArray<Complex>(bLen2), false);
+        // 261221Ch 変更前
+        // using var threadLocalUqEdx = new ThreadLocal<Complex[]>(() => GC.AllocateUninitializedArray<Complex>(bLen2), false);
         for (int chIndex = 0; chIndex < requests.Length; chIndex++)
         {
             var ionization = requests[chIndex];
@@ -6593,81 +6694,114 @@ public partial class BetheMethod
             //壊して残差を押し上げる (実測: Au 200kV Cs1mm Δf-57.8nm で div53²=2.9e-2/132²=1.2e-2、Cs=0 なら 3e-4)。
             //その残差が「対称化平均で消える良性ノイズ」かを div 収束で実測するための診断用 (EdxCheck aberr、指示書 §2.5)。
             //var hermTol = Math.Min(ionization.HermitianTolerance, 0.01);//260805Cl 変更前
-            var hermTol = StemEdxTolerance(ionization); // 261220Cl 変更: 式を StemEdxTolerance へ移し、行列共有の方法と共有
+            // 261221Ch 変更前
+            // var hermTol = StemEdxTolerance(ionization); // 261220Cl 変更: 式を StemEdxTolerance へ移し、行列共有の方法と共有
 
             //±q 対称化 (§3.4 の順序厳守: 独立計算 → 残差記録 → 許容超過は補正せず fail → 合格時のみ対称化 → q=0 実部固定)
-            double iScale = 0;
-            for (int qIndex = 0; qIndex < qList.Count; qIndex++)
-                for (int t = 0; t < tLen; t++)
-                    for (int d = 0; d < dLen; d++)
-                        iScale = Math.Max(iScale, I_Edx[qIndex, t, d].Magnitude);
-            double hermMax = 0, q0ImagMax = 0;
-            if (iScale > 0)
-            {
+            // 261221Ch 変更前
+            // double iScale = 0;
+            // for (int qIndex = 0; qIndex < qList.Count; qIndex++)
+                // for (int t = 0; t < tLen; t++)
+                    // for (int d = 0; d < dLen; d++)
+                        // iScale = Math.Max(iScale, I_Edx[qIndex, t, d].Magnitude);
+            // double hermMax = 0, q0ImagMax = 0;
+            // if (iScale > 0)
+            // {
                 //pass1: 残差計測のみ (書き換えない)
-                for (int qIndex = 0; qIndex < qList.Count; qIndex++)
-                {
-                    var (qh, qk, ql) = qList[qIndex].Index;
-                    if ((qh, qk, ql) == (0, 0, 0))
-                    {
-                        for (int t = 0; t < tLen; t++)
-                            for (int d = 0; d < dLen; d++)
-                                q0ImagMax = Math.Max(q0ImagMax, Math.Abs(I_Edx[qIndex, t, d].Imaginary) / iScale);
-                        continue;
-                    }
-                    if (!qIndexOf.TryGetValue((-qh, -qk, -ql), out var neg))
-                        throw new InvalidOperationException($"STEM-EDX: qList lacks the -q partner of ({qh},{qk},{ql}) — cannot symmetrize (hard fail)");
-                    for (int t = 0; t < tLen; t++)
-                        for (int d = 0; d < dLen; d++)
-                            hermMax = Math.Max(hermMax, (I_Edx[qIndex, t, d] - Conjugate(I_Edx[neg, t, d])).Magnitude / iScale);
-                }
+                // for (int qIndex = 0; qIndex < qList.Count; qIndex++)
+                // {
+                    // var (qh, qk, ql) = qList[qIndex].Index;
+                    // if ((qh, qk, ql) == (0, 0, 0))
+                    // {
+                        // for (int t = 0; t < tLen; t++)
+                            // for (int d = 0; d < dLen; d++)
+                                // q0ImagMax = Math.Max(q0ImagMax, Math.Abs(I_Edx[qIndex, t, d].Imaginary) / iScale);
+                        // continue;
+                    // }
+                    // if (!qIndexOf.TryGetValue((-qh, -qk, -ql), out var neg))
+                        // throw new InvalidOperationException($"STEM-EDX: qList lacks the -q partner of ({qh},{qk},{ql}) — cannot symmetrize (hard fail)");
+                    // for (int t = 0; t < tLen; t++)
+                        // for (int d = 0; d < dLen; d++)
+                            // hermMax = Math.Max(hermMax, (I_Edx[qIndex, t, d] - Conjugate(I_Edx[neg, t, d])).Magnitude / iScale);
+                // }
                 //実測: 残差は方向グリッド div に対しほぼ O(h²) (div=10: 0.107 / 20: 0.018 / 32: 0.0093 / 48: 0.0017、bilinear 補間誤差由来) → GUI は EDX 時 div≥48 を既定に
                 // if (hermMax > hermTol || q0ImagMax > hermTol) // 261221Ch 変更前
                     // throw new InvalidOperationException($"STEM-EDX: non-Hermitian residual {hermMax:e3} (q=0 imag {q0ImagMax:e3}) exceeds tolerance {hermTol:e3} — refusing to symmetrize over a defect (設計書 §3.4). Increase the probe sampling (division) to reduce the bilinear-interpolation asymmetry.");
                 // 261221Ch 変更: 入力値ではなく k+q を格子に写す係数から実際の Δk / k を求める。自動で退避済みなら自動は勧めない。
-                StemEdxResidualException.Check(ionization.Channel, hermMax, q0ImagMax, hermTol,
-                    1.0 / (coeff2 * kvac), StemMethod.Conventional, suggestAuto: stemMethodObstacle == StemCosetObstacle.None);
+                // StemEdxResidualException.Check(ionization.Channel, hermMax, q0ImagMax, hermTol,
+                    // 261221Ch 変更前
+                    // 1.0 / (coeff2 * kvac), StemMethod.Conventional, suggestAuto: stemMethodObstacle == StemCosetObstacle.None);
+                    // actualStep, input.Model.Method, suggestAuto: input.Obstacle == StemCosetObstacle.None); // 261221Ch
+            var (hermMax, q0ImagMax, iScale) = MeasureHermitian(I_Edx, ionization.Channel, edxImageNorm);
+            if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+            var hermTol = CheckStemEdx(input, chIndex, actualStep, hermMax, q0ImagMax,
+                Enumerable.Range(0, tdLen).Select(j => (I_Edx[qZeroIndex, j / dLen, j % dLen].Real, iScale)));
+            // 261221Ch 変更前
+            // if (iScale > 0)
+            // {
                 //pass2: 対称化 Ī(q)=(I(q)+I(−q)*)/2、q=0 は実部固定
-                var done = new bool[qList.Count];
-                for (int qIndex = 0; qIndex < qList.Count; qIndex++)
-                {
-                    if (done[qIndex]) continue;
-                    var (qh, qk, ql) = qList[qIndex].Index;
-                    if ((qh, qk, ql) == (0, 0, 0))
+                // var done = new bool[qList.Count];
+                // for (int qIndex = 0; qIndex < qList.Count; qIndex++)
+                // {
+                    // if (done[qIndex]) continue;
+                    // var (qh, qk, ql) = qList[qIndex].Index;
+                    // if ((qh, qk, ql) == (0, 0, 0))
+                    // {
+                        // for (int t = 0; t < tLen; t++)
+                            // for (int d = 0; d < dLen; d++)
+                                // I_Edx[qIndex, t, d] = I_Edx[qIndex, t, d].Real;
+                        // done[qIndex] = true;
+                        // continue;
+                    // }
+                    // var neg = qIndexOf[(-qh, -qk, -ql)];
+                    // for (int t = 0; t < tLen; t++)
+                        // for (int d = 0; d < dLen; d++)
+                        // {
+                            // var avg = (I_Edx[qIndex, t, d] + Conjugate(I_Edx[neg, t, d])) / 2;
+                            // I_Edx[qIndex, t, d] = avg;
+                            // I_Edx[neg, t, d] = Conjugate(avg);
+                        // }
+                    // done[qIndex] = done[neg] = true;
+                // }
+            // 261221Ch: q=0 は実部固定。対は元の順で番号が小さい側から一度だけ平均する。
+            for (int q = 0; iScale > 0 && q < qLen; q++)
+            {
+                var (h, k, l) = edxQIndices[q];
+                int neg = qIndexOfAll[(-h, -k, -l)];
+                if (neg < q) continue;
+                for (int t = 0; t < tLen; t++)
+                    for (int d = 0; d < dLen; d++)
                     {
-                        for (int t = 0; t < tLen; t++)
-                            for (int d = 0; d < dLen; d++)
-                                I_Edx[qIndex, t, d] = I_Edx[qIndex, t, d].Real;
-                        done[qIndex] = true;
-                        continue;
-                    }
-                    var neg = qIndexOf[(-qh, -qk, -ql)];
-                    for (int t = 0; t < tLen; t++)
-                        for (int d = 0; d < dLen; d++)
+                        if (q == neg) I_Edx[q, t, d] = I_Edx[q, t, d].Real;
+                        else
                         {
-                            var avg = (I_Edx[qIndex, t, d] + Conjugate(I_Edx[neg, t, d])) / 2;
-                            I_Edx[qIndex, t, d] = avg;
+                            var avg = (I_Edx[q, t, d] + Conjugate(I_Edx[neg, t, d])) / 2;
+                            I_Edx[q, t, d] = avg;
                             I_Edx[neg, t, d] = Conjugate(avg);
                         }
-                    done[qIndex] = done[neg] = true;
-                }
-                //総発生量 (q=0 成分) の有意な負値は hard fail (§5.7-12)
-                if (qIndexOf.TryGetValue((0, 0, 0), out var q0Index))
-                    for (int t = 0; t < tLen; t++)
-                        for (int d = 0; d < dLen; d++)
-                            if (I_Edx[q0Index, t, d].Real < -1e-9 * iScale)
-                                throw new InvalidOperationException($"STEM-EDX: total vacancy generation is significantly negative (t={t}, d={d}: {I_Edx[q0Index, t, d].Real:e3})");
+                    }
             }
+                //総発生量 (q=0 成分) の有意な負値は hard fail (§5.7-12)
+                // 261221Ch 変更前
+                // if (qIndexOf.TryGetValue((0, 0, 0), out var q0Index))
+                    // for (int t = 0; t < tLen; t++)
+                        // for (int d = 0; d < dLen; d++)
+                            // if (I_Edx[q0Index, t, d].Real < -1e-9 * iScale)
+                                // throw new InvalidOperationException($"STEM-EDX: total vacancy generation is significantly negative (t={t}, d={d}: {I_Edx[q0Index, t, d].Real:e3})");
+            // 261221Ch 変更前
+            // }
 
             //実空間合成 (既存パターンの複製。§3.4: 実部採用 — .Magnitude は絶対規格化と線形性を壊すため使わない)
             var image_edx = Thicknesses.Select(e1 => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
-            var minPix = double.PositiveInfinity;
-            var minPixLock = new Lock();
+            // 261221Ch 変更前
+            // var minPix = double.PositiveInfinity;
+            // var minPixLock = new Lock();
             // Parallel.For(0, height, y => // 261210Cl 変更前
             Parallel.For(0, height, stemParallel, y => //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
             {
                 Complex[] phasor = Shared.Rent(qLen), acc = Shared.Rent(tdLen);
-                var localMin = double.PositiveInfinity;
+                // 261221Ch 変更前
+                // var localMin = double.PositiveInfinity;
                 try
                 {
                     for (int x = 0; x < width; x++)
@@ -6695,7 +6829,8 @@ public partial class BetheMethod
                             {
                                 //var v = acc[j].Real / radiusPix2;//260802Cl 変更前 (ADF 側からの複製。方向数でなく内接円半径² で割っていた)
                                 var v = acc[j].Real / edxImageNorm;//260802Cl 変更: 絞り内の入射方向数で割る = 入射電子 1 個あたりの量になる
-                                if (v < localMin) localMin = v;
+                                // 261221Ch 変更前
+                                // if (v < localMin) localMin = v;
                                 image_edx[t][d][x + y * width] = v;
                             }
                     }
@@ -6703,7 +6838,8 @@ public partial class BetheMethod
                 finally
                 {
                     Shared.Return(phasor); Shared.Return(acc);
-                    lock (minPixLock) { if (localMin < minPix) minPix = localMin; }
+                    // 261221Ch 変更前
+                    // lock (minPixLock) { if (localMin < minPix) minPix = localMin; }
                 }
             });
 
@@ -6718,62 +6854,71 @@ public partial class BetheMethod
 
             //丸め/有限 q 打切り由来の小負値のみ clamp (量は MinPixelBeforeClamp で診断可視化)
             // 261220Cl 変更 (codex2 a34 A-9・a50 ④): 弾性・TDS の像と同じ処理で、有限でない画素は失敗にし、0 にした負の画素を像ごとに記録する (厚さは指定の順)
-            image_edx = inOrder(image_edx);
-            StemClampStats[] edxClamp = [.. image_edx.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))];
+            // 261221Ch 変更前
+            // image_edx = inOrder(image_edx);
+            // StemClampStats[] edxClamp = [.. image_edx.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))];
 
             //edxResult = new StemEdxResult {...};//260801Cl 変更前 (v0a の 1 チャネル内部形。git 履歴 4e0f39e 参照)
-            edxSignals[chIndex] = new StemSignalMap
-            {
-                Data = chData,
+            // edxSignals[chIndex] = new StemSignalMap
+            // {
+                // Data = chData,
                 //Quantity = SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更前
-                Quantity = XrayLineSeries.IsLineSeries(chData.Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更: 線の系列は光子の生成数
-                Normalization = SignalNormalization.ModelAbsoluteNotAudited,
-                Image = new StemImageStack(new Size(width, height), image_edx), // 261220Cl 変更: 指定の厚さの順 (上で並べ替えた)
-                ClampStats = edxClamp, // 261220Cl 追加
-                HermitianResidualMax = hermMax,
-                HermitianToleranceApplied = hermTol,
-                QZeroImagMax = q0ImagMax,
-                MinPixelBeforeClamp = double.IsPositiveInfinity(minPix) ? 0 : minPix,
-                UsedTailExtrapolation = ShapeFlags(chData).Tail, // 261220Cl 変更: 式を ShapeFlags へ移し、行列共有の方法と共有 (下の 2 つも)
+                // Quantity = XrayLineSeries.IsLineSeries(chData.Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,//260925Cl 変更: 線の系列は光子の生成数
+                // Normalization = SignalNormalization.ModelAbsoluteNotAudited,
+                // Image = new StemImageStack(new Size(width, height), image_edx), // 261220Cl 変更: 指定の厚さの順 (上で並べ替えた)
+                // ClampStats = edxClamp, // 261220Cl 追加
+                // HermitianResidualMax = hermMax,
+                // HermitianToleranceApplied = hermTol,
+                // QZeroImagMax = q0ImagMax,
+                // MinPixelBeforeClamp = double.IsPositiveInfinity(minPix) ? 0 : minPix,
+                // UsedTailExtrapolation = ShapeFlags(chData).Tail, // 261220Cl 変更: 式を ShapeFlags へ移し、行列共有の方法と共有 (下の 2 つも)
                 //260810Cl 追加: dataset v5 は外挿しない代わりに s>s_cert を 0 で打ち切り、
                 //その領域の上界 ε を宣言する。**外挿フラグと違って「誤差の大きさ」が付く**
-                TruncatedBeyondSMax = ShapeFlags(chData).Truncated,
-                TruncationBound = ShapeFlags(chData).Bound,
-                Iq = inOrderQ(I_Edx),//対称化後の生値 (検証・回帰用、§6.2) // 261220Cl 変更: 指定の厚さの順
-                IqBeforeSymmetrization = iqRaw is null ? null : inOrderQ(iqRaw),//fixture 用 (通常 null)
-            };
+                // TruncatedBeyondSMax = ShapeFlags(chData).Truncated,
+                // TruncationBound = ShapeFlags(chData).Bound,
+                // Iq = inOrderQ(I_Edx),//対称化後の生値 (検証・回帰用、§6.2) // 261220Cl 変更: 指定の厚さの順
+                // IqBeforeSymmetrization = iqRaw is null ? null : inOrderQ(iqRaw),//fixture 用 (通常 null)
+            // };
+            edxSignals[chIndex] = BuildStemSignal(input, chIndex, inOrder(image_edx), hermMax, q0ImagMax, hermTol,
+                inOrderQ(I_Edx), iqRaw is null ? null : inOrderQ(iqRaw));
         }
         #endregion
 
         //ResultEDX = edxResult; StemLastRunId = runId; ResultSTEM = (...);//260801Cl 変更前 (隣接 3 代入は CLR 的に原子的でない)
+        // 261221Ch 変更前
         //260801Cl 変更 (codex 20巡): publish 直前の最終 cancel 確認 → 完全構築済み aggregate を単一 Volatile.Write で一度だけ公開 (§5.5)。
         //失敗・cancel 時はここに到達しない = 以前の成功結果が残る (部分公開・混在公開の瞬間を作らない)
-        if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+        // if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
         //Volatile.Write(ref _resultStem, new StemSimulationResult // 261105Cl 変更前
-        Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult // 261105Cl 変更: 専用の複製で走っているので、元のインスタンスへ公開する
+        // Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult // 261105Cl 変更: 専用の複製で走っているので、元のインスタンスへ公開する
+        // {
+            // RunId = runId,
+            // Size = new Size(width, height),
+            // Resolution = resolution,
+            // Thicknesses = [.. inOrder(thicknesses)], // 261220Cl 変更: 指定の厚さの順
+            // Defocusses = [.. defocusses],
+            // Rotation = new Matrix3D(BaseRotation!),
+            // ImageEla = new StemImageStack(new Size(width, height), image_ela),
+            // ImageTDS = new StemImageStack(new Size(width, height), image_tds),
+            // ImageBoth = new StemImageStack(new Size(width, height), image_both),
+            // EdxSignals = edxSignals,
+        // 261221Ch 変更: 共通の組立てと公開は最後に一度。角度の刻みは実際の正方格子から求める。
+        e.Result = new StemSimulationResult(input, image_ela, image_tds, edxSignals, incidentDirectionCount, vacuumHits, actualStep)
         {
-            RunId = runId,
-            Size = new Size(width, height),
-            Resolution = resolution,
-            Thicknesses = [.. inOrder(thicknesses)], // 261220Cl 変更: 指定の厚さの順
-            Defocusses = [.. defocusses],
-            Rotation = new Matrix3D(BaseRotation!),
-            ImageEla = new StemImageStack(new Size(width, height), image_ela),
-            ImageTDS = new StemImageStack(new Size(width, height), image_tds),
-            ImageBoth = new StemImageStack(new Size(width, height), image_both),
-            EdxSignals = edxSignals,
             QIndices = edxQIndices,
             QEntryCounts = edxQEntryCounts,
             //260802Cl 追加: 参照像の数値品質 (角度分解能が粗いほど残差が大きい)
             ReferenceQuality = new StemReferenceQuality(elaHerm, elaQ0, tdsHerm, tdsQ0, minPixEla, minPixTds,
                 maxReEla > 0 ? maxImEla / maxReEla : 0, maxReTds > 0 ? maxImTds / maxReTds : 0),
             AbsorptionDetail = stemAbsorptionDetail, // 261207Cl 追加 (B1 の STEM)
-            IncidentDirectionCount = incidentDirectionCount, // 261209Cl 追加 (Q2)
-            VacuumFraction = (double)vacuumHits / incidentDirectionCount, // 261218Cl 追加
-            VacuumDirectionCount = vacuumHits, // 261218Cl 追加 (codex2 a3 §F-2)
+            // 261221Ch 変更前
+            // IncidentDirectionCount = incidentDirectionCount, // 261209Cl 追加 (Q2)
+            // VacuumFraction = (double)vacuumHits / incidentDirectionCount, // 261218Cl 追加
+            // VacuumDirectionCount = vacuumHits, // 261218Cl 追加 (codex2 a3 §F-2)
             // ClampStats = [.. clampStats], // 261218Cl 追加 (codex2 a3 §G-1) // 261219Cl 変更前
             ClampStats = clampStats,
-            MethodReason = stemMethodReason, MethodObstacle = stemMethodObstacle, // 261219Cl 追加
+            // 261221Ch 変更前
+            // MethodReason = stemMethodReason, MethodObstacle = stemMethodObstacle, // 261219Cl 追加
             Basis = stemBasis, // 261210Cl 追加 (作者の判断 (1))
             SymmetryDetail = stemSymmetryDetail, // 261210Cl 追加 (codex2 第 11 回 §2)
             TdsLayerGroups = (activeQCount, tdsLayerGroups?.Length ?? activeQCount, tdsSolvedUnits), // 261210Cl 追加 (層をまとめた行列積の単位の数と、対称で写さずに計算した数)
@@ -6782,9 +6927,14 @@ public partial class BetheMethod
             SkippedDirections = stemSkippedDirections, // 261210Cl 追加 (試験と診断用。②)
             TdsExtinct = (tdsExtinctLayers, tdsExtinctUnits), // 261210Cl 追加 (試験と診断用。① 層の対称消滅)
             Run = RunInfo.Create(stemConditions!, Beams, (useNativeSolver ? $"native ({NativeWrapper.LoadedNativeLibrary}), {(stemChecked ? "checked" : "unchecked")}" : "managed") + $"; {SolverLabel(solver)}; TDS path {(useUStream ? "q-major" : "slice-major")}",
-                stemAbsorptionDetail, stemBasis.SettingsText, [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261212Cl 追加 (束 S1.4): 受理した条件と、実際に使ったもの
+                // 261221Ch 変更前
+                // stemAbsorptionDetail, stemBasis.SettingsText, [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261212Cl 追加 (束 S1.4): 受理した条件と、実際に使ったもの
+                stemAbsorptionDetail, FormattableString.Invariant($"{stemBasis.SettingsText}, angular step {actualStep * 1e3:g6} mrad"),
+                [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261221Ch
             PathDetail = stemPathDetail, // 261210Cl 追加 (作者の判断 12-10「予算内なら速い方」)
-        });
+        // 261221Ch 変更前
+        // });
+        };
 
         return;
     }

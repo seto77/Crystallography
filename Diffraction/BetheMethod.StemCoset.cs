@@ -1042,21 +1042,37 @@ public partial class BetheMethod
         // 261220Cl 追加: 電離の q ごとの係数の検査 (像は実数なので I(−q) = I(q)*) と、q = 0 の成分 (像の 1 周期の平均 = 入射電子 1 個あたりの電離の数)。光源の大きさを掛ける前の係数で見る (codex2 a49: 掛けた後では、高い q の誤りが小さく見える)
         // 261220Cl 変更 (codex2 a50 ⑤): q = 0 の虚部は別に見る (入射方向別の方法と同じ分け方)。ionScale = 厚さ・焦点ごとの、係数の大きさの最大 (負の平均の判定の物差し)
         double[] ionHermitian = new double[ionLen], ionQ0Imag = new double[ionLen]; double[][][] ionMean = new double[ionLen][][], ionScale = new double[ionLen][][];
+        int ionZero = Array.IndexOf(qKeys, (0, 0)); // 261221Ch 追加
         for (int c = 0; c < ionLen; c++)
         {
             if (Stop()) return null;
-            int at0 = (ion1 + c) * tdLen; double herm = 0; var planeScale = new double[tdLen];
-            foreach (var v in qVal) for (int i = 0; i < tdLen; i++) planeScale[i] = Math.Max(planeScale[i], v[at0 + i].Magnitude);
-            double scale = planeScale.Max(); ionScale[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => planeScale[t * dLen + d] / incidentCount).ToArray())];
-            for (int q = 0; q < qKeys.Length; q++)
+            // 261221Ch 変更前
+            // int at0 = (ion1 + c) * tdLen; double herm = 0; var planeScale = new double[tdLen];
+            // foreach (var v in qVal) for (int i = 0; i < tdLen; i++) planeScale[i] = Math.Max(planeScale[i], v[at0 + i].Magnitude);
+            // double scale = planeScale.Max(); ionScale[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => planeScale[t * dLen + d] / incidentCount).ToArray())];
+            // for (int q = 0; q < qKeys.Length; q++)
+            // {
+                // if (qKeys[q] == (0, 0)) continue;
+                // if (q % 4096 == 0 && Stop()) return null; // 261220Cl 追加 (codex2 a51 A-8)
+                // if (!global.TryGetValue((-qKeys[q].DI, -qKeys[q].DJ), out var partner)) throw new InvalidOperationException($"STEM-EDX: the -q partner of ({qKeys[q].DI}, {qKeys[q].DJ}) is missing."); // 対 (a, b) と (b, a) の両方を足すので、起きないはず
+                // for (int i = 0; i < tdLen; i++) herm = Math.Max(herm, (qVal[q][at0 + i] - Conjugate(partner[at0 + i])).Magnitude);
+            // }
+            // var zero = global[(0, 0)]; ionMean[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => zero[at0 + t * dLen + d].Real / incidentCount).ToArray())];
+            // if (scale > 0) (ionHermitian[c], ionQ0Imag[c]) = (herm / scale, Enumerable.Range(0, tdLen).Max(i => Math.Abs(zero[at0 + i].Imaginary)) / scale);
+            int at0 = (ion1 + c) * tdLen;
+            var planeScale = new double[tdLen];
+            // 261221Ch 追加: この殻に対応する部分をコピーせずに渡す。
+            ReadOnlySpan<Complex> Coefficients(int q, bool reverse)
             {
-                if (qKeys[q] == (0, 0)) continue;
-                if (q % 4096 == 0 && Stop()) return null; // 261220Cl 追加 (codex2 a51 A-8)
-                if (!global.TryGetValue((-qKeys[q].DI, -qKeys[q].DJ), out var partner)) throw new InvalidOperationException($"STEM-EDX: the -q partner of ({qKeys[q].DI}, {qKeys[q].DJ}) is missing."); // 対 (a, b) と (b, a) の両方を足すので、起きないはず
-                for (int i = 0; i < tdLen; i++) herm = Math.Max(herm, (qVal[q][at0 + i] - Conjugate(partner[at0 + i])).Magnitude);
+                var key = qKeys[q];
+                var row = reverse ? global.GetValueOrDefault((-key.DI, -key.DJ)) : qVal[q];
+                return row == null ? default : row.AsSpan(at0, tdLen);
             }
-            var zero = global[(0, 0)]; ionMean[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => zero[at0 + t * dLen + d].Real / incidentCount).ToArray())];
-            if (scale > 0) (ionHermitian[c], ionQ0Imag[c]) = (herm / scale, Enumerable.Range(0, tdLen).Max(i => Math.Abs(zero[at0 + i].Imaginary)) / scale);
+            (ionHermitian[c], ionQ0Imag[c], _) = MeasureStemResidual(qKeys.Length, ionZero, planeScale, Coefficients, ions[c].Target, incidentCount, cancelled);
+            if (Stop()) return null;
+            var zero = qVal[ionZero];
+            ionScale[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => planeScale[t * dLen + d] / incidentCount).ToArray())];
+            ionMean[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => zero[at0 + t * dLen + d].Real / incidentCount).ToArray())];
         }
         // 261220Cl 追加 (codex2 a31 §2-5): 光源の大きさは、像の Fourier 係数に Gauss の伝達関数を掛けて入れる。以前は画素にした後の像をぼかしていたので、
         // 半値全幅が画素の 2/3 より小さいと全く効かず、視野の端では外側の像が入らなかった

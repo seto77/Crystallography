@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using Complex = System.Numerics.Complex; // 261221Ch 追加
 
 namespace Crystallography;
 
@@ -48,9 +49,10 @@ public partial class BetheMethod
     /// <summary>行列共有の方法で走るときの条件 (RunSTEM の複製だけが持つ)。null なら入射方向別の方法</summary>
     private StemCosetPlan? stemCosetPlan;
 
+    // 261221Ch 変更前
     /// <summary>Auto が入射方向別の方法を選んだ理由 (RunSTEM の複製だけが持つ)</summary>
-    private string stemMethodReason = "";
-    private StemCosetObstacle stemMethodObstacle;
+    // private string stemMethodReason = "";
+    // private StemCosetObstacle stemMethodObstacle;
 
     /// <summary>261219Cl 追加: <see cref="RunSTEM"/> がどの方法で計算するかを、計算せずに調べる (画面と MCP の案内・注記のため。値の誤りは RunSTEM と同じ例外)。
     /// options.AngularStep は必ず数で渡す。空きメモリも見るので、実際の計算までに変わることがある (使った方法は結果の Method)</summary>
@@ -62,8 +64,10 @@ public partial class BetheMethod
         Solver solver = Solver.Auto, int thread = 0, int edxChannels = 0, StemTdsKernel? tdsKernel = null, bool conventionalBasis = false) // 261220Cl 変更: 旧 bool edx
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
-        if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
+        // 261221Ch 変更前
+        // if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
+        // if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
+        if (options.Method != StemMethod.Conventional && double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options)); // 261221Ch
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
         var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels);
@@ -114,9 +118,13 @@ public partial class BetheMethod
     /// RunSTEM の複製 (電圧・向き・結晶・設定を入れた後) で呼ぶ。
     /// <para>検出器の角では方法を変えない: Si [001]・200 kV・40 nm の 65–120 mrad で、凍結フォノンに対する合計は剰余類 +1 %・従来 −8 %、像の形の差も剰余類のほうが小さい (261219)。
     /// 弾性の像が基底の半径で切れる (30 nm⁻¹ = 75 mrad) のは入射方向別の方法も同じで (N80 の 90–120 mrad の弾性は 3 %)、結果の要約に書く</para></summary>
-    private (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) PlanStemCoset(StemCalculationOptions options, double convergenceAngle, Solver solver, int thread, int ions,
-        bool conventionalBasis, StemTdsKernel? kernel, int images, int pixels, bool rawIq = false)
+    // 261221Ch 変更前
+    // private (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) PlanStemCoset(StemCalculationOptions options, double convergenceAngle, Solver solver, int thread, int ions,
+        // bool conventionalBasis, StemTdsKernel? kernel, int images, int pixels, bool rawIq = false)
+    private (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) PlanStemCoset(StemCalculationOptions? options, double convergenceAngle, Solver solver, int thread, int ions,
+        bool conventionalBasis, StemTdsKernel? kernel, int images, int pixels, bool rawIq = false) // 261221Ch
     {
+        if (options == null || options.Method == StemMethod.Conventional) return (null, StemCosetObstacle.None, ""); // 261221Ch 追加: 予測・確定共通
         // 指定の値の誤り (方法の選び方とは別に断る)
         if (!Enum.IsDefined(options.Method)) throw new ArgumentOutOfRangeException(nameof(options), options.Method, "Unknown STEM method.");
         if (options.HolzLayers is < 0 or > StemCalculationOptions.MaxHolzLayers) throw new ArgumentOutOfRangeException(nameof(options), options.HolzLayers, "HolzLayers must be between 0 and 8.");
@@ -309,11 +317,17 @@ public partial class BetheMethod
     private static double StemDetectorEdge(double angle, double lambda) => Math.Pow(Math.Sin(angle) / lambda, 2) * (1 - 1e-10);
 
     /// <summary>行列共有の方法の STEM のワーカー (RunSTEM の複製で走る)。結果は完了の直前に 1 度だけ、元のインスタンスへ公開する</summary>
-    private void StemCosetDoWork(DoWorkEventArgs e, int thread, double cs, double delta, double convergenceAngle, double detAngleInner, double detAngleOuter,
-        double[] thicknesses, double[] defocusses, Size imageSize, double resolution, double sourceSize, StemIonizationRequest[] requests, IonizationData[] ionData, long runId) // 261220Cl 変更: requests・ionData を追加
+    // 261221Ch 変更前
+    // private void StemCosetDoWork(DoWorkEventArgs e, int thread, double cs, double delta, double convergenceAngle, double detAngleInner, double detAngleOuter,
+        // double[] thicknesses, double[] defocusses, Size imageSize, double resolution, double sourceSize, StemIonizationRequest[] requests, IonizationData[] ionData, long runId) // 261220Cl 変更: requests・ionData を追加
+    private void StemCosetDoWork(DoWorkEventArgs e, StemInput input) // 261221Ch 変更
     {
+        var (requests, ionData, imageSize) = (input.Requests, input.Ions, input.Size); // 261221Ch
+        var (detAngleInner, detAngleOuter) = (input.Inner, input.Outer);
         var plan = stemCosetPlan!;
-        if (thread <= 0) thread = Environment.ProcessorCount;
+        // 261221Ch 変更前
+        // if (thread <= 0) thread = Environment.ProcessorCount;
+        int thread = input.Threads > 0 ? input.Threads : Environment.ProcessorCount; // 261221Ch
         // string label = FormattableString.Invariant($"shared matrices, {plan.Workers} threads"); // 261219Cl 変更前 (Workers は同時に計算する剰余類の数になった)
         string label = FormattableString.Invariant($"shared matrices, {thread} threads");
         void report(double fraction) => bwSTEM.ReportProgress((int)(1E6 * fraction), new StemProgressInfo(StemStage.CosetMatrix, fraction, label));
@@ -322,7 +336,10 @@ public partial class BetheMethod
         StemCosetResult? r;
         try
         {
-            r = StemCosetCore(plan.Grid, plan.PMax, AccVoltage, cs, delta, imageSize, resolution, sourceSize, BaseRotation!, thicknesses, defocusses, convergenceAngle, [(detAngleInner, detAngleOuter)],
+            // 261221Ch 変更前
+            // r = StemCosetCore(plan.Grid, plan.PMax, AccVoltage, cs, delta, imageSize, resolution, sourceSize, BaseRotation!, thicknesses, defocusses, convergenceAngle, [(detAngleInner, detAngleOuter)],
+            r = StemCosetCore(plan.Grid, plan.PMax, AccVoltage, input.Cs, input.Delta, imageSize, input.Resolution, input.SourceSize, BaseRotation!,
+                input.Thicknesses, input.Defocusses, input.Convergence, [(detAngleInner, detAngleOuter)], // 261221Ch
                 thread, plan.HolzLayers, plan.PMax, plan.HolzLayers, plan.Thermal, 3 * plan.HolzLayers, settings, plan.Workers, () => bwSTEM.CancellationPending, x => report(0.95 * x), ionData); // 残りの 5 % は像の合成
         }
         catch (AggregateException ex) when (ex.InnerExceptions.Count > 0) { ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw(); throw; } // 並列のループの中の例外は、最初の 1 つを元の型で渡す
@@ -330,28 +347,39 @@ public partial class BetheMethod
 
         int pixels = imageSize.Width * imageSize.Height;
         var ela = r.ImageEla;
-        var tds = r.ImageTdsByDetector?[0] ?? [.. thicknesses.Select(_ => defocusses.Select(_ => new double[pixels]).ToArray())];
+        // 261221Ch 変更前
+        // var tds = r.ImageTdsByDetector?[0] ?? [.. thicknesses.Select(_ => defocusses.Select(_ => new double[pixels]).ToArray())];
+        var tds = r.ImageTdsByDetector?[0] ?? [.. input.Thicknesses.Select(_ => input.Defocusses.Select(_ => new double[pixels]).ToArray())]; // 261221Ch
         var clamp = ClampStemImages(ela, tds);
-        var both = ela.Select((x, t) => x.Select((y, d) => { var v = new double[pixels]; for (int i = 0; i < pixels; i++) v[i] = y[i] + tds[t][d][i]; return v; }).ToArray()).ToArray();
+        // 261221Ch 変更前
+        // var both = ela.Select((x, t) => x.Select((y, d) => { var v = new double[pixels]; for (int i = 0; i < pixels; i++) v[i] = y[i] + tds[t][d][i]; return v; }).ToArray()).ToArray();
 
         // 261220Cl 追加: STEM-EDX。量の意味・規格化・負の画素の扱いは入射方向別の方法と同じ。I(−q) = I(q)* は対 (a, b) と (b, a) を両方足すので丸めの範囲で成り立つ (入射方向別のような補間の誤差は無い)
         var edx = new StemSignalMap[requests.Length];
         for (int c = 0; c < edx.Length; c++)
         {
             if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
-            var planes = r.ImageIonByChannel![c]; double tolerance = StemEdxTolerance(requests[c]);
-            StemClampStats[] negative = [.. planes.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))]; // 261220Cl 変更 (codex2 a50 ④): 負の画素を弾性・TDS の像と同じように記録する
+            // 261221Ch 変更前
+            // var planes = r.ImageIonByChannel![c]; double tolerance = StemEdxTolerance(requests[c]);
+            // StemClampStats[] negative = [.. planes.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))]; // 261220Cl 変更 (codex2 a50 ④): 負の画素を弾性・TDS の像と同じように記録する
             // if (r.IonHermitian![c] > tolerance || r.IonQ0Imag![c] > tolerance) throw new InvalidOperationException(FormattableString.Invariant($"STEM-EDX: non-Hermitian residual {r.IonHermitian[c]:e3} (q=0 imag {r.IonQ0Imag![c]:e3}) exceeds the tolerance {tolerance:e3}.")); // 261221Ch 変更前
             // 261221Ch 変更: この計算で組んだ格子の刻みを示す。
-            StemEdxResidualException.Check(requests[c].Channel, r.IonHermitian![c], r.IonQ0Imag![c], tolerance, plan.Grid.EffectiveStep, StemMethod.Coset);
-            if (r.IonMean![c].SelectMany(x => x).Zip(r.IonScale![c].SelectMany(x => x)).Any(x => x.First < -1e-9 * x.Second)) throw new InvalidOperationException("STEM-EDX: the total vacancy generation is significantly negative.");
-            var (tail, truncated, bound) = ShapeFlags(ionData[c]);
-            edx[c] = new StemSignalMap
-            {
-                Data = ionData[c], Quantity = XrayLineSeries.IsLineSeries(ionData[c].Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,
-                Normalization = SignalNormalization.ModelAbsoluteNotAudited, Image = new StemImageStack(imageSize, planes), HermitianResidualMax = r.IonHermitian[c], HermitianToleranceApplied = tolerance,
-                QZeroImagMax = r.IonQ0Imag[c], MinPixelBeforeClamp = negative.Min(x => x.MinBeforeClamp), ClampStats = negative, UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound, Iq = new System.Numerics.Complex[0, thicknesses.Length, defocusses.Length],
-            };
+            // StemEdxResidualException.Check(requests[c].Channel, r.IonHermitian![c], r.IonQ0Imag![c], tolerance, plan.Grid.EffectiveStep, StemMethod.Coset);
+            // if (r.IonMean![c].SelectMany(x => x).Zip(r.IonScale![c].SelectMany(x => x)).Any(x => x.First < -1e-9 * x.Second)) throw new InvalidOperationException("STEM-EDX: the total vacancy generation is significantly negative.");
+            // var (tail, truncated, bound) = ShapeFlags(ionData[c]);
+            // edx[c] = new StemSignalMap
+            // {
+                // Data = ionData[c], Quantity = XrayLineSeries.IsLineSeries(ionData[c].Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,
+                // Normalization = SignalNormalization.ModelAbsoluteNotAudited, Image = new StemImageStack(imageSize, planes), HermitianResidualMax = r.IonHermitian[c], HermitianToleranceApplied = tolerance,
+                // 261221Ch 変更前
+                // QZeroImagMax = r.IonQ0Imag[c], MinPixelBeforeClamp = negative.Min(x => x.MinBeforeClamp), ClampStats = negative, UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound, Iq = new System.Numerics.Complex[0, thicknesses.Length, defocusses.Length],
+                // QZeroImagMax = r.IonQ0Imag[c], MinPixelBeforeClamp = negative.Min(x => x.MinBeforeClamp), ClampStats = negative, UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound,
+                // Iq = new System.Numerics.Complex[0, input.Thicknesses.Length, input.Defocusses.Length], // 261221Ch
+            // };
+            double herm = r.IonHermitian![c], imag = r.IonQ0Imag![c];
+            var totals = r.IonMean![c].SelectMany(x => x).Zip(r.IonScale![c].SelectMany(x => x));
+            double tolerance = CheckStemEdx(input, c, plan.Grid.EffectiveStep, herm, imag, totals);
+            edx[c] = BuildStemSignal(input, c, r.ImageIonByChannel![c], herm, imag, tolerance);
         }
 
         // 真空で検出器に入る入射方向の数 (像と同じ格子。角は従来と同じく sin θ で比べる)
@@ -368,33 +396,121 @@ public partial class BetheMethod
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
         { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping,
             FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Length, EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.SmallestB == 0, Period = plan.Period }; // 261220Cl 追加
-        if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
-        report(1); // 261220Cl 移動 (codex2 a50 ⑥): 像の検査の後
-        Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult
+        // 261221Ch 変更前
+        // if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
+        // report(1); // 261220Cl 移動 (codex2 a50 ⑥): 像の検査の後
+        // Volatile.Write(ref (stemOwner ?? this)._resultStem, new StemSimulationResult
+        // {
+            // RunId = runId,
+            // Size = imageSize,
+            // Resolution = resolution,
+            // Thicknesses = [.. thicknesses],
+            // Defocusses = [.. defocusses],
+            // Rotation = new Matrix3D(BaseRotation!),
+            // ImageEla = new StemImageStack(imageSize, ela),
+            // ImageTDS = new StemImageStack(imageSize, tds),
+            // ImageBoth = new StemImageStack(imageSize, both),
+            // EdxSignals = edx, // 261220Cl 変更: 旧 []
+            // QIndices = [], // q ごとの係数 (Iq) は入射方向別の方法だけが残す
+            // QEntryCounts = [],
+        report(1);
+        e.Result = new StemSimulationResult(input, ela, tds, edx, r.IncidentCount, vacuum, summary.AngularStep) // 261221Ch 変更
         {
-            RunId = runId,
-            Size = imageSize,
-            Resolution = resolution,
-            Thicknesses = [.. thicknesses],
-            Defocusses = [.. defocusses],
-            Rotation = new Matrix3D(BaseRotation!),
-            ImageEla = new StemImageStack(imageSize, ela),
-            ImageTDS = new StemImageStack(imageSize, tds),
-            ImageBoth = new StemImageStack(imageSize, both),
-            EdxSignals = edx, // 261220Cl 変更: 旧 []
-            QIndices = [], // q ごとの係数 (Iq) は入射方向別の方法だけが残す
-            QEntryCounts = [],
+            QIndices = [], QEntryCounts = [],
             // I(−q) = I(q)* の残差は測っていない (NaN)。像の虚部 / 実部は弾性と TDS を合わせた最大。最小の画素は光源のぼかしの後の値
             ReferenceQuality = new StemReferenceQuality(double.NaN, double.NaN, double.NaN, double.NaN, clamp.Where(c => !c.Tds).Min(c => c.MinBeforeClamp), clamp.Where(c => c.Tds).Min(c => c.MinBeforeClamp), r.MaxImaginaryRatio, r.MaxImaginaryRatio),
-            IncidentDirectionCount = r.IncidentCount,
-            VacuumFraction = (double)vacuum / r.IncidentCount,
-            VacuumDirectionCount = vacuum,
+            // 261221Ch 変更前
+            // IncidentDirectionCount = r.IncidentCount,
+            // VacuumFraction = (double)vacuum / r.IncidentCount,
+            // VacuumDirectionCount = vacuum,
             ClampStats = clamp,
-            Method = StemMethod.Coset,
+            // 261221Ch 変更前
+            // Method = StemMethod.Coset,
             Coset = summary,
             PathDetail = plan.MemoryDetail,
             Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", "", summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault, summary.EdxBasisNotDefault }.Where(x => x != "")])), // 261220Cl 変更: EdxBasisNotDefault
-        });
+        // 261221Ch 変更前
+        // });
+        };
+    }
+
+    // 261221Ch 追加: 両方式とも、光源のぼけや対称化を掛ける前の係数で検査する。
+    // read(q, true) は −q の列。各列は厚さ、焦点の順。q=0 に寄与する入射本数で像を規格化する。
+    // channel が無い弾性の診断では記録のみ。−q がない組は従来どおり残差から除き、分母には含める。
+    internal static (double Hermitian, double Imaginary, double Scale) MeasureStemResidual(int count, int zero, double[] planeScale,
+        Func<int, bool, ReadOnlySpan<Complex>> read, IonizationChannelSpec? channel = null, int incident = 0, Func<bool>? cancel = null)
+    {
+        if (channel != null && (zero < 0 || incident <= 0))
+            throw StemEdxResidualException.Failure(channel, Localization.Loc(
+                en: "Cannot normalize the image.", ja: "像を規格化できません。", de: "Das Bild kann nicht normiert werden.",
+                fr: "Impossible de normaliser l’image.", es: "No se puede normalizar la imagen.", pt: "Não é possível normalizar a imagem.",
+                it: "Impossibile normalizzare l’immagine.", ru: "Не удалось нормировать изображение.",
+                zhHans: "无法归一化图像。", zhHant: "無法將影像正規化。", ko: "영상을 정규화할 수 없습니다.") + $" (q=0, N={incident})");
+        double diff = 0, imag = 0;
+        for (int q = 0; q < count; q++)
+        {
+            if (q % 4096 == 0 && cancel?.Invoke() == true) return default;
+            var a = read(q, false);
+            var b = q == zero ? a : read(q, true);
+            if (b.IsEmpty && channel != null)
+                throw StemEdxResidualException.Failure(channel, Localization.Loc(
+                en: "Missing −q coefficient.", ja: "−q の係数がありません。", de: "Der Koeffizient für −q fehlt.",
+                fr: "Le coefficient de −q est absent.", es: "Falta el coeficiente de −q.", pt: "Falta o coeficiente de −q.",
+                it: "Manca il coefficiente di −q.", ru: "Нет коэффициента для −q.",
+                zhHans: "缺少 −q 的系数。", zhHant: "缺少 −q 的係數。", ko: "−q 계수가 없습니다.") + $" (#{q})");
+            for (int i = 0; i < a.Length; i++)
+            {
+                planeScale[i] = Math.Max(planeScale[i], a[i].Magnitude);
+                if (q == zero) imag = Math.Max(imag, Math.Abs(a[i].Imaginary));
+                else if (!b.IsEmpty) diff = Math.Max(diff, (a[i] - Complex.Conjugate(b[i])).Magnitude);
+            }
+        }
+        double scale = planeScale.Max();
+        return scale == 0 ? default : (diff / scale, imag / scale, scale);
+    }
+
+    // 261221Ch 追加: 残差の分母は全体。負の総量の基準は従来通り、入射方向別は全体、行列共有は各面。
+    private double CheckStemEdx(StemInput input, int c, double step, double herm, double imag, IEnumerable<(double Mean, double Scale)> totals)
+    {
+        var request = input.Requests[c];
+        double tolerance = StemEdxTolerance(request);
+        StemEdxResidualException.Check(request.Channel, herm, imag, tolerance, step, input.Model.Method,
+            suggestAuto: input.Model.Method == StemMethod.Conventional && input.Obstacle == StemCosetObstacle.None);
+        foreach (var (mean, scale) in totals)
+            if (mean < -1e-9 * scale)
+                throw StemEdxResidualException.Failure(request.Channel, Localization.Loc(
+                en: "The total number of vacancies is negative.", ja: "空孔の生成総数が負です。", de: "Die Gesamtzahl der Leerstellen ist negativ.",
+                fr: "Le nombre total de lacunes est négatif.", es: "El número total de vacantes es negativo.", pt: "O número total de lacunas é negativo.",
+                it: "Il numero totale di lacune è negativo.", ru: "Общее число вакансий отрицательно.",
+                zhHans: "空位总数为负。", zhHant: "空位總數為負。", ko: "전체 공공 수가 음수입니다.") + $" ({mean:e3})");
+        return tolerance;
+    }
+
+    // 261221Ch 追加: 入射本数で割った像を指定順で受ける。全殻の検査後にだけ StemDoWork で公開する。
+    private static StemSignalMap BuildStemSignal(StemInput input, int c, double[][][] planes, double herm, double imag,
+        double tolerance, Complex[,,]? iq = null, Complex[,,]? raw = null)
+    {
+        var data = input.Ions[c];
+        var (tail, truncated, bound) = ShapeFlags(data);
+        StemClampStats[] stats;
+        try { stats = [.. planes.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))]; }
+        catch (NotFiniteNumberException)
+        {
+            throw StemEdxResidualException.Failure(data.Target, Localization.Loc(
+                en: "The image contains a non-finite value.", ja: "像に有限でない値が含まれます。", de: "Das Bild enthält einen nicht endlichen Wert.",
+                fr: "L’image contient une valeur non finie.", es: "La imagen contiene un valor no finito.", pt: "A imagem contém um valor não finito.",
+                it: "L’immagine contiene un valore non finito.", ru: "В изображении есть неконечное значение.",
+                zhHans: "图像包含非有限值。", zhHant: "影像含有非有限值。", ko: "영상에 유한하지 않은 값이 있습니다."));
+        }
+        return new StemSignalMap
+        {
+            Data = data, Quantity = XrayLineSeries.IsLineSeries(data.Target.Shell) ? SignalQuantity.XrayPhotonsGenerated : SignalQuantity.IonizationVacanciesGenerated,
+            Normalization = SignalNormalization.ModelAbsoluteNotAudited, Image = new StemImageStack(input.Size, planes),
+            HermitianResidualMax = herm, HermitianToleranceApplied = tolerance, QZeroImagMax = imag,
+            MinPixelBeforeClamp = stats.Min(x => x.MinBeforeClamp), ClampStats = stats,
+            UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound,
+            Iq = iq ?? new Complex[0, input.Thicknesses.Length, input.Defocusses.Length], IqBeforeSymmetrization = raw,
+        };
     }
 
     /// <summary>261220Cl 追加 (StemDoWorkCore の中の式を 2 つの方法で共有): 電離の形状因子の評価で、表の外を外挿したか・0 で打ち切ったか・打ち切った分の上界</summary>

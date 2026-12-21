@@ -110,12 +110,16 @@ public sealed class StemEdxResidualException : InvalidOperationException
     // 261221Ch 追加
     private StemEdxResidualException(string summary, string details) : base(summary + "\r\n" + details) => Summary = summary;
 
+    // 261221Ch 変更前
     // 261221Ch 追加: 両方式とも許容値と等しければ通す。step は実際の格子の刻み (rad)。
-    internal static void Check(IonizationChannelSpec channel, double residual, double q0Imag, double tolerance,
-        double step, StemMethod method, bool suggestAuto = false)
-    {
-        if (residual <= tolerance && q0Imag <= tolerance) return;
+    // internal static void Check(IonizationChannelSpec channel, double residual, double q0Imag, double tolerance,
+        // double step, StemMethod method, bool suggestAuto = false)
+    // {
+        // if (residual <= tolerance && q0Imag <= tolerance) return;
 
+    // 261221Ch 追加: 殻ごとに止める検査の見出しを統一する。
+    internal static StemEdxResidualException Failure(IonizationChannelSpec channel, string details)
+    {
         var summary = string.Format(CultureInfo.InvariantCulture, Localization.Loc(
             en: "STEM-EDX {0} stopped. The image was not updated.",
             ja: "STEM-EDX {0} の計算を停止しました。像は更新していません。",
@@ -128,6 +132,14 @@ public sealed class StemEdxResidualException : InvalidOperationException
             zhHans: "STEM-EDX {0} 计算已停止。图像未更新。",
             zhHant: "STEM-EDX {0} 計算已停止。影像未更新。",
             ko: "STEM-EDX {0} 계산이 중단되었습니다. 영상은 갱신되지 않았습니다."), channel.ShortLabel);
+        return new StemEdxResidualException(summary, details);
+    }
+
+    // 261221Ch 追加: 両方式とも許容値と等しければ通す。step は実際の格子の刻み (rad)。
+    internal static void Check(IonizationChannelSpec channel, double residual, double q0Imag, double tolerance,
+        double step, StemMethod method, bool suggestAuto = false)
+    {
+        if (residual <= tolerance && q0Imag <= tolerance) return;
         var label = method == StemMethod.Coset
             ? Localization.Loc(en: "Shared matrix", ja: "行列共有", de: "Gemeinsame Matrix", fr: "Matrice commune", es: "Matriz común", pt: "Matriz comum", it: "Matrice comune", ru: "Общая матрица", zhHans: "共享矩阵", zhHant: "共用矩陣", ko: "행렬 공유")
             : Localization.Loc(en: "Per direction", ja: "入射方向別", de: "Je Richtung", fr: "Par direction", es: "Por dirección", pt: "Por direção", it: "Per direzione", ru: "По направлениям", zhHans: "逐入射方向", zhHant: "逐入射方向", ko: "입사 방향별");
@@ -158,7 +170,9 @@ public sealed class StemEdxResidualException : InvalidOperationException
                 zhHans: "将“计算方法”设为“自动”后，有时可使用“共享矩阵”进行计算。",
                 zhHant: "將「計算方法」設為「自動」後，有時可使用「共用矩陣」進行計算。",
                 ko: "‘계산 방법’을 ‘자동’으로 설정하면 ‘행렬 공유’로 계산할 수 있는 경우가 있습니다.");
-        throw new StemEdxResidualException(summary, details);
+        // 261221Ch 変更前
+        // throw new StemEdxResidualException(summary, details);
+        throw Failure(channel, details);
     }
 }
 
@@ -239,6 +253,34 @@ public sealed class StemSignalMap
 /// 失敗・cancel した run は公開されない (以前の成功結果が残る)。legacy ResultSTEM タプルはこの型からの互換 view。</summary>
 public sealed class StemSimulationResult
 {
+    // 261221Ch 追加: 既存の引数なしの生成は試験や外部の呼び出し用に残す。
+    public StemSimulationResult() { }
+
+    // 261221Ch 追加: 受理した値と実際に使った格子を一度だけ記録。負値の処理後の像を足す。
+    internal StemSimulationResult(BetheMethod.StemInput input, double[][][] ela, double[][][] tds, StemSignalMap[] edx, int incident, int vacuum, double step)
+    {
+        (RunId, Size, Resolution, Thicknesses, Defocusses) = (input.RunId, input.Size, input.Resolution, input.Thicknesses, input.Defocusses);
+        Rotation = input.Rotation;
+        (Method, Approximation) = input.Model;
+        (MethodRequested, MethodReason, MethodObstacle, AngularStep) = (input.Requested, input.Reason, input.Obstacle, step);
+        (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, (double)vacuum / incident);
+        (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), edx);
+        var both = ela.Select((x, t) => x.Select((plane, d) =>
+        {
+            var sum = new double[plane.Length];
+            for (int i = 0; i < sum.Length; i++) sum[i] = plane[i] + tds[t][d][i];
+            return sum;
+        }).ToArray()).ToArray();
+        ImageBoth = new(Size, both);
+    }
+
+    public StemMethod MethodRequested { get; init; } // 261221Ch 追加
+    public string Approximation { get; init; } = ""; // 261221Ch 追加
+    public double AngularStep { get; init; } // 261221Ch 追加: 実際の方向刻み (rad)
+    public string BasisText => Coset?.ShortText ?? Basis?.ShortText ?? ""; // 261221Ch 追加
+    public string BasisDetail => Coset?.DetailText ?? Basis?.DetailText ?? ""; // 261221Ch 追加
+    public StemTdsKernel? TdsKernel => Coset is { HasTds: true } shared ? shared.TdsKernel : Basis?.TdsKernel; // 261221Ch 追加
+
     public long RunId { get; init; }
     public System.Drawing.Size Size { get; init; }
     public double Resolution { get; init; }
