@@ -35,7 +35,9 @@ public class StemSymmetryTests(ITestOutputHelper output)
         StemIonizationRequest[] edx = null, bool? depthPhase = null, double resolution = 0.068, bool mergeLayers = true, bool orbits = true,
         // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null) //261210Cl thread と tdsPhi (TDS の核の φ の求積、負は周期則) を追加 // 261210Cl 変更前
         // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true) //261210Cl fold (TDS の単位の中のエントリの畳み) を追加 // 261210Cl 変更前
-        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true, bool skipUnused = true, bool extinct = true) //261210Cl skipUnused (使わない方向の固有値を省く) と extinct (TDS の層の対称消滅) を追加
+        // bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true, bool skipUnused = true, bool extinct = true) //261210Cl skipUnused (使わない方向の固有値を省く) と extinct (TDS の層の対称消滅) を追加 // 261222Cl 変更前
+        bool? allSlice = null, double[] defocus = null, string cif = null, int thread = 4, int? tdsPhi = null, bool fold = true, bool skipUnused = true, bool extinct = true,
+        bool? lattice = false) //261222Cl lattice を追加: 晶帯軸でそろえた方向の格子 (null = 既定 = 使えれば使う)。この試験の数 (円の中 52 方向など) は正方格子のものなので、既定は false
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(cif ?? StemDepthPhaseTests.SiCifText).ToCrystal();
         rot ??= new Matrix3D();
@@ -43,6 +45,7 @@ public class StemSymmetryTests(ITestOutputHelper output)
         // var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi }; //261210Cl tdsPhi を追加 // 261210Cl 変更前
         // var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold }; //261210Cl fold を追加 // 261210Cl 変更前
         var bethe = new BetheMethod(crystal) { StemUseSymmetry = useSymmetry, StemDepthPhaseForTest = depthPhase, StemMergeTdsLayersForTest = mergeLayers, StemTdsOrbitsForTest = orbits, StemAllSliceForTest = allSlice, StemTdsPhiPointsForTest = tdsPhi, StemTdsFoldForTest = fold, StemSkipUnusedDirectionsForTest = skipUnused, StemTdsLayerExtinctionForTest = extinct }; //261210Cl skipUnused と extinct を追加
+        bethe.StemLatticeGridForTest = lattice; //261222Cl 追加
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -385,6 +388,30 @@ public class StemSymmetryTests(ITestOutputHelper output)
         Assert.Equal("slice-major: fixed by test", sliceMajor.PathDetail);
         Assert.StartsWith("all-slice (q-major): estimate ", auto.PathDetail);
         Assert.True(MaxRelDiff(auto, sliceMajor) <= 1e-11, "経路で像が変わる");
+    }
+
+    /// <summary>261222Cl 追加 (作者の決定 12-22「③ + レンズの重み」): 晶帯軸で入射方向を投影した逆格子にそろえる既定 (lattice = null) でも、方向の対称 (代表の方向だけ解いて写す) と
+    /// TDS の単位の写し (q の軌道) は、全部を計算した像と丸めの範囲で同じ。レンズの重み (K のセルのうち K′ と K′+q がともに絞りに入る割合) は e1・e2 の両向きの掃引の平均なので、
+    /// 正方のセルでは 4mm の操作で変わらず、HOLZ の無い局所の核で 90° 回転と対角の鏡映も U とエントリの照合に通る (片向きの掃引では 2 m(x) m(y) だけだった。12-22 の観察)</summary>
+    [NativeStemFact]
+    public void LatticeGrid_DirectionSymmetryAndTdsOrbitsMatchComputingEverything()
+    {
+        double[] t = [1.0, 2.2];
+        var direct = Run(false, 60, t, 0.5, 8, 0.040, 0.150, lattice: null);
+        var sym = Run(true, 60, t, 0.5, 8, 0.040, 0.150, lattice: null);
+        var full = Run(true, 60, t, 0.5, 8, 0.040, 0.150, orbits: false, lattice: null);
+        var (relDir, relTds) = (MaxRelDiff(sym, direct), MaxRelDiff(sym, full));
+        var (qc, gc, sc) = sym.TdsLayerGroups;
+        output.WriteLine($"{sym.Run.Basis}");
+        output.WriteLine($"{sym.SymmetryDetail}; TDS: q {qc} → まとめ {gc} → 計算 {sc}、操作 {sym.TdsOrbitDetail}; 方向を写した差 {relDir:e2}、TDS を写した差 {relTds:e2}");
+        Assert.Contains("aperture overlap weighted", sym.Run.Basis);
+        Assert.StartsWith("symmetry 2 4 4^3 m(x) m(y) m(x=y) m(x=-y)", sym.SymmetryDetail);
+        var m = System.Text.RegularExpressions.Regex.Match(sym.SymmetryDetail, @": (\d+) of (\d+) directions solved$");
+        Assert.True(m.Success && int.Parse(m.Groups[1].Value) * 4 <= int.Parse(m.Groups[2].Value), sym.SymmetryDetail);
+        Assert.True(relDir <= 1e-11, $"方向を写した像がずれる ({relDir:e2})");
+        Assert.True(sc < gc, $"TDS の単位を写していない ({sc} of {gc})");
+        Assert.StartsWith("2 4 4^3 m(x) m(y) m(x=y) m(x=-y);", sym.TdsOrbitDetail);
+        Assert.True(relTds <= 1e-11, $"TDS の単位を写した像がずれる ({relTds:e2})");
     }
 
     /// <summary>261210Cl 追加 (試作、作者の判断 12-10「試作して測る」): TDS の検出器の核の φ を等しい重みの周期則 (点の数が 4 の倍数) にすると、

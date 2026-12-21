@@ -257,14 +257,22 @@ public sealed class StemSimulationResult
     public StemSimulationResult() { }
 
     // 261221Ch 追加: 受理した値と実際に使った格子を一度だけ記録。負値の処理後の像を足す。
-    internal StemSimulationResult(BetheMethod.StemInput input, double[][][] ela, double[][][] tds, StemSignalMap[] edx, int incident, int vacuum, double step)
+    // internal StemSimulationResult(BetheMethod.StemInput input, double[][][] ela, double[][][] tds, StemSignalMap[] edx, int incident, int vacuum, double step) // 261222Cl 変更前
+    // internal StemSimulationResult(BetheMethod.StemInput input, double[][][] ela, double[][][] tds, StemSignalMap[] edx, int incident, int vacuum, double step, double? vacuumFraction = null) // 261222Cl 変更: 重みつきの真空の割合 (そろえた格子のレンズの重み) // 261222Cl 変更前
+    internal StemSimulationResult(BetheMethod.StemInput input, double[][][] ela, double[][][] tds, StemSignalMap[] edx, int incident, int vacuum, double step, double? vacuumFraction = null,
+        double? incidentWeight = null) // 261222Cl 変更: 重みつきの真空の割合と、像を割った重みの和 (そろえた格子のレンズの重み)
     {
         (RunId, Size, Resolution, Thicknesses, Defocusses) = (input.RunId, input.Size, input.Resolution, input.Thicknesses, input.Defocusses);
         Rotation = input.Rotation;
         (Method, Approximation) = input.Model;
         (MethodRequested, MethodReason, MethodObstacle, AngularStep) = (input.Requested, input.Reason, input.Obstacle, step);
-        (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, (double)vacuum / incident);
+        // (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, (double)vacuum / incident); // 261222Cl 変更前
+        (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, vacuumFraction ?? (double)vacuum / incident); // 261222Cl 変更
+        IncidentWeight = incidentWeight ?? incident; // 261222Cl 追加
         (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), edx);
+        // 261222Cl 追加 (作者の判断 12-22「警告を出す」): プローブの広がりと、方向の刻みが作るプローブの繰り返しの周期を、両方の方法で同じ式で記録する
+        (probeCs, probeConvergence, WaveLength) = (input.Cs, input.Convergence, input.WaveLength);
+        ProbeRadius = EstimateProbeRadius(input.Cs, input.Convergence, input.Defocusses, input.Thicknesses.DefaultIfEmpty(0).Max());
         var both = ela.Select((x, t) => x.Select((plane, d) =>
         {
             var sum = new double[plane.Length];
@@ -277,6 +285,125 @@ public sealed class StemSimulationResult
     public StemMethod MethodRequested { get; init; } // 261221Ch 追加
     public string Approximation { get; init; } = ""; // 261221Ch 追加
     public double AngularStep { get; init; } // 261221Ch 追加: 実際の方向刻み (rad)
+
+    #region 261222Cl 追加 (作者の判断 12-22「警告を出す」): 方向の刻みによるプローブの折り返し
+    // 入射方向を刻み Δθ で分けると、計算上のプローブは周期 P = λ/Δθ で繰り返す。収差と厚さで広がったプローブの半径 R が P/2 を超えると、
+    //  隣のプローブが重なって干渉し、像が狂う (Cs 1 mm・Scherzer・25 mrad・刻み 0.4 mrad で R ≈ 14 nm・P ≈ 6 nm、コントラストが数十 % ずれた。
+    //  逆格子にそろえた格子では写しが等価な原子の列に重なるので誤差が積み上がる。.project-guidance/reports/codex2_261221_speedup_methods/stage3_261222/段階3_③の検証_261222.md)。
+    //  像の計算は変えず、知らせるだけ
+    private readonly double probeCs, probeConvergence;
+
+    /// <summary>261222Cl 追加: 電子の波長 (nm)。引数なしで作った結果では 0</summary>
+    public double WaveLength { get; init; }
+
+    /// <summary>261222Cl 追加: 球面収差・デフォーカス・試料の厚さで広がったプローブの半径の見積もり R (nm)。<see cref="EstimateProbeRadius"/></summary>
+    public double ProbeRadius { get; init; }
+
+    /// <summary>261222Cl 追加: 入射方向を刻み <see cref="AngularStep"/> で分けたために、計算上のプローブが繰り返す周期 P = λ/Δθ (nm)。刻みが分からなければ 0</summary>
+    public double ProbePeriod => AngularStep > 0 && WaveLength > 0 ? WaveLength / AngularStep : 0;
+
+    /// <summary>261222Cl 追加: 繰り返したプローブどうしが重なる (P &lt; 2R) か。true なら像のコントラストが最大で数十 % 狂いうる</summary>
+    public bool ProbeAliasing => ProbePeriod > 0 && ProbePeriod < 2 * ProbeRadius;
+
+    /// <summary>261222Cl 追加: プローブが重ならない最も粗い刻み λ/(2R) (rad)</summary>
+    public double AliasFreeStep => ProbeRadius > 0 ? WaveLength / (2 * ProbeRadius) : double.PositiveInfinity;
+
+    // 261222Cl 変更 (作者の指摘 12-22「実験者が変えられる部分とそうでない部分を切り分ける」): 今の刻みのまま重ならない収束半角 (二分法、AliasFreeConvergence と
+    //  EstimateAliasFreeConvergence) をやめ、この Cs で実験のプローブが最も細くなる収束半角を示す。注意で勧める直し方は、計算の設定 (角度分解能) と、
+    //  実験で変えられる収束半角に分ける (Cs は装置で決まるので勧めない)
+
+    /// <summary>261222Cl 追加: この Cs と加速電圧で、プローブが最も細くなる収束半角 (rad)。<see cref="OptimumProbeConvergence"/>。Cs = 0 なら +∞</summary>
+    public double OptimumConvergence => OptimumProbeConvergence(probeCs, WaveLength);
+
+    /// <summary>261222Cl 追加: 球面収差 Cs (nm) と波長 λ (nm) で、STEM のプローブが最も細くなる収束半角 α = (4λ/|Cs|)^(1/4) (rad、Kirkland の STEM の Scherzer 条件)。
+    /// 組になるデフォーカスは <see cref="OptimumProbeDefocus"/>。収差補正機 (Cs が数 µm 以下) では、ここに入れていない高次の収差 (C5 など) が上限を決める。Cs = 0 なら +∞</summary>
+    public static double OptimumProbeConvergence(double cs, double waveLength) => cs != 0 ? Math.Pow(4 * waveLength / Math.Abs(cs), 0.25) : double.PositiveInfinity;
+
+    /// <summary>261222Cl 追加: <see cref="OptimumProbeConvergence"/> と組になるデフォーカス Δf = −sign(Cs) √(1.5 |Cs| λ) (nm、負が不足焦点)。
+    /// TEM の Scherzer デフォーカス −√(4/3 Cs λ) に近い</summary>
+    public static double OptimumProbeDefocus(double cs, double waveLength) => -Math.Sign(cs) * Math.Sqrt(1.5 * Math.Abs(cs) * waveLength);
+
+    /// <summary>261222Cl 追加: 収差・焦点のずれ・厚さで広がったプローブの半径 R (nm) の、幾何光学の見積もり。
+    /// 入射角 θ の部分波は、深さ z で中心から Cs θ³ + (f + z) θ だけずれる (レンズの位相 χ = πλ f k² + (π/2) Cs λ³ k⁴ の勾配 / 2π。
+    /// f &lt; 0 が不足焦点で、深さ z では f + z。Lenz と同じ向き)。R = max_{0 ≤ θ ≤ α, 0 ≤ z ≤ t} |Cs θ³ + (f + z) θ|。
+    /// |…| は f + z について凸なので z は 0 と t だけ見ればよく、θ は α と極値 θ* = √(−(f+z)/(3Cs)) を見る。デフォーカスが複数なら最大。焦点ぶれは入れない</summary>
+    /// <param name="cs">球面収差係数 (nm)</param>
+    /// <param name="convergence">収束半角 (rad)</param>
+    /// <param name="defocusses">デフォーカス (nm)</param>
+    /// <param name="maxThickness">最も厚い試料の厚さ (nm)</param>
+    public static double EstimateProbeRadius(double cs, double convergence, IEnumerable<double> defocusses, double maxThickness)
+    {
+        double radius = 0;
+        foreach (var f in defocusses)
+            foreach (var g in (double[])[f, f + maxThickness])
+            {
+                double Shift(double theta) => Math.Abs((cs * theta * theta + g) * theta);
+                radius = Math.Max(radius, Shift(convergence));
+                if (cs != 0 && -g / (3 * cs) is var t2 && t2 > 0 && Math.Sqrt(t2) < convergence) radius = Math.Max(radius, Shift(Math.Sqrt(t2)));
+            }
+        return radius;
+    }
+
+    /// <summary>261222Cl 追加: プローブが重なるときの注意。localized = true で画面の言語 (11 言語)、false で英語 (マクロの BasisSummary)。重ならなければ空</summary>
+    public string ProbeAliasingNote(bool localized = false)
+    {
+        if (!ProbeAliasing) return "";
+        var inv = CultureInfo.InvariantCulture;
+        // 261222Cl 変更 (作者の指摘 12-22): 直し方を「計算の設定 (角度分解能。条件を変えずに直る)」と「実験で変えられる収束半角」に分けた。Cs を下げる案は外した
+        //  (Cs は装置で決まり、実験者は変えられない)。収束半角の文は、今の α がこの Cs で最も細いプローブの α より大きいときだけ (実験でもプローブが広がっている)
+        string s = (AngularStep * 1e3).ToString("0.###", inv), p = ProbePeriod.ToString("0.#", inv), r = ProbeRadius.ToString("0.#", inv),
+            n = Math.Max(Math.Floor(AliasFreeStep * 1e6) / 1e3, 0.001).ToString("0.###", inv);
+        double opt = OptimumConvergence;
+        bool wide = probeConvergence > 1.05 * opt;
+        string c = (probeCs / 1e6).ToString("0.###", inv), o = (opt * 1e3).ToString("0.#", inv), f = OptimumProbeDefocus(probeCs, WaveLength).ToString("0", inv),
+            al = (probeConvergence * 1e3).ToString("0.#", inv);
+        var en = $"The incident directions are {s} mrad apart, which is too coarse for this probe. Because of this step, the calculated probe repeats every {p} nm, " +
+            $"but spherical aberration, defocus and the specimen thickness spread the probe to a radius of about {r} nm. The repeated probes overlap and interfere, so the image contrast can be wrong by up to tens of percent. " +
+            $"The angular resolution is only a calculation setting: {n} mrad or finer removes the overlap without changing the conditions." +
+            (wide ? $" The convergence semi-angle can be changed in the experiment: with Cs = {c} mm at this voltage the probe is finest at about {o} mrad (defocus about {f} nm), and at {al} mrad it is spread in the experiment as well. Check that the convergence semi-angle matches the experiment." : "");
+        return !localized ? en : Localization.Loc(en: en,
+            ja: $"入射方向の間隔 ({s} mrad) が、このプローブには粗すぎます。この間隔のため、プローブは計算上 {p} nm ごとに繰り返されます。" +
+                $"一方、球面収差・デフォーカス・試料の厚さにより、プローブは半径約 {r} nm まで広がっています。繰り返されたプローブどうしが重なって干渉するため、像のコントラストが最大で数十 % 狂うことがあります。" +
+                $"角度分解能は計算だけの設定なので、{n} mrad 以下にすれば条件を変えずに重なりを解消できます。" +
+                (wide ? $"収束半角は実験で変えられます。この加速電圧で Cs = {c} mm なら、プローブが最も細くなるのは約 {o} mrad (デフォーカス約 {f} nm) で、{al} mrad では実験でもプローブが広がります。収束半角が実験と合っているか確かめてください。" : ""),
+            de: $"Die Einfallsrichtungen liegen {s} mrad auseinander; das ist für diese Sonde zu grob. Durch diesen Abstand wiederholt sich die berechnete Sonde alle {p} nm, " +
+                $"während sphärische Aberration, Defokus und Probendicke die Sonde auf einen Radius von etwa {r} nm aufweiten. Die wiederholten Sonden überlappen und interferieren, sodass der Bildkontrast um bis zu einige zehn Prozent falsch sein kann. " +
+                $"Die Winkelauflösung ist nur eine Rechengröße: Mit {n} mrad oder feiner verschwindet die Überlappung, ohne die Bedingungen zu ändern." +
+                (wide ? $" Der Konvergenzhalbwinkel lässt sich im Experiment ändern: Bei Cs = {c} mm und dieser Spannung ist die Sonde bei etwa {o} mrad am feinsten (Defokus etwa {f} nm); bei {al} mrad ist sie auch im Experiment aufgeweitet. Prüfen Sie, ob der Konvergenzhalbwinkel dem Experiment entspricht." : ""),
+            fr: $"Les directions incidentes sont espacées de {s} mrad, ce qui est trop grossier pour cette sonde. À cause de ce pas, la sonde calculée se répète tous les {p} nm, " +
+                $"alors que l’aberration sphérique, la défocalisation et l’épaisseur de l’échantillon l’élargissent jusqu’à un rayon d’environ {r} nm. Les sondes répétées se chevauchent et interfèrent : le contraste de l’image peut être faux de plusieurs dizaines de pour cent. " +
+                $"La résolution angulaire n’est qu’un réglage de calcul : à {n} mrad ou moins, le chevauchement disparaît sans changer les conditions." +
+                (wide ? $" Le demi-angle de convergence peut être modifié dans l’expérience : avec Cs = {c} mm à cette tension, la sonde est la plus fine vers {o} mrad (défocalisation d’environ {f} nm), et à {al} mrad elle est élargie dans l’expérience aussi. Vérifiez que le demi-angle de convergence correspond à l’expérience." : ""),
+            es: $"Las direcciones incidentes están separadas {s} mrad, un paso demasiado grueso para esta sonda. Por este paso, la sonda calculada se repite cada {p} nm, " +
+                $"pero la aberración esférica, el desenfoque y el espesor de la muestra la ensanchan hasta un radio de unos {r} nm. Las sondas repetidas se solapan e interfieren, y el contraste de la imagen puede errar hasta en decenas de por ciento. " +
+                $"La resolución angular es solo un ajuste del cálculo: con {n} mrad o menos desaparece el solapamiento sin cambiar las condiciones." +
+                (wide ? $" El semiángulo de convergencia se puede cambiar en el experimento: con Cs = {c} mm a este voltaje, la sonda es más fina hacia {o} mrad (desenfoque de unos {f} nm), y a {al} mrad también se ensancha en el experimento. Compruebe que el semiángulo de convergencia coincide con el del experimento." : ""),
+            pt: $"As direções incidentes estão separadas por {s} mrad, um passo grosseiro demais para esta sonda. Por causa desse passo, a sonda calculada se repete a cada {p} nm, " +
+                $"mas a aberração esférica, a desfocagem e a espessura da amostra a alargam até um raio de cerca de {r} nm. As sondas repetidas se sobrepõem e interferem, e o contraste da imagem pode errar em até dezenas de por cento. " +
+                $"A resolução angular é apenas um ajuste do cálculo: com {n} mrad ou menos, a sobreposição desaparece sem mudar as condições." +
+                (wide ? $" O semiângulo de convergência pode ser alterado no experimento: com Cs = {c} mm nesta tensão, a sonda é mais fina perto de {o} mrad (desfocagem de cerca de {f} nm), e a {al} mrad ela também se alarga no experimento. Verifique se o semiângulo de convergência corresponde ao do experimento." : ""),
+            it: $"Le direzioni incidenti distano {s} mrad, un passo troppo grossolano per questa sonda. A causa di questo passo, la sonda calcolata si ripete ogni {p} nm, " +
+                $"mentre l’aberrazione sferica, la defocalizzazione e lo spessore del campione la allargano fino a un raggio di circa {r} nm. Le sonde ripetute si sovrappongono e interferiscono, e il contrasto dell’immagine può essere errato fino a decine di punti percentuali. " +
+                $"La risoluzione angolare è solo un’impostazione di calcolo: con {n} mrad o meno la sovrapposizione scompare senza cambiare le condizioni." +
+                (wide ? $" Il semiangolo di convergenza si può cambiare nell’esperimento: con Cs = {c} mm a questa tensione la sonda è più fine intorno a {o} mrad (defocalizzazione di circa {f} nm), e a {al} mrad si allarga anche nell’esperimento. Verificare che il semiangolo di convergenza corrisponda all’esperimento." : ""),
+            ru: $"Направления падения отстоят друг от друга на {s} мрад — это слишком грубо для этого зонда. Из-за этого шага расчётный зонд повторяется каждые {p} нм, " +
+                $"тогда как сферическая аберрация, дефокусировка и толщина образца расширяют зонд до радиуса около {r} нм. Повторённые зонды перекрываются и интерферируют, и контраст изображения может искажаться на десятки процентов. " +
+                $"Угловое разрешение — лишь параметр расчёта: при {n} мрад или мельче перекрытие исчезает без изменения условий." +
+                (wide ? $" Полуугол сходимости можно изменить в эксперименте: при Cs = {c} мм и этом напряжении зонд самый тонкий около {o} мрад (дефокусировка около {f} нм), а при {al} мрад он уширен и в эксперименте. Проверьте, что полуугол сходимости соответствует эксперименту." : ""),
+            zhHans: $"入射方向的间隔 ({s} mrad) 对此探针过粗。由于这一间隔，计算中的探针每隔 {p} nm 重复一次，" +
+                $"而球差、离焦和样品厚度使探针扩展到半径约 {r} nm。重复的探针相互重叠并干涉，图像衬度最多可能偏差数十个百分点。" +
+                $"角分辨率只是计算设置：设为 {n} mrad 或更细，即可在不改变条件的情况下消除重叠。" +
+                (wide ? $"会聚半角可以在实验中改变：在此电压下 Cs = {c} mm 时，探针在约 {o} mrad（离焦约 {f} nm）时最细，而在 {al} mrad 时实验中的探针同样会展宽。请确认会聚半角与实验一致。" : ""),
+            zhHant: $"入射方向的間隔 ({s} mrad) 對此探針過粗。由於這一間隔，計算中的探針每隔 {p} nm 重複一次，" +
+                $"而球面像差、離焦與樣品厚度使探針擴展到半徑約 {r} nm。重複的探針互相重疊並干涉，影像對比最多可能偏差數十個百分點。" +
+                $"角解析度只是計算設定：設為 {n} mrad 或更細，即可在不改變條件的情況下消除重疊。" +
+                (wide ? $"會聚半角可以在實驗中改變：在此電壓下 Cs = {c} mm 時，探針在約 {o} mrad（離焦約 {f} nm）時最細，而在 {al} mrad 時實驗中的探針同樣會展寬。請確認會聚半角與實驗一致。" : ""),
+            ko: $"입사 방향의 간격({s} mrad)이 이 프로브에 비해 너무 거칩니다. 이 간격 때문에 계산상의 프로브가 {p} nm마다 반복되지만, " +
+                $"구면수차·디포커스·시료 두께 때문에 프로브는 반지름 약 {r} nm까지 퍼집니다. 반복된 프로브가 서로 겹쳐 간섭하므로 상의 콘트라스트가 최대 수십 % 틀릴 수 있습니다. " +
+                $"각분해능은 계산 설정일 뿐이므로 {n} mrad 이하로 하면 조건을 바꾸지 않고 겹침을 없앨 수 있습니다." +
+                (wide ? $" 수렴 반각은 실험에서 바꿀 수 있습니다. 이 가속 전압에서 Cs = {c} mm이면 프로브는 약 {o} mrad(디포커스 약 {f} nm)에서 가장 가늘고, {al} mrad에서는 실험에서도 프로브가 넓어집니다. 수렴 반각이 실험과 맞는지 확인하세요." : ""));
+    }
+    #endregion
     public string BasisText => Coset?.ShortText ?? Basis?.ShortText ?? ""; // 261221Ch 追加
     public string BasisDetail => Coset?.DetailText ?? Basis?.DetailText ?? ""; // 261221Ch 追加
     public StemTdsKernel? TdsKernel => Coset is { HasTds: true } shared ? shared.TdsKernel : Basis?.TdsKernel; // 261221Ch 追加
@@ -309,11 +436,19 @@ public sealed class StemSimulationResult
     /// <summary>261209Cl 追加 (Q2): 像の規格化に使った N₀ = q=(0,0,0) の有効なエントリの数 (絞りの中で、4 近傍の補間がそろう入射方向の数)。
     /// ImageEla・ImageTDS・ImageBoth は Σ / N₀ = 入射電子 1 個あたりの検出確率 (全面の検出器・厚さ 0 で 1)。
     /// 261209 より前の版は N₀ でなく (div/2)² (&lt; N₀) で割っていたので、同じビームが検出器に入るなら旧版の値は新しい値の N₀/(div/2)² 倍
-    /// (div32: 688/256 ≈ 2.69、div48: 1568/576 ≈ 2.72) だけ大きい。</summary>
+    /// (div32: 688/256 ≈ 2.69、div48: 1568/576 ≈ 2.72) だけ大きい。
+    /// 261222Cl 追記: 入射方向別でも、晶帯軸の入射で逆格子にそろえた格子を使ったとき (段階 3 の ③) は、重みが 0 でない方向 (レンズの重みでは円の縁をまたぐセルも含む) の数。
+    /// 像はこの数ではなく、q=0 の組の重み (セルのうち円の中の面積の割合) の和で割る</summary>
     public int IncidentDirectionCount { get; init; }
 
+    /// <summary>261222Cl 追加: 像を割った数 (入射電子 1 個あたりにする規格化)。正方格子では <see cref="IncidentDirectionCount"/> と同じ。
+    /// 晶帯軸で逆格子にそろえた格子では q=0 の組のレンズの重み (セルのうち収束の円の中の面積の割合) の和で、方向の数より小さい。
+    /// EDX の生の <see cref="StemSignalMap.Iq"/> の q=0 をこれで割ると、入射電子 1 個あたりの電離の確率になる</summary>
+    public double IncidentWeight { get; init; }
+
     /// <summary>261218Cl 追加: 真空 (厚さ 0) で検出器に入る入射電子の割合。像と同じ離散化 (N₀ 個の入射方向のうち、方向そのものが検出器 [inner, outer) に入る数 / N₀)。
-    /// BF・ABF の像を真空の基準で割るのに使う。環状の検出器が収束の円盤の外なら 0</summary>
+    /// BF・ABF の像を真空の基準で割るのに使う。環状の検出器が収束の円盤の外なら 0。
+    /// 261222Cl 追記: 逆格子にそろえた格子では、方向の数ではなく q=0 の組の重みで数える (検出器に入る方向の重みの和 / 重みの和)</summary>
     public double VacuumFraction { get; init; }
 
     /// <summary>261218Cl 追加: VacuumFraction の分子 (N₀ 個の入射方向のうち、方向そのものが検出器に入る数)。0 なら真空で検出器に入る直進波が格子に無い</summary>
@@ -388,7 +523,9 @@ public enum StemTdsKernel { Local, Midpoint, Momentum }
 
 /// <summary>261219Cl 追加: STEM の弾性と TDS の計算の方法。
 /// <para>Conventional = 入射の方向ごとに固有値の問題を解き、K+q の振幅を正方の格子から補間する、261219 より前からの方法。どの向きの結晶でも使える。
-/// 方向ごとに基底の打ち切りが違うことと補間のために、厚い試料や低角の検出器で強度が数 % 以上ずれることがある。</para>
+/// 方向ごとに基底の打ち切りが違うことと補間のために、厚い試料や低角の検出器で強度が数 % 以上ずれることがある。
+/// 261222Cl 追記 (段階 3 の ③): 試料表面に垂直な晶帯軸の入射で、どのビームの投影も逆格子にそろえた方向の格子 (<see cref="StemDirectionGrid"/>) に乗るときは、
+/// その格子で解き、K+q を補間せずに格子点から読む (I(−q) = I(q)* が丸めの範囲で成り立つ)。組 (K, K+q) には、K のセルのうち両方が収束の円に入る面積の割合を重みに掛ける (レンズの重み)。</para>
 /// <para>Coset = 逆格子にそろえた入射方向の格子を使い、逆格子でつながる方向の組 (剰余類) ごとに 1 つの散乱行列を解く方法。方向の間の補間が無い。0 次のラウエ帯だけなら弾性の強度の収支は丸めの範囲で合い、HOLZ の層を入れると打ち切りによる残差 (Si [001] で 0.2 % 程度) が残る。
 /// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。EDX はどちらの方法でも計算できる (261220Cl)。</para>
 /// <para>画面・マクロ・MCP での名前 (作者の判断 12-19): Coset = 行列共有 / Shared matrix ('shared_matrix')、Conventional = 入射方向別 / Per direction ('per_direction')。</para>

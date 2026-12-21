@@ -258,7 +258,9 @@ public class StemSeriesTests(ITestOutputHelper output)
             Assert.Contains($"method requested {method}, used {r.Method}", r.Run.DetailText);
             Assert.Equal(shared ? r.Coset.ShortText : r.Basis.ShortText, r.BasisText);
             Assert.Equal(shared ? r.Coset.TdsKernel : r.Basis.TdsKernel, r.TdsKernel);
-            Assert.Equal(shared ? r.Coset.AngularStep : 2 * Math.Sin(0.0105) / 12, r.AngularStep, 12);
+            // Assert.Equal(shared ? r.Coset.AngularStep : 2 * Math.Sin(0.0105) / 12, r.AngularStep, 12); // 261222Cl 変更前
+            // 261222Cl 変更 (段階 3 の ③): 入射方向別も晶帯軸では逆格子にそろえた格子で解くので、刻みはその格子の実際の刻み (要求 = 正方の格子の刻み)
+            Assert.Equal(shared ? r.Coset.AngularStep : StemDirectionGrid.Create(Si(0.5), Si(0.5).RotationMatrix, KV, 0.01, Math.Asin(2 * Math.Sin(0.0105) / 12))!.EffectiveStep, r.AngularStep, 12);
         }
     }
 

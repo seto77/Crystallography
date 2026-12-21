@@ -40,12 +40,14 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     /// <summary>Si [001]、200 kV、4×4 画素の STEM (スライス 2 nm、デフォーカス 0)</summary>
     // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null) // 261218Cl 変更前
     // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0) // 261218Cl 変更: 光源の大きさ (nm) とデフォーカス (nm) // 261218Cl 変更前 (2)
-    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0, double[] defocuses = null) // 261218Cl 変更: 光源の大きさ (nm)・デフォーカス (nm)・デフォーカスの系列 (与えれば defocus より優先)
+    // private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0, double[] defocuses = null) // 261222Cl 変更前
+    private static StemSimulationResult Run(int div, double inner, double outer, double[] thicknesses, int n = 50, StemIonizationRequest[] edx = null, double sourceSize = 0, double defocus = 0, double[] defocuses = null, bool? lattice = null) // 261222Cl 変更: lattice = BetheMethod.StemLatticeGridForTest (null = 自動、晶帯軸では逆格子にそろえた格子とレンズの重み) // 261218Cl 変更: 光源の大きさ (nm)・デフォーカス (nm)・デフォーカスの系列 (与えれば defocus より優先)
     {
         var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
         var rot = new Matrix3D();
         crystal.RotationMatrix = rot;
-        var bethe = new BetheMethod(crystal);
+        // var bethe = new BetheMethod(crystal); // 261222Cl 変更前
+        var bethe = new BetheMethod(crystal) { StemLatticeGridForTest = lattice }; // 261222Cl 変更
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
@@ -90,16 +92,22 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     }
 
     /// <summary>261218Cl 追加: VacuumFraction (真空で検出器に入る入射電子の割合) は、厚さ 0 の弾性の像 (どの画素も同じ値) と同じ離散化の数。
-    /// 円盤の中の検出器 (0〜4 mrad、収束 10 mrad) では 0 と 1 の間、全面では 1、円盤の外の環では 0 (収差・焦点ぶれ・光源のぼかし・デフォーカスがあっても q=0 の項だけなので同じ)</summary>
-    [Fact]
-    public void VacuumFraction_EqualsElasticImageAtZeroThickness()
+    /// 円盤の中の検出器 (0〜4 mrad、収束 10 mrad) では 0 と 1 の間、全面では 1、円盤の外の環では 0 (収差・焦点ぶれ・光源のぼかし・デフォーカスがあっても q=0 の項だけなので同じ)。
+    /// 261222Cl 追記: 正方の格子 (lattice = false) では方向の数の比。晶帯軸の既定 (逆格子にそろえた格子とレンズの重み) では q=0 の組の重みの比で、数の比とは違う</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void VacuumFraction_EqualsElasticImageAtZeroThickness(bool? lattice)
     {
         foreach (var (inner, outer, source, defocus) in new[] { (0.0, 0.004, 0.0, 0.0), (0.004, 0.008, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.040, 0.150, 0.0, 0.0), (0.0, 0.004, 0.2, -30.0) }) // 261218Cl (codex2 a3 §A): 光源のぼかしとデフォーカスも
         {
-            var r = Run(9, inner, outer, [0.0], sourceSize: source, defocus: defocus);
+            // var r = Run(9, inner, outer, [0.0], sourceSize: source, defocus: defocus); // 261222Cl 変更前
+            var r = Run(9, inner, outer, [0.0], sourceSize: source, defocus: defocus, lattice: lattice); // 261222Cl 変更
+            Assert.Contains(lattice == false ? "square grid" : "aperture overlap weighted", r.Run.Basis); // 261222Cl 追加: 既定は晶帯軸でそろえた格子
             Assert.Equal(2, r.ClampStats.Length); // 厚さ 1 × 焦点 1 × 弾性・TDS
             Assert.True(r.ClampStats.All(c => c.NegativeFraction == 0 && c.MeanIncrement == 0), "厚さ 0 で負の画素がある");
-            Assert.Equal(r.VacuumFraction, (double)r.VacuumDirectionCount / r.IncidentDirectionCount, 15);
+            // Assert.Equal(r.VacuumFraction, (double)r.VacuumDirectionCount / r.IncidentDirectionCount, 15); // 261222Cl 変更前
+            if (lattice == false) Assert.Equal(r.VacuumFraction, (double)r.VacuumDirectionCount / r.IncidentDirectionCount, 15); // 261222Cl 変更: 数の比は正方の格子だけ
             var ela = Plane(r.ImageEla, 0);
             double dev = ela.Max(v => Math.Abs(v - r.VacuumFraction));
             output.WriteLine($"[{inner * 1000}, {outer * 1000}) mrad: VacuumFraction {r.VacuumFraction:f6} (N₀ {r.IncidentDirectionCount}), max|ela − vac| = {dev:e2}");
@@ -143,14 +151,23 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     /// <summary>環の端の規約 [inner, outer) を、強度のある境界で確かめる (codex2 A 第 4 回の案)。div 9・正入射・厚さ 0 では、
     /// 中心の入射方向の直進波だけが |k|² = 0 ちょうどにある (隣の方向は約 2.6 mrad 離れている)。
     /// 検出器 [0, 0) は空 (外角を含まない) → 弾性 0。[0, 0.1 mrad) は中心の波だけを含む (内角を含む) → 弾性 = 1/N₀。
-    /// 旧の閉区間 [0, 0] では前者にも中心の波が入り 1/N₀ になる</summary>
-    [Fact]
-    public void RingEdges_AreHalfOpen_AtAnIntenseBoundary()
+    /// 旧の閉区間 [0, 0] では前者にも中心の波が入り 1/N₀ になる。
+    /// 261222Cl 追記: 晶帯軸の既定 (逆格子にそろえた格子とレンズの重み) では像を q=0 の組の重みの和で割るので、中心の波 (セルが円の中で重み 1) は 1/N₀ ではなく
+    /// VacuumFraction (= 1 / 重みの和) で、検出器に入る方向は中心の 1 つだけ</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void RingEdges_AreHalfOpen_AtAnIntenseBoundary(bool? lattice)
     {
         // var empty = Run(9, 0, 0, [0.0]); // 261220Cl 変更前
-        var empty = Run(9, 0, 1e-200, [0.0]); // 261220Cl 変更: 幅 0 の検出器は入口で断るようにした。1e-200 は二乗すると 0 になるので、判定は [0, 0) と同じ
-        var center = Run(9, 0, 1e-4, [0.0]);
-        double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = 1.0 / center.IncidentDirectionCount;
+        // var empty = Run(9, 0, 1e-200, [0.0]); // 261220Cl 変更: 幅 0 の検出器は入口で断るようにした。1e-200 は二乗すると 0 になるので、判定は [0, 0) と同じ // 261222Cl 変更前
+        // var center = Run(9, 0, 1e-4, [0.0]); // 261222Cl 変更前
+        // double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = 1.0 / center.IncidentDirectionCount; // 261222Cl 変更前
+        var empty = Run(9, 0, 1e-200, [0.0], lattice: lattice); // 261222Cl 変更
+        var center = Run(9, 0, 1e-4, [0.0], lattice: lattice);
+        Assert.Equal(1, center.VacuumDirectionCount);
+        double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = lattice == false ? 1.0 / center.IncidentDirectionCount : center.VacuumFraction;
+        if (lattice != false) Assert.True(center.VacuumFraction > 1.0 / center.IncidentDirectionCount, "そろえた格子では縁のセルの重みが 1 より小さいので、重みの和は方向の数 N₀ より小さく、1/重みの和 > 1/N₀ のはず");
         double centerDev = Plane(center.ImageEla, 0).Max(v => Math.Abs(v - expected)) / expected;
         output.WriteLine($"[0, 0): max|ela| = {emptyMax:e2}; [0, 0.1 mrad): 1/N₀ = {expected:e4} (N₀ {center.IncidentDirectionCount}), 相対のずれ {centerDev:e2}");
         Assert.True(emptyMax < 1e-15, $"[0, 0) の検出器に直進波が入った ({emptyMax:e2}) — 外角が閉じている");

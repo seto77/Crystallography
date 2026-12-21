@@ -89,6 +89,7 @@ public class StemEdxResidualTests
         var rot = CrystalOrientation.FromZoneAxis(crystal, (0, 0, 1)).Rotation;
         crystal.RotationMatrix = rot;
         var bethe = new BetheMethod(crystal);
+        bethe.StemLatticeGridForTest = false; // 261222Cl 追加 (③): 晶帯軸ではそろえた格子 (K+q が格子点) になって止まらないので、止まる経路 (正方の格子と補間。傾いた入射では今も通る) に固定する
         const int width = 16;
         double pitch = 2 * Math.Sin(0.025 * 1.05) / (width - 1);
         var dirs = new Vector3DBase[width * width];
