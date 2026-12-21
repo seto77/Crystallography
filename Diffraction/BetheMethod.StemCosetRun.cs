@@ -341,7 +341,9 @@ public partial class BetheMethod
             if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
             var planes = r.ImageIonByChannel![c]; double tolerance = StemEdxTolerance(requests[c]);
             StemClampStats[] negative = [.. planes.SelectMany((x, t) => x.Select((plane, d) => ClampStemPlane(plane, t, d, false)))]; // 261220Cl 変更 (codex2 a50 ④): 負の画素を弾性・TDS の像と同じように記録する
-            if (r.IonHermitian![c] > tolerance || r.IonQ0Imag![c] > tolerance) throw new InvalidOperationException(FormattableString.Invariant($"STEM-EDX: non-Hermitian residual {r.IonHermitian[c]:e3} (q=0 imag {r.IonQ0Imag![c]:e3}) exceeds the tolerance {tolerance:e3}."));
+            // if (r.IonHermitian![c] > tolerance || r.IonQ0Imag![c] > tolerance) throw new InvalidOperationException(FormattableString.Invariant($"STEM-EDX: non-Hermitian residual {r.IonHermitian[c]:e3} (q=0 imag {r.IonQ0Imag![c]:e3}) exceeds the tolerance {tolerance:e3}.")); // 261221Ch 変更前
+            // 261221Ch 変更: この計算で組んだ格子の刻みを示す。
+            StemEdxResidualException.Check(requests[c].Channel, r.IonHermitian![c], r.IonQ0Imag![c], tolerance, plan.Grid.EffectiveStep, StemMethod.Coset);
             if (r.IonMean![c].SelectMany(x => x).Zip(r.IonScale![c].SelectMany(x => x)).Any(x => x.First < -1e-9 * x.Second)) throw new InvalidOperationException("STEM-EDX: the total vacancy generation is significantly negative.");
             var (tail, truncated, bound) = ShapeFlags(ionData[c]);
             edx[c] = new StemSignalMap

@@ -93,6 +93,84 @@ Si1 Si 0 0 0 0.46
 
     /// <summary>Si [110] 200 kV (2mm、鏡映は画面の斜め): 対称を使うと 4 分の 1 近くの方向だけを解き、振幅 (位相込み) は全方向を解いた値と 1e−10 で一致する。
     /// N200 は FOLZ のビーム (|g| ≈ 44 nm⁻¹) を含み、並進のビーム軸方向の成分による HOLZ の層の位相を確かめる (照合の組がビームの組の ZOLZ だけだった頃は e^{−i 105°} ずれた)</summary>
+    // 261221Ch 追加: 厚さ 0 の行列指数では 000 だけが 1。重なりの片側だけが物理的なゼロになる。
+    [NativeNumericFact]
+    public void Overlap_ZeroFirstThicknessDoesNotMaskEitherDiskOrChangeLaterThicknesses()
+    {
+        var crystal = BetheEigenReuseTests.TiltedSi().Crystal;
+        var dirs = Grid(10, 0.012);
+        var series = RunLegacy(crystal, new Matrix3D(), dirs, [0, 20, 40], false, 16).ResultCbed;
+        var reversed = RunLegacy(crystal, new Matrix3D(), dirs, [40, 20], false, 16).ResultCbed;
+        Assert.Equal("native-matexp", series.NumericStats.IntegratorBackend);
+        var zero = series.Disks[0];
+        var direct = Array.FindIndex(zero, d => (d.H, d.K, d.L) == (0, 0, 0));
+        Assert.True(direct >= 0);
+        Assert.Contains(zero, d => d != zero[direct] && d.RawAmplitudes.All(a => a == 0) && d.Amplitudes.Any(a => a.Magnitude > 0.99));
+        Assert.Contains(Enumerable.Range(0, dirs.Length), i => series.Disks[1][direct].Amplitudes[i].Magnitude > series.Disks[1][direct].RawAmplitudes[i].Magnitude + 1e-6);
+
+        foreach (int t in new[] { 1, 2 })
+        {
+            var single = RunLegacy(crystal, new Matrix3D(), dirs, [20.0 * t], false, 16).ResultCbed;
+            foreach (var other in new[] { single.Disks[0], reversed.Disks[2 - t] })
+                for (int g = 0; g < other.Length; g++)
+                {
+                    var disk = series.Disks[t][g];
+                    Assert.Equal((disk.H, disk.K, disk.L), (other[g].H, other[g].K, other[g].L));
+                    for (int i = 0; i < dirs.Length; i++)
+                    {
+                        Assert.InRange((disk.RawAmplitudes[i] - other[g].RawAmplitudes[i]).Magnitude, 0, 1e-11);
+                        Assert.InRange((disk.Amplitudes[i] - other[g].Amplitudes[i]).Magnitude, 0, 1e-11);
+                    }
+                }
+        }
+    }
+
+    // 261221Ch 追加: 正の厚さで旧条件の強度和を独立に計算。相手の最外周は採らず、自分の円内の端は残す。
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void Overlap_PositiveThicknessMatchesLegacySumAndKeepsRimRule(int width)
+    {
+        var (crystal, rot) = BetheEigenReuseTests.TiltedSi();
+        var dirs = Grid(width, 0.012);
+        var disks = RunLegacy(crystal, rot, dirs, [20, 40], false, 16).ResultCbed.Disks;
+        double k = UniversalConstants.Convert.EnergyToElectronWaveNumber(200);
+        var positions = disks[0].Select(d => dirs.Select(dir => k * dir + d.G).Select(v => (X: v.X / v.Z, Y: v.Y / v.Z)).ToArray()).ToArray();
+        int overlaps = 0, excluded = 0, edge = 0;
+        for (int g = 0; g < positions.Length; g++)
+            for (int r = 0; r < dirs.Length; r++)
+            {
+                int x = 2 * (r % width) + 1 - width, y = 2 * (r / width) + 1 - width;
+                if (x * x + y * y > width * width)
+                {
+                    foreach (var row in disks)
+                    {
+                        Assert.True(row[g].RawAmplitudes[r] == 0);
+                        Assert.True(row[g].Amplitudes[r] == 0);
+                    }
+                    continue;
+                }
+                Assert.True(disks[0][g].RawAmplitudes[r] != 0);
+                var expected = disks.Select(row => row[g].RawAmplitudes[r].Magnitude * row[g].RawAmplitudes[r].Magnitude).ToArray();
+                var p = positions[g][r];
+                for (int h = 0; h < positions.Length; h++)
+                {
+                    if (h == g) continue;
+                    var points = positions[h];
+                    if (p.X < points.Min(v => v.X) || p.X > points.Max(v => v.X) || p.Y < points.Min(v => v.Y) || p.Y > points.Max(v => v.Y)) continue;
+                    int j = Enumerable.Range(0, points.Length).MinBy(i => Math.Pow(points[i].X - p.X, 2) + Math.Pow(points[i].Y - p.Y, 2));
+                    if (disks[0][h].RawAmplitudes[j] == 0) continue;
+                    if (j / width == 0 || j / width == width - 1 || j % width == 0 || j % width == width - 1) { excluded++; continue; }
+                    overlaps++;
+                    if (Math.Abs(x) == width - 1 || Math.Abs(y) == width - 1) edge++;
+                    for (int t = 0; t < disks.Length; t++) expected[t] += disks[t][h].RawAmplitudes[j].Magnitude * disks[t][h].RawAmplitudes[j].Magnitude;
+                }
+                for (int t = 0; t < disks.Length; t++)
+                    Assert.InRange(Math.Abs(expected[t] - disks[t][g].Amplitudes[r].Magnitude * disks[t][g].Amplitudes[r].Magnitude), 0, 1e-13);
+            }
+        Assert.True(overlaps > 0 && excluded > 0 && edge > 0);
+    }
+
     [Theory]
     [InlineData(32, 10, false)]
     [InlineData(200, 6, false)]

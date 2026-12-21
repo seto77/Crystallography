@@ -1462,7 +1462,9 @@ public partial class BetheMethod
 
                     for (int r1 = 0; r1 < BeamDirections.Length; r1++)
                     {
-                        if (Disks[0]![g1]!.RawAmplitudes[r1] != 0)
+                        // if (Disks[0]![g1]!.RawAmplitudes[r1] != 0) // 261221Ch 変更前
+                        // 261221Ch 変更: 円内の振幅 0 も計算済み。取消による未計算は組立て前に戻り、非有限値は別に検査する。
+                        if (inside(r1))
                         {
                             var pos = diskTemp[g1].Pos[r1];
                             // for (int g2 = 0; g2 < Beams.Length; g2++) // 260610Cl 変更前: 全 g2 を走査 (O(G²·R) の IsInside 判定)
@@ -1471,7 +1473,8 @@ public partial class BetheMethod
                                 if (diskTemp[g2].Rect.IsInside(pos))
                                 {
                                     var r2 = getIndex(pos.X,pos.Y, diskTemp[g2].Pos, width);
-                                    if (r2 >= 0 && Disks[0]![g2]!.RawAmplitudes[r2] != 0)
+                                    // if (r2 >= 0 && Disks[0]![g2]!.RawAmplitudes[r2] != 0) // 261221Ch 変更前
+                                    if (r2 >= 0 && inside(r2)) // 261221Ch 変更: 相手も厚さに依らず判定。最外周の除外は getIndex のまま
                                         for (int t = 0; t < Thicknesses.Length; t++)
                                             intensities[t][r1] += Disks[t]![g2]!.RawAmplitudes[r2].MagnitudeSquared();
                                 }
@@ -6542,8 +6545,11 @@ public partial class BetheMethod
                             hermMax = Math.Max(hermMax, (I_Edx[qIndex, t, d] - Conjugate(I_Edx[neg, t, d])).Magnitude / iScale);
                 }
                 //実測: 残差は方向グリッド div に対しほぼ O(h²) (div=10: 0.107 / 20: 0.018 / 32: 0.0093 / 48: 0.0017、bilinear 補間誤差由来) → GUI は EDX 時 div≥48 を既定に
-                if (hermMax > hermTol || q0ImagMax > hermTol)
-                    throw new InvalidOperationException($"STEM-EDX: non-Hermitian residual {hermMax:e3} (q=0 imag {q0ImagMax:e3}) exceeds tolerance {hermTol:e3} — refusing to symmetrize over a defect (設計書 §3.4). Increase the probe sampling (division) to reduce the bilinear-interpolation asymmetry.");
+                // if (hermMax > hermTol || q0ImagMax > hermTol) // 261221Ch 変更前
+                    // throw new InvalidOperationException($"STEM-EDX: non-Hermitian residual {hermMax:e3} (q=0 imag {q0ImagMax:e3}) exceeds tolerance {hermTol:e3} — refusing to symmetrize over a defect (設計書 §3.4). Increase the probe sampling (division) to reduce the bilinear-interpolation asymmetry.");
+                // 261221Ch 変更: 入力値ではなく k+q を格子に写す係数から実際の Δk / k を求める。自動で退避済みなら自動は勧めない。
+                StemEdxResidualException.Check(ionization.Channel, hermMax, q0ImagMax, hermTol,
+                    1.0 / (coeff2 * kvac), StemMethod.Conventional, suggestAuto: stemMethodObstacle == StemCosetObstacle.None);
                 //pass2: 対称化 Ī(q)=(I(q)+I(−q)*)/2、q=0 は実部固定
                 var done = new bool[qList.Count];
                 for (int qIndex = 0; qIndex < qList.Count; qIndex++)

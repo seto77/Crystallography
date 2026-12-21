@@ -101,6 +101,67 @@ public enum SignalNormalization { ModelAbsoluteNotAudited, PerIncidentElectron }
 /// <summary>260801Cl 追加: 表示正規化 (GUI 専用)。</summary>
 public enum DisplayNormalization { PerMaximum, Absolute }
 
+/// <summary>261221Ch 追加: STEM-EDX の ±q または原点の検査で停止。画面とマクロの両方に、失敗した計算の条件を伝える。</summary>
+public sealed class StemEdxResidualException : InvalidOperationException
+{
+    // 261221Ch 追加: 短い表示にも像が更新されなかったことを残す。
+    public string Summary { get; }
+
+    // 261221Ch 追加
+    private StemEdxResidualException(string summary, string details) : base(summary + "\r\n" + details) => Summary = summary;
+
+    // 261221Ch 追加: 両方式とも許容値と等しければ通す。step は実際の格子の刻み (rad)。
+    internal static void Check(IonizationChannelSpec channel, double residual, double q0Imag, double tolerance,
+        double step, StemMethod method, bool suggestAuto = false)
+    {
+        if (residual <= tolerance && q0Imag <= tolerance) return;
+
+        var summary = string.Format(CultureInfo.InvariantCulture, Localization.Loc(
+            en: "STEM-EDX {0} stopped. The image was not updated.",
+            ja: "STEM-EDX {0} の計算を停止しました。像は更新していません。",
+            de: "STEM-EDX {0} wurde angehalten. Das Bild wurde nicht aktualisiert.",
+            fr: "Calcul STEM-EDX {0} arrêté. L’image n’a pas été mise à jour.",
+            es: "Se detuvo el cálculo STEM-EDX {0}. La imagen no se actualizó.",
+            pt: "O cálculo STEM-EDX {0} foi interrompido. A imagem não foi atualizada.",
+            it: "Calcolo STEM-EDX {0} interrotto. L’immagine non è stata aggiornata.",
+            ru: "Расчёт STEM-EDX {0} остановлен. Изображение не обновлено.",
+            zhHans: "STEM-EDX {0} 计算已停止。图像未更新。",
+            zhHant: "STEM-EDX {0} 計算已停止。影像未更新。",
+            ko: "STEM-EDX {0} 계산이 중단되었습니다. 영상은 갱신되지 않았습니다."), channel.ShortLabel);
+        var label = method == StemMethod.Coset
+            ? Localization.Loc(en: "Shared matrix", ja: "行列共有", de: "Gemeinsame Matrix", fr: "Matrice commune", es: "Matriz común", pt: "Matriz comum", it: "Matrice comune", ru: "Общая матрица", zhHans: "共享矩阵", zhHant: "共用矩陣", ko: "행렬 공유")
+            : Localization.Loc(en: "Per direction", ja: "入射方向別", de: "Je Richtung", fr: "Par direction", es: "Por dirección", pt: "Por direção", it: "Per direzione", ru: "По направлениям", zhHans: "逐入射方向", zhHant: "逐入射方向", ko: "입사 방향별");
+        var details = string.Format(CultureInfo.InvariantCulture, Localization.Loc(
+            en: "{0} · Actual angular step {1:G6} mrad\r\nHermitian residual {2:G6}  /  imaginary part at q = 0 {3:G6}  /  tolerance {4:G6}\r\nDecrease “Angular resolution” and run again.",
+            ja: "{0} · 実際の角度の刻み {1:G6} mrad\r\nエルミート対称性の残差 {2:G6}  /  q = 0 の虚部 {3:G6}  /  許容値 {4:G6}\r\n「角度分解能」の値を小さくして、もう一度計算してください。",
+            de: "{0} · Tatsächliche Winkelschrittweite {1:G6} mrad\r\nAbweichung von der hermiteschen Symmetrie {2:G6}  /  Imaginärteil bei q = 0 {3:G6}  /  Toleranz {4:G6}\r\nVerringern Sie den Wert für „Winkelauflösung“ und starten Sie die Berechnung erneut.",
+            fr: "{0} · Pas angulaire réel {1:G6} mrad\r\nÉcart à la symétrie hermitienne {2:G6}  /  partie imaginaire en q = 0 {3:G6}  /  tolérance {4:G6}\r\nDiminuez la valeur de « Résolution angulaire » et relancez le calcul.",
+            es: "{0} · Paso angular real {1:G6} mrad\r\nDesviación de la simetría hermítica {2:G6}  /  parte imaginaria en q = 0 {3:G6}  /  tolerancia {4:G6}\r\nReduzca el valor de «Resolución angular» y repita el cálculo.",
+            pt: "{0} · Passo angular real {1:G6} mrad\r\nDesvio da simetria hermitiana {2:G6}  /  parte imaginária em q = 0 {3:G6}  /  tolerância {4:G6}\r\nReduza o valor de «Resolução angular» e repita o cálculo.",
+            it: "{0} · Passo angolare effettivo {1:G6} mrad\r\nScarto dalla simmetria hermitiana {2:G6}  /  parte immaginaria per q = 0 {3:G6}  /  tolleranza {4:G6}\r\nRidurre il valore di «Risoluzione angolare» e ripetere il calcolo.",
+            ru: "{0} · Фактический угловой шаг {1:G6} mrad\r\nОтклонение от эрмитовой симметрии {2:G6}  /  мнимая часть при q = 0 {3:G6}  /  допуск {4:G6}\r\nУменьшите значение «Угловое разрешение» и повторите расчёт.",
+            zhHans: "{0} · 实际角度步长 {1:G6} mrad\r\n厄米对称性残差 {2:G6}  /  q = 0 处的虚部 {3:G6}  /  容差 {4:G6}\r\n请减小“角分辨率”的值并重新计算。",
+            zhHant: "{0} · 實際角度步長 {1:G6} mrad\r\n厄米對稱性殘差 {2:G6}  /  q = 0 處的虛部 {3:G6}  /  容許值 {4:G6}\r\n請調小「角解析度」的值並重新計算。",
+            ko: "{0} · 실제 각도 간격 {1:G6} mrad\r\n에르미트 대칭 잔차 {2:G6}  /  q = 0에서의 허수부 {3:G6}  /  허용값 {4:G6}\r\n‘각분해능’ 값을 줄이고 다시 계산하세요."),
+            label, step * 1000, residual, q0Imag, tolerance);
+        // すでに自動で入射方向別になった場合と行列共有での停止には、自動への変更を勧めない。
+        if (suggestAuto)
+            details += "\r\n" + Localization.Loc(
+                en: "Setting “Method” to “Auto” may allow ReciPro to use “Shared matrix”.",
+                ja: "「計算方法」を「自動」にすると、「行列共有」で計算できる場合があります。",
+                de: "Mit „Auto“ unter „Methode“ kann ReciPro gegebenenfalls „Gemeinsame Matrix“ verwenden.",
+                fr: "Choisir « Auto » pour « Méthode » peut permettre d’utiliser « Matrice commune ».",
+                es: "Al elegir «Auto» en «Método», es posible que se pueda usar «Matriz común».",
+                pt: "Selecionar «Auto» em «Método» pode permitir o uso de «Matriz comum».",
+                it: "Selezionando «Auto» in «Metodo» potrebbe essere possibile usare «Matrice comune».",
+                ru: "Если в поле «Метод» выбрать «Авто», может оказаться доступен вариант «Общая матрица».",
+                zhHans: "将“计算方法”设为“自动”后，有时可使用“共享矩阵”进行计算。",
+                zhHant: "將「計算方法」設為「自動」後，有時可使用「共用矩陣」進行計算。",
+                ko: "‘계산 방법’을 ‘자동’으로 설정하면 ‘행렬 공유’로 계산할 수 있는 경우가 있습니다.");
+        throw new StemEdxResidualException(summary, details);
+    }
+}
+
 /// <summary>260801Cl 追加: RunSTEM への EDX 要求 (多チャネルは配列で渡す。同一 (Z,Shell) の重複は hard error、codex 20巡)。
 /// HermitianTolerance は ±q 非 Hermitian 残差 (相対) の許容値。超過時は対称化せず hard fail (設計書 §3.4)。
 /// 0.01 を上限として「厳しくする方向のみ」有効 (それ以上は 0.01 に clamp、codex 17巡)。非有限・負値は run 前に hard error。
