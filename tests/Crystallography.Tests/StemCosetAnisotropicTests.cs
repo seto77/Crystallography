@@ -1,0 +1,233 @@
+﻿using System.ComponentModel;
+using System.Numerics;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Crystallography.Tests;
+
+/// <summary>261222Cl 新規: STEM の行列共有の方法で、異方性の原子変位を席ごとの変位テンソルで扱う経路 (改修計画の段階 3 ④)。
+/// 核の定義との一致、等方のテンソルが等方の経路に戻ること、対称、2 つの解き方の一致、強度の収支、方法の選び方</summary>
+[Collection("Bethe global settings")]
+public class StemCosetAnisotropicTests(ITestOutputHelper output)
+{
+    private const double KV = 200, Conv = 0.015;
+
+    private static string Cif(string cell, string group, string atoms, string aniso)
+    {
+        var v = cell.Split(' ');
+        return $"""
+            data_t
+            _cell_length_a {v[0]}
+            _cell_length_b {v[1]}
+            _cell_length_c {v[2]}
+            _cell_angle_alpha {v[3]}
+            _cell_angle_beta {v[4]}
+            _cell_angle_gamma {v[5]}
+            _symmetry_space_group_name_H-M '{group}'
+            loop_
+            _atom_site_label
+            _atom_site_type_symbol
+            _atom_site_fract_x
+            _atom_site_fract_y
+            _atom_site_fract_z
+            _atom_site_occupancy
+            {atoms.Replace("; ", "\n")}
+            loop_
+            _atom_site_aniso_label
+            _atom_site_aniso_U_11
+            _atom_site_aniso_U_22
+            _atom_site_aniso_U_33
+            _atom_site_aniso_U_12
+            _atom_site_aniso_U_13
+            _atom_site_aniso_U_23
+            {aniso.Replace("; ", "\n")}
+            """;
+    }
+
+    /// <summary>単斜 P 2₁、b が唯一の軸。どちらの席も一般の位置で、U は 6 成分とも 0 でない</summary>
+    private static readonly string Monoclinic = Cif("5.1 6.2 7.4 90 103 90", "P 1 21 1", "Zn1 Zn 0.13 0.21 0.32 1; O1 O 0.37 0.08 0.61 1",
+        "Zn1 0.012 0.007 0.019 0.003 0.002 -0.001; O1 0.009 0.016 0.008 -0.002 0.001 0.003");
+    /// <summary>三斜 P -1 (軸の角は 90°)。投影すると 2 回の対称があるが、変位テンソルの進む向きの成分 (U13・U23) はその対称で移らない</summary>
+    private static readonly string Centric = Cif("4.1 5.2 4.6 90 90 90", "P -1", "Zn1 Zn 0.13 0.21 0.32 1; O1 O 0.37 0.08 0.61 1",
+        "Zn1 0.012 0.007 0.019 0.003 0.006 -0.004; O1 0.009 0.016 0.008 -0.002 0.003 0.005");
+    /// <summary>石英 (P 32 2 1)。Si は 2 回軸の上で U12 = U22/2・U23 = 2 U13</summary>
+    private static readonly string Quartz = Cif("4.9137 4.9137 5.4047 90 90 120", "P 32 2 1", "Si1 Si 0.4697 0 0.6666667 1; O1 O 0.4135 0.2669 0.7858 1",
+        "Si1 0.0066 0.0051 0.0060 0.00255 -0.00015 -0.0003; O1 0.0156 0.0115 0.0119 0.0092 -0.0029 -0.0046");
+    private static readonly string Rutile = Cif("4.594 4.594 2.959 90 90 90", "P 42/m n m", "Ti1 Ti 0 0 0 1; O1 O 0.305 0.305 0 1",
+        "Ti1 0.0068 0.0068 0.0046 -0.0002 0 0; O1 0.0055 0.0055 0.0042 -0.0018 0 0");
+
+    private static Crystal Load(string cif, (int U, int V, int W) zone, double turn = 0)
+    {
+        var c = ConvertCrystalData.ConvertFromCifText(cif).ToCrystal();
+        Assert.All(c.Atoms, a => Assert.False(a.Dsf.UseIso));
+        c.RotationMatrix = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn * Math.PI / 180) * StemDirectionGridTests.ZoneRotation(c, zone.U, zone.V, zone.W);
+        return c;
+    }
+
+    private static BetheMethod.StemCosetResult Solve(Crystal crystal, int layers, double[] thicknesses, double pMax = 13, (double, double)[] detectors = null, double step = 0.003, double kv = KV)
+    {
+        var grid = StemDirectionGrid.Create(crystal, crystal.RotationMatrix, kv, Conv, step, maxGrowth: 4);
+        Assert.NotNull(grid);
+        return new BetheMethod(crystal).StemCosetElasticResearch(grid, pMax, kv, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, crystal.RotationMatrix, thicknesses, [-5.0, 12.0], Conv, 0, 0,
+            thread: 8, holzLayers: layers, detectors: detectors ?? [(0, 0.005), (0.01, 0.03), (0.04, 0.1)], potentialLayers: layers, tds: true, tdsMaxFrequency: 3 * layers);
+    }
+
+    /// <summary>検出器・厚さ・焦点ごとの最大の画素に対する、最大の差</summary>
+    private static double Diff(double[][][][] a, double[][][][] b)
+        => (from k in Enumerable.Range(0, a.Length) from i in Enumerable.Range(0, a[k].Length) from d in Enumerable.Range(0, a[k][i].Length)
+            select a[k][i][d].Zip(b[k][i][d], (x, y) => Math.Abs(x - y)).Max() / b[k][i][d].Max()).Max();
+
+    private static StemCosetTests.EnvironmentScope Exact(string theta = "12", string phi = "-36", string aniso = null) => new(("RECIPRO_STEM_COSET_PRUNE", "0"), ("RECIPRO_STEM_COSET_TDSKERNEL", "exact"),
+        ("RECIPRO_STEM_COSET_NTHETA", theta), ("RECIPRO_STEM_COSET_NPHI", phi), ("RECIPRO_STEM_COSET_SYMMETRY", null), ("RECIPRO_STEM_COSET_PROP", null), ("RECIPRO_STEM_COSET_ANISO", aniso));
+
+    /// <summary>核の値を、定義 Σ_κ W f(q)f(q′)[χ(q − q′) − χ(q)χ(q′)]、χ(q) = exp(−2π² Σ U_ij (a*_i h_i)(a*_j h_j)) と比べる。q は実験室の波数 (電子は −z へ進む) の差を結晶の座標へ戻して指数 h にしたもので、
+    /// U は CIF の定義のまま使う (実装のデカルトのテンソルも、進む向きの符号の約束も使わない)。2 つ目の席 (−x, y + 1/2, −z) は U12・U23 の符号が変わる</summary>
+    [Fact]
+    public void Kernel_MatchesTheDefinition()
+    {
+        double[] zn = [0.012, 0.007, 0.019, 0.003, 0.002, -0.001], o = [0.009, 0.016, 0.008, -0.002, 0.001, 0.003]; // 11 22 33 12 13 23 (Å²)
+        (int Z, double X, double Y, double Zc, double[] U)[] sites = [(30, 0.13, 0.21, 0.32, zn), (30, 0.87, 0.71, 0.68, [zn[0], zn[1], zn[2], -zn[3], zn[4], -zn[5]]),
+            (8, 0.37, 0.08, 0.61, o), (8, 0.63, 0.58, 0.39, [o[0], o[1], o[2], -o[3], o[4], -o[5]])];
+        var c = Load(Monoclinic, (1, -2, 2), 17); var rot = c.RotationMatrix; var back = rot.Inverse(); var bethe = new BetheMethod(c);
+        double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(KV);
+        var plan = bethe.CreateStemNonLocalKernelPlan(KV, 0.03, 0.12, 10, -18, rot);
+        var keys = plan.Groups.Select(g => (g.Species, g.MIndex)).Distinct().ToArray();
+        Assert.Equal(4, keys.Length); // 2 種類の原子 × 2 つの向き
+        // 格子の長さと逆格子の長さ (Å)
+        Vector3DBase[] axes = [c.A_Axis, c.B_Axis, c.C_Axis]; var star = new[] { (1, 0, 0), (0, 1, 0), (0, 0, 1) }.Select(h => (c.MatrixInverseTransposed * h).Length / 10).ToArray();
+        double Chi(Vector3DBase qLab, double[] u)
+        {
+            var q = back * qLab; var h = axes.Select((a, i) => (a.X * q.X + a.Y * q.Y + a.Z * q.Z) * star[i]).ToArray(); // a*_i h_i (Å⁻¹)
+            return Math.Exp(-2 * Math.PI * Math.PI * (u[0] * h[0] * h[0] + u[1] * h[1] * h[1] + u[2] * h[2] * h[2] + 2 * (u[3] * h[0] * h[1] + u[4] * h[0] * h[2] + u[5] * h[1] * h[2])));
+        }
+        List<PointD> p = [new(0, 0), new(3, 1), new(-7, 4), new(12, -16), new(-1, -25), new(22, 9), new(-18, -18)];
+        var pb = p.Select(x => Math.Sqrt(k0 * k0 - x.Length2) - k0).ToArray(); int n = p.Count;
+        foreach (double layer in new[] { 0, 2.3 })
+        {
+            int seen = 0;
+            BetheMethod.StemExactKernel(plan, keys, p, pb, layer, () => false, (key, values, stride) =>
+            {
+                seen++;
+                var grp = plan.Groups.Single(g => (g.Species, g.MIndex) == keys[key]); var sp = plan.SpeciesList[grp.Species]; Assert.Single(grp.X);
+                static double Off(double a, double b) { double d = a - b; return Math.Abs(d - Math.Round(d)); }
+                var site = sites.Single(s => Off(s.X, grp.X[0]) + Off(s.Y, grp.Y[0]) + Off(s.Zc, grp.Z[0]) < 1e-6);
+                double worst = 0, peak = 0, wrong = 0;
+                for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+                    {
+                        // 実験室の波数 (入射の (0, 0, −k₀) との差)。進む向きは −z なので、進む向きの成分 pb ± layer/2 は z では負になる
+                        Vector3DBase a = new(p[i].X, p[i].Y, -(pb[i] + layer / 2)), b = new(p[j].X, p[j].Y, -(pb[j] - layer / 2)); double sum = 0, flipped = 0;
+                        double cross = Chi(a - b, site.U);
+                        for (int q = 0; q < sp.NodeCount; q++)
+                        {
+                            Vector3DBase kappa = new(sp.Kx[q], sp.Ky[q], k0 - Math.Sqrt(k0 * k0 - sp.Kx[q] * sp.Kx[q] - sp.Ky[q] * sp.Ky[q])), qa = kappa - a, qb = kappa - b;
+                            double ff = sp.W[q] * sp.Es.ElasticFactorWithTail(qa.Length2 / 400, true, plan.Model) * sp.Es.ElasticFactorWithTail(qb.Length2 / 400, true, plan.Model);
+                            sum += ff * (cross - Chi(qa, site.U) * Chi(qb, site.U));
+                            flipped += ff * (Chi(new(a.X - b.X, a.Y - b.Y, b.Z - a.Z), site.U) - Chi(new(qa.X, qa.Y, -qa.Z), site.U) * Chi(new(qb.X, qb.Y, -qb.Z), site.U));
+                        }
+                        worst = Math.Max(worst, Math.Abs(values[i * stride + j] - sum)); peak = Math.Max(peak, Math.Abs(sum)); wrong = Math.Max(wrong, Math.Abs(flipped - sum));
+                    }
+                output.WriteLine($"layer {layer}, Z = {site.Z}, y = {grp.Y[0]:f2}: {worst / peak:e1} (z を逆にしたテンソルなら {wrong / peak:e1})");
+                Assert.True(worst < 1e-10 * peak, $"{worst / peak:e2}");
+                Assert.True(wrong > 1e-3 * peak); // 進む向きの符号を取り違えたら見つかる条件であること
+            });
+            Assert.Equal(4, seen);
+        }
+    }
+
+    /// <summary>等方の変位を異方性の書き方で与えると、等方の経路と同じ像になる (六方の格子なので、U12 = U11/2 の計量も効く)。
+    /// 伝播の吸収は、反射の方向の B を使えば等方の式と同じ、テンソルの角度の展開を使えば小さな数値の誤差の範囲</summary>
+    [NativeStemFact]
+    public void IsotropicTensor_GivesTheIsotropicImages()
+    {
+        const double u = 0.0063; var c = Load(Cif("4.9137 4.9137 5.4047 90 90 120", "P 32 2 1", "Si1 Si 0.4697 0 0.6666667 1; O1 O 0.4135 0.2669 0.7858 1", $"Si1 {u} {u} {u} {u / 2} 0 0; O1 {u} {u} {u} {u / 2} 0 0"), (0, 0, 1));
+        var iso = new Crystal(c); foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 8 * Math.PI * Math.PI * u / 100, 0, new double[6], new double[6], iso.CellValue);
+        foreach (int layers in new[] { 0, 1 })
+        {
+            BetheMethod.StemCosetResult reference, directional, tensor;
+            using (Exact()) { reference = Solve(iso, layers, [3.7, 21.3]); tensor = Solve(c, layers, [3.7, 21.3]); }
+            using (Exact(aniso: "directional")) directional = Solve(c, layers, [3.7, 21.3]);
+            double e1 = Diff(directional.ImageElaByDetector, reference.ImageElaByDetector), t1 = Diff(directional.ImageTdsByDetector, reference.ImageTdsByDetector),
+                e2 = Diff(tensor.ImageElaByDetector, reference.ImageElaByDetector), t2 = Diff(tensor.ImageTdsByDetector, reference.ImageTdsByDetector);
+            output.WriteLine($"L = {layers}: directional absorption {e1:e1} / {t1:e1}, tensor absorption {e2:e1} / {t2:e1}, operations {reference.SymmetryOrder} / {tensor.SymmetryOrder}");
+            Assert.True(e1 < 1e-8 && t1 < 1e-8, $"{e1:e2} {t1:e2}");
+            Assert.True(e2 < 1e-3 && t2 < 1e-3, $"{e2:e2} {t2:e2}");
+            Assert.Equal(reference.SymmetryOrder, tensor.SymmetryOrder);
+        }
+    }
+
+    /// <summary>対称で行列を減らしても像は同じ。投影だけの対称は、変位テンソルが移らなければ使わない (P -1 の 0 層。等方なら 2 回の対称が使える)</summary>
+    [NativeStemFact]
+    public void Symmetry_GivesTheSameImages()
+    {
+        foreach (var (name, cif, zone, turn, layers, order) in new[]
+        {
+            ("rutile [001]", Rutile, (0, 0, 1), 0.0, 1, 8),
+            ("rutile [110], turned by 17 deg", Rutile, (1, 1, 0), 17.0, 1, 4),
+            ("quartz [001]", Quartz, (0, 0, 1), 0.0, 1, 3),
+            ("quartz [001], projected", Quartz, (0, 0, 1), 0.0, 0, 3),
+            ("P 21 [010]", Monoclinic, (0, 1, 0), 0.0, 1, 2),
+            ("P -1 [001], projected", Centric, (0, 0, 1), 0.0, 0, 1),
+        })
+        {
+            var crystal = Load(cif, zone, turn); BetheMethod.StemCosetResult mapped, full;
+            using (Exact()) { mapped = Solve(crystal, layers, [3.7, 21.3]); Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_SYMMETRY", "0"); full = Solve(crystal, layers, [3.7, 21.3]); }
+            double ela = Diff(mapped.ImageElaByDetector, full.ImageElaByDetector), tds = Diff(mapped.ImageTdsByDetector, full.ImageTdsByDetector);
+            output.WriteLine($"{name}: {mapped.SolvedCosets} of {mapped.CosetCount} matrices, order {mapped.SymmetryOrder}, elastic {ela:e1}, TDS {tds:e1}, {mapped.TotalSeconds:f1} / {full.TotalSeconds:f1} s");
+            Assert.Equal((order, 1), (mapped.SymmetryOrder, full.SymmetryOrder));
+            Assert.True(ela < 1e-9, $"{name}: {ela:e2}");
+            Assert.True(tds < 1e-5, $"{name}: {tds:e2}"); // φ の 36 点の周期則が鏡映に合わない向きでは、求積の誤差だけ残る
+        }
+        var iso = Load(Centric, (0, 0, 1)); foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], iso.CellValue);
+        using (Exact()) Assert.Equal(2, Solve(iso, 0, [3.7]).SymmetryOrder);
+    }
+
+    /// <summary>FFT の伝播 (製品) と行列の固有分解 (検証用) が同じ像を与える (異方性の吸収と、鍵ごとに足し込む核)。検出器の角の求積も収束している</summary>
+    [NativeStemFact]
+    public void Propagation_MatchesTheEigenDecomposition()
+    {
+        foreach (var (name, cif, zone, layers) in new[] { ("quartz [001]", Quartz, (0, 0, 1), 1), ("P 21 [010]", Monoclinic, (0, 1, 0), 1), ("P -1 [001]", Centric, (0, 0, 1), 0) })
+        {
+            var crystal = Load(cif, zone); BetheMethod.StemCosetResult fft, evd, fine;
+            using (Exact()) { fft = Solve(crystal, layers, [3.7, 21.3, 60]); Environment.SetEnvironmentVariable("RECIPRO_STEM_COSET_PROP", "evd"); evd = Solve(crystal, layers, [3.7, 21.3, 60]); }
+            double ela = Diff(fft.ImageElaByDetector, evd.ImageElaByDetector), tds = Diff(fft.ImageTdsByDetector, evd.ImageTdsByDetector);
+            BetheMethod.StemCosetResult coarse; using (Exact("20")) coarse = Solve(crystal, layers, [21.3]); using (Exact("40", "-72")) fine = Solve(crystal, layers, [21.3]);
+            double nodes = Diff(coarse.ImageTdsByDetector, fine.ImageTdsByDetector);
+            output.WriteLine($"{name}: dimension {fft.BlockMax}, elastic {ela:e1}, TDS {tds:e1}; 20 x 36 / 40 x 72 nodes {nodes:e1}");
+            Assert.True(ela < 1e-8, $"{name}: {ela:e2}");
+            Assert.True(tds < 1e-7, $"{name}: {tds:e2}");
+            Assert.True(nodes < 1e-4, $"{name}: {nodes:e2}");
+        }
+    }
+
+    /// <summary>全部の角度 (1.5 rad まで) を集めると、弾性 + TDS は入射の強度にほぼ等しい。伝播で失う分 (局所の吸収) と検出器の核 (運動量を区別) の差だけ残り、その大きさは等方の結晶と同じ (1e-4 以下)。
+    /// 伝播の吸収は、テンソルのほうが反射の方向の B より収支が合う</summary>
+    [NativeStemFact]
+    public void FullDetector_BalancesElasticAndTds()
+    {
+        foreach (var (name, cif, zone) in new[] { ("quartz [001]", Quartz, (0, 0, 1)), ("P 21 [010]", Monoclinic, (0, 1, 0)), ("rutile [001]", Rutile, (0, 0, 1)) })
+        {
+            var crystal = Load(cif, zone); var iso = new Crystal(crystal);
+            foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, a.Dsf.BisoEffective, 0, new double[6], new double[6], iso.CellValue);
+            double Residual(Crystal c, string aniso) // 画素の平均の 1 からのずれ
+            {
+                using var env = Exact("30", "-36", aniso); var r = Solve(c, 0, [40.0], 20, [(0, 1.5)]);
+                return r.ImageElaByDetector[0][0][0].Average() + r.ImageTdsByDetector[0][0][0].Average() - 1;
+            }
+            double tensor = Residual(crystal, null), directional = Residual(crystal, "directional"), isotropic = Residual(iso, null);
+            output.WriteLine($"{name}: elastic + TDS − 1 = {tensor:e2} (tensor absorption), {directional:e2} (directional B), {isotropic:e2} (isotropic crystal)");
+            Assert.True(Math.Abs(tensor) < 3e-4 && Math.Abs(tensor) < 0.1 * Math.Abs(directional), $"{name}: {tensor:e2} {directional:e2}");
+        }
+    }
+
+    /// <summary>方法の選び方: 自動は今までどおり入射方向別 (理由つき)、行列共有を指定すれば計算できる。主値が負のテンソルは断る</summary>
+    [NativeStemFact]
+    public void Method_IsUsedOnlyWhenSelected()
+    {
+        static StemMethodForecast Forecast(Crystal c, StemMethod method) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.004, Method = method }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
+        var quartz = Load(Quartz, (0, 0, 1));
+        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement), (Forecast(quartz, StemMethod.Auto).Method, Forecast(quartz, StemMethod.Auto).Obstacle));
+        var f = Forecast(quartz, StemMethod.Coset); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (f.Method, f.Obstacle));
+        var bad = Load(Quartz.Replace("O1 0.0156", "O1 -0.0156"), (0, 0, 1)); f = Forecast(bad, StemMethod.Coset); output.WriteLine(f.Reason);
+        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement), (f.Method, f.Obstacle));
+    }
+}

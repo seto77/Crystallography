@@ -92,7 +92,8 @@ public partial class BetheMethod
         return 16 * labels * r * (outputs + 3) + 16 * np * r * (nz * (double)thicknesses + 2) // 伝播の波、出口の振幅
             + 16 * r * r * (defocusses + 3 + (double)nz * all * (thicknesses + 1 + StemCosetMaxOutputs / StemCosetTdsChunk)) // レンズの因子、TDS と電離の対の和 (261220Cl 変更: 旧は TDS の kinds だけ)
             + 16.0 * nz * 5 * r * (kinds + all) * thicknesses * defocusses // 像の Fourier 係数 (q の数は入射の約 4 倍)
-            + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species) + 8 * 6 * 256 * np : 0) // 運動量を区別した TDS の核: 節点の和の表、その作業場所 // 261220Cl 変更: 検出器の分だけ
+            // + (tds ? 8 * np2 * (kinds * species * (potentialLayers + 1) + 1 + species) + 8 * 6 * 256 * np : 0) // 運動量を区別した TDS の核: 節点の和の表、その作業場所 // 261220Cl 変更: 検出器の分だけ // 261222Cl 変更前
+            + (tds ? 8 * np2 * (1 + Math.Min(species, StemKernelBatch)) + 8 * 6 * 256 * np : 0) // 運動量を区別した TDS の核: 節点の和の表、その作業場所 // 261222Cl 変更: 鍵ごとの行列は小分けの分だけ持ち、作るたびに核へ足す
             + (8 * np2 + 8 * StemCosetKernel.Size * np) * ((tds ? kinds : 0) * (2.0 * potentialLayers + 1) + ions); // 核 (TDS と電離): 区画に分けた W_d (複素数、上三角) // 261220Cl 追加 (codex2 a46): 対角の区画は下三角の分も持つ
     }
 

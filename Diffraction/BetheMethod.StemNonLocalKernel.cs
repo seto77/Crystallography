@@ -40,6 +40,8 @@ public partial class BetheMethod
             internal double[] Kx = null!, Ky = null!, Kz = null!, W = null!;
             /// <summary>この表を使う原子の群の m (= B_iso、nm²、正) の一覧 (重複なし)</summary>
             internal double[] M = [];
+            /// <summary>261222Cl 追加: <see cref="M"/> と同じ並びの、異方性の位置の B テンソル (<see cref="StemDisplacementB"/>)。null は等方 (M の値を使う)。異方性のとき M は NaN</summary>
+            internal double[]?[] Tensor = [];
         }
 
         /// <summary>原子の群 (Crystal.Atoms の 1 つ) ごとの係数と等価な位置</summary>
@@ -61,7 +63,9 @@ public partial class BetheMethod
 
     /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
     /// (261210Cl 追加: nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則。FactorImaginaryAnnular の IntegratePhi と同じ節点)</summary>
-    internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20)
+    // internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20) // 261222Cl 変更前
+    // 261222Cl 変更: tensorRotation (結晶の向き) を渡すと、異方性の原子を位置ごとの変位テンソルの群に分けて入れる (行列共有の核 StemExactKernel だけが対応。入射方向別の中点の核は渡さない = 異方性の原子があれば null で従来の式へ)
+    internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20, Matrix3D? tensorRotation = null)
     {
         var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // getU と同じ模型 (固定した設定があればそれ)
         var researchScale = BackscatterSourceScaleForResearch;
@@ -79,9 +83,11 @@ public partial class BetheMethod
             var dsf = atoms.Dsf;
             if (dsf.IsZero) continue; // GetUCore: imag = 0
             if (atoms.Occ == 0) continue; // 261219Cl 追加 (codex2 a17): 占有率 0 の原子は寄与しない (異方性でも、ここで断らない)
-            if (!dsf.UseIso) return null; // 異方性: 従来の式
-            double m = dsf.Biso;
-            if (!(m > 0)) continue; // GetUCore と同じ: 0 以下・NaN は m = 0 = 寄与なし
+            // if (!dsf.UseIso) return null; // 異方性: 従来の式 // 261222Cl 変更前
+            if (!dsf.UseIso && tensorRotation == null) return null; // 異方性: 従来の式 // 261222Cl 変更
+            double m = dsf.UseIso ? dsf.Biso : double.NaN; // 261222Cl 変更: 旧 dsf.Biso
+            // if (!(m > 0)) continue; // 261222Cl 変更前
+            if (dsf.UseIso && !(m > 0)) continue; // GetUCore と同じ: 0 以下・NaN は m = 0 = 寄与なし // 261222Cl 変更: 等方のときだけ
             int sub = uCtx.Ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
             var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub];
             int si = species.FindIndex(s => ReferenceEquals(s.Es, es));
@@ -112,17 +118,24 @@ public partial class BetheMethod
                 si = species.Count - 1;
             }
             var sp = species[si];
-            int mi = Array.IndexOf(sp.M, m);
-            if (mi < 0) { sp.M = [.. sp.M, m]; mi = sp.M.Length - 1; }
-            groups.Add(new()
+            // int mi = Array.IndexOf(sp.M, m); // 261222Cl 変更前 (以下、群は Atoms ごとに 1 つだった)
+            // if (mi < 0) { sp.M = [.. sp.M, m]; mi = sp.M.Length - 1; }
+            // 261222Cl 変更: 異方性の原子は、等価な位置のうち変位テンソルの同じものごとに群を分ける
+            foreach (var (tensor, sites) in dsf.UseIso ? [(null, [.. atoms.Atom])] : StemDisplacementGroups(atoms, tensorRotation!))
             {
-                Species = si,
-                MIndex = mi,
-                Coef = atoms.Occ * (researchScale?.Invoke(atoms.AtomicNumber, kV) ?? 1),
-                X = [.. atoms.Atom.Select(a => a.X)],
-                Y = [.. atoms.Atom.Select(a => a.Y)],
-                Z = [.. atoms.Atom.Select(a => a.Z)],
-            });
+                int mi = Array.FindIndex(sp.M, 0, x => x == m);
+                if (tensor != null) mi = Array.FindIndex(sp.Tensor, x => x != null && SameDisplacement(x, tensor));
+                if (mi < 0) { sp.M = [.. sp.M, m]; sp.Tensor = [.. sp.Tensor, tensor]; mi = sp.M.Length - 1; }
+                groups.Add(new()
+                {
+                    Species = si,
+                    MIndex = mi,
+                    Coef = atoms.Occ * (researchScale?.Invoke(atoms.AtomicNumber, kV) ?? 1),
+                    X = [.. sites.Select(a => a.X)],
+                    Y = [.. sites.Select(a => a.Y)],
+                    Z = [.. sites.Select(a => a.Z)],
+                });
+            }
         }
         return new()
         {
@@ -132,6 +145,31 @@ public partial class BetheMethod
             Prefactor = gamma / Math.PI / Crystal.Volume * (gamma * k0 / 2) * 0.01,
         };
     }
+
+    /// <summary>261222Cl 追加: 異方性の原子変位を持つ位置の B テンソル 8π²U (nm²)。成分は (xx, yy, zz, xy, xz, yz)、座標は (実験室の x、実験室の y、電子の進む向き = 実験室の −z)。
+    /// 行列共有の核 (<see cref="StemExactKernel"/>) の波数の座標と同じで、熱振動の減衰は exp(−qᵀBq/4)。実験室の z とは向きが逆なので、xz と yz の符号が変わる</summary>
+    private double[] StemDisplacementB(DiffuseScatteringFactor dsf, Vector3D atom, Matrix3D rot)
+    {
+        var u = TensorAbsorption.CartesianU(Crystal, dsf, atom);
+        double[,] r = { { rot.E11, rot.E12, rot.E13 }, { rot.E21, rot.E22, rot.E23 }, { -rot.E31, -rot.E32, -rot.E33 } }; // 3 行目 = 進む向き
+        double b(int i, int j) { double s = 0; for (int k = 0; k < 3; k++) for (int l = 0; l < 3; l++) s += r[i, k] * u[k, l] * r[j, l]; return 8 * Math.PI * Math.PI * s; }
+        return [b(0, 0), b(1, 1), b(2, 2), b(0, 1), b(0, 2), b(1, 2)];
+    }
+
+    /// <summary>261222Cl 追加: 1 種類の原子の等価な位置を、変位テンソルの同じものごとに分ける (並進・反転で結ばれる位置は必ず同じ。テンソルを変えない回転・鏡映で結ばれる位置も同じ)</summary>
+    private List<(double[]? B, List<Vector3D> Sites)> StemDisplacementGroups(Atoms atoms, Matrix3D rot)
+    {
+        var groups = new List<(double[]? B, List<Vector3D> Sites)>();
+        foreach (var atom in atoms.Atom)
+        {
+            var b = StemDisplacementB(atoms.Dsf, atom, rot); int i = groups.FindIndex(g => SameDisplacement(g.B!, b));
+            if (i < 0) groups.Add((b, [atom])); else groups[i].Sites.Add(atom);
+        }
+        return groups;
+    }
+
+    /// <summary>261222Cl 追加: 2 つの B テンソルが丸めの範囲で同じか</summary>
+    private static bool SameDisplacement(double[] a, double[] b) { double tol = 1e-10 * (a[0] + a[1] + a[2]); for (int i = 0; i < 6; i++) if (!(Math.Abs(a[i] - b[i]) <= tol)) return false; return true; }
 
     /// <summary>261210Cl 追加: 1 つの q の中点の核 dest[destOffset + j·n + i] = conj(U′(q + g_i − g_j; a = g_i + q/2, b = g_j − q/2)) を行列積で作る
     /// (fillUq の従来の式 getU(…).Imag.Conjugate() と同じ並びと共役)。取り消しが来たら途中で返す (呼び出し側が e.Cancel を立てる)</summary>

@@ -362,7 +362,7 @@ public partial class BetheMethod
         }
 
         /// <summary>等価位置の変位テンソル (結晶のデカルト、nm²)。対称操作の線形部を、位置の側 (ApplyMatrix) から取る</summary>
-        private static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom)
+        internal static double[,] CartesianU(Crystal c, DiffuseScatteringFactor d, Vector3D atom) // 261222Cl 変更: 旧 private (STEM の行列共有の核でも使う)
         {
             double f = 1 / (2 * Math.PI * Math.PI);
             double[,] s = { { d.B11 * f, d.B12 * f, d.B31 * f }, { d.B12 * f, d.B22 * f, d.B23 * f }, { d.B31 * f, d.B23 * f, d.B33 * f } };
@@ -389,7 +389,7 @@ public partial class BetheMethod
             => a[0, 0] == b[0, 0] && a[1, 1] == b[1, 1] && a[2, 2] == b[2, 2] && a[0, 1] == b[0, 1] && a[0, 2] == b[0, 2] && a[1, 2] == b[1, 2];
 
         /// <summary>対称 3×3 の最小の固有値 (三角関数の式)</summary>
-        private static double SmallestPrincipal(double[,] u)
+        internal static double SmallestPrincipal(double[,] u) // 261222Cl 変更: 旧 private
         {
             double q = (u[0, 0] + u[1, 1] + u[2, 2]) / 3, p1 = u[0, 1] * u[0, 1] + u[0, 2] * u[0, 2] + u[1, 2] * u[1, 2];
             double p = Math.Sqrt(((u[0, 0] - q) * (u[0, 0] - q) + (u[1, 1] - q) * (u[1, 1] - q) + (u[2, 2] - q) * (u[2, 2] - q) + 2 * p1) / 6);
