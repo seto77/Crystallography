@@ -92,6 +92,14 @@ public sealed record IonizationData(
     IonizationDataProvenance CrossSectionSource,
     IonizationDataProvenance ShapeSource);
 
+/// <summary>261222Cl 追加 (試作): STEM-EDX の一様な寄与を求めるための仮のチャネル。どこでも同じ確率 (深さ 1 nm あたり 1) で電離するので、像は L(R, t) = ∫₀ᵗ C(R, z) dz (nm)。C は、熱散漫散乱を受けずに残った電子の割合。
+/// 実際のチャネルと同じ波・同じ深さの求積・同じレンズの因子で計算する</summary>
+internal sealed class CoherentPathShape : INormalizedIonizationShape
+{
+    public void Evaluate(ReadOnlySpan<double> sPerNm, Span<double> values) { for (int i = 0; i < sPerNm.Length; i++) values[i] = sPerNm[i] == 0 ? 1 : 0; }
+    public static readonly IonizationData Data = new(new IonizationChannelSpec(1, IonizationShell.K), 0, 1, new CoherentPathShape(), new("coherent path", "", ""), new("coherent path", "", ""));
+}
+
 /// <summary>260801Cl 追加: 物理シグナル量。深さ分解自己吸収 (v3) の伏線として v1 から区別する (設計書 §5.5)。</summary>
 public enum SignalQuantity { IonizationVacanciesGenerated, XrayPhotonsGenerated, XrayPhotonsSelfAbsorbed, XrayPhotonsDetected }
 
@@ -220,6 +228,11 @@ public sealed class StemSignalMap
     public SignalNormalization Normalization { get; init; }
     /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)</summary>
     public StemImageStack Image { get; init; } = null!;
+    /// <summary>261222Cl 追加 (試作。<see cref="Image"/> には入れていない): 熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz] (Allen ほか 2003 の式 12・20)。μ₀₀ = 単位胞の平均の、深さ 1 nm あたりの電離の数。
+    /// 負の値も切らずに残す。求めなかったときは null</summary>
+    internal StemImageStack? UniformPart { get; init; }
+    /// <summary>261222Cl 追加 (試作): 深さ 1 nm あたりの、単位胞で平均した電離の数 μ₀₀ (nm⁻¹)</summary>
+    internal double UniformRate { get; init; }
     /// <summary>±q 対称化前の非 Hermitian 残差最大値 (相対)</summary>
     public double HermitianResidualMax { get; init; }
     /// <summary>この run に適用された許容値 (clamp 後)</summary>
@@ -247,6 +260,14 @@ public sealed class StemSignalMap
     public Complex[,,] Iq { get; init; } = null!;
     /// <summary>±q 対称化前の I(q,t,d) (CaptureRawIq=true の run のみ、通常 run は null。fixture 用 §6.3 — 対称化後だけでは位相符号・共役ミスが隠れるため)</summary>
     public Complex[,,]? IqBeforeSymmetrization { get; init; }
+
+    /// <summary>261222Cl 追加 (試作): 一様な寄与を足した写し</summary>
+    internal StemSignalMap With(StemImageStack uniform, double rate) => new()
+    {
+        Data = Data, Quantity = Quantity, Normalization = Normalization, Image = Image, UniformPart = uniform, UniformRate = rate, HermitianResidualMax = HermitianResidualMax, HermitianToleranceApplied = HermitianToleranceApplied,
+        QZeroImagMax = QZeroImagMax, MinPixelBeforeClamp = MinPixelBeforeClamp, ClampStats = ClampStats, UsedTailExtrapolation = UsedTailExtrapolation, TruncatedBeyondSMax = TruncatedBeyondSMax, TruncationBound = TruncationBound,
+        Iq = Iq, IqBeforeSymmetrization = IqBeforeSymmetrization,
+    };
 }
 
 /// <summary>260801Cl 追加: STEM run の primary 結果 (設計書 §5.5、codex 20巡)。worker 終端で一度だけ Volatile.Write で公開され、以後不変。
@@ -269,7 +290,7 @@ public sealed class StemSimulationResult
         // (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, (double)vacuum / incident); // 261222Cl 変更前
         (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, vacuumFraction ?? (double)vacuum / incident); // 261222Cl 変更
         IncidentWeight = incidentWeight ?? incident; // 261222Cl 追加
-        (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), edx);
+        (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), input.Worker.AddUniformPart(input, edx)); // 261222Cl 変更 (試作): 旧 edx
         // 261222Cl 追加 (作者の判断 12-22「警告を出す」): プローブの広がりと、方向の刻みが作るプローブの繰り返しの周期を、両方の方法で同じ式で記録する
         (probeCs, probeConvergence, WaveLength) = (input.Cs, input.Convergence, input.WaveLength);
         ProbeRadius = EstimateProbeRadius(input.Cs, input.Convergence, input.Defocusses, input.Thicknesses.DefaultIfEmpty(0).Max());

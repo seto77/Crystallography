@@ -4107,6 +4107,7 @@ public partial class BetheMethod
         var ionData = new IonizationData[requests.Length];
         for (int i = 0; i < requests.Length; i++)
             ionData[i] = IonizationDataProvider.Resolve(requests[i].Channel, voltage);
+        if (StemEdxUniformForTest && requests.Length > 0) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]); // 261222Cl 追加 (試作): 最後のチャネル = 残った電子の深さの積分
         var runId = Interlocked.Increment(ref _stemRunCounter);
         //MaxNumOfBloch = maxNumOfBloch; // 261105Cl 変更前 (6 行): 共有のインスタンスの状態を書き換えて worker に渡していた
         //
@@ -7681,6 +7682,7 @@ public partial class BetheMethod
     /// (vq+vi−vj の浮動小数和はスレッド到達順で最下位ビットが揺れるため使わない、§5.7-4)。</summary>
     public Complex ComputeIonizationU(in (int h, int k, int l) index, in Matrix3D mat, IonizationData data, in double kvac)//260801Cl internal→public (EdxCheck harness から検証するため)
     {
+        if (data.Shape is CoherentPathShape) return index == (0, 0, 0) ? kvac / (2 * Math.PI) : 0; // 261222Cl 追加 (試作): どこでも同じ確率の電離
         var vec = mat * index;      //正準 G ベクトル (qList 構築と同じ mat = BaseRotation * MatrixInverseTransposed)
         var s2 = vec.Length2 / 4;   //(|G|/2)² [nm⁻²] (getU:3143 と同一定義)
         Span<double> sv = stackalloc double[1], fv = stackalloc double[1];

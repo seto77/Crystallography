@@ -564,6 +564,21 @@ public partial class BetheMethod
         return tolerance;
     }
 
+    /// <summary>261222Cl 追加 (試作、製品の既定は false): STEM-EDX の一様な寄与も求める</summary>
+    internal static bool StemEdxUniformForTest { get; set; }
+
+    /// <summary>261222Cl 追加 (試作): 仮のチャネル (<see cref="CoherentPathShape"/>) の像 L から、実際のチャネルの一様な寄与 μ₀₀·(t − L) を作り、仮のチャネルを外す</summary>
+    internal StemSignalMap[] AddUniformPart(StemInput input, StemSignalMap[] edx)
+    {
+        if (edx.Length == 0 || edx[^1].Data.Shape is not CoherentPathShape) return edx;
+        double kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(AccVoltage); var mat = BaseRotation! * Crystal.MatrixInverseTransposed; var path = edx[^1].Image.Planes;
+        return [.. edx[..^1].Select(s =>
+        {
+            double rate = 2 * Math.PI / kvac * ComputeIonizationU((0, 0, 0), mat, s.Data, kvac).Real;
+            return s.With(new StemImageStack(input.Size, [.. path.Select((x, t) => x.Select(plane => plane.Select(l => rate * (input.Thicknesses[t] - l)).ToArray()).ToArray())]), rate);
+        })];
+    }
+
     // 261221Ch 追加: 入射本数で割った像を指定順で受ける。全殻の検査後にだけ StemDoWork で公開する。
     private static StemSignalMap BuildStemSignal(StemInput input, int c, double[][][] planes, double herm, double imag,
         double tolerance, Complex[,,]? iq = null, Complex[,,]? raw = null)
