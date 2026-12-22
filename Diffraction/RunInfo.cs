@@ -89,7 +89,7 @@ public sealed record RunConditions
 /// <param name="BeamCount">実際に使ったビームの数</param>
 /// <param name="BeamListId">使ったビームの指数の並び (順序つき) の識別値</param>
 /// <param name="Solver">実際に使った解法</param>
-/// <param name="Absorption">異方性の原子に変位テンソルの吸収を使ったときの説明 (使わなければ "")</param>
+/// <param name="Absorption">異方性の原子の扱いの説明。伝播に変位テンソルの吸収を使ったときは "tensor absorption" で始まる。STEM では、検出器の核の説明だけのこともある (どちらも無ければ "")</param>
 /// <param name="Basis">実際に使った基底の選びと TDS の核 (STEM。ほかは "")</param>
 /// <param name="BasisNotDefault">そのうち既定と違うもの。状態の欄では <see cref="StemBasisSummary.ShortText"/> が示すので、<see cref="ShortText"/> には入れない</param>
 public sealed record RunInfo(RunConditions Conditions, int BeamCount, string BeamListId, string Solver, string Absorption = "", string Basis = "", IReadOnlyList<string>? BasisNotDefault = null)
@@ -100,7 +100,8 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
     /// <summary>状態の欄の短い句 (既定だけなら "")。例: "Absorption: displacement tensor  Not default: ionic scattering factors"</summary>
     public string ShortText => string.Join("  ", new[]
     {
-        Absorption == "" ? "" : "Absorption: displacement tensor",
+        // Absorption == "" ? "" : "Absorption: displacement tensor", // 261222Cl 変更前
+        Absorption.StartsWith("tensor absorption", StringComparison.Ordinal) ? "Absorption: displacement tensor" : "", // 261222Cl 変更: 検出器の核の説明だけのとき (伝播の吸収は反射の方向の B) は出さない
         Conditions.NotDefault.Count == 0 ? "" : "Not default: " + string.Join(", ", Conditions.NotDefault),
     }.Where(x => x != ""));
 

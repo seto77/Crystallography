@@ -306,7 +306,15 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         // 局所の核も席ごとの変位テンソルを使う。吸収を反射の方向の B にしたときは、核もそうして、記録に書く
         var local = RunProduct(c, kernel: StemTdsKernel.Local); Assert.Contains("detector TDS with the displacement tensor of each site", local.AbsorptionDetail);
         var saved = BetheMethod.AnisotropicAbsorption; BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
-        try { Assert.Equal("the local detector TDS kernel uses the B along each reflection, not the displacement tensor", RunProduct(c, kernel: StemTdsKernel.Local).AbsorptionDetail); } finally { BetheMethod.AnisotropicAbsorption = saved; }
+        // 状態の欄の短い句「displacement tensor」は、伝播の吸収にテンソルを使ったときだけ出す
+        Assert.Contains("Absorption: displacement tensor", r.Run.ShortText); Assert.Contains("Absorption: displacement tensor", local.Run.ShortText);
+        try
+        {
+            var (momentumB, localB) = (RunProduct(c), RunProduct(c, kernel: StemTdsKernel.Local)); Assert.StartsWith("detector TDS with the displacement tensor of each site", momentumB.AbsorptionDetail);
+            Assert.Equal("the local detector TDS kernel uses the B along each reflection, not the displacement tensor", localB.AbsorptionDetail);
+            foreach (var x in new[] { momentumB, localB }) { Assert.DoesNotContain("displacement tensor", x.Run.ShortText); Assert.Contains("DirectionalB", x.Run.ShortText); }
+        }
+        finally { BetheMethod.AnisotropicAbsorption = saved; }
     }
 
     /// <summary>方法の選び方: 自動でも行列共有 (12-22 の決定)。予測と実際の計算が一致する。主値が負のテンソルは、自動なら理由つきで入射方向別、行列共有の指定なら断る。

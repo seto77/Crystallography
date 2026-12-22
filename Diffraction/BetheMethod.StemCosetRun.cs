@@ -164,7 +164,7 @@ public partial class BetheMethod
         foreach (var a in aniso)
         {
             var u = TensorAbsorption.CartesianU(Crystal, a.Dsf, a.Atom[0]); double trace = u[0, 0] + u[1, 1] + u[2, 2];
-            if (!(trace > 0 && TensorAbsorption.IsPhysical(u))) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or not positive definite");
+            if (!(trace > 0 && TensorAbsorption.IsPhysical(u))) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or have a negative principal value");
             anisoTensors[a] = StemDisplacementGroups(a, BaseRotation!);
         }
 

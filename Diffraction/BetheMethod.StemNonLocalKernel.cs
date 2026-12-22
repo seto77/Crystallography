@@ -21,8 +21,9 @@ namespace Crystallography;
 /// K1 = A1·B1ᵀ (A1[i, κ] = W_κ f_a、B1[j, κ] = f_b)、K2 = A2·B2ᵀ (A2 = A1·e^{−m x_a}、B2 = B1·e^{−m x_b})。
 /// 節点 κ と重み W は従来の積分と同じ (θ は <see cref="AtomStatic.ES.AnnularThetaKinks"/> の折れ目で区切った Gauss–Legendre、φ は [0, 2π] の Gauss–Legendre、W = wθ·wφ·sinθ)。
 /// 値は従来の式と丸めの差で一致する (和の順だけが違う)。</para>
-/// <para>等方の原子だけ。異方性の原子 (UseIso = false) があれば計画を作らず (null)、呼び出し側は従来の要素ごとの式に戻る
-/// (異方性の m は G の向きと等価な位置の操作に依るので、全部の対に同じ m を使う行列積は模型を変える。codex2 第 11 回 §1)</para></summary>
+/// <para>入射方向別の中点の核は等方の原子だけ。異方性の原子 (UseIso = false) があれば計画を作らず (null)、呼び出し側は従来の要素ごとの式に戻る
+/// (異方性の m は G の向きと等価な位置の操作に依るので、全部の対に同じ m を使う行列積は模型を変える。codex2 第 11 回 §1)。
+/// 261222Cl: 結晶の向き (tensorRotation) を渡すと、異方性の原子も席ごとの変位テンソルの群に分けて入れる。行列共有の核 (StemExactKernel) と、局所の核 (StemLocalTensorKernel) が使う</para></summary>
 public partial class BetheMethod
 {
     /// <summary>261210Cl 追加 (試験専用、既定 false): true なら STEM の中点の核を従来の要素ごとの式で作る (行列積の経路と像を比べるため)</summary>
@@ -63,10 +64,10 @@ public partial class BetheMethod
         internal double Volume;
     }
 
-    /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
+    /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。tensorRotation を渡さないとき、異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
     /// (261210Cl 追加: nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則。FactorImaginaryAnnular の IntegratePhi と同じ節点)</summary>
     // internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20) // 261222Cl 変更前
-    // 261222Cl 変更: tensorRotation (結晶の向き) を渡すと、異方性の原子を位置ごとの変位テンソルの群に分けて入れる (行列共有の核 StemExactKernel だけが対応。入射方向別の中点の核は渡さない = 異方性の原子があれば null で従来の式へ)
+    // 261222Cl 変更: tensorRotation (結晶の向き) を渡すと、異方性の原子を位置ごとの変位テンソルの群に分けて入れる (行列共有の核 StemExactKernel と局所の核 StemLocalTensorKernel が渡す。入射方向別の中点の核は渡さない = 異方性の原子があれば null で従来の式へ)
     // use (261222Cl 追加): 入れる原子を選ぶ (null = 全部)
     internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20, Matrix3D? tensorRotation = null, Func<Atoms, bool>? use = null)
     {
