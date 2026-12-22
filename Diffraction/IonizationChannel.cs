@@ -836,6 +836,9 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
                 : ImportanceRule ? "Selection: importance = g and -g pairs in order of the first-order amplitude <min(1, |U_g|/|Q_g - 2 k sin(alpha) cos(theta) |g_xy||)> averaged over the probe cone, up to the requested count (resonant HOLZ ring and ZOLZ ranked together); the ZOLZ count so chosen is then filled in |g| order (beams with U = 0 skipped)"
                 : "Selection: HOLZ both sides, |g| order = the candidates closed under g -> -g, smallest |g| shells up to the requested count");
             sb.Append(TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint, non-local (experimental)" : "TDS kernel: local");
+            // 261222Cl 追加: 行列共有との差 (10 mrad、10〜40 nm、80〜400 波) は、HAADF 80–250 で Si −3〜−5 %・SrTiO3 −15〜−32 %・ルチル −11〜−32 %・Au −22〜−28 %、LAADF 26–60 で −29〜+40 %
+            if (TdsKernel == StemTdsKernel.Local && DetectorInner >= Convergence)
+                sb.Append(" (dark-field intensities of this method can be off by tens of percent, HAADF usually too low; more beams reduce only part of the error. Use the shared-matrix method for absolute intensities if it is available)");
             return sb.ToString();
         }
     }
