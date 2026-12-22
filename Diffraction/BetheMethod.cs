@@ -4215,7 +4215,8 @@ public partial class BetheMethod
              $"method requested {input.Requested}, used {input.Model.Method}, approximation: {input.Model.Approximation}", // 261221Ch 追加
              .. stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
                  ? new[] { $"direction grid: {cosetPlan.Grid.Summary()}" }
-                 : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}",
+                 // : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更前
+                 : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"requested direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更: 渡された正方の格子。使った格子は結果の DirectionGrid
                     // 261221Ch 変更前
                     // .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
              // .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
