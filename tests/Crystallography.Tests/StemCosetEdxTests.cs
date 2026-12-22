@@ -56,10 +56,10 @@ O1 O 0.5 0.5 0 1
     private static IonizationShell Series(IonizationShell series, IonizationShell shell) => Xraylib.Enabled && Xraylib.CosterKronigEnabled ? series : shell;
 
     private static BetheMethod.StemCosetResult Solve(Crystal crystal, IonizationData[] ions, double pMax, double[] thicknesses, int layers = 0, bool tds = false, double step = 0.004, int size = 3, double resolution = 0.07,
-        Matrix3D rotation = null, double cs = 5e5, double delta = 0, double[] defocus = null, double source = 0, (double, double)? detector = null)
+        Matrix3D rotation = null, double cs = 5e5, double delta = 0, double[] defocus = null, double source = 0, (double, double)? detector = null, bool lens = false) // 261222Cl 変更: lens (レンズの重み) を追加
     {
         rotation ??= crystal.RotationMatrix;
-        var grid = StemDirectionGrid.Create(crystal, rotation, KV, Conv, step, maxGrowth: 4);
+        var grid = StemDirectionGrid.Create(crystal, rotation, KV, Conv, step, maxGrowth: 4, lensWeights: lens);
         return new BetheMethod(crystal).StemCosetElasticResearch(grid, pMax, KV, cs, delta, new System.Drawing.Size(size, size), resolution, source, rotation, thicknesses, defocus ?? [-20.0], Conv, detector?.Item1 ?? 0.01, detector?.Item2 ?? 0.03,
             thread: 8, holzLayers: layers, potentialLayers: layers, tds: tds, ions: ions);
     }
@@ -183,15 +183,21 @@ O1 O 0.5 0.5 0 1
     }
 
     /// <summary>極薄の極限の像を、行列も ReciPro の電離の係数 (ComputeIonizationU) も使わずに書いた解析解と比べる。収差なし・点光源・投影の核では、像の Fourier 係数は
-    /// t × (差が q になる入射方向の対の割合) × σ/V · F(|q|/2) · Σ 占有率·exp(−B q²/4)·e^{−2πiq·r} (q = 対称の無い結晶の逆格子)。原子の位置の向き・複素の位相・規格化が効く</summary>
+    /// t × (差が q になる入射方向の対の割合) × σ/V · F(|q|/2) · Σ 占有率·exp(−B q²/4)·e^{−2πiq·r} (q = 対称の無い結晶の逆格子)。原子の位置の向き・複素の位相・規格化が効く。
+    /// 261222Cl 変更: レンズの重みを使うと、対の割合は、刻みに依らず (2 つの円の重なりの面積) / (円の面積) そのものになる (粗い刻み 4 mrad でも、方向を無限に細かくした値)</summary>
     [NativeStemFact]
     public void ThinLimit_ImageOfAsymmetricCell()
+    {
+        foreach (bool lens in new[] { false, true }) ThinLimitImage(lens); // 261222Cl 変更: 中身を ThinLimitImage へ移した
+    }
+
+    private void ThinLimitImage(bool lens)
     {
         // x・y に中心も鏡映も無い P 1 の単位胞 (Ti が 3 個)
         string cif = SrTiO3[..SrTiO3.IndexOf("Sr1")].Replace("P m -3 m", "P 1") + "Ti1 Ti 0.11 0.23 0.4 1\nTi2 Ti 0.52 0.36 0.1 0.6\nTi3 Ti 0.30 0.81 0.7 0.8\nO1 O 0.7 0.6 0.2 1";
         (double X, double Y, double Occ)[] atoms = [(0.11, 0.23, 1), (0.52, 0.36, 0.6), (0.30, 0.81, 0.8)];
         var crystal = Load(cif, 0.5); var ion = Ion(22, IonizationShell.K); const int size = 4; double a = crystal.A, resolution = a / size;
-        double[] t = [0.0005, 0.001]; var r = Solve(crystal, [ion], 22, t, size: size, resolution: resolution, cs: 0, defocus: [0.0]);
+        double[] t = [0.0005, 0.001]; var r = Solve(crystal, [ion], 22, t, size: size, resolution: resolution, cs: 0, defocus: [0.0], lens: lens);
         var grid = StemDirectionGrid.Create(crystal, crystal.RotationMatrix, KV, Conv, 0.004, maxGrowth: 4);
         Assert.Equal((1.0, 0.0), (Math.Round(grid.B1.X * a, 9), Math.Round(grid.B1.Y * a, 9))); // b₁ = a*、b₂ = ±b*
         double sign = Math.Round(grid.B2.Y * a, 9); Assert.Equal(1, Math.Abs(sign));
@@ -202,9 +208,12 @@ O1 O 0.5 0.5 0 1
                 double px = resolution * (x - size / 2.0) + a / 2, py = -resolution * (y - size / 2.0) + a / 2; Complex sum = 0; // 像の中心は単位胞の中心
                 for (int i = -8; i <= 8; i++) for (int j = -8; j <= 8; j++)
                     {
-                        int pairs = incident.Count(p => incident.Contains((p.I + i * grid.M1, p.J + j * grid.M2))); if (pairs == 0) continue;
-                        double gx = i / a, gy = j * sign / a, s = Math.Sqrt(gx * gx + gy * gy) / 2; var f = new double[1]; ion.Shape.Evaluate([s], f);
-                        sum += (double)pairs / incident.Count * f[0] * Math.Exp(-0.005 * s * s) * atoms.Aggregate(Complex.Zero, (v, p) => v + p.Occ * Complex.Exp(new Complex(0, 2 * Math.PI * (gx * (px - p.X * a) + gy * (py - p.Y * a)))));
+                        // int pairs = incident.Count(p => incident.Contains((p.I + i * grid.M1, p.J + j * grid.M2))); if (pairs == 0) continue; // 261222Cl 変更前
+                        double gx = i / a, gy = j * sign / a, radius = Math.Sin(Conv) / Lambda, x0 = Math.Min(1, Math.Sqrt(gx * gx + gy * gy) / (2 * radius));
+                        double share = lens ? 2 / Math.PI * (Math.Acos(x0) - x0 * Math.Sqrt(1 - x0 * x0)) : (double)incident.Count(p => incident.Contains((p.I + i * grid.M1, p.J + j * grid.M2))) / incident.Count; // 261222Cl 変更: 重みありは解析解
+                        if (share <= 0) continue;
+                        double s = Math.Sqrt(gx * gx + gy * gy) / 2; var f = new double[1]; ion.Shape.Evaluate([s], f);
+                        sum += share * f[0] * Math.Exp(-0.005 * s * s) * atoms.Aggregate(Complex.Zero, (v, p) => v + p.Occ * Complex.Exp(new Complex(0, 2 * Math.PI * (gx * (px - p.X * a) + gy * (py - p.Y * a)))));
                     }
                 expected[y * size + x] = ion.TotalCrossSectionNm2 / crystal.Volume * sum.Real;
             }
@@ -213,7 +222,7 @@ O1 O 0.5 0.5 0 1
             double got = 2 * r.ImageIonByChannel[0][0][0][i] / t[0] - r.ImageIonByChannel[0][1][0][i] / t[1];
             worst = Math.Max(worst, Math.Abs(got - expected[i])); peak = Math.Max(peak, expected[i]);
         }
-        output.WriteLine($"{worst / peak:e2}; {string.Join(" ", expected.Select(v => v.ToString("e3")))}");
+        output.WriteLine($"{(lens ? "overlap weights" : "counted pairs")}: {worst / peak:e2}; {string.Join(" ", expected.Select(v => v.ToString("e3")))}");
         Assert.True(expected.Min() < 0.5 * peak); Assert.True(worst / peak < 1e-5, $"{worst / peak:e2}");
     }
 

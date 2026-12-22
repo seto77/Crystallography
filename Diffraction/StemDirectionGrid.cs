@@ -112,7 +112,7 @@ public sealed class StemDirectionGrid
     public (int I, int J)[] Points { get; private init; } = [];
     /// <summary>格子点の単位ベクトル (λKx, λKy, −√(1 − λ²|K|²))。RunSTEM の beamDirections にそのまま渡せる</summary>
     public Vector3DBase[] Directions { get; private init; } = [];
-    /// <summary>収束の円の中 (|K| ≤ sin α / λ、丸めの幅 1e-12 を含む) の点か</summary>
+    /// <summary>収束の円の中 (|K| ≤ sin α / λ、丸めの幅 1e-12 を含む) の点か。261222Cl 変更: LensWeights の格子では、重みが正の点 (中心が円の少し外の点も入る)</summary>
     public bool[] Incident { get; private init; } = [];
     /// <summary>剰余類の番号 (0 から)。HolzAligned なら全逆格子の投影を法とし、そうでなければ ZOLZ の投影を法とする</summary>
     public int[] Coset { get; private init; } = [];
@@ -129,6 +129,64 @@ public sealed class StemDirectionGrid
     public int IndexOf(int i, int j) => index.TryGetValue((i, j), out var n) ? n : -1;
 
     public int IncidentCount => Incident.Count(b => b);
+
+    /// <summary>261222Cl 追加: レンズの重みを使う格子か。
+    /// <para>走査透過電子顕微鏡の像の Fourier 係数 I(q) は、入射の方向 K と K+q がどちらも収束の円の中にある領域 (2 つの円の重なり。レンズ形) の積分である。
+    /// 格子点が円の中かどうかだけで数えると、円の縁の凹凸のために、刻みに比例して不規則に振れる誤差が残る。
+    /// そこで、点 K を「K に最も近い領域」(方向の格子のウィグナー・ザイツセル) の代表とみなし、組 (K, K+q) に、セルのうち両方が円の中に入る面積の割合を掛ける。</para>
+    /// <para>ウィグナー・ザイツセルは格子だけで決まり、格子を保つ回転・鏡映でそのまま重なる。基底 e₁・e₂ の平行四辺形のセルは、六方の格子の 3 回・6 回の回転で重ならないので、
+    /// 対称で移り合う組の重みが違ってしまい、代表だけを解いて写すことができない。</para></summary>
+    public bool LensWeights { get; private init; }
+    /// <summary>261222Cl 追加: 格子点の重み = セルのうち収束の円の中に入る面積の割合 (0〜1)。LensWeights でなければ、入射の点が 1</summary>
+    public double[] Weight { get; private init; } = [];
+    /// <summary>261222Cl 追加: 重みの和 (像を割る数。LensWeights でなければ入射の方向の数と同じ)</summary>
+    public double IncidentWeight => Weight.Sum();
+    /// <summary>261222Cl 追加: 入射の点の |K| の最大 (nm⁻¹)。LensWeights では、収束の円の半径よりセルの外接円の半径まで大きくなりうる</summary>
+    public double IncidentRadius { get; private init; }
+    /// <summary>261222Cl 追加: これ以下の重みは 0 とみなす。円の縁がセルの角をかすめる点が、丸めのために、対称で移り合う相手と違う側に入るのを防ぐ</summary>
+    private const double NegligibleWeight = 1e-9;
+    private DirectionCell cell = new((1, 0), (0, 1));
+    private double aperture;
+
+    /// <summary>261222Cl 追加: 入射の組 (格子点の番号 a・b、q = K_b − K_a) の重み。(a, b) と (b, a) は同じ値で、a = b なら <see cref="Weight"/></summary>
+    public double PairWeight(int a, int b)
+    {
+        if (!(Weight[a] > 0 && Weight[b] > 0)) return 0;
+        if (!LensWeights) return 1;
+        if (a == b) return Weight[a];
+        if (a > b) (a, b) = (b, a); // 引数の順で丸めが変わらないように
+        return cell.Overlap([Disc(PointAt(Points[a].I, Points[a].J), aperture), Disc(PointAt(Points[b].I, Points[b].J), aperture)]);
+    }
+
+    /// <summary>261222Cl 追加: 格子の座標 (i, j) の面内の波数 (nm⁻¹)</summary>
+    public (double X, double Y) PointAt(int i, int j) { var (e1, e2) = (E1, E2); return (i * e1.X + j * e2.X, i * e1.Y + j * e2.Y); }
+
+    private static (double X, double Y, double R) Disc((double X, double Y) p, double radius) => (p.X, p.Y, radius);
+
+    /// <summary>261222Cl 追加 (LensWeights の格子だけ): 出口の横の波数 p のセルのうち、検出器の環 inner ≤ |p′| &lt; outer (nm⁻¹) に入る面積の割合 (0〜1)。
+    /// 検出器の縁も、収束の円の縁と同じように面積で数える (点が中かどうかで数えると、縁の凹凸の誤差が残る)</summary>
+    public double DetectorShare((double X, double Y) p, double inner, double outer)
+        => Math.Max(0, cell.Overlap([Disc(p, outer)]) - cell.Overlap([Disc(p, inner)]));
+
+    /// <summary>261222Cl 追加 (LensWeights の格子だけ): 入射の組 (a, b) が、どちらも p に出て干渉するときの重み = セルのうち、a・b が収束の円の中、p が検出器の環の中にある面積の割合。
+    /// 縁にかからなければ <see cref="PairWeight"/> × <see cref="DetectorShare"/> と同じ。検出器の縁が収束の円の縁に重なるとき (明視野 0〜α、環状明視野 α/2〜α) は、積ではなくこの値でないと、
+    /// 円の縁の方向を検出器の外と数えて像が暗くなる</summary>
+    public double DetectorWeight(int a, int b, (double X, double Y) p, double inner, double outer)
+    {
+        if (a > b) (a, b) = (b, a);
+        var (discA, discB) = (Disc(PointAt(Points[a].I, Points[a].J), aperture), Disc(PointAt(Points[b].I, Points[b].J), aperture));
+        return Math.Max(0, cell.Overlap([discA, discB, Disc(p, outer)]) - cell.Overlap([discA, discB, Disc(p, inner)]));
+    }
+
+    /// <summary>261222Cl 追加 (LensWeights の格子だけ): 試料が無いとき (真空) に検出器の環に入る入射電子の割合と、検出器にかかる入射方向の数。
+    /// 数は、方向そのものが環の中にあるかではなく、そのセルが環にかかるかで数える (割合が 0 のときだけ 0 になる)</summary>
+    public (double Share, int Count) Vacuum(double inner, double outer)
+    {
+        double sum = 0; int count = 0;
+        for (int n = 0; n < Points.Length; n++)
+            if (Weight[n] > 0 && DetectorWeight(n, n, PointAt(Points[n].I, Points[n].J), inner, outer) is var w && w > NegligibleWeight) { sum += w; count++; }
+        return (sum / IncidentWeight, count);
+    }
 
     /// <summary>e₁・e₂ (面内の波数 nm⁻¹)</summary>
     public (double X, double Y) E1 => (B1.X / M1, B1.Y / M1);
@@ -171,6 +229,9 @@ public sealed class StemDirectionGrid
         (int, int) Residue(int i, int j) => (((i % M1) + M1) % M1, ((j % M2) + M2) % M2);
     }
 
+    /// <summary>261222Cl 追加: 結果の記録に残す 1 行 (使った方向の数と格子)。2 つの方法で同じ文</summary>
+    public string RunText => FormattableString.Invariant($"{IncidentCount} directions on the projected reciprocal lattice ({M1} x {M2} per cell, K+q on the grid{(LensWeights ? ", aperture overlap weighted, detector edges by area" : "")})");
+
     /// <summary>要約 (例 "zone [1 1 0] (F), b1 3.19 b2 3.19 nm⁻¹ at 70.5°, c = (1/2, 0), m = 6 x 6, aligned (HOLZ on grid), 1234 directions (1234 incident), 18 groups of incident directions, step 0.31 mrad")</summary>
     public string Summary()
     {
@@ -180,7 +241,7 @@ public sealed class StemDirectionGrid
         return $"zone [{Zone.U} {Zone.V} {Zone.W}] ({Centering}), b1 {l1:g4} b2 {l2:g4} nm^-1 at {ang:f1} deg, c = ({R(C1Rational, C.C1)}, {R(C2Rational, C.C2)}), " +
             $"m = {M1} x {M2}{(M1 != M1Requested || M2 != M2Requested ? $" (requested {M1Requested} x {M2Requested})" : "")}, " +
             $"{(HolzAligned ? "aligned (HOLZ on grid)" : "partially aligned (ZOLZ on grid)")}, {Points.Length} directions ({IncidentCount} incident), {CosetCount} groups of incident directions, " +
-            $"step {EffectiveStep * 1e3:g4} mrad (requested ≤ {RequestedStep * 1e3:g4})";
+            $"step {EffectiveStep * 1e3:g4} mrad (requested ≤ {RequestedStep * 1e3:g4}){(LensWeights ? ", aperture overlap weighted, detector edges by area" : "")}"; // 261222Cl 変更: 重みの有無
     }
 
     /// <summary>回転した結晶の、ビーム (−z) に平行な晶帯軸を求める (成分の比が分母 ≤ maxIndex の整数で、角度のずれが tolerance rad 以内)。無ければ null</summary>
@@ -212,8 +273,9 @@ public sealed class StemDirectionGrid
     /// <param name="requestedStep">刻みの上限 rad (基底に沿った格子の間隔をこれ以下にする)</param>
     /// <param name="extraRadius">収束の円の外へ広げる幅 (面内の波数 nm⁻¹)。0 = 入射の方向だけ</param>
     /// <param name="zone">晶帯軸を与える (null なら回転から求める)。与えた軸がビームに平行でなければ例外</param>
+    /// <param name="lensWeights">261222Cl 追加: レンズの重みを使う (<see cref="LensWeights"/>)。セルが収束の円にかかる点は、中心が円の外でも入射の方向に入れる</param>
     public static StemDirectionGrid? Create(Crystal crystal, Matrix3D baseRotation, double voltage, double convergenceAngle, double requestedStep,
-        double extraRadius = 0, double maxGrowth = 1.5, (int U, int V, int W)? zone = null)
+        double extraRadius = 0, double maxGrowth = 1.5, (int U, int V, int W)? zone = null, bool lensWeights = false) // 261222Cl 変更: lensWeights を追加
     {
         ArgumentNullException.ThrowIfNull(crystal);
         ArgumentNullException.ThrowIfNull(baseRotation);
@@ -307,20 +369,27 @@ public sealed class StemDirectionGrid
         (double X, double Y) e1 = (b1.X / a1, b1.Y / a1), e2 = (b2.X / a2, b2.Y / a2);
         double detE = e1.X * e2.Y - e1.Y * e2.X;
         double f1 = Math.Sqrt(e2.X * e2.X + e2.Y * e2.Y) / Math.Abs(detE), f2 = Math.Sqrt(e1.X * e1.X + e1.Y * e1.Y) / Math.Abs(detE); // |i| ≤ R·|f1|、|j| ≤ R·|f2|
-        double R = kc + extraRadius, tol = 1e-12;
+        // double R = kc + extraRadius, tol = 1e-12; // 261222Cl 変更前
+        var cell = new DirectionCell(e1, e2); // 261222Cl 追加
+        double R = kc + (lensWeights ? Math.Max(extraRadius, cell.Radius) : extraRadius), tol = 1e-12, outside = kc + extraRadius, incidentRadius = 0; // 261222Cl 変更: 重みを使うなら、セルが円にかかる点まで調べる
         int iMax = (int)Math.Ceiling(R * f1) + 1, jMax = (int)Math.Ceiling(R * f2) + 1;
         // if ((2.0 * iMax + 1) * (2.0 * jMax + 1) > 5e7) throw new ArgumentOutOfRangeException(nameof(requestedStep), "Too many directions for the requested step."); // 261220Cl 変更前 (方向 1 つに約 100 バイトの一覧を作るので、数 GB になりえた)
         if ((2.0 * iMax + 1) * (2.0 * jMax + 1) > 6e6) throw new ArgumentOutOfRangeException(nameof(requestedStep), "Too many directions for the requested step.");
-        var points = new List<(int, int)>(); var dirs = new List<Vector3DBase>(); var inc = new List<bool>();
+        var points = new List<(int, int)>(); var dirs = new List<Vector3DBase>(); var inc = new List<bool>(); var weights = new List<double>(); // 261222Cl 変更: weights を追加
         for (int j = -jMax; j <= jMax; j++)
             for (int i = -iMax; i <= iMax; i++)
             {
                 double kx = i * e1.X + j * e2.X, ky = i * e1.Y + j * e2.Y, k2 = kx * kx + ky * ky;
                 if (k2 > R * R * (1 + tol)) continue;
+                // 261222Cl 追加: 重み。0 の点は、extraRadius で広げた範囲の中だけ残す
+                double weight = lensWeights ? cell.Overlap([(kx, ky, kc)]) : k2 <= kc * kc * (1 + tol) ? 1 : 0;
+                if (weight <= NegligibleWeight) { if (k2 > outside * outside * (1 + tol)) continue; weight = 0; }
+                if (weight > 0) incidentRadius = Math.Max(incidentRadius, Math.Sqrt(k2));
                 double sx = lambda * kx, sy = lambda * ky;
                 points.Add((i, j));
                 dirs.Add(new Vector3DBase(sx, sy, -Math.Sqrt(Math.Max(0, 1 - sx * sx - sy * sy))));
-                inc.Add(k2 <= kc * kc * (1 + tol));
+                // inc.Add(k2 <= kc * kc * (1 + tol)); // 261222Cl 変更前
+                inc.Add(weight > 0); weights.Add(weight); // 261222Cl 変更
             }
 
         // 剰余類: 格子の座標での結合の格子 (m1, 0)・(0, m2)・(m1 c1, m2 c2) (HOLZ を乗せたときだけ) を法とする
@@ -348,8 +417,141 @@ public sealed class StemDirectionGrid
             M1 = a1, M2 = a2, M1Requested = m1, M2Requested = m2, HolzAligned = aligned,
             Wavelength = lambda, ConvergenceAngle = convergenceAngle, RequestedStep = requestedStep,
             Points = [.. points], Directions = [.. dirs], Incident = [.. inc], Coset = coset, CosetCount = cosetIndex.Count,
+            LensWeights = lensWeights, Weight = [.. weights], IncidentRadius = incidentRadius, cell = cell, aperture = kc, // 261222Cl 追加
             index = points.Select((p, n) => (p, n)).ToDictionary(x => x.p, x => x.n),
             inverseNumerator = [Cof(0), Cof(1), Cof(2)], determinant = det,
         };
+    }
+}
+
+/// <summary>261222Cl 追加: 平面の格子のウィグナー・ザイツセル (原点に最も近い領域。4 角形か 6 角形) と、それを動かしたものが円の中に入る面積。
+/// <para>面積は解析的に求める (求積の誤差が無い)。すべての格子点で足すと、2 つの円の重なり (レンズ形) の面積に丸めの範囲で一致する。</para></summary>
+internal sealed class DirectionCell
+{
+    private readonly (double X, double Y)[] corner; // 反時計回り
+    /// <summary>セルの面積 (= |e₁ × e₂|)</summary>
+    internal double Area { get; }
+    /// <summary>外接円の半径</summary>
+    internal double Radius { get; }
+    internal int CornerCount => corner.Length;
+
+    internal DirectionCell((double X, double Y) e1, (double X, double Y) e2)
+    {
+        static double Dot((double X, double Y) a, (double X, double Y) b) => a.X * b.X + a.Y * b.Y;
+        // 基底の簡約 (Lagrange–Gauss)。簡約した基底なら、隣は ±a・±b・±(a + b)・±(a − b) だけで足りる
+        var (a, b) = (e1, e2);
+        for (int iter = 0; iter < 1000; iter++)
+        {
+            if (Dot(a, a) > Dot(b, b)) (a, b) = (b, a);
+            double mu = Math.Round(Dot(a, b) / Dot(a, a));
+            if (mu == 0) break;
+            b = (b.X - mu * a.X, b.Y - mu * a.Y);
+        }
+        double size = 4 * Math.Sqrt(Dot(b, b));
+        List<(double X, double Y)> polygon = [(-size, -size), (size, -size), (size, size), (-size, size)];
+        for (int i = -1; i <= 1; i++)
+            for (int j = -1; j <= 1; j++)
+            {
+                if (i == 0 && j == 0) continue;
+                (double X, double Y) v = (i * a.X + j * b.X, i * a.Y + j * b.Y); // 隣の格子点 v より原点に近い側 (p·v ≤ |v|²/2) を残す
+                double half = Dot(v, v) / 2, tol = 1e-12 * half; // 直交する格子では、対角の隣の線が角をちょうど通る。角を二重に作らない
+                var next = new List<(double X, double Y)>();
+                for (int n = 0; n < polygon.Count; n++)
+                {
+                    var p = polygon[n]; var q = polygon[(n + 1) % polygon.Count];
+                    double dp = Dot(p, v) - half, dq = Dot(q, v) - half;
+                    if (dp <= tol) next.Add(p);
+                    if (dp < -tol && dq > tol || dp > tol && dq < -tol) { double t = dp / (dp - dq); next.Add((p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y))); }
+                }
+                polygon = next;
+            }
+        corner = [.. polygon];
+        Radius = corner.Max(p => Math.Sqrt(Dot(p, p)));
+        for (int n = 0; n < corner.Length; n++) { var (p, q) = (corner[n], corner[(n + 1) % corner.Length]); Area += (p.X * q.Y - p.Y * q.X) / 2; }
+    }
+
+    /// <summary>セルの点 κ のうち、すべての円について、円の中心から見た位置 (X, Y) + κ が半径 R の円の中に入るものの面積の、セルの面積に対する割合 (0〜1)。
+    /// <para>セルの座標で見ると、中心が −(X, Y) の円たちとセルの共通部分なので、その縁 (セルの辺と円弧) に沿って面積を足す (Green の定理)。</para></summary>
+    internal double Overlap(ReadOnlySpan<(double X, double Y, double R)> discs)
+    {
+        const double Same = 1e-9; // 中心と半径がこの割合の範囲で同じ円は 1 つとみなす (円弧を二重に数えない)
+        const double Touch = 1e-12; // 円と辺・円と円が、この割合の範囲で接しているだけなら、交わらないとみなす
+        Span<(double X, double Y, double R)> disc = stackalloc (double, double, double)[discs.Length]; int count = 0;
+        foreach (var (x, y, r) in discs)
+        {
+            double distance = Math.Sqrt(x * x + y * y);
+            if (!(r > 0) || distance - Radius >= r) return 0; // セルが円の外
+            if (distance + Radius <= r) continue; // セルが円の中: 何も切らない
+            bool known = false;
+            for (int k = 0; k < count && !known; k++) known = Math.Abs(disc[k].X + x) + Math.Abs(disc[k].Y + y) + Math.Abs(disc[k].R - r) <= Same * r;
+            if (!known) disc[count++] = (-x, -y, r);
+        }
+        if (count == 0) return 1;
+
+        int n = corner.Length; double sum = 0;
+        // 辺が円と交わる位置 (p + t d の t)
+        static bool Cross((double X, double Y) p, (double X, double Y) q, (double X, double Y, double R) c, out double t0, out double t1)
+        {
+            double dx = q.X - p.X, dy = q.Y - p.Y, x = p.X - c.X, y = p.Y - c.Y, l2 = dx * dx + dy * dy, half = x * dx + y * dy, disc = half * half - l2 * (x * x + y * y - c.R * c.R);
+            (t0, t1) = (0, 0);
+            if (disc <= Touch * l2 * c.R * c.R) return false; // 261222Cl 変更: 旧 disc <= 0。接しているだけのときの、丸めで決まる短い弦を交点にしない (切り落とす面積は R² の 1e-18 の程度)
+            double root = Math.Sqrt(disc); (t0, t1) = ((-half - root) / l2, (-half + root) / l2);
+            return true;
+        }
+        // セルの辺のうち、どの円の中にも入る部分
+        for (int e = 0; e < n; e++)
+        {
+            var (p, q) = (corner[e], corner[(e + 1) % n]); double lo = 0, hi = 1;
+            for (int c = 0; c < count; c++)
+                if (Cross(p, q, disc[c], out var t0, out var t1)) (lo, hi) = (Math.Max(lo, t0), Math.Min(hi, t1)); else { hi = lo; break; }
+            if (hi > lo) sum += (hi - lo) * (p.X * q.Y - p.Y * q.X) / 2;
+        }
+        // 円弧のうち、セルの中で、ほかの円の中にも入る部分。辺・ほかの円との交点で分け、間の弧ごとに中か外かを判定する。
+        // 261222Cl 変更: 弧の 1 点だけで見ると、円がセルの辺 (またはほかの円) にちょうど接していて、その点が接点のとき、丸めで中にも外にもなる (収束の円の端が逆格子の中点に来る条件で、
+        // 重みの和が 1〜14 % ずれた)。等間隔でない 3 点のうち、境界から最も離れた点で決める (1 つの弧は、接点を除いて全体が中か外なので、境界から離れた点の答えが正しい)
+        Span<double> angle = stackalloc double[2 * 8 + 2 * discs.Length];
+        for (int c = 0; c < count; c++)
+        {
+            var (ox, oy, r) = disc[c]; int cuts = 0;
+            for (int e = 0; e < n; e++)
+            {
+                var (p, q) = (corner[e], corner[(e + 1) % n]);
+                if (!Cross(p, q, disc[c], out var t0, out var t1)) continue;
+                if (t0 is >= -1e-9 and <= 1 + 1e-9) angle[cuts++] = Math.Atan2(p.Y + t0 * (q.Y - p.Y) - oy, p.X + t0 * (q.X - p.X) - ox);
+                if (t1 is >= -1e-9 and <= 1 + 1e-9) angle[cuts++] = Math.Atan2(p.Y + t1 * (q.Y - p.Y) - oy, p.X + t1 * (q.X - p.X) - ox);
+            }
+            for (int o = 0; o < count; o++)
+            {
+                if (o == c) continue;
+                double dx = disc[o].X - ox, dy = disc[o].Y - oy, ro = disc[o].R, distance = Math.Sqrt(dx * dx + dy * dy);
+                if (distance >= (r + ro) * (1 - Touch)) return 0; // 2 つの円が離れている
+                if (distance <= Math.Abs(r - ro) + Touch * (r + ro)) continue; // 片方がもう片方を含む (交点なし)
+                double open = Math.Acos(Math.Clamp((distance * distance + r * r - ro * ro) / (2 * distance * r), -1, 1)), toward = Math.Atan2(dy, dx);
+                angle[cuts++] = Math.IEEERemainder(toward + open, 2 * Math.PI); angle[cuts++] = Math.IEEERemainder(toward - open, 2 * Math.PI);
+            }
+            if (cuts == 0) angle[cuts++] = 0; // 交点が無い: 円全体がセルとほかの円の中か、外
+            var cut = angle[..cuts]; cut.Sort();
+            for (int k = 0; k < cuts; k++)
+            {
+                double from = cut[k], to = k + 1 < cuts ? cut[k + 1] : cut[0] + 2 * Math.PI, span = to - from, decisive = 0;
+                if (span <= 0) continue;
+                for (int s = 0; s < 3; s++)
+                {
+                    double at = from + span * (s == 0 ? 0.31 : s == 1 ? 0.5 : 0.72), mx = ox + r * Math.Cos(at), my = oy + r * Math.Sin(at), margin = double.PositiveInfinity; // 境界までの距離 (中が正)
+                    for (int e = 0; e < n; e++)
+                    {
+                        var (p, q) = (corner[e], corner[(e + 1) % n]); double dx = q.X - p.X, dy = q.Y - p.Y;
+                        margin = Math.Min(margin, (dx * (my - p.Y) - dy * (mx - p.X)) / Math.Sqrt(dx * dx + dy * dy));
+                    }
+                    for (int o = 0; o < count; o++)
+                        if (o != c) margin = Math.Min(margin, disc[o].R - Math.Sqrt((mx - disc[o].X) * (mx - disc[o].X) + (my - disc[o].Y) * (my - disc[o].Y)));
+                    if (Math.Abs(margin) > Math.Abs(decisive)) decisive = margin;
+                }
+                if (!(decisive > 0)) continue;
+                double x0 = ox + r * Math.Cos(from), y0 = oy + r * Math.Sin(from), x1 = ox + r * Math.Cos(to), y1 = oy + r * Math.Sin(to);
+                sum += (x0 * y1 - y0 * x1) / 2 + r * r * (span - Math.Sin(span)) / 2; // 弦までの三角形 + 弓形
+            }
+        }
+        return Math.Clamp(sum / Area, 0, 1);
     }
 }

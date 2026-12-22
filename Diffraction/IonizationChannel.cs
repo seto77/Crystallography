@@ -441,17 +441,24 @@ public sealed class StemSimulationResult
     /// 像はこの数ではなく、q=0 の組の重み (セルのうち円の中の面積の割合) の和で割る</summary>
     public int IncidentDirectionCount { get; init; }
 
+    /// <summary>261222Cl 追加: 使った入射方向の格子 (数と、逆格子にそろえた格子か正方格子か) の 1 行</summary>
+    public string DirectionGrid { get; init; } = "";
+
+    /// <summary>261222Cl 追加: 逆格子にそろえた入射方向の格子を使ったか (行列共有の方法では常に true)。true なら、入射方向の間の補間は無い。false = 正方の格子 (K+q の振幅を補間する)</summary>
+    public bool LatticeAligned { get; init; }
+
     /// <summary>261222Cl 追加: 像を割った数 (入射電子 1 個あたりにする規格化)。正方格子では <see cref="IncidentDirectionCount"/> と同じ。
     /// 晶帯軸で逆格子にそろえた格子では q=0 の組のレンズの重み (セルのうち収束の円の中の面積の割合) の和で、方向の数より小さい。
     /// EDX の生の <see cref="StemSignalMap.Iq"/> の q=0 をこれで割ると、入射電子 1 個あたりの電離の確率になる</summary>
     public double IncidentWeight { get; init; }
 
     /// <summary>261218Cl 追加: 真空 (厚さ 0) で検出器に入る入射電子の割合。像と同じ離散化 (N₀ 個の入射方向のうち、方向そのものが検出器 [inner, outer) に入る数 / N₀)。
-    /// BF・ABF の像を真空の基準で割るのに使う。環状の検出器が収束の円盤の外なら 0。
-    /// 261222Cl 追記: 逆格子にそろえた格子では、方向の数ではなく q=0 の組の重みで数える (検出器に入る方向の重みの和 / 重みの和)</summary>
+    /// 261222Cl 追記: 逆格子にそろえた格子 (2 つの方法とも) では、検出器の縁も面積で数えるので、方向の数の比ではなく、収束の円のうち検出器に入る面積の割合になる。
+    /// BF・ABF の像を真空の基準で割るのに使う。環状の検出器が収束の円盤の外なら 0。</summary>
     public double VacuumFraction { get; init; }
 
-    /// <summary>261218Cl 追加: VacuumFraction の分子 (N₀ 個の入射方向のうち、方向そのものが検出器に入る数)。0 なら真空で検出器に入る直進波が格子に無い</summary>
+    /// <summary>261218Cl 追加: VacuumFraction の分子 (N₀ 個の入射方向のうち、方向そのものが検出器に入る数)。0 なら真空で検出器に入る直進波が格子に無い
+    /// 261222Cl 追記: 逆格子にそろえた格子では、代表する範囲 (セル) が検出器にかかる方向の数で、VacuumFraction の分子ではない。どの格子でも、0 になるのは VacuumFraction が 0 のときだけ</summary>
     public int VacuumDirectionCount { get; init; }
 
     /// <summary>261218Cl 追加: 負の画素を 0 にする直前 (光源のぼかしの後) の像ごとの診断 (厚さ × 焦点 × 弾性・TDS)</summary>
@@ -543,20 +550,22 @@ public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obs
     public int HolzLayers { get; init; }
     /// <summary>自動で、第 1 ラウエ帯が像に効きうるのに入れられない理由 (無ければ None)</summary>
     public StemCosetObstacle HolzObstacle { get; init; }
-    /// <summary>収束の円に入る入射方向の数と、その刻み (rad)</summary>
+    /// <summary>261222Cl 追加: 逆格子にそろえた入射方向の格子を使うか (行列共有の方法では常に true)。入射方向別の方法では、HOLZ も格子に乗って必ず使えるときだけ true</summary>
+    public bool LatticeAligned { get; init; }
+    /// <summary>収束の円に入る入射方向の数と、その刻み (rad)。261222Cl 追記: LatticeAligned のときだけ</summary>
     public int IncidentCount { get; init; }
     public double AngularStep { get; init; }
 }
 
 /// <summary>261219Cl 追加: <see cref="BetheMethod.RunSTEM"/> の計算の方法の指定。既定は Auto (RunSTEM に何も渡さない null は Conventional)。
-/// 下の 3 つの項目は行列共有の方法だけのもので、Auto が Conventional を選んだときは使わない</summary>
+/// 下の PMax・HolzLayers は行列共有の方法だけのもので、Auto が Conventional を選んだときは使わない (261222Cl 変更: AngularStep は入射方向別の方法でも使う)</summary>
 public sealed record StemCalculationOptions
 {
     /// <summary>261220Cl 追加: <see cref="HolzLayers"/> に指定できる上限。自動もこれを超えない</summary>
     public const int MaxHolzLayers = 8;
 
     public StemMethod Method { get; init; } = StemMethod.Auto;
-    /// <summary>行列共有の方法の入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み</summary>
+    /// <summary>逆格子にそろえた格子の、入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み。261222Cl 変更: 入射方向別の方法でも、そろえた格子を使うときはこの値 (HOLZ を格子に乗せる細分の繰り上げは 2 つの方法で違うので、実際の刻みは同じとは限らない)</summary>
     public double AngularStep { get; init; } = double.NaN;
     /// <summary>行列共有の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)、STEM-EDX も求めるときは、B の最小が 0.3 Å² 以上なら 10、それより小さければ 20、熱振動の無い原子があれば 30 広い (メモリや大きさの都合で狭めることがある)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
     public double PMax { get; init; } = double.NaN;

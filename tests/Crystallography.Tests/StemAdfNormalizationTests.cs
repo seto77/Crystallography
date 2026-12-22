@@ -153,7 +153,7 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
     /// 検出器 [0, 0) は空 (外角を含まない) → 弾性 0。[0, 0.1 mrad) は中心の波だけを含む (内角を含む) → 弾性 = 1/N₀。
     /// 旧の閉区間 [0, 0] では前者にも中心の波が入り 1/N₀ になる。
     /// 261222Cl 追記: 晶帯軸の既定 (逆格子にそろえた格子とレンズの重み) では像を q=0 の組の重みの和で割るので、中心の波 (セルが円の中で重み 1) は 1/N₀ ではなく
-    /// VacuumFraction (= 1 / 重みの和) で、検出器に入る方向は中心の 1 つだけ</summary>
+    /// VacuumFraction で、検出器の縁も面積で数えるので円の面積の比になる。検出器に入る方向は中心の 1 つだけ</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(null)]
@@ -167,7 +167,17 @@ public class StemAdfNormalizationTests(ITestOutputHelper output)
         var center = Run(9, 0, 1e-4, [0.0], lattice: lattice);
         Assert.Equal(1, center.VacuumDirectionCount);
         double emptyMax = Plane(empty.ImageEla, 0).Max(Math.Abs), expected = lattice == false ? 1.0 / center.IncidentDirectionCount : center.VacuumFraction;
-        if (lattice != false) Assert.True(center.VacuumFraction > 1.0 / center.IncidentDirectionCount, "そろえた格子では縁のセルの重みが 1 より小さいので、重みの和は方向の数 N₀ より小さく、1/重みの和 > 1/N₀ のはず");
+        if (lattice != false)
+        {
+            // そろえた格子は検出器の縁も面積で数えるので、割合は円の面積の比 (sin 外角 / sin 収束角)² そのもの (刻みによらない)。
+            // 強度のある境界 (0.1 mrad) で分けた 2 つの環を足すと絞り全体の 1 になる (重複も欠けも無い)
+            double area = Math.Pow(Math.Sin(1e-4) / Math.Sin(Conv), 2);
+            var rest = Run(9, 1e-4, Conv, [0.0], lattice: lattice);
+            output.WriteLine($"[0, 0.1 mrad): {center.VacuumFraction:e6} (面積の比 {area:e6}), [0.1, {Conv * 1000}): {rest.VacuumFraction:f12}");
+            Assert.Equal(1.0, center.VacuumFraction / area, 9);
+            Assert.Equal(1.0, center.VacuumFraction + rest.VacuumFraction, 12);
+            Assert.True(Plane(rest.ImageEla, 0).Max(v => Math.Abs(v - rest.VacuumFraction)) < 1e-9, "残りの環の弾性が VacuumFraction と違う");
+        }
         double centerDev = Plane(center.ImageEla, 0).Max(v => Math.Abs(v - expected)) / expected;
         output.WriteLine($"[0, 0): max|ela| = {emptyMax:e2}; [0, 0.1 mrad): 1/N₀ = {expected:e4} (N₀ {center.IncidentDirectionCount}), 相対のずれ {centerDev:e2}");
         Assert.True(emptyMax < 1e-15, $"[0, 0) の検出器に直進波が入った ({emptyMax:e2}) — 外角が閉じている");

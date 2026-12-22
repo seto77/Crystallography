@@ -49,13 +49,14 @@ public partial class BetheMethod
     /// <param name="MaxBalanceError">全角度の核の収支 max |A†A + B − I| (出口の p。RECIPRO_STEM_COSET_BALANCE=1 のときだけ。261219Cl 追加)</param>
     /// <param name="MaxExtendedBalanceError">拡張したラベルの空間の収支 max |T†T + B₀ − I| (同上)</param>
     /// <param name="MaxFluxError">出口の p についての max |Σ_p A*_pa A_pb − δ_ab| (剰余類・厚さの最大)</param>
+    /// <param name="IncidentWeight">像を割った数 = 入射の方向の重みの和 (261222Cl 追加)</param>
     /// <param name="ExitRatio">出口の横の波数の数の、メモリの見積もりに使った数に対する比 (組の最大。261219Cl 追加)</param>
     public sealed record StemCosetResult(double[][][] ImageEla, int IncidentCount, int CosetCount, int BlockMin, int BlockMax, double BlockMean,
         int MembersMin, int MembersMax, int QCount, double MaxFluxError, double MaxImaginaryRatio, double EvdSeconds, double TotalSeconds, string Detail,
         double[][][][] ImageElaByDetector, double[][][][]? ImageTdsByDetector = null, double MaxBalanceError = double.NaN, double MaxExtendedBalanceError = double.NaN, double TdsSeconds = 0,
         int EigenCount = 0, double StatesKept = 1, int SolvedCosets = 0, int SymmetryOrder = 1, double ExitRatio = 0,
         double MaxFluxDiagonal = 0, double MaxFluxExcess = 0, int GroupsAtOnce = 1,
-        double[][][][]? ImageIonByChannel = null, double[][][]? IonMean = null, double[]? IonHermitian = null, double[]? IonQ0Imag = null, double[][][]? IonScale = null); // 261220Cl 追加: 電離のチャネルごとの像・q = 0 の成分 (単位胞の平均の電離の数)・I(−q) = I(q)* の残差・q = 0 の虚部 (どちらもチャネルの最大の係数との比) // GroupsAtOnce = 同時に計算した組の数の上限 (261220Cl) // 261220Cl 追加: 入射 1 つの出口の全強度の、1 からのずれの最大と、1 を超えた分の最大 // 261219Cl 追加: 行列の数 (伝播・固有分解の単位)、TDS の和に入れた状態の割合 (固有分解のときだけ 1 未満)、解いた剰余類の数 (残りは対称で写した)、使った対称の操作の数 (恒等を含む)
+        double[][][][]? ImageIonByChannel = null, double[][][]? IonMean = null, double[]? IonHermitian = null, double[]? IonQ0Imag = null, double[][][]? IonScale = null, double IncidentWeight = 0); // 261220Cl 追加: 電離のチャネルごとの像・q = 0 の成分 (単位胞の平均の電離の数)・I(−q) = I(q)* の残差・q = 0 の虚部 (どちらもチャネルの最大の係数との比) // GroupsAtOnce = 同時に計算した組の数の上限 (261220Cl) // 261220Cl 追加: 入射 1 つの出口の全強度の、1 からのずれの最大と、1 を超えた分の最大 // 261219Cl 追加: 行列の数 (伝播・固有分解の単位)、TDS の和に入れた状態の割合 (固有分解のときだけ 1 未満)、解いた剰余類の数 (残りは対称で写した)、使った対称の操作の数 (恒等を含む)
 
     /// <summary>261219Cl 追加: 剰余類を減らす晶帯軸の対称の操作 1 つ。実験室の z を保つ回転・鏡映 S と並進 w で、ポテンシャルが U_{SG} = U_G e^{2πi SG·w} と移るもの</summary>
     /// <param name="A">S b₁ = A b₁ + C b₂、S b₂ = B b₁ + D b₂ (整数)</param>
@@ -310,6 +311,7 @@ public partial class BetheMethod
         double conv = Math.Sin(convergenceAngle) / lambda;
         double pH = double.IsNaN(pMaxHolz) ? pMax : pMaxHolz;
         if (pMax < conv || (holzLayers > 0 && pH < conv)) throw new ArgumentOutOfRangeException(nameof(pMax), "pMax must not be smaller than the convergence radius.");
+        if (pMax < grid.IncidentRadius * (1 - 1e-12)) throw new ArgumentOutOfRangeException(nameof(pMax), "pMax must not be smaller than the in-plane wave number of the outermost incident direction."); // 261222Cl 追加: レンズの重みの格子は、円の少し外の方向も入射に入る
         if (Math.Max(pMax, holzLayers > 0 ? pH : 0) >= kvac) throw new ArgumentOutOfRangeException(nameof(pMax), "pMax must be smaller than the wave number."); // 261219Cl 追加 (codex2 a16): 進む向きの成分 √(k² − p²) が無い
         int kLen = detectors.Length; // 検出器の数 (k)。角は sin θ / λ で比べる (従来と同じ)
         // var inner2 = detectors.Select(x => Math.Pow(Math.Sin(x.Inner) / lambda, 2)).ToArray(); // 261220Cl 変更前 (2 行)
@@ -354,6 +356,7 @@ public partial class BetheMethod
         }
         var cosets = cosetMap.OrderBy(kv => kv.Key).Select(kv => kv.Value.ToArray()).ToArray();
         int incidentCount = cosets.Sum(c => c.Length);
+        double incidentWeight = cosets.Sum(c => c.Sum(n => grid.Weight[n])); // 261222Cl 追加: 像を割る数 (重みを使わない格子では方向の数と同じ)
         int tLen = thicknesses.Length, dLen = defocusses.Length, tdLen = checked(tLen * dLen), ion1 = tds ? 2 * kLen : kLen, cLen = ion1 + ionLen, kdLen = checked(cLen * tdLen); // 足し込みの添字は (c · tLen + t) · dLen + d。c = 検出器 (弾性)、その後に検出器 (TDS)、最後 (ion1 から) に電離のチャネル (261220Cl) // 261219Cl 変更: TDS の分を足した
 
         bool dump = settings.Dump; // 研究の診断
@@ -558,6 +561,8 @@ public partial class BetheMethod
                 det[k] = new bool[np];
                 for (int p = 0; p < np; p++) det[k][p] = pP2[p] >= inner2[k] && pP2[p] < outer2[k];
             }
+            // 261222Cl 追加: 出口の p が検出器 k に入る割合。レンズの重みを使う格子では、p のセルのうち検出器の環に入る面積の割合 (縁にかからなければ 0 か 1)
+            var share = Enumerable.Range(0, kLen).Select(k => pPos.Select((p, n) => grid.LensWeights ? grid.DetectorShare((p.X, p.Y), Math.Sin(detectors[k].Inner) / lambda, Math.Sin(detectors[k].Outer) / lambda) : det[k][n] ? 1.0 : 0).ToArray()).ToArray();
             // var ApAll = new Complex[tLen][]; // 261219Cl 変更前
             var ApAll = new Complex[nz][][]; // 出口の振幅 A_pa (np × r、列優先) を、並進の z の成分と厚さごとに
             for (int z = 0; z < nz; z++) ApAll[z] = thicknesses.Select(_ => new Complex[checked(np * r)]).ToArray();
@@ -847,12 +852,16 @@ public partial class BetheMethod
                 lock (globalLock) { chebTerms += terms; chebNodes += nodes; normError = Math.Max(normError, error); }
             }
 
-            // レンズの因子 (対 a, b と焦点 d)
+            // レンズの因子 (対 a, b と焦点 d)。261222Cl 変更: 組の重み (2 つの円の重なりの面積の割合) も掛ける。弾性・TDS・電離のどの対もこの因子を通る
             var lenz = new Complex[checked(r * r * dLen)];
             for (int a = 0; a < r; a++)
                 for (int b = 0; b < r; b++)
+                {
+                    double weight = grid.PairWeight(members[a], members[b]); // 261222Cl 追加
                     for (int d = 0; d < dLen; d++)
-                        lenz[(a * r + b) * dLen + d] = Lenz(kA[a], kA[b], defocusses[d]);
+                        // lenz[(a * r + b) * dLen + d] = Lenz(kA[a], kA[b], defocusses[d]); // 261222Cl 変更前
+                        lenz[(a * r + b) * dLen + d] = weight == 0 ? Complex.Zero : weight * Lenz(kA[a], kA[b], defocusses[d]);
+                }
             // var local = new Dictionary<(int, int), Complex[]>(); // 261219Cl 変更前
             var locals = theta.Select(_ => new Dictionary<(int, int), Complex[]>()).ToArray(); // 並進の z の成分ごと
             var DA = new Complex[np * r]; var G = new Complex[r * r]; var U = new Complex[r * r];
@@ -930,10 +939,10 @@ public partial class BetheMethod
                 {
                     Ap = ApAll[z][t]; var local = locals[z];
                     for (int a = 0; a < r; a++)
-                        for (int p = 0; p < np; p++) DA[a * np + p] = det[k][p] ? Ap[a * np + p] : Complex.Zero;
+                        for (int p = 0; p < np; p++) DA[a * np + p] = share[k][p] is var s && s == 1 ? Ap[a * np + p] : s * Ap[a * np + p]; // 261222Cl 変更: 旧 det[k][p] ? Ap[a * np + p] : Complex.Zero
                     Gemm(NativeWrapper.GemmOperation.ConjugateTranspose, r, r, np, Ap, DA, G); // G_ab = Σ_p D(p) A*_pa A_pb
                     if (k == 0)
-                        for (int a = 0; a < r; a++) localDiag[t] += G[a * r + a].Real * image.Count(o => (o?.Theta ?? 0) == theta[z]);
+                        for (int a = 0; a < r; a++) localDiag[t] += grid.Weight[members[a]] * G[a * r + a].Real * image.Count(o => (o?.Theta ?? 0) == theta[z]);
                     // 対 (a → K, b → K+q): 従来の I_Elas[q] += Σ_p D T_p(K) T*_p(K+q) × Lenz(K, K+q) = conj(G_ab) × Lenz
                     for (int a = 0; a < r; a++)
                         for (int b = 0; b < r; b++)
@@ -961,6 +970,46 @@ public partial class BetheMethod
                             }
                         }
             }
+            // 261222Cl 追加: 入射の組も出口の p も縁にかかるときの補正。上では (組の重み) × (検出器の割合) の積で足したので、全部の円に入る面積との差を足す
+            // (検出器の縁が収束の円の縁に重なる明視野・環状明視野で効く)
+            if (grid.LensWeights)
+                for (int k = 0; k < kLen; k++)
+                {
+                    int[] rim = [.. Enumerable.Range(0, np).Where(p => share[k][p] is > 0 and < 1)];
+                    if (rim.Length == 0) continue;
+                    double inner = Math.Sin(detectors[k].Inner) / lambda, outer = Math.Sin(detectors[k].Outer) / lambda;
+                    var sum = new Complex[nz * tLen];
+                    for (int a = 0; a < r; a++)
+                    {
+                        if (Stop()) return;
+                        for (int b = a; b < r; b++)
+                        {
+                            double weight = grid.PairWeight(members[a], members[b]);
+                            if (weight is 0 or 1) continue; // 組が縁にかからなければ、積のままで正しい
+                            Array.Clear(sum);
+                            foreach (int p in rim)
+                            {
+                                double excess = grid.DetectorWeight(members[a], members[b], (pPos[p].X, pPos[p].Y), inner, outer) - weight * share[k][p];
+                                if (excess == 0) continue;
+                                for (int z = 0; z < nz; z++) for (int t = 0; t < tLen; t++) { var A = ApAll[z][t]; sum[z * tLen + t] += excess * A[a * np + p] * Conjugate(A[b * np + p]); }
+                            }
+                            var q = (dA[b].DI - dA[a].DI, dA[b].DJ - dA[a].DJ);
+                            for (int d = 0; d < dLen; d++)
+                            {
+                                var phase = Lenz(kA[a], kA[b], defocusses[d]);
+                                for (int z = 0; z < nz; z++)
+                                {
+                                    var forward = locals[z][q]; var backward = locals[z][(-q.Item1, -q.Item2)]; // q の入れ物は上のループが作ってある
+                                    for (int t = 0; t < tLen; t++)
+                                    {
+                                        var v = sum[z * tLen + t] * phase; int at = (k * tLen + t) * dLen + d;
+                                        forward[at] += v; if (a != b) backward[at] += Conjugate(v);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             lock (globalLock)
             {
                 // 261219Cl 変更: 写す操作ごとに、行き先 q' = S q と位相 e^{−2πi q'·w} をつけて足す (恒等はそのまま)
@@ -1000,7 +1049,7 @@ public partial class BetheMethod
                 var u = w.getU(voltage, new Beam(hkl, mat * hkl));
                 Console.Error.WriteLine(FormattableString.Invariant($"[COSET U] {hkl}: |g| {(mat * hkl).Length:f4} nm^-1, U {u.Real.Real:e6} {u.Real.Imaginary:e6}, U' {u.Imag.Real:e6} {u.Imag.Imaginary:e6}"));
             }
-            Console.Error.WriteLine("[COSET MEAN] " + string.Join(" ", diagSum.Select((v, t) => $"t {thicknesses[t]:g6}: {v / incidentCount:f6}")));
+            Console.Error.WriteLine("[COSET MEAN] " + string.Join(" ", diagSum.Select((v, t) => $"t {thicknesses[t]:g6}: {v / incidentWeight:f6}")));
         }
         // 261219Cl 追加 (研究、codex2 a14 §6-4): 同じ U_G で深さ方向に直接伝播する参照 (numpy のマルチスライス) のために、
         // G = n1 h1 + n2 h2 + l h3 (|G⊥| ≤ gmax、|l| ≤ lmax) の U_G を書き出す。"path;gmax;lmax"。行は h k l Gx Gy Gz ReU ImU ReU' ImU'
@@ -1071,8 +1120,8 @@ public partial class BetheMethod
             (ionHermitian[c], ionQ0Imag[c], _) = MeasureStemResidual(qKeys.Length, ionZero, planeScale, Coefficients, ions[c].Target, incidentCount, cancelled);
             if (Stop()) return null;
             var zero = qVal[ionZero];
-            ionScale[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => planeScale[t * dLen + d] / incidentCount).ToArray())];
-            ionMean[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => zero[at0 + t * dLen + d].Real / incidentCount).ToArray())];
+            ionScale[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => planeScale[t * dLen + d] / incidentWeight).ToArray())]; // 261222Cl 変更: 旧 incidentCount (下の行も)
+            ionMean[c] = [.. Enumerable.Range(0, tLen).Select(t => Enumerable.Range(0, dLen).Select(d => zero[at0 + t * dLen + d].Real / incidentWeight).ToArray())];
         }
         // 261220Cl 追加 (codex2 a31 §2-5): 光源の大きさは、像の Fourier 係数に Gauss の伝達関数を掛けて入れる。以前は画素にした後の像をぼかしていたので、
         // 半値全幅が画素の 2/3 より小さいと全く効かず、視野の端では外側の像が入らなかった
@@ -1111,7 +1160,7 @@ public partial class BetheMethod
                     for (int t = 0; t < tLen; t++)
                         for (int d = 0; d < dLen; d++)
                         {
-                            var v = acc[(k * tLen + t) * dLen + d] / incidentCount;
+                            var v = acc[(k * tLen + t) * dLen + d] / incidentWeight; // 261222Cl 変更: 旧 incidentCount
                             image[k][t][d][x + y * width] = v.Real;
                             if (k < ion1) (lIm, lRe) = (Math.Max(lIm, Math.Abs(v.Imaginary)), Math.Max(lRe, Math.Abs(v.Real))); // 261220Cl 変更 (codex2 a50 ⑤): 弾性と TDS だけ (電離は上の残差で見る)
                         }
@@ -1137,7 +1186,7 @@ public partial class BetheMethod
             maxFlux, maxRe > 0 ? maxIm / maxRe : 0, evdSec, swTotal.Elapsed.TotalSeconds, detail, image[..kLen],
             tds ? image[kLen..ion1] : null, balance ? maxBalance : double.NaN, balance && !settings.Fft ? maxExtended : double.NaN, (double)tdsTicks / Stopwatch.Frequency,
             evdCount, allStates > 0 ? (double)keptStates / allStates : 1, work.Length, symmetry.Count + 1, exitRatio, maxFluxDiag, maxFluxExcess, GroupsAtOnce: workers,
-            ImageIonByChannel: ionLen > 0 ? image[ion1..] : null, IonMean: ionLen > 0 ? ionMean : null, IonHermitian: ionHermitian, IonQ0Imag: ionQ0Imag, IonScale: ionScale); // 261220Cl 追加
+            ImageIonByChannel: ionLen > 0 ? image[ion1..] : null, IonMean: ionLen > 0 ? ionMean : null, IonHermitian: ionHermitian, IonQ0Imag: ionQ0Imag, IonScale: ionScale, IncidentWeight: incidentWeight); // 261220Cl 追加
 
         // C (m × n) = op(A) (m × k) · B (k × n)、列優先。native の積が無ければ素直な 3 重の和
         static void Gemm(NativeWrapper.GemmOperation opA, int m, int n, int k, Complex[] a, Complex[] b, Complex[] c)

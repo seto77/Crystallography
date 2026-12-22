@@ -160,11 +160,12 @@ public class StemCosetTests(ITestOutputHelper output)
             ("rutile [001]", StemDirectionGridTests.RutileCifText, (0, 0, 1), 0.0, 8),
             ("wurtzite [001]", StemBasisTests.SiC4HCifText, (0, 0, 1), 0.0, 12),
         })
+        foreach (bool lens in new[] { false, true }) // 261222Cl 追加: レンズの重み (組の重みが対称で変わらないこと。基底の平行四辺形のセルで作ると、六方の格子で崩れる)
         {
             var crystal = Load(cif);
             var rotation = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn * Math.PI / 180) * StemDirectionGridTests.ZoneRotation(crystal, zone.Item1, zone.Item2, zone.Item3);
             crystal.RotationMatrix = rotation;
-            var grid = StemDirectionGrid.Create(crystal, rotation, KV, Conv, 0.003, maxGrowth: 4);
+            var grid = StemDirectionGrid.Create(crystal, rotation, KV, Conv, 0.003, maxGrowth: 4, lensWeights: lens);
             BetheMethod.StemCosetResult Solve() => new BetheMethod(crystal).StemCosetElasticResearch(grid, 13, KV, 5e5, 3, new System.Drawing.Size(5, 4), 0.07, 0, rotation, [3.7, 21.3], [-5.0, 12.0], Conv, 0, 0,
                 thread: 8, holzLayers: 1, detectors: [(0, 0.005), (0.01, 0.03)], potentialLayers: 1, tds: true, tdsMaxFrequency: 3); // 261219Cl 変更: 1 → 3 (FFT の伝播は深さの周波数を打ち切らない)
             var mapped = Solve();
@@ -179,7 +180,7 @@ public class StemCosetTests(ITestOutputHelper output)
                 return diff;
             }
             double ela = MaxDiff(mapped.ImageElaByDetector, full.ImageElaByDetector), tds = MaxDiff(mapped.ImageTdsByDetector, full.ImageTdsByDetector);
-            output.WriteLine($"{name}: {mapped.SolvedCosets} of {mapped.CosetCount} matrices, order {mapped.SymmetryOrder}, labels {mapped.BlockMax}, elastic {ela:e1}, TDS {tds:e1}, {mapped.TotalSeconds:f1} / {full.TotalSeconds:f1} s");
+            output.WriteLine($"{name}{(lens ? ", overlap weights" : "")}: {mapped.SolvedCosets} of {mapped.CosetCount} matrices, order {mapped.SymmetryOrder}, labels {mapped.BlockMax}, elastic {ela:e1}, TDS {tds:e1}, {mapped.TotalSeconds:f1} / {full.TotalSeconds:f1} s");
             Assert.Equal(order, mapped.SymmetryOrder);
             Assert.Equal(1, full.SymmetryOrder);
             Assert.True(mapped.SolvedCosets < full.SolvedCosets, name);

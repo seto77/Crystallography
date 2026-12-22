@@ -71,10 +71,21 @@ public partial class BetheMethod
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
         var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels);
-        return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN)
+        // return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN) // 261222Cl 変更前
+        // 261222Cl 変更: 入射方向別でも、逆格子にそろえた格子を使うなら、その方向の数と刻みを答える。HOLZ が乗らない格子は、使うビームによって正方の格子になりうるので、正方の格子として答える
+        var aligned = plan == null && w.PerDirectionGrid(convergenceAngle, options.AngularStep) is { HolzAligned: true } g ? g : null;
+        return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN) { LatticeAligned = aligned != null, IncidentCount = aligned?.IncidentCount ?? 0, AngularStep = aligned?.EffectiveStep ?? double.NaN }
             : new(StemMethod.Coset, StemCosetObstacle.None, "", plan.Matrices, plan.Labels, Math.Asin(Math.Min(1, plan.PMax * UniversalConstants.Convert.EnergyToElectronWaveLength(voltage))))
-            { HolzLayers = plan.HolzLayers, HolzObstacle = plan.LayerObstacle, IncidentCount = plan.Grid.IncidentCount, AngularStep = plan.Grid.EffectiveStep };
+            { HolzLayers = plan.HolzLayers, HolzObstacle = plan.LayerObstacle, IncidentCount = plan.Grid.IncidentCount, AngularStep = plan.Grid.EffectiveStep, LatticeAligned = true };
     }
+
+    /// <summary>261222Cl 追加 (StemDoWork から分けた。計算と予測で共通): 入射方向別の方法が、渡された正方の格子の代わりに使う、逆格子にそろえた格子。使えない条件 (傾いた入射・面、指数の高い晶帯軸、研究用の q の指定) なら null。
+    /// 使うビームが全部この格子に乗るかは、計算のときに確かめる (HolzAligned なら、心出しで許されるビームは必ず乗る)</summary>
+    /// <param name="step">刻みの上限 (rad)</param>
+    private StemDirectionGrid? PerDirectionGrid(double convergenceAngle, double step)
+        => StemLatticeGridForTest != false && StemEnv("RECIPRO_STEM_QNMAX") == null && step > 0 && step < convergenceAngle
+            && (new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length <= 1e-12
+            ? StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, lensWeights: StemLensWeightsForTest) : null;
 
     /// <summary>行列共有の方法の基底の半径 (nm⁻¹) の既定の下限 (像だけを求めるとき)。収束の円の外に 20 nm⁻¹ の余裕をとり、30 を下回らない
     /// (200 kV・25 mrad で 30。Si [001]・B = 0.5 Å²・40 nm までの BF・ABF・LAADF が凍結フォノンのコヒーレントな像と 1 % 以内で一致した値)</summary>
@@ -152,7 +163,7 @@ public partial class BetheMethod
             step = Math.Asin(Math.Min(1, Math.Abs(right.X - left.X)));
         }
         if (!(step > 0)) return (null, StemCosetObstacle.UnknownAngularStep, "the angular step is not positive");
-        var zolzGrid = StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: 1);
+        var zolzGrid = StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: 1, lensWeights: StemLensWeightsForTest); // 261222Cl 変更: レンズの重み
         if (zolzGrid == null) return (null, StemCosetObstacle.NotZoneAxis, "the beam is not parallel to a low-index zone axis");
 
         // 第 1 ラウエ帯 (FOLZ) の輪の半径 (ν = 層の間隔)。見えるかは晶帯軸に沿う入射の輪 √(2kν − ν²) の減衰で決め、基底の半径は収束の円の端の入射の輪 (√(k² − p²) = √(k² − K²) − ν) に届かせる
@@ -210,7 +221,7 @@ public partial class BetheMethod
         (StemCosetPlan? Plan, StemCosetObstacle Obstacle, string Reason) planAt(int layers, bool reach, double defaultRadius) // 261220Cl 変更: 旧 plan。defaultRadius を追加
         {
             StemDirectionGrid grid;
-            try { grid = layers == 0 ? zolzGrid : holzGrid ??= StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: StemCosetGridGrowth)!; } // 261220Cl 変更: holzGrid
+            try { grid = layers == 0 ? zolzGrid : holzGrid ??= StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, step, maxGrowth: StemCosetGridGrowth, lensWeights: StemLensWeightsForTest)!; } // 261220Cl 変更: holzGrid
             catch (ArgumentOutOfRangeException) { return (null, StemCosetObstacle.HolzOffGrid, "a direction grid common to the HOLZ reflections would have too many directions (the projected potential, 0 HOLZ layers, can be used)"); }
             if (layers > 0 && !grid.HolzAligned) // 入射方向の間の、HOLZ を介した干渉項が欠ける。Coset の指定でも断る (0 層なら使える)
                 return (null, StemCosetObstacle.HolzOffGrid, (grid.C1Rational == null || grid.C2Rational == null ? "the HOLZ reflections do not fall on a common direction grid for this zone axis" : "a direction grid common to the HOLZ reflections would need too many directions")
@@ -218,7 +229,9 @@ public partial class BetheMethod
 
             // 基底の半径
             double area = Math.Abs(grid.B1.X * grid.B2.Y - grid.B1.Y * grid.B2.X);
-            double pMax = double.IsNaN(options.PMax) ? defaultRadius : options.PMax;
+            // double pMax = double.IsNaN(options.PMax) ? defaultRadius : options.PMax; // 261222Cl 変更前
+            // 261222Cl 変更: レンズの重みでは、収束の円の少し外の方向も入射に入る。収束の円ちょうどまでの指定 (画面・マクロ・MCP の下限) でも計算できるよう、最も外の入射方向まで広げる (使った値が結果に残る)
+            double pMax = Math.Max(double.IsNaN(options.PMax) ? defaultRadius : options.PMax, grid.IncidentRadius);
             if (reach)
             {
                 double wide = Math.Max(pMax, StemCosetFolzMargin * folz);
@@ -390,6 +403,8 @@ public partial class BetheMethod
         int vacuum = 0;
         for (int n = 0; n < plan.Grid.Points.Length; n++)
             if (plan.Grid.Incident[n] && plan.Grid.Points[n] is var (i, j) && new PointD(i * e1x + j * e2x, i * e1y + j * e2y).Length2 is var k2 && k2 >= inner2 && k2 < outer2) vacuum++;
+        double? vacuumShare = null; // 261222Cl 追加: 重みつきの格子では、縁を面積で数えた割合と、検出器にかかる方向の数
+        if (plan.Grid.LensWeights) (vacuumShare, vacuum) = plan.Grid.Vacuum(Math.Sin(detAngleInner) / lambda, Math.Sin(detAngleOuter) / lambda);
 
         var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, 3 * plan.HolzLayers, plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
@@ -414,7 +429,9 @@ public partial class BetheMethod
             // QIndices = [], // q ごとの係数 (Iq) は入射方向別の方法だけが残す
             // QEntryCounts = [],
         report(1);
-        e.Result = new StemSimulationResult(input, ela, tds, edx, r.IncidentCount, vacuum, summary.AngularStep) // 261221Ch 変更
+        // e.Result = new StemSimulationResult(input, ela, tds, edx, r.IncidentCount, vacuum, summary.AngularStep) // 261221Ch 変更 // 261222Cl 変更前
+        e.Result = new StemSimulationResult(input, ela, tds, edx, r.IncidentCount, vacuum, summary.AngularStep, // 261222Cl 変更: 真空の割合 (縁も面積で) と、像を割った重みの和
+            vacuumShare, r.IncidentWeight)
         {
             QIndices = [], QEntryCounts = [],
             // I(−q) = I(q)* の残差は測っていない (NaN)。像の虚部 / 実部は弾性と TDS を合わせた最大。最小の画素は光源のぼかしの後の値
@@ -428,6 +445,7 @@ public partial class BetheMethod
             // Method = StemMethod.Coset,
             Coset = summary,
             PathDetail = plan.MemoryDetail,
+            DirectionGrid = plan.Grid.RunText, LatticeAligned = true, // 261222Cl 追加
             Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", "", summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault, summary.EdxBasisNotDefault }.Where(x => x != "")])), // 261220Cl 変更: EdxBasisNotDefault
         // 261221Ch 変更前
         // });

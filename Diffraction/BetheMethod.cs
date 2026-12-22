@@ -4174,6 +4174,7 @@ public partial class BetheMethod
             // stem.stemMethodReason = methodReason;
         // }
         // 261221Ch 変更: 予測と同じ判定を受理した写しでやり直す。明示指定の不成立だけはエラー。
+        stem.stemRequestedStep = options?.AngularStep ?? double.NaN; // 261222Cl 追加
         (stem.stemCosetPlan, var obstacle, var reason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
             holzBothSides != null || holzImportance != null, tdsKernel, checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
         if (stem.stemCosetPlan == null && options?.Method == StemMethod.Coset)
@@ -4291,6 +4292,9 @@ public partial class BetheMethod
     /// <summary>261212Cl 追加 (束 S1.4): この STEM の実行が受理した条件 (RunSTEM の複製だけが持つ)</summary>
     private RunConditions? stemConditions;
 
+    /// <summary>261222Cl 追加: 指定された方向の刻みの上限 (rad、NaN = 指定なし)。入射方向別の方法が、逆格子にそろえた格子を作るときに使う (RunSTEM の複製だけが持つ)</summary>
+    private double stemRequestedStep = double.NaN;
+
     // 261221Ch 変更前
     /// <summary>261105Cl 追加: STEM 専用の複製 (RunSTEM で作る) のとき、結果を公開する元のインスタンス。それ以外は null</summary>
     // private BetheMethod? stemOwner;
@@ -4375,7 +4379,7 @@ public partial class BetheMethod
     /// false = 渡された正方の格子と K+q の 4 点の補間 (従来。前後の像を比べるため)、true = そろえた格子を必ず使う (使えなければ例外)</summary>
     internal bool? StemLatticeGridForTest { get; set; }
 
-    /// <summary>261222Cl 追加 (試験専用、既定 true): そろえた格子で、組 (K, K+q) の重みを「K の格子のセルのうち、K′ と K′+q がどちらも収束の円の中にある面積の割合」にする (レンズの重み)。
+    /// <summary>261222Cl 追加 (試験専用、既定 true): 逆格子にそろえた方向の格子で、組 (K, K+q) にレンズの重み (<see cref="StemDirectionGrid.LensWeights"/>) を掛ける。入射方向別と行列共有の両方の方法に効く。
     /// false = 重み 1 (格子点が円の中かどうかだけで数える。前後の像を比べるため)</summary>
     internal bool StemLensWeightsForTest { get; set; } = true;
 
@@ -4459,7 +4463,7 @@ public partial class BetheMethod
         var radiusPix = diameterPix / 2.0;
         StemDirectionGrid? latticeGrid = null; // 261222Cl 追加 (段階 3 の ③): 投影した逆格子にそろえた方向の格子。ビームを選んだ後 (入射面の波動関数の前) で決める
         // bool inside(int i) => (i % diameterPix - radiusPix + 0.5) * (i % diameterPix - radiusPix + 0.5) + (i / diameterPix - radiusPix + 0.5) * (i / diameterPix - radiusPix + 0.5) <= radiusPix * radiusPix; // 261222Cl 変更前
-        bool inside(int i) => latticeGrid != null // 261222Cl 変更: そろえた格子の点は、どれも収束の円の中 (StemDirectionGrid の extraRadius = 0)
+        bool inside(int i) => latticeGrid != null // 261222Cl 変更: そろえた格子の点は、どれも入射の方向 (StemDirectionGrid の extraRadius = 0)
             || (i % diameterPix - radiusPix + 0.5) * (i % diameterPix - radiusPix + 0.5) + (i / diameterPix - radiusPix + 0.5) * (i / diameterPix - radiusPix + 0.5) <= radiusPix * radiusPix;
 
         //波数を計算
@@ -4686,24 +4690,15 @@ public partial class BetheMethod
         //  投影した逆格子にそろえた方向の格子 (StemDirectionGrid。行列共有の方法と同じ作り方) の上で、どのビームの投影も格子の整数の移動になるなら、
         //  渡された正方の格子の代わりにその格子で解く。K+q は 4 点の補間でなく格子点そのものになり、q と −q の組が同じ 2 つの方向を指すので、
         //  I(−q) = I(q)* が丸めの範囲で成り立つ (正方の格子では補間のために崩れ、Au [001]・0.4 mrad の L 殻の EDX は残差 0.0138 で止まった)。
-        //  刻みは渡された格子の刻み以下 (基底に沿って細分の数を切り上げる)。HOLZ を格子に乗せる細分の繰り上げは方向の数 1.5 倍まで (StemDirectionGrid の既定)。
+        //  刻みは指定 (StemCalculationOptions.AngularStep、無ければ渡された格子の刻み) 以下 (基底に沿って細分の数を切り上げる)。HOLZ を格子に乗せる細分の繰り上げは方向の数 1.5 倍まで (StemDirectionGrid の既定)。
         //  乗らないとき (傾いた入射・面、指数の高い晶帯軸、HOLZ が乗らない、心出しで消える指数のビーム、研究用の q の指定) は従来の正方の格子と補間のまま
-        if (StemLatticeGridForTest != false && StemEnv("RECIPRO_STEM_QNMAX") == null
-            && (new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length <= 1e-12)
+        // 261222Cl 変更: 使えるかの条件と格子の作成を PerDirectionGrid へ移した (画面と MCP の予測が、計算と同じ格子を答えるように)
         {
             int c = diameterPix / 2; // 渡された正方の格子の刻み = 中央の行の隣どうしの間隔 (行列共有の方法と同じ読み方)
-            if (diameterPix >= 2 && BeamDirections[c * diameterPix + c - 1] is { } left && BeamDirections[c * diameterPix + c] is { } right
-                && Math.Asin(Math.Min(1, Math.Abs(right.X - left.X))) is var squareStep && squareStep > 0 && squareStep < convergenceAngle
-                && StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, squareStep) is { } grid
-                && Beams.All(b => grid.Shift(b.Index) is { OnGrid: true }))
+            double step = !double.IsNaN(stemRequestedStep) ? stemRequestedStep
+                : diameterPix >= 2 && BeamDirections[c * diameterPix + c - 1] is { } left && BeamDirections[c * diameterPix + c] is { } right ? Math.Asin(Math.Min(1, Math.Abs(right.X - left.X))) : double.NaN;
+            if (PerDirectionGrid(convergenceAngle, step) is { } grid && Beams.All(b => grid.Shift(b.Index) is { OnGrid: true }))
             {
-                // 261222Cl 追加: レンズの重みでは、セルが収束の円にかかる点 (中心が円の外でも) まで格子を広げる。広げる幅 = セルの外接円の半径
-                if (StemLensWeightsForTest)
-                {
-                    var (e1, e2) = (grid.E1, grid.E2);
-                    double cellRadius = Math.Max(Math.Sqrt((e1.X + e2.X) * (e1.X + e2.X) + (e1.Y + e2.Y) * (e1.Y + e2.Y)), Math.Sqrt((e1.X - e2.X) * (e1.X - e2.X) + (e1.Y - e2.Y) * (e1.Y - e2.Y))) / 2;
-                    grid = StemDirectionGrid.Create(Crystal, BaseRotation!, AccVoltage, convergenceAngle, squareStep, extraRadius: cellRadius)!;
-                }
                 latticeGrid = grid;
                 BeamDirections = grid.Directions; // この実行の複製だけを置き換える (RunSTEM の呼び出し側の配列は変えない)
             }
@@ -4949,46 +4944,9 @@ public partial class BetheMethod
         //var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (e1 - e2).Index)).Distinct() // 261124Cl 変更前: B² 個の対ごとに Beam と Vector3DBase を 1 個ずつ作って捨てていた (codex2 第 1 回 C1-25)
         // var qList = Beams.AsParallel().SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) // 261210Cl 変更前
         // 261222Cl 追加 (③): そろえた格子では、K と K+q がどちらも入射の方向 (収束の円の中の格子点) かを整数の座標で決める (q と −q で同じ組になる。浮動小数の円の判定は使わない)
-        // 261222Cl 追加 (③): 組 (K, K+q) の重み (レンズの重み) = K の格子のセル {K + s e1 + t e2 : s, t ∈ [−½, ½)} のうち、K′ と K′+q がどちらも収束の円の中にある面積の割合。
-        //  2 つの円の重なり (レンズ形) を正しく積む (格子点が円の中かどうかで数えると、刻みに比例して不規則に振れる誤差が残る)。q = 0 では円の中の面積の割合。
-        //  (K+q, −q) の重みは同じ 2 つの条件を同じセルの座標で解くので丸めの範囲で同じ値になり、I(−q) = I(q)* は保たれる。
-        //  64 本の線に分け、各線で 2 つの円の中の区間を 2 次方程式で求めて重ねる (中点則)。セルが両方の円の中なら 1、どちらかの外なら 0 をすぐ返す
-        (double X, double Y) lE1 = latticeGrid?.E1 ?? (0, 0), lE2 = latticeGrid?.E2 ?? (0, 0);
-        double cellR = Math.Max(Math.Sqrt((lE1.X + lE2.X) * (lE1.X + lE2.X) + (lE1.Y + lE2.Y) * (lE1.Y + lE2.Y)), Math.Sqrt((lE1.X - lE2.X) * (lE1.X - lE2.X) + (lE1.Y - lE2.Y) * (lE1.Y - lE2.Y))) / 2;
-        //  261222Cl 変更: e1 に平行な線で切った値と e2 に平行な線で切った値の平均にした。片方向だけだと 90° 回転・対角の鏡映で求積の誤差が変わり
-        //  (正方のセルの正確な面積の割合は 4mm で不変)、TDS の単位の写しが「エントリが移らない」で 90° の操作を落とし、像の 4mm の対称もわずかに崩れた
-        //  (Si [001]: 操作が 2 m(x) m(y) だけ)。両方向の平均なら、正方・長方のセルの点群の操作で丸めの範囲で同じ値になる (斜めのセルでは操作が落ちるだけで、像は正しい)
-        double LensFraction(PointD k, PointD q)
-        {
-            double a = k.Length, b = (k + q).Length;
-            if (a + cellR <= conv && b + cellR <= conv) return 1;
-            if (a - cellR >= conv || b - cellR >= conv) return 0;
-            // ea に平行な線 (eb の向きに n 本) で切り、各線で 2 つの円の中にある区間 (ea の係数で [−½, ½) の中) の長さを足す
-            double Sweep((double X, double Y) ea, (double X, double Y) eb)
-            {
-                double la = ea.X * ea.X + ea.Y * ea.Y, sum = 0;
-                const int n = 64;
-                for (int m = 0; m < n; m++)
-                {
-                    double t = (m + 0.5) / n - 0.5, lo = -0.5, hi = 0.5;
-                    // foreach (var (ox, oy) in new[] { (k.X, k.Y), (k.X + q.X, k.Y + q.Y) }) // 261222Cl 変更前 (線ごとに配列を作っていた)
-                    for (int c = 0; c < 2; c++) // 261222Cl 変更: 割り当てなしで 2 つの円 (K と K+q) を回る。計算の順は同じ
-                    {
-                        double ox = c == 0 ? k.X : k.X + q.X, oy = c == 0 ? k.Y : k.Y + q.Y;
-                        double px = ox + t * eb.X, py = oy + t * eb.Y, bb = px * ea.X + py * ea.Y, disc = bb * bb - la * (px * px + py * py - conv2);
-                        if (disc <= 0) { hi = lo; break; }
-                        double sq = Math.Sqrt(disc);
-                        lo = Math.Max(lo, (-bb - sq) / la); hi = Math.Min(hi, (-bb + sq) / la);
-                    }
-                    sum += Math.Max(0, hi - lo);
-                }
-                return sum / n;
-            }
-            return (Sweep(lE1, lE2) + Sweep(lE2, lE1)) / 2;
-        }
-        // 各点の重み (q = 0 の組の重み)。正なら入射の方向。レンズの重みを使わないときは格子の判定 (円の中なら 1)
-        double[]? latticeWeight = latticeGrid == null ? null
-            : StemLensWeightsForTest ? [.. k_xy.Select(k => LensFraction(k, default))] : [.. latticeGrid.Incident.Select(b => b ? 1.0 : 0.0)];
+        // 261222Cl 追加 (③): 組 (K, K+q) の重み (レンズの重み) と各点の重みは StemDirectionGrid が持つ (行列共有の方法と同じもの)。
+        //  平行四辺形のセルを 64 本の線で切る求積 (LensFraction) は、六方の格子の 3 回・6 回の回転で値が変わり、写せる操作が減っていたので、ウィグナー・ザイツセルの厳密な面積に替えた (旧い式は 1 つ前の commit)
+        double[]? latticeWeight = latticeGrid?.Weight;
         HashSet<(int, int)>? incidentPoints = latticeGrid == null ? null : [.. latticeGrid.Points.Where((_, i) => latticeWeight![i] > 0)]; // 261222Cl 変更: 重みが正の点
         (int I, int J) ShiftOf(Beam q) => latticeGrid!.Shift(q.Index) is var (u, v, _, _, _) ? (u, v) : throw new InvalidOperationException("STEM: q is not on the direction grid.");
         var qList = Beams.AsParallel().WithDegreeOfParallelism(thread).SelectMany(e1 => Beams.Select(e2 => (H: e1.H - e2.H, K: e1.K - e2.K, L: e1.L - e2.L))).Distinct() // 261124Cl 変更: 指数の差だけを作る (重複除去後の処理は同じ) //261210Cl 変更 (作者の判断 12-10「指定を守る」): 並列の本数 thread
@@ -5059,7 +5017,7 @@ public partial class BetheMethod
                     var kq = k_xy[kIndex] + qList[qIndex].Vec!.ToPointD;
                     if ((kq - k_xy[n]).Length > 1e-9 * (1 + kq.Length))
                         throw new InvalidOperationException(FormattableString.Invariant($"STEM: K+q {qList[qIndex].Index} does not fall on the direction grid ({(kq - k_xy[n]).Length:g3} nm^-1 off)."));
-                    double pairWeight = StemLensWeightsForTest ? LensFraction(k_xy[kIndex], qList[qIndex].Vec!.ToPointD) : 1; // 261222Cl 追加: 組の重み
+                    double pairWeight = latticeGrid.PairWeight(kIndex, n); // 261222Cl 追加: 組の重み
                     if (!(pairWeight > 0)) continue;
                     list[kIndex].Add((qIndex, [n, n, n, n], [pairWeight, 0, 0, 0], [.. defocusses.Select(d => Lenz(k_xy[kIndex], k_xy[n], d))]));
                 }
@@ -5439,6 +5397,7 @@ public partial class BetheMethod
         report(StemStage.ElasticQ, 0);//状況を報告 //260802Cl 型付き進捗へ
         Complex[,,] I_Elas = new Complex[qList.Count, tLen, dLen];
         count = 0;
+        var weightedGrid = latticeGrid is { LensWeights: true } ? latticeGrid : null; var gShift = weightedGrid == null ? null : Beams.Select(ShiftOf).ToArray(); // 261222Cl 追加
         var threadLocalIElas = new ThreadLocal<Complex[]?>(() => null, true); // (260403Ch) 弾性項の一時配列はスレッドごとに使い回す
         // 260420Cl 追加: qIndex 毎のロックを事前確保して I_Elas/sum の加算を per-qIndex で直列化する。
         // 旧 lockObj1 (単一ロック) では全スレッドが qIndex 違いでも待機していたが、衝突するのは同一 qIndex 時のみのため粒度を細かくする。
@@ -5449,6 +5408,15 @@ public partial class BetheMethod
             tcP.ForAll(kIndex =>
             {
                 var iElas = threadLocalIElas.Value ??= Shared.Rent(tLen); // (260403Ch) tLen はこの呼び出し中で固定
+                // 261222Cl 追加: 出口の波 K + g が検出器に入る割合。レンズの重みを使う格子では、セルのうち検出器の環に入る面積の割合 (縁にかからなければ 0 か 1)
+                var share = new double[bLen]; var exit = weightedGrid == null ? null : new (double X, double Y)[bLen];
+                for (int g = 0; g < bLen; g++)
+                    if (weightedGrid == null) share[g] = D(Beams[g].Vec!.ToPointD + k_xy[kIndex]) ? 1 : 0;
+                    else
+                    {
+                        exit![g] = weightedGrid.PointAt(weightedGrid.Points[kIndex].I + gShift![g].I, weightedGrid.Points[kIndex].J + gShift[g].J);
+                        share[g] = weightedGrid.DetectorShare(exit[g], inner, outer);
+                    }
 
                 foreach (var (qIndex, n, r, lenz) in CollectionsMarshal.AsSpan(list[kIndex]))
                 {
@@ -5456,7 +5424,14 @@ public partial class BetheMethod
                     // foreach (var (g, g_q) in g_qIndex[qIndex].Where(e => D(Beams[e.g].Vec.ToPointD + k_xy[kIndex]))) // 260610Cl 変更前: ホットループ内で Where + クロージャ (kIndex キャプチャ) をエントリごとに確保していた
                     foreach (var (g, g_q) in g_qIndex[qIndex]) // 260610Cl 変更: 判定を手書きループに展開してアロケーション除去 (結果は厳密に等価)
                     {
-                        if (!D(Beams[g].Vec!.ToPointD + k_xy[kIndex])) continue; // 260610Cl
+                        // if (!D(Beams[g].Vec!.ToPointD + k_xy[kIndex])) continue; // 260610Cl // 261222Cl 変更前
+                        double s = share[g]; if (s == 0) continue; // 261222Cl 変更
+                        if (s < 1 && r[0] < 1) s = weightedGrid!.DetectorWeight(kIndex, n[0], exit![g], inner, outer) / r[0]; // 261222Cl 追加: 入射の組も検出器も縁にかかるときは、全部の円に入る面積 (r[0] = 組の重みは下で掛かる)
+                        if (s < 1)
+                        {
+                            for (int t = 0; t < tLen; t++) iElas[t] += s * r[0] * tc[kIndex]![t * bLen + g] * tc[n[0]]![t * bLen + g_q].Conjugate();
+                            continue;
+                        }
                         for (int t = 0; t < tLen; t++)
                         {
                             //i_Elas[t] += 1;
@@ -6585,10 +6560,13 @@ public partial class BetheMethod
                 {
                     incidentDirectionCount++;
                     if (D(k_xy[kIndex])) vacuumHits++;
-                    if (latticeWeight != null) { weightedIncident += rq0; if (D(k_xy[kIndex])) weightedVacuum += rq0; } // 261222Cl 追加
+                    // if (latticeWeight != null) { weightedIncident += rq0; if (D(k_xy[kIndex])) weightedVacuum += rq0; } // 261222Cl 変更前
+                    if (latticeWeight != null) { weightedIncident += rq0; weightedVacuum += D(k_xy[kIndex]) ? rq0 : 0; } // 261222Cl 変更: 縁を面積で数える格子は、下で置き換える
                 }
         if (incidentDirectionCount == 0)
             throw new InvalidOperationException("STEM: q=(0,0,0) のエントリが無い — 像を入射電子 1 個あたりへ規格化できない");
+        if (weightedGrid?.Vacuum(inner, outer) is var (vacuumShare, vacuumCount)) (weightedVacuum, vacuumHits) = (vacuumShare * weightedIncident, vacuumCount); // 261222Cl 追加: 検出器の縁も面積で (行列共有の方法と同じ関数)
+        string directionGridText = latticeGrid?.RunText ?? $"{incidentDirectionCount} directions on a square grid (K+q interpolated)"; // 261222Cl 追加: 結果の記録に残す、使った方向の格子 (数は IncidentDirectionCount と同じ)
         // double adfNorm = incidentDirectionCount; // 261222Cl 変更前
         double adfNorm = latticeWeight != null ? weightedIncident : incidentDirectionCount; // 261222Cl 変更 (③): そろえた格子は q=0 の組の重みの和 (重み 1 なら数と同じ)
         //261218Cl 追加 (codex2 261218 a2 §D-1): 真空 (厚さ 0) で検出器に入る入射電子の割合を、同じ離散化 (q=0 の有効なエントリの方向と半開区間の D) で数える。
@@ -7044,10 +7022,10 @@ public partial class BetheMethod
                 // stemAbsorptionDetail, stemBasis.SettingsText, [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261212Cl 追加 (束 S1.4): 受理した条件と、実際に使ったもの
                 // stemAbsorptionDetail, FormattableString.Invariant($"{stemBasis.SettingsText}, angular step {actualStep * 1e3:g6} mrad"), // 261222Cl 変更前
                 stemAbsorptionDetail, FormattableString.Invariant($"{stemBasis.SettingsText}, angular step {actualStep * 1e3:g6} mrad, ") // 261222Cl 変更 (③): どちらの方向の格子か
-                    + (latticeGrid != null ? FormattableString.Invariant($"{tcPArray.Length} directions on the projected reciprocal lattice ({latticeGrid.M1} x {latticeGrid.M2} per cell, K+q on the grid{(StemLensWeightsForTest ? ", aperture overlap weighted" : "")})")
-                    : $"{tcPArray.Length} directions on a square grid (K+q interpolated)"),
+                    + directionGridText,
                 [.. new[] { stemBasis.SelectionNotDefault, stemBasis.TdsKernelNotDefault }.Where(x => x != "")]), // 261221Ch
             PathDetail = stemPathDetail, // 261210Cl 追加 (作者の判断 12-10「予算内なら速い方」)
+            DirectionGrid = directionGridText, LatticeAligned = latticeGrid != null, // 261222Cl 追加
         // 261221Ch 変更前
         // });
         };
