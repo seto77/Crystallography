@@ -56,10 +56,10 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
     private static readonly string Rutile = Cif("4.594 4.594 2.959 90 90 90", "P 42/m n m", "Ti1 Ti 0 0 0 1; O1 O 0.305 0.305 0 1",
         "Ti1 0.0068 0.0068 0.0046 -0.0002 0 0; O1 0.0055 0.0055 0.0042 -0.0018 0 0");
 
-    private static Crystal Load(string cif, (int U, int V, int W) zone, double turn = 0)
+    private static Crystal Load(string cif, (int U, int V, int W) zone, double turn = 0, bool mixed = false)
     {
         var c = ConvertCrystalData.ConvertFromCifText(cif).ToCrystal();
-        Assert.All(c.Atoms, a => Assert.False(a.Dsf.UseIso));
+        if (!mixed) Assert.All(c.Atoms, a => Assert.False(a.Dsf.UseIso));
         c.RotationMatrix = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn * Math.PI / 180) * StemDirectionGridTests.ZoneRotation(c, zone.U, zone.V, zone.W);
         return c;
     }
@@ -217,6 +217,93 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
             output.WriteLine($"{name}: elastic + TDS − 1 = {tensor:e2} (tensor absorption), {directional:e2} (directional B), {isotropic:e2} (isotropic crystal)");
             Assert.True(Math.Abs(tensor) < 3e-4 && Math.Abs(tensor) < 0.1 * Math.Abs(directional), $"{name}: {tensor:e2} {directional:e2}");
         }
+    }
+
+    /// <summary>HOLZ の層をまたぐ核の、進む向きの成分の符号。全部の角度を集めたときの収支 (弾性 + TDS − 1) が、層を入れても 0 層だけのときと変わらないこと。
+    /// U13・U23 の大きい重い原子で、層の差の符号を逆にすると、ずれは 1.2e-4 から 1.5e-3 に増える (2026-12-22 に実測)</summary>
+    [NativeStemFact]
+    public void HolzLayers_KeepTheBalance()
+    {
+        const string u = "0.004 0.004 0.040 0 0.009 0.005"; var c = Load(Cif("4.1 5.2 7.4 90 90 90", "P 1", "Au1 Au 0.13 0.21 0.32 1; O1 O 0.37 0.08 0.61 1", $"Au1 {u}; O1 {u}"), (0, 0, 1));
+        using var env = Exact("24"); BetheMethod.StemCosetResult[] r = [.. new[] { 0, 1 }.Select(layers => Solve(c, layers, [40.0], 14, [(0, 1.5)], kv: 100))];
+        double[][] sum = [.. r.Select(x => x.ImageElaByDetector[0][0][0].Zip(x.ImageTdsByDetector[0][0][0], (e, t) => e + t - 1).ToArray())];
+        double change = sum[0].Zip(sum[1], (x, y) => Math.Abs(x - y)).Max(); output.WriteLine($"dimension {r[0].BlockMax} / {r[1].BlockMax}, elastic + TDS − 1: change by the HOLZ layers {change:e2}, TDS {r[1].ImageTdsByDetector[0][0][0].Average():f3}");
+        Assert.True(r[1].BlockMax > r[0].BlockMax); Assert.True(change < 4e-4, $"{change:e2}");
+    }
+
+    /// <summary>1 つの元素の変位テンソルが小分け (8 個) を超える結晶 (P m -3 の一般の位置、12 通り) と等方の原子の混ざった核は、鍵を 1 つずつ計算した核と同じ</summary>
+    [Fact]
+    public void Kernel_DoesNotDependOnTheBatches()
+    {
+        var c = Load(Cif("7.1 7.1 7.1 90 90 90", "P m -3", "O1 O 0.11 0.19 0.31 1; O2 O 0.5 0.5 0.5 1", "O1 0.012 0.007 0.019 0.003 0.002 -0.001"), (0, 0, 1), 11, mixed: true);
+        foreach (var a in c.Atoms.Where(a => a.Label == "O2")) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.006, 0, new double[6], new double[6], c.CellValue);
+        var plan = new BetheMethod(c).CreateStemNonLocalKernelPlan(KV, 0.03, 0.12, 6, -12, c.RotationMatrix);
+        var keys = plan.Groups.Select(g => (g.Species, g.MIndex)).Distinct().ToArray(); Assert.Equal(13, keys.Length);
+        List<PointD> p = [new(0, 0), new(3, 1), new(-7, 4), new(12, -16), new(-1, -25)]; double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(KV);
+        var pb = p.Select(x => Math.Sqrt(k0 * k0 - x.Length2) - k0).ToArray(); var all = new double[keys.Length][];
+        BetheMethod.StemExactKernel(plan, keys, p, pb, 1.4, () => false, (key, v, _) => { Assert.Null(all[key]); all[key] = [.. v]; });
+        var sp = plan.SpeciesList.Single();
+        for (int k = 0; k < keys.Length; k++)
+        {
+            var one = new BetheMethod.StemNonLocalKernelPlan { Prefactor = plan.Prefactor, Model = plan.Model, Groups = plan.Groups, SpeciesList = [new() { Es = sp.Es, NodeCount = sp.NodeCount, Kx = sp.Kx, Ky = sp.Ky, Kz = sp.Kz, W = sp.W, M = [sp.M[keys[k].MIndex]], Tensor = [sp.Tensor[keys[k].MIndex]] }] };
+            BetheMethod.StemExactKernel(one, [(0, 0)], p, pb, 1.4, () => false, (_, v, _) => Assert.True(v.Zip(all[k], (x, y) => Math.Abs(x - y)).Max() <= 1e-13 * v.Max(Math.Abs), $"key {k}"));
+        }
+    }
+
+    private static StemSimulationResult RunProduct(Crystal crystal, StemMethod method = StemMethod.Coset, StemTdsKernel? kernel = null, int? layers = null)
+    {
+        var bethe = new BetheMethod(crystal); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
+        var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, crystal.RotationMatrix, [10.0], [-5.0], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0.04, 0.1, thread: 8, tdsKernel: kernel,
+                options: new() { Method = method, AngularStep = 0.003, HolzLayers = layers });
+            Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        Assert.True(args.Error is null, args.Error?.ToString()); return bethe.ResultStem;
+    }
+
+    /// <summary>製品の入口 (RunSTEM)。等方の変位を異方性の書き方で与えると、層の数・基底・像とも等方の経路と同じになる (TDS の有無・HOLZ の判定・吸収の設定の受け渡しを守る)。異方性と等方の原子が混ざっていてもよい</summary>
+    [NativeStemFact]
+    public void Product_IsotropicTensor_GivesTheSameRun()
+    {
+        const double u = 0.0063;
+        foreach (string aniso in new[] { $"Si1 {u} {u} {u} {u / 2} 0 0; O1 {u} {u} {u} {u / 2} 0 0", $"O1 {u} {u} {u} {u / 2} 0 0" })
+        {
+            var c = Load(Cif("4.9137 4.9137 5.4047 90 90 120", "P 32 2 1", "Si1 Si 0.4697 0 0.6666667 1; O1 O 0.4135 0.2669 0.7858 1", aniso), (0, 0, 1), mixed: true); var iso = new Crystal(c) { RotationMatrix = c.RotationMatrix };
+            DiffuseScatteringFactor B(Crystal x) => new(DiffuseScatteringFactor.Type.B, true, 8 * Math.PI * Math.PI * u / 100, 0, new double[6], new double[6], x.CellValue);
+            foreach (var a in iso.Atoms) a.Dsf = B(iso); foreach (var a in c.Atoms.Where(a => a.Label == "Si1" && !aniso.Contains("Si1"))) a.Dsf = B(c);
+            var (x, y) = (RunProduct(c), RunProduct(iso)); output.WriteLine($"{x.Coset.ShortText}; {x.AbsorptionDetail}; damping {x.Coset.FolzDamping:e3} / {y.Coset.FolzDamping:e3}");
+            Assert.Equal((StemMethod.Coset, y.Coset.HolzLayers, y.Coset.MatrixMax, y.Coset.SymmetryOrder), (x.Method, x.Coset.HolzLayers, x.Coset.MatrixMax, x.Coset.SymmetryOrder));
+            Assert.Equal(y.Coset.FolzDamping, x.Coset.FolzDamping, 1e-9 * y.Coset.FolzDamping);
+            foreach (var (p, q) in new[] { (x.ImageEla, y.ImageEla), (x.ImageTDS, y.ImageTDS) })
+                Assert.True(p.Planes[0][0].Zip(q.Planes[0][0], (s, t) => Math.Abs(s - t)).Max() < 1e-5 * q.Planes[0][0].Max());
+            Assert.True(x.ImageTDS.Planes[0][0].Min() > 0); Assert.False(x.Coset.StaticAtoms);
+            Assert.Contains("tensor absorption", x.AbsorptionDetail); Assert.Contains("displacement tensor of each site", x.AbsorptionDetail); Assert.Equal(x.AbsorptionDetail, x.Run.Absorption); Assert.Equal("", y.AbsorptionDetail);
+        }
+    }
+
+    /// <summary>第 1 ラウエ帯が見えるかは、異方性の席では輪の方位で平均した減衰で決める。1 つの方向だけ揺れの小さい席を、どの方向にも揺れの小さい席とみなすと、要らない HOLZ の層が入って行列が 10 倍になる</summary>
+    [NativeStemFact]
+    public void HolzLayers_FollowTheRingAverage()
+    {
+        // 面内の主値 0.0010 と 0.0230 Å²
+        var c = Load(Cif("4.1 5.2 4.6 90 90 90", "P -1", "Zn1 Zn 0.13 0.21 0.32 1", "Zn1 0.020 0.004 0.010 0.0075 0 0"), (0, 0, 1)); var iso = new Crystal(c) { RotationMatrix = c.RotationMatrix };
+        foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 8 * Math.PI * Math.PI * 0.00103 / 100, 0, new double[6], new double[6], iso.CellValue);
+        static StemMethodForecast F(Crystal c) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.003, Method = StemMethod.Coset }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
+        var (x, y) = (F(c), F(iso)); output.WriteLine($"tensor: {x.HolzLayers} layers, dimension {x.Dimension}; isotropic with the smallest principal value: {y.HolzLayers} layers, dimension {y.Dimension}");
+        Assert.Equal((0, 1), (x.HolzLayers, y.HolzLayers));
+    }
+
+    /// <summary>CIF の OH の席は、ラベル・座標・占有率の同じ O と H の 2 つの異方性の原子になる (Atoms の等値では区別できない)。行列共有を指定したら計算できる</summary>
+    [NativeStemFact]
+    public void HydroxylSite_CanBeCalculated()
+    {
+        var c = Load(Cif("4.2 4.2 5.3 90 90 90", "P 4", "Mg1 Mg 0 0 0 1; Oh1 OH 0.3 0.3 0.22 1", "Mg1 0.008 0.008 0.010 0 0 0; Oh1 0.010 0.012 0.014 0.002 0.001 -0.001"), (0, 0, 1));
+        Assert.Equal(3, c.Atoms.Length); Assert.Equal(c.Atoms[1], c.Atoms[2]); Assert.NotEqual(c.Atoms[1].AtomicNumber, c.Atoms[2].AtomicNumber);
+        var r = RunProduct(c); Assert.Equal(StemMethod.Coset, r.Method); Assert.True(r.ImageTDS.Planes[0][0].Min() > 0); output.WriteLine($"{r.Coset.ShortText}; {r.AbsorptionDetail}");
+        var local = RunProduct(c, kernel: StemTdsKernel.Local); Assert.Contains("not the displacement tensor", local.AbsorptionDetail);
     }
 
     /// <summary>方法の選び方: 自動は今までどおり入射方向別 (理由つき)、行列共有を指定すれば計算できる。主値が負のテンソルは断る</summary>

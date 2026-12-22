@@ -606,7 +606,7 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     /// <summary>晶帯軸に沿う入射の、第 1 ラウエ帯の輪の角 (rad)</summary>
     public double FolzAngle { get; init; } = double.NaN;
     // /// <summary>その輪での熱振動の減衰 exp(−B p²/2) の見積もり (B は原子の中の最小)。自動はこれが 0.2 以上のとき第 1 ラウエ帯まで入れる</summary> // 261220Cl 変更前
-    /// <summary>その輪への散乱の熱振動の減衰 exp(−B|G|²/2) の見積もり (B は原子の中の最小。輪の方位で平均し、晶帯軸に沿う入射と収束の円の端の入射の大きいほう)。自動は、これに帯の散乱の強さによる重み (1 以下) を掛けた値が 0.2 以上のとき、その帯まで入れる (BetheMethod.FirstLaueZone)</summary>
+    /// <summary>その輪への散乱の熱振動の減衰 exp(−B|G|²/2) の見積もり (B は原子の中の最小。異方性の席は変位テンソルで exp(−GᵀBG/2)。輪の方位で平均し、晶帯軸に沿う入射と収束の円の端の入射の大きいほう)。自動は、これに帯の散乱の強さによる重み (1 以下) を掛けた値が 0.2 以上のとき、その帯まで入れる (BetheMethod.FirstLaueZone)</summary>
     public double FolzDamping { get; init; } = double.NaN;
     /// <summary>261220Cl 追加: 同時に計算した組 (1 つの行列を共有する入射方向のまとまり) の数の上限。空きメモリで決まる</summary>
     public int GroupsAtOnce { get; init; } = 1;

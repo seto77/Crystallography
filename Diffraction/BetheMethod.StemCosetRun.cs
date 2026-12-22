@@ -39,7 +39,7 @@ public partial class BetheMethod
         public double EdxRadius { get; init; }
         public StemCosetObstacle EdxObstacle { get; init; }
         public string EdxReason { get; init; } = "";
-        /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある</summary>
+        /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある。261222Cl 追記: 異方性の席は変位テンソルの面内の最小の主値 (揺れがあれば必ず正) で数える</summary>
         public double SmallestB { get; init; }
         /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm) = 1 / 層の間隔。同じ構造をくり返しただけの単位胞でも縮めない
         /// (像に効く最初のラウエ帯の番号で割ると、3 層に 1 層だけ微量の元素がある結晶のように、弾性散乱では見えない周期を見落とす。codex2 a51 A-3)</summary>
@@ -99,7 +99,7 @@ public partial class BetheMethod
     /// <para>B = 0 の原子があるときは 30 nm⁻¹ 広い。SrTiO₃ で全原子の B = 0、同じ入射条件・厚さで p = 60 と 90 nm⁻¹ の差は Ti-K で 0.79 %、Sr-K で 2.44 % (50 nm⁻¹ では 1.83 % と 4.88 %、40 nm⁻¹ では 4.34 % と 9.79 %)。</para>
     /// <para>B = 0 の Au [001] (200 kV・25 mrad・5 nm と 20 nm) で自動の L = 1・p = 60 nm⁻¹ と比較。Au-L・Au-M の平均差の絶対値は L = 1・p = 95 nm⁻¹ を参照にすると 1.5〜3.9 %、L = 3・p = 90 nm⁻¹ では 9.1〜24.5 %。
     /// 画素ごとの絶対差の最大を参照像の最大強度で割ると、それぞれ 4.4〜11.3 % と 29.1〜64.4 %。いずれも有限の基底同士の比較。</para></summary>
-    /// <param name="smallestB">占有率が 0 でない原子の等方性の B の最小 (nm²)</param>
+    /// <param name="smallestB">占有率が 0 でない原子の等方性の B の最小 (nm²)。異方性の席は、変位テンソルの面内の最小の主値 (261222Cl)</param>
     private static double EdxStemCosetPMax(double convergenceRadius, double smallestB) => DefaultStemCosetPMax(convergenceRadius) + (smallestB >= 0.003 ? 10 : smallestB > 0 ? 20 : 30);
 
     /// <summary>第 1 ラウエ帯 (FOLZ) の輪が像に効くとき、基底の半径を輪の半径の何倍まで広げるか。静止格子の Si [001]・200 kV・40 nm で、
@@ -158,9 +158,15 @@ public partial class BetheMethod
         // 主値が負、または成分の欠けたテンソルは、熱振動として意味がないので断る
         Atoms[] aniso = [.. Crystal.Atoms.Where(a => a.Occ != 0 && a.Atom.Length > 0 && a.Dsf is { UseIso: false, IsZero: false })];
         if (aniso.Length > 0 && auto) return (null, StemCosetObstacle.AnisotropicDisplacement, "for anisotropic displacement parameters the shared-matrix method is used only when it is selected");
-        // 主値の最小 (B = 8π²U、nm²)。等価な位置では同じ
-        var anisoB = aniso.ToDictionary(a => a, a => { var u = TensorAbsorption.CartesianU(Crystal, a.Dsf, a.Atom[0]); return (Smallest: 8 * Math.PI * Math.PI * TensorAbsorption.SmallestPrincipal(u), Trace: 8 * Math.PI * Math.PI * (u[0, 0] + u[1, 1] + u[2, 2])); });
-        if (anisoB.Values.Any(b => !(b.Trace > 0 && b.Smallest >= -1e-6 * b.Trace))) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or not positive definite");
+        // 主値は等価な位置では同じなので、先頭の位置だけ調べる
+        // (原子は Atoms の等値でなく参照で区別する。CIF の OH・水の席は、ラベル・座標・占有率の同じ H と O の 2 つの原子になり、等値の辞書では鍵が重なって例外になった)
+        var anisoTensors = new Dictionary<Atoms, List<(double[]? B, List<Vector3D> Sites)>>(ReferenceEqualityComparer.Instance);
+        foreach (var a in aniso)
+        {
+            var u = TensorAbsorption.CartesianU(Crystal, a.Dsf, a.Atom[0]); double trace = u[0, 0] + u[1, 1] + u[2, 2];
+            if (!(trace > 0 && TensorAbsorption.SmallestPrincipal(u) >= -1e-6 * trace)) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or not positive definite");
+            anisoTensors[a] = StemDisplacementGroups(a, BaseRotation!);
+        }
 
         double step = options.AngularStep;
         if (double.IsNaN(step)) // 渡された方向の格子 (一辺 w 点) の、中央の行の隣どうしの間隔
@@ -178,7 +184,12 @@ public partial class BetheMethod
         // double ring = spacing < kvac ? Math.Sqrt(2 * kvac * spacing - spacing * spacing) : double.NaN;
         // double z = Math.Sqrt(kvac * kvac - conv * conv) - spacing, folz = z > 0 ? Math.Sqrt(kvac * kvac - z * z) : double.NaN;
         // double biso = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => a.Dsf.IsZero || !(a.Dsf.Biso > 0) ? 0 : a.Dsf.Biso).DefaultIfEmpty(0).Min(); // 261222Cl 変更前
-        double biso = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => anisoB.TryGetValue(a, out var ab) ? Math.Max(0, ab.Smallest) : a.Dsf.IsZero || !(a.Dsf.Biso > 0) ? 0 : a.Dsf.Biso).DefaultIfEmpty(0).Min(); // 261222Cl 変更: 異方性は最小の主値
+        // 261222Cl 変更: 異方性の原子は席ごとの変位テンソル (実験室の座標) で見積もる。isoB = 等方の原子の最小 (無ければ NaN)
+        double[] isoAll = [.. Crystal.Atoms.Where(a => a.Occ != 0 && !anisoTensors.ContainsKey(a)).Select(a => a.Dsf.IsZero || !(a.Dsf.Biso > 0) ? 0 : a.Dsf.Biso)];
+        double[][] tensors = [.. anisoTensors.Values.SelectMany(g => g.Select(x => x.B!))];
+        double isoB = isoAll.Length > 0 ? isoAll.Min() : tensors.Length > 0 ? double.NaN : 0;
+        // biso = 等方の B と、変位テンソルの面内の最小の主値のうち、最も小さいもの (EDX の基底の半径に使う。電離の干渉の減衰は面内の成分で決まる)。揺れのある席が静止した原子 (0) と数えられないように、テンソルは正の値にする
+        double biso = tensors.Select(b => Math.Max(1e-9 * (b[0] + b[1] + b[2]), (b[0] + b[1]) / 2 - Math.Sqrt((b[0] - b[1]) * (b[0] - b[1]) / 4 + b[3] * b[3]))).Append(double.IsNaN(isoB) ? double.PositiveInfinity : isoB).Min();
         // double damping = ring > 0 && folz > 0 ? Math.Exp(-biso * ring * ring / 2) : 0; // 261220Cl 変更前
         // 261220Cl 変更 (codex2 a31 §2-2): 減衰は散乱ベクトル G の長さで決まる。輪の方位で平均し (⟨exp(−B|p − K|²/2)⟩ = exp(−B((p − K)² + ν²)/2)·e^{−x}I₀(x)、x = B p K)、晶帯軸に沿う入射と収束の円の端の入射の大きいほうをとる
         double height = Math.Abs((BaseRotation! * Crystal.MatrixInverseTransposed * zolzGrid.H3).Z);
@@ -186,7 +197,29 @@ public partial class BetheMethod
         {
             double spacing = l * height, ring = spacing < kvac ? Math.Sqrt(2 * kvac * spacing - spacing * spacing) : double.NaN;
             double z = Math.Sqrt(kvac * kvac - conv * conv) - spacing, folz = z > 0 ? Math.Sqrt(kvac * kvac - z * z) : double.NaN;
-            double dampingAt(double p, double k) => Math.Exp(-biso * ((p - k) * (p - k) + spacing * spacing) / 2) * MathNet.Numerics.SpecialFunctions.BesselIScaled(0, biso * p * k);
+            // double dampingAt(double p, double k) => Math.Exp(-biso * ((p - k) * (p - k) + spacing * spacing) / 2) * MathNet.Numerics.SpecialFunctions.BesselIScaled(0, biso * p * k); // 261222Cl 変更前
+            // 261222Cl 変更: 異方性の席は、同じ平均 ⟨exp(−GᵀBG/2)⟩ を輪の方位 (と、入射が傾くときはその方位) の和で求める。原子の中の最大をとる。
+            // 最小の主値をどの方位にも使うと減衰を何倍も弱く見積もり、輪が見えない結晶でも HOLZ の層を入れて、行列の次元が 10 倍になることがあった
+            double dampingAt(double p, double k)
+            {
+                double most = double.IsNaN(isoB) ? 0 : Math.Exp(-isoB * ((p - k) * (p - k) + spacing * spacing) / 2) * MathNet.Numerics.SpecialFunctions.BesselIScaled(0, isoB * p * k);
+                const int ringPoints = 48; int tilts = k > 0 ? 6 : 1;
+                foreach (var b in tensors)
+                {
+                    double sum = 0;
+                    for (int j = 0; j < tilts; j++)
+                    {
+                        var (sk, ck) = Math.SinCos(2 * Math.PI * j / tilts);
+                        for (int i = 0; i < ringPoints; i++)
+                        {
+                            var (sp, cp) = Math.SinCos(2 * Math.PI * (i + 0.5) / ringPoints); double x = p * cp - k * ck, y = p * sp - k * sk, z = -spacing; // 進む向きの成分は層の間隔だけ減る
+                            sum += Math.Exp(-(b[0] * x * x + b[1] * y * y + b[2] * z * z + 2 * (b[3] * x * y + b[4] * x * z + b[5] * y * z)) / 2);
+                        }
+                    }
+                    most = Math.Max(most, sum / (tilts * ringPoints));
+                }
+                return most;
+            }
             return (ring, folz, ring > 0 && folz > 0 ? Math.Max(dampingAt(ring, 0), dampingAt(folz, conv)) : 0);
         }
         // 261220Cl 変更 (codex2 a31 §1-2・a34 A-5): 散乱がほとんど消えている低い番号の帯は飛ばす。ビームの方向に同じ構造をくり返した単位胞で、以前は必要な帯を丸ごと落としていた
@@ -267,7 +300,7 @@ public partial class BetheMethod
             if (labelsTooLarge || exitTooLarge)
                 return (null, StemCosetObstacle.TooManyBeams, "the shared-matrix method would need " + string.Join(" and ", new[] { labelsTooLarge ? FormattableString.Invariant($"matrices of dimension about {labels:f0} (limit {StemCosetAutoMaxLabels})") : "", exitTooLarge ? FormattableString.Invariant($"a TDS/EDX kernel of dimension about {exitP:f0} (limit {maxExit})") : "" }.Where(x => x != "")));
             // int species = Crystal.Atoms.Where(a => a.Occ != 0).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count(); // 261219Cl 変更 (codex2 a27): イオン種も区別する // 261222Cl 変更前
-            int species = Crystal.Atoms.Where(a => a.Occ != 0 && !anisoB.ContainsKey(a)).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count() + aniso.Sum(a => StemDisplacementGroups(a, BaseRotation!).Count); // 261222Cl 変更: 異方性は、変位テンソルの違う席ごとに数える (Atoms をまたいで同じテンソルがあれば、少し多めの見積もり)
+            int species = Crystal.Atoms.Where(a => a.Occ != 0 && !anisoTensors.ContainsKey(a)).Select(a => (a.AtomicNumber, a.SubNumberElectron, a.Dsf?.Biso ?? 0)).Distinct().Count() + tensors.Length; // 261222Cl 変更: 異方性は、変位テンソルの違う席ごとに数える (Atoms をまたいで同じテンソルがあれば、少し多めの見積もり)
             int matrices = grid.Points.Select(x => (((x.I % grid.M1) + grid.M1) % grid.M1, ((x.J % grid.M2) + grid.M2) % grid.M2)).Distinct().Count();
             // double members = Math.Max(1, (double)grid.IncidentCount / (layers > 0 ? grid.CosetCount : matrices)), series = 16.0 * images; // images = 厚さ × 焦点 // 261219Cl 変更前 (平均)
             double members = groups.Max(g => g.Count()); // 組の入射方向の数 (最大)
@@ -416,6 +449,10 @@ public partial class BetheMethod
         double? vacuumShare = null; // 261222Cl 追加: 重みつきの格子では、縁を面積で数えた割合と、検出器にかかる方向の数
         if (plan.Grid.LensWeights) (vacuumShare, vacuum) = plan.Grid.Vacuum(Math.Sin(detAngleInner) / lambda, Math.Sin(detAngleOuter) / lambda);
 
+        // 261222Cl 追加: 異方性の原子変位の扱い (結果の記録・状態の欄)
+        string absorption = string.Join("; ", new[] { r.TensorAbsorption ? "tensor absorption (probe propagation, for incidence along the zone axis)" : "",
+            r.DisplacementTensors > 0 ? FormattableString.Invariant($"detector TDS with the displacement tensor of each site ({r.DisplacementTensors} different tensors)")
+            : r.TensorAbsorption && plan.Kernel == StemTdsKernel.Local ? "the local detector TDS kernel uses the B along each reflection, not the displacement tensor" : "" }.Where(x => x != ""));
         var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, 3 * plan.HolzLayers, plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
@@ -457,9 +494,8 @@ public partial class BetheMethod
             PathDetail = plan.MemoryDetail,
             DirectionGrid = plan.Grid.RunText, LatticeAligned = true, // 261222Cl 追加
             // 261222Cl 追加: 異方性の原子変位の扱い
-            AbsorptionDetail = string.Join("; ", new[] { r.TensorAbsorption ? "tensor absorption (probe propagation, for incidence along the zone axis)" : "",
-                r.DisplacementTensors > 0 ? FormattableString.Invariant($"detector TDS with the displacement tensor of each site ({r.DisplacementTensors} different tensors)") : "" }.Where(x => x != "")),
-            Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", "", summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault, summary.EdxBasisNotDefault }.Where(x => x != "")])), // 261220Cl 変更: EdxBasisNotDefault
+            AbsorptionDetail = absorption,
+            Run = new RunInfo(stemConditions!, r.BlockMax, "", $"native ({NativeWrapper.LoadedNativeLibrary})", absorption, summary.SettingsText, Array.AsReadOnly([.. new[] { summary.TdsKernelNotDefault, summary.EdxBasisNotDefault }.Where(x => x != "")])), // 261220Cl 変更: EdxBasisNotDefault
         // 261221Ch 変更前
         // });
         };

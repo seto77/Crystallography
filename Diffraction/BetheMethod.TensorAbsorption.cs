@@ -402,8 +402,12 @@ public partial class BetheMethod
         private static (int H, int K, int L) Half((int H, int K, int L) d) => d.H < 0 || d.H == 0 && (d.K < 0 || d.K == 0 && d.L < 0) ? (-d.H, -d.K, -d.L) : d;
 
         /// <summary>入射の向き axis (結晶のデカルト。符号は値に効かない) での、全部の Δhkl の U′ (getU の Imag と同じ単位・位相の符号)</summary>
-        public Dictionary<(int H, int K, int L), Complex> UPrime(Vector3DBase axis, IReadOnlyCollection<(int H, int K, int L)> deltas)
+        /// <param name="thread">261222Cl 追加: 並列の本数の上限 (−1 = 決めない)</param>
+        /// <param name="stop">261222Cl 追加: 取り消し。true を返したら途中でやめて、空の表を返す (呼び出し側は表を使わずに抜ける)</param>
+        // public Dictionary<(int H, int K, int L), Complex> UPrime(Vector3DBase axis, IReadOnlyCollection<(int H, int K, int L)> deltas) // 261222Cl 変更前
+        public Dictionary<(int H, int K, int L), Complex> UPrime(Vector3DBase axis, IReadOnlyCollection<(int H, int K, int L)> deltas, int thread = -1, Func<bool>? stop = null)
         {
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = thread };
             double len = axis.Length;
             double nx = axis.X / len, ny = axis.Y / len, nz = axis.Z / len;
             // ビームに垂直な面内の直交する 2 軸 (e1, e2)、n
@@ -411,7 +415,7 @@ public partial class BetheMethod
             double ax = tx - td * nx, ay = ty - td * ny, az = -td * nz, al = Math.Sqrt(ax * ax + ay * ay + az * az); ax /= al; ay /= al; az /= al;
             double bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax;
             var radial = new double[groups.Length][];
-            Parallel.For(0, groups.Length, g => { if (groups[g].U != null) radial[g] = RadialMoments(groups[g].U!, (ax, ay, az), (bx, by, bz), (nx, ny, nz)); });
+            Parallel.For(0, groups.Length, parallel, g => { if (groups[g].U != null) radial[g] = RadialMoments(groups[g].U!, (ax, ay, az), (bx, by, bz), (nx, ny, nz)); });
 
             var half = deltas.Select(Half).Distinct().ToArray();
             var f = new double[half.Length][];
@@ -420,8 +424,9 @@ public partial class BetheMethod
             for (int q = 0; q < half.Length; q++) gVec[q] = mat * half[q]; // 結晶のデカルトの逆格子ベクトル (向きに依らない)
             // 動径の積和は |G| だけで決まるので、|G| (丸めた鍵) が同じ Δ をまとめて 1 度だけ行う
             var shells = Enumerable.Range(0, half.Length).GroupBy(q => AngularFactors.Key(gVec[q].Length2)).Select(x => x.ToArray()).ToArray();
-            Parallel.For(0, shells.Length, shell =>
+            Parallel.For(0, shells.Length, parallel, shell =>
             {
+                if (stop != null && stop()) return; // 261222Cl 追加
                 var members = shells[shell];
                 double g2 = gVec[members[0]].Length2;
                 // 各 Δ の向き: Yc[t] = Q_lm(cosθ_G) cos mψ、Ys[t] = … sin mψ
@@ -476,6 +481,7 @@ public partial class BetheMethod
                     }
                 }
             });
+            if (stop != null && stop()) return []; // 261222Cl 追加: 途中の表は使わない
             var table = new Dictionary<(int, int, int), int>(half.Length);
             for (int q = 0; q < half.Length; q++) table[half[q]] = q;
             var result = new Dictionary<(int H, int K, int L), Complex>(deltas.Count);

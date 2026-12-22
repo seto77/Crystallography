@@ -123,7 +123,7 @@ public class TensorAbsorptionTests
         var t = typeof(BetheMethod).GetNestedType("TensorAbsorption", BindingFlags.NonPublic);
         var f = Activator.CreateInstance(typeof(BetheMethod).GetNestedType("AngularFactors", BindingFlags.NonPublic), [KV, AbsorptionElasticModel.TemariHybrid]);
         var o = Activator.CreateInstance(t, [c, ion, f]);
-        return ((Dictionary<(int H, int K, int L), Complex>)t.GetMethod("UPrime").Invoke(o, [n, d])).ToDictionary(p => (p.Key.H, p.Key.K, p.Key.L), p => p.Value);
+        return ((Dictionary<(int H, int K, int L), Complex>)t.GetMethod("UPrime").Invoke(o, [n, d, -1, null])).ToDictionary(p => (p.Key.H, p.Key.K, p.Key.L), p => p.Value);
     }
 
     /// <summary>独立の参照 (実 G) と、面内の G・一般の G (縦の成分が大きい (3, 4, 1) を含む)・G ∥ n・000・± の両符号で合う。複素共役の組 (非中心対称で虚部がある) も</summary>

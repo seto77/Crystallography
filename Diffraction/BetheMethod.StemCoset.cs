@@ -413,7 +413,7 @@ public partial class BetheMethod
                     }
             }
             var axis = baseRotation.Inverse() * new Vector3DBase(0, 0, -1);
-            tensorAbsorption = tensor.UPrime(axis, needed); tensorOutside = hkl => tensor.UPrime(axis, [hkl])[hkl];
+            tensorAbsorption = tensor.UPrime(axis, needed, thread, Stop); tensorOutside = hkl => tensor.UPrime(axis, [hkl], 1)[hkl];
             if (Stop()) return null;
         }
         (Complex Real, Complex Imag) Potential((int H, int K, int L) hkl)
@@ -511,7 +511,8 @@ public partial class BetheMethod
 
         // 261219Cl 追加: 晶帯軸の対称で剰余類を減らす。代表の剰余類だけを解き、残りは足し込みの行き先 (q → Sq) と位相だけを変える
         // 261222Cl 追加: 異方性の結晶では、変位テンソルの進む向きの成分 (xz・yz・zz) も対称で移ることを確かめる。検出器の核はこれを使うが、層の差の無い U には現れない
-        // (投影だけの対称で席を写すと、テンソルが合わないことがある)。進む向きに一定の成分 ζ を足した Q = (G⊥, G∥ + ζ) の減衰 e^{−QᵀBQ/4} を付けた構造因子が、同じ操作で移るかを見る
+        // (投影だけの対称で席を写すと、テンソルが合わないことがある)。進む向きに一定の成分 ζ を足した Q = (G⊥, G∥ + ζ) の減衰 e^{−QᵀBQ/4} を付けた構造因子が、同じ操作で移るかを見る。
+        // 照合するのは電離と同じ層まで (ふつうは層の差 0 だけ)。層の差のある成分は、弾性の U の減衰 e^{−GᵀBG/4} の中の xz・yz・zz で照合される
         Complex DisplacementCheck((int H, int K, int L) hkl)
         {
             const double zeta = 5; var g = mat * hkl; double x = g.X, y = g.Y, z = zeta - g.Z; Complex sum = 0; var p = exactPlans[0];
