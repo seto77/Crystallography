@@ -494,8 +494,10 @@ public partial class BetheMethod
     /// <summary>261223Cl 追加: <see cref="EbsdPlaneOutput"/> を渡したときの進捗の目盛り (全部終わると この値)。渡さないときは従来どおり、終えた方向の数を知らせる</summary>
     internal const int EbsdPlaneProgressScale = 1_000_000;
 
-    /// <summary>261107Cl 追加: 自動の塊の大きさの目安にする、前計算の峰の上限 [byte] (既定 2 GiB)。</summary>
-    public long EbsdRepresentativeChunkBudgetBytes { get; set; } = 2L << 30;
+    /// <summary>261107Cl 追加: 自動の塊の大きさの目安にする、前計算の峰の上限 [byte] (既定 2 GiB。
+    /// 261223Cl: メモリが 16 GB より少ない PC では、使えるメモリの 1/8。強度は塊の大きさに依らない)。</summary>
+    // public long EbsdRepresentativeChunkBudgetBytes { get; set; } = 2L << 30; // 261223Cl 変更前
+    public long EbsdRepresentativeChunkBudgetBytes { get; set; } = Math.Min(2L << 30, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 8); // 261223Cl 変更
 
     /// <summary>方向あたりの前計算の量 [byte]。「ポテンシャル行列 N² (+ 後方 TDS 行列 N²) + 位相 N·原子数 の Complex と、
     /// ビームの配列」の見積もりに、実測 (EbsdOccupancy split の N128・非局所源で 1.69 MiB/方向 ≈ 見積もりの約 3 倍) に合わせた係数 3 を掛けたもの。

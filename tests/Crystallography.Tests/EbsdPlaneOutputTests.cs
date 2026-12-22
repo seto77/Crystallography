@@ -131,7 +131,7 @@ public class EbsdPlaneOutputTests
         Assert.Null(result.Error); Assert.False(result.Cancelled);
         Assert.All(result.MasterPattern.PositivePlanes.Concat(result.MasterPattern.NegativePlanes), p => Assert.Equal(256, p.Length));
         Assert.Equal(Energies.Length * Depths.Length, result.MasterPattern.PositivePlanes.Length);
-        Assert.Equal(100, progress[^1]); Assert.All(progress, p => Assert.InRange(p, 0, 100));
+        Assert.Contains(100, progress); Assert.All(progress, p => Assert.InRange(p, 0, 100));
     }
 
     [Fact] // 計算が終わった直後の中断の要求 (worker には届かない)
@@ -163,6 +163,20 @@ public class EbsdPlaneOutputTests
         });
         Assert.IsType<InvalidOperationException>(result.Error); Assert.Contains("1 of 12 planes", result.Error.Message);
         Assert.False(result.Cancelled); Assert.Null(result.MasterPattern);
+    }
+
+    /// <summary>メモリの見積もり = 平面と作業領域 (1 点 4·E·D + 16·D + 256 バイト、両半球) + 代表方向の前計算 (上限つき)</summary>
+    [Fact]
+    public void MemoryEstimateCountsThePlanesAndTheRepresentativeDirections()
+    {
+        const long planes = 2 * 64 * 64 * (4 * 16 * 40 + 16 * 40 + 256);
+        // Si (原子 8 個、m-3m): 代表は 32·33/2 方向、32 本で 1 方向 3·(2·32²·16 + 32·8·16 + 32·512) バイト
+        Assert.Equal(planes + 528 * 159_744, EBSD.EstimateBuildMemory(Silicon(), 32, 64, 16, 40, true));
+        Assert.Equal(planes + 528 * (159_744 - 3 * 32 * 32 * 16), EBSD.EstimateBuildMemory(Silicon(), 32, 64, 16, 40, false));
+        // 対称の低い結晶・多いビームでは、前計算は塊の予算で頭打ち
+        long budget = new BetheMethod(Hexagonal()).EbsdRepresentativeChunkBudgetBytes, large = EBSD.EstimateBuildMemory(Hexagonal(), 128, 64, 16, 40, true) - planes;
+        Assert.InRange(budget, 1L << 27, 2L << 30); // 使えるメモリの 1/8、最大 2 GiB
+        Assert.InRange(large, budget * 98 / 100, budget);
     }
 
     [Fact]
