@@ -3,15 +3,12 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Numerics;
-using System.Threading; // 260602Cl: Interlocked (plane 並列焼き込みの進捗カウンタ)
-using System.Threading.Tasks; // 260602Cl: Parallel.For (plane 並列焼き込み)
 #endregion
 namespace Crystallography;
 
 /// <summary>
 /// MasterPattern の作成処理を UI から切り離して管理するクラス。
-/// BetheMethod による EBSD ディスク計算と、その結果を plane 配列へ並べ替える処理を担当する。
+/// BetheMethod に強度の平面を直接書かせ、そろっていることを確かめて MasterPattern にまとめる。
 /// </summary>
 public class EBSD
 {
@@ -89,8 +86,9 @@ public class EBSD
         /// <summary>261110Cl 追加: 新方式の設定 (null = 既定の設定で E1 の基準の本数だけ MaxNumOfBloch)</summary>
         public BetheMethod.DressedTailProductionSettings? DressedTailSettings { get; }
 
-        /// <summary>Bethe 計算側の進捗を規格化するための基準値。</summary>
-        public int DivisionCount => Math.Max(1, GridSize * GridSize * Math.Max(1, Energies.Length) * 2); // (260321Ch) MasterPattern は常に全球計算する
+        // 261223Cl 変更前: 進捗は BetheMethod が割合で知らせるので要らなくなった (int なので、分割数 8192・16 エネルギーで溢れていた)
+        // /// <summary>Bethe 計算側の進捗を規格化するための基準値。</summary>
+        // public int DivisionCount => Math.Max(1, GridSize * GridSize * Math.Max(1, Energies.Length) * 2); // (260321Ch) MasterPattern は常に全球計算する
 
         /// <summary> 非同期実行中に UI 側の配列が変更されても影響しないよう、配列も複製して保持する。 </summary>
         // public MasterPatternBuildRequest Clone()
@@ -144,66 +142,11 @@ public class EBSD
         public bool Cancelled { get; }
     }
 
-    /// <summary>BetheMethod の出力ディスクを plane 配列へ並べ替える worker へ渡す引数。</summary>
-    private sealed class MasterPatternCompilationArgument
-    {
-        public MasterPatternCompilationArgument(MasterPatternBuildRequest request, BetheMethod.CBED_Disk?[][] disks)
-        {
-            Request = request;
-            Disks = disks;
-        }
-        /// <summary>261110Cl 追加: 実際に使ったビーム選択の方式・設定の版・従来へ戻した理由 (BetheMethod の完了時に写す)</summary>
-        public string BeamSelectionUsed { get; init; } = "Legacy";
-        public string BeamSelectionSettingsVersion { get; init; } = "";
-        public string BeamSelectionFallbackReason { get; init; } = "";
-        public string BeamSelectionNative { get; init; } = ""; // 261110Cl 追加
-        /// <summary>261118Cl 追加 (codex2 第 5 回): 後方 TDS 源の軸の方式 (BetheMethod.EbsdBackSourceAxisUsed。後方源を使わなければ "")</summary>
-        public string BackSourceAxis { get; init; } = "";
-        /// <summary>261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (BetheMethod.EbsdBeamCandidateCutUsed。着衣の裾なら "")</summary>
-        public string BeamCandidateCut { get; init; } = "";
-        public string AssumedB { get; init; } = ""; // 261212Cl 追加 (Q3)
-
-        public MasterPatternBuildRequest Request { get; }
-        public BetheMethod.CBED_Disk?[][] Disks { get; }
-    }
-
-    /// <summary>plane 変換 worker の完了結果。</summary>
-    private sealed class MasterPatternCompilationResult
-    {
-        public MasterPatternCompilationResult(MasterPatternBuildRequest request, MasterPattern masterPattern)
-        {
-            Request = request;
-            MasterPattern = masterPattern;
-        }
-
-        public MasterPatternBuildRequest Request { get; }
-        public MasterPattern MasterPattern { get; }
-    }
-
-    private const int BetheStageWeight = 99; // (260321Ch) 全体進捗のうち Bethe 計算へ割り当てる比率
-    private const int CompileStageWeight = 1; // (260321Ch) 全体進捗のうち plane 変換へ割り当てる比率
+    /// <summary>261223Cl 追加: この構築に中断の要求があったか。Bethe の計算が終わってから結果を渡すまでの間の要求も落とさないように、渡す直前に見る</summary>
+    private volatile bool masterPatternCancelRequested;
 
     private BetheMethod? masterPatternBethe = null; // (260321Ch) MasterPattern 専用の Bethe solver
     private string masterPatternAssumedB = ""; // 261212Cl 追加 (Q3): この構築で B 未設定の席に補った値の記録
-
-    /// <summary>
-    /// BetheMethod の結果を MasterPattern plane 配列へ変換するための worker。
-    /// 旧案では RunWorkerCompleted 内で同期変換していたが、重い処理を UI スレッドへ戻さないために独立させた。
-    /// </summary>
-    public readonly BackgroundWorker bwMasterPattern;
-
-    /// <summary>MasterPattern 管理用 worker 群を初期化する。</summary>
-    public EBSD()
-    {
-        bwMasterPattern = new BackgroundWorker
-        {
-            WorkerSupportsCancellation = true,
-            WorkerReportsProgress = true,
-        };
-        bwMasterPattern.DoWork += MasterPattern_DoWork;
-        bwMasterPattern.ProgressChanged += MasterPattern_ProgressChanged;
-        bwMasterPattern.RunWorkerCompleted += MasterPattern_RunWorkerCompleted;
-    }
 
     /// <summary>最後に正常終了した MasterPattern。</summary>
     public MasterPattern? MasterPattern { get; private set; } = null;
@@ -226,9 +169,10 @@ public class EBSD
 
     private MasterPatternBuildRequest? currentMasterPatternBuildRequest = null; // (260327Ch) build 条件はクラス内部だけで保持する
 
-    /// <summary>Bethe 計算中または plane 変換中かどうかを返す。</summary>
+    /// <summary>構築中かどうかを返す。</summary>
     //public bool IsBuilding => bwMasterPattern.IsBusy || masterPatternBethe?.bwEBSD?.IsBusy == true || masterPatternBethe?.bwEBSDNew?.IsBusy == true; // (260321Ch) 新旧どちらの EBSD worker でも build 中と見なす
-    public bool IsBuilding => bwMasterPattern.IsBusy || masterPatternBethe?.bwEBSDNew?.IsBusy == true; // (260327Ch) 旧 bwEBSD はお蔵入りにしたので ebsdNew 側だけを見る
+    // public bool IsBuilding => bwMasterPattern.IsBusy || masterPatternBethe?.bwEBSDNew?.IsBusy == true; // 261223Cl 変更前
+    public bool IsBuilding => masterPatternBethe?.bwEBSDNew?.IsBusy == true; // (260327Ch) 旧 bwEBSD はお蔵入りにしたので ebsdNew 側だけを見る
 
     /// <summary>261107Cl 追加: MasterPattern の構築で前計算を同時に持つ代表方向の数 (<see cref="BetheMethod.EbsdRepresentativeChunkSize"/> へ渡す)。0 (既定) = 自動。</summary>
     public int MasterPatternRepresentativeChunkSize { get; set; } = 0;
@@ -244,7 +188,7 @@ public class EBSD
 
     /// <summary>
     /// MasterPattern 作成を開始する。
-    /// まず BetheMethod で EBSD ディスクを作り、その完了後に別 worker で plane 配列へ変換する。
+    /// BetheMethod が背景の worker で強度の平面を書き、終わったら <see cref="MasterPatternCompleted"/> で知らせる。
     /// </summary>
     public bool RunMasterPatternBuild(MasterPatternBuildRequest request)
     {
@@ -252,7 +196,10 @@ public class EBSD
             throw new ArgumentNullException(nameof(request));
         if (IsBuilding)
             return false;
+        if (request.Energies.Length == 0 || request.Depths.Length == 0) // 261223Cl 追加: 空の軸では、中身の無いマスターパターンが「成功」になる
+            throw new ArgumentException("The master pattern needs at least one energy and one depth.", nameof(request));
 
+        masterPatternCancelRequested = false; // 261223Cl 追加
         DetachMasterPatternBetheHandlers(); // (260321Ch) 前回の solver が残っていてもイベント配線を解除してから張り直す
         currentMasterPatternBuildRequest = request.Clone(); // (260327Ch)
         MasterPattern = null;
@@ -296,6 +243,8 @@ public class EBSD
             EbsdDressedTailSettings = currentMasterPatternBuildRequest.BeamSelection == BetheMethod.EbsdBeamSelectionMethod.DressedTail
                 ? currentMasterPatternBuildRequest.DressedTailSettings ?? BetheMethod.DressedTailDefaults with { N = Math.Max(2, currentMasterPatternBuildRequest.MaxNumOfBloch) } : BetheMethod.DressedTailDefaults, // 261110Cl: 要求の設定 (軽量など) を優先
         };
+        int planeCount = checked(currentMasterPatternBuildRequest.Energies.Length * currentMasterPatternBuildRequest.Depths.Length);
+        masterPatternBethe.EbsdPlaneOutput = (new float[planeCount][], new float[planeCount][]); // 261223Cl 追加: 強度を float の平面へ直接書かせる
         masterPatternBethe.EBSD_ProgressChanged += MasterPatternBethe_EBSD_ProgressChanged;
         masterPatternBethe.EBSD_Completed += MasterPatternBethe_EBSD_Completed;
 
@@ -312,35 +261,39 @@ public class EBSD
         }
     }
 
-    /// <summary>
-    /// 進行中の MasterPattern 作成をキャンセルする。
-    /// Bethe 計算中なら Bethe 側を、plane 変換中なら専用 worker 側を止める。
-    /// </summary>
+    /// <summary>261223Cl 追加: マスターパターンの構築に要るメモリの概算 [byte] (従来のビーム選択。ランタイム・native・表示の分は含まない)。
+    /// 1 点あたり、結果の平面が 4 バイト × エネルギー × 深さ、計算中の 1 エネルギー分の強度と背景が 16 バイト × 深さ、方向・対応表などが 256 バイト (余裕を含む)。これに前計算の塊 (最大 2 GiB) を足す</summary>
+    public static long EstimateBuildMemory(Crystal crystal, int beams, int gridSize, int energyCount, int depthCount, bool includeTDSBackground)
+        => 2L * gridSize * gridSize * (4L * energyCount * depthCount + 16L * depthCount + 256)
+            + new BetheMethod(crystal).EstimateEbsdPreparationBytes(beams, gridSize, includeTDSBackground);
+
+    /// <summary>進行中の MasterPattern 作成をキャンセルする。</summary>
     public void CancelMasterPatternBuild()
     {
-        if (masterPatternBethe?.bwEBSDNew?.IsBusy == true)
-            masterPatternBethe.bwEBSDNew.CancelAsync(); // (260327Ch) 1 か所しか使わない helper はここへ畳み込む
-        if (bwMasterPattern.IsBusy)
-            bwMasterPattern.CancelAsync();
+        // if (masterPatternBethe?.bwEBSDNew?.IsBusy == true) // 261223Cl 変更前
+        //     masterPatternBethe.bwEBSDNew.CancelAsync(); // (260327Ch) 1 か所しか使わない helper はここへ畳み込む
+        // if (bwMasterPattern.IsBusy)
+        //     bwMasterPattern.CancelAsync();
+        // 261223Cl 変更: 要求を覚えてから止める (計算が終わった直後の要求は worker に届かない)。参照は 1 度だけ読む (画面の無い実行では、完了の処理が別のスレッドで null にする)
+        masterPatternCancelRequested = true;
+        if (masterPatternBethe?.bwEBSDNew is { IsBusy: true } worker) worker.CancelAsync();
     }
 
-    /// <summary>BetheMethod から届いた進捗を MasterPattern 全体の進捗へ換算して通知する。</summary>
+    /// <summary>BetheMethod から届いた進捗 (全体に対する割合 × <see cref="BetheMethod.EbsdPlaneProgressScale"/>) を百分率で通知する。</summary>
     private void MasterPatternBethe_EBSD_ProgressChanged(object? sender, ProgressChangedEventArgs e)
     {
-        var request = currentMasterPatternBuildRequest; // (260327Ch)
-        if (request == null)
-            return;
-
-        var current = Math.Max(1, e.ProgressPercentage);
-        var total = request.DivisionCount;
-        var progress = Math.Min(BetheStageWeight, (int)Math.Round((double)current / total * BetheStageWeight));
+        // var request = currentMasterPatternBuildRequest; // (260327Ch) // 261223Cl 変更前
+        // if (request == null)
+        //     return;
+        //
+        // var current = Math.Max(1, e.ProgressPercentage);
+        // var total = request.DivisionCount;
+        // var progress = Math.Min(BetheStageWeight, (int)Math.Round((double)current / total * BetheStageWeight));
+        var progress = (int)Math.Round(100.0 * e.ProgressPercentage / BetheMethod.EbsdPlaneProgressScale); // 261223Cl 変更
         MasterPatternProgressChanged?.Invoke(this, new MasterPatternProgressChangedEventArgs(progress, e.UserState)); // (260327Ch) 未使用の詳細カウンタ通知を削除
     }
 
-    /// <summary>
-    /// BetheMethod の完了後に plane 変換 worker を起動する。
-    /// 以前はここで同期的に MasterPattern を組み立てていた。
-    /// </summary>
+    /// <summary>BetheMethod の完了を受け、強度の平面がそろっていれば MasterPattern にまとめて知らせる。261223Cl 変更: 以前は 2 つ目の worker で平面へ写していた</summary>
     private void MasterPatternBethe_EBSD_Completed(object? sender, RunWorkerCompletedEventArgs e)
     {
         var request = currentMasterPatternBuildRequest; // (260327Ch)
@@ -351,22 +304,27 @@ public class EBSD
         masterPatternBethe = null;
 
         Exception? error = e.Error;
-        if (!e.Cancelled && error == null && completedBethe?.Disks != null && request != null)
+        MasterPattern? pattern = null;
+        if (!e.Cancelled && error == null)
         {
             try
             {
-                // bwMasterPattern.RunWorkerAsync(new MasterPatternCompilationArgument(request, completedBethe.Disks)); // 261110Cl 変更前
-                bwMasterPattern.RunWorkerAsync(new MasterPatternCompilationArgument(request, completedBethe.Disks!) // 261110Cl: ビーム選択の記録も渡す
+                if (request == null || completedBethe?.EbsdPlaneOutput is not { } planes) throw new InvalidOperationException("The master pattern build finished without its request or planes.");
+                // 欠けた平面を空で埋めると、一部が真っ黒なマスターパターンが「成功」になる。1 枚でも足りなければ失敗にする
+                int cells = checked(request.GridSize * request.GridSize);
+                if (planes.Positive.Concat(planes.Negative).Count(p => p?.Length != cells) is var missing and > 0)
+                    throw new InvalidOperationException($"The master pattern is incomplete: {missing} of {planes.Positive.Length + planes.Negative.Length} planes are missing.");
+                bool dressedTail = completedBethe.EbsdBeamSelectionUsed == BetheMethod.EbsdBeamSelectionMethod.DressedTail;
+                pattern = new MasterPattern(request.GridSize, [.. request.Energies], [.. request.Depths], planes.Positive!, planes.Negative!, request.GridType) // 260331Cl gridType 追加
                 {
-                    BeamSelectionUsed = completedBethe.EbsdBeamSelectionUsed.ToString(),
-                    BeamSelectionSettingsVersion = completedBethe.EbsdBeamSelectionUsed == BetheMethod.EbsdBeamSelectionMethod.DressedTail ? completedBethe.EbsdBeamSelectionSettingsVersion : "",
-                    BeamSelectionNative = completedBethe.EbsdBeamSelectionUsed == BetheMethod.EbsdBeamSelectionMethod.DressedTail ? completedBethe.EbsdBeamSelectionNative : "", // 261110Cl 追加 (codex2 第 32 回)
+                    BeamSelectionRequested = request.BeamSelection.ToString(), BeamSelectionUsed = completedBethe.EbsdBeamSelectionUsed.ToString(), // 261110Cl 追加: ビーム選択の記録
+                    BeamSelectionSettingsVersion = dressedTail ? completedBethe.EbsdBeamSelectionSettingsVersion : "",
+                    BeamSelectionNative = dressedTail ? completedBethe.EbsdBeamSelectionNative : "", // 261110Cl 追加 (codex2 第 32 回)
                     BeamSelectionFallbackReason = completedBethe.EbsdBeamSelectionFallbackReason ?? "",
-                    BackSourceAxis = completedBethe.EbsdBackSourceAxisUsed ?? "", // 261118Cl 追加 (codex2 第 5 回)
-                    BeamCandidateCut = completedBethe.EbsdBeamCandidateCutUsed ?? "", // 261118Cl 追加
+                    BackSourceAxis = completedBethe.EbsdBackSourceAxisUsed ?? "", // 261118Cl 追加 (codex2 第 5 回): 後方 TDS 源の軸の方式 (後方源を使わなければ "")
+                    BeamCandidateCut = completedBethe.EbsdBeamCandidateCutUsed ?? "", // 261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (着衣の裾なら "")
                     AssumedB = masterPatternAssumedB, // 261212Cl 追加 (Q3)
-                });
-                return;
+                };
             }
             catch (Exception ex)
             {
@@ -374,127 +332,188 @@ public class EBSD
             }
         }
 
-        MasterPattern = null;
-        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, null, error, e.Cancelled));
+        bool cancelled = e.Cancelled || error == null && masterPatternCancelRequested; // 計算が終わった後に届いた中断の要求でも、結果は渡さない
+        MasterPattern = cancelled ? null : pattern;
+        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, MasterPattern, error, cancelled));
     }
 
-    /// <summary>BetheMethod の出力ディスクを plane 配列へ並べ替え、MasterPattern を生成する。</summary>
-    private void MasterPattern_DoWork(object? sender, DoWorkEventArgs e)
-    {
-        var argument = e.Argument as MasterPatternCompilationArgument;
-        if (argument == null)
-            throw new ArgumentNullException(nameof(e.Argument));
+    #region お蔵入り // 261223Cl: Bethe の段が float の平面を直接書くようになったので、平面へ写すための 2 つ目の worker は無くした
+    ///// <summary>BetheMethod の出力ディスクを plane 配列へ並べ替える worker へ渡す引数。</summary>
+    //private sealed class MasterPatternCompilationArgument
+    //{
+    //    public MasterPatternCompilationArgument(MasterPatternBuildRequest request, BetheMethod.CBED_Disk?[][] disks)
+    //    {
+    //        Request = request;
+    //        Disks = disks;
+    //    }
+    //    /// <summary>261110Cl 追加: 実際に使ったビーム選択の方式・設定の版・従来へ戻した理由 (BetheMethod の完了時に写す)</summary>
+    //    public string BeamSelectionUsed { get; init; } = "Legacy";
+    //    public string BeamSelectionSettingsVersion { get; init; } = "";
+    //    public string BeamSelectionFallbackReason { get; init; } = "";
+    //    public string BeamSelectionNative { get; init; } = ""; // 261110Cl 追加
+    //    /// <summary>261118Cl 追加 (codex2 第 5 回): 後方 TDS 源の軸の方式 (BetheMethod.EbsdBackSourceAxisUsed。後方源を使わなければ "")</summary>
+    //    public string BackSourceAxis { get; init; } = "";
+    //    /// <summary>261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (BetheMethod.EbsdBeamCandidateCutUsed。着衣の裾なら "")</summary>
+    //    public string BeamCandidateCut { get; init; } = "";
+    //    public string AssumedB { get; init; } = ""; // 261212Cl 追加 (Q3)
 
-        var request = argument.Request;
-        var planeCount = request.Energies.Length * request.Depths.Length;
-        var planeCountForProgress = Math.Max(1, planeCount * 2); // (260321Ch) MasterPattern は常に +Z / -Z の 2 面を持つ
-        var reportStep = Math.Max(1, planeCountForProgress / 100);
-        var positivePlanes = new float[planeCount][];
-        var negativePlanes = new float[planeCount][];
-        var count = 0;
+    //    public MasterPatternBuildRequest Request { get; }
+    //    public BetheMethod.CBED_Disk?[][] Disks { get; }
+    //}
 
-        bwMasterPattern.ReportProgress(0, "Compiling master planes"); // (260327Ch) 未使用の plane 数 state を持たない
+    ///// <summary>plane 変換 worker の完了結果。</summary>
+    //private sealed class MasterPatternCompilationResult
+    //{
+    //    public MasterPatternCompilationResult(MasterPatternBuildRequest request, MasterPattern masterPattern)
+    //    {
+    //        Request = request;
+    //        MasterPattern = masterPattern;
+    //    }
 
-        // 260602Cl 変更: plane は planeIndex ごとに完全独立なので Parallel.For 化 (旧実装は逐次二重ループ)。
-        //   各 (energyIndex, depthIndex) は distinct な planeIndex を 1 回だけ書くので競合なし。
-        //   焼き込み済みの Disks[ei][di] は逐次 null 化して complex amplitudes (gridSize=512 で総計 ~2.6GB,
-        //   1024 で ~10GB 級) を早期解放し、ピークメモリを下げる。Disks は当 worker のみが消費する。
-        var depthsLen = request.Depths.Length;
-        var hemisphereLength = request.GridSize * request.GridSize;
-        var loopResult = Parallel.For(0, planeCount, (planeIndex, state) =>
-        {
-            if (bwMasterPattern.CancellationPending) { state.Stop(); return; }
+    //    public MasterPatternBuildRequest Request { get; }
+    //    public MasterPattern MasterPattern { get; }
+    //}
 
-            int energyIndex = planeIndex / depthsLen, depthIndex = planeIndex % depthsLen;
-            var disk = argument.Disks[energyIndex][depthIndex];
-            if (disk?.Amplitudes == null)
-            {
-                positivePlanes[planeIndex] = [];
-                negativePlanes[planeIndex] = [];
-            }
-            else
-            {
-                var amplitudes = disk.Amplitudes;
-                // var positivePlane = new float[hemisphereLength]; // (260402Ch) 変更前
-                // var negativePlane = new float[hemisphereLength]; // (260402Ch) 変更前
-                var positivePlane = GC.AllocateUninitializedArray<float>(hemisphereLength); // (260402Ch) 直後に全要素を書き切るため未初期化で確保
-                var negativePlane = GC.AllocateUninitializedArray<float>(hemisphereLength); // (260402Ch)
-                for (int i = 0; i < hemisphereLength; i++)
-                {
-                    var amplitude = i < amplitudes.Length ? amplitudes[i] : Complex.Zero; // (260321Ch) 念のため不足時は 0 で埋める
-                    positivePlane[i] = (float)(amplitude.Real * amplitude.Real + amplitude.Imaginary * amplitude.Imaginary);
-                }
-                for (int i = 0; i < hemisphereLength; i++)
-                {
-                    int srcIndex = i + hemisphereLength;
-                    var amplitude = srcIndex < amplitudes.Length ? amplitudes[srcIndex] : Complex.Zero; // (260321Ch)
-                    negativePlane[i] = (float)(amplitude.Real * amplitude.Real + amplitude.Imaginary * amplitude.Imaginary);
-                }
-                positivePlanes[planeIndex] = positivePlane;
-                negativePlanes[planeIndex] = negativePlane;
-                argument.Disks[energyIndex][depthIndex] = null; // 260602Cl: 焼き込み済み complex amplitudes を逐次解放
-            }
+    //private const int BetheStageWeight = 99; // (260321Ch) 全体進捗のうち Bethe 計算へ割り当てる比率
+    //private const int CompileStageWeight = 1; // (260321Ch) 全体進捗のうち plane 変換へ割り当てる比率
 
-            var done = Interlocked.Add(ref count, 2); // (260321Ch) +Z/-Z の 2 面。260602Cl: 並列化に伴い Interlocked 化
-            if (done == planeCountForProgress || done % reportStep == 0)
-                bwMasterPattern.ReportProgress(Math.Min(100, (int)Math.Round((double)done / planeCountForProgress * 100.0)), "Compiling master planes"); // (260327Ch)
-        });
+    ///// <summary>
+    ///// BetheMethod の結果を MasterPattern plane 配列へ変換するための worker。
+    ///// 旧案では RunWorkerCompleted 内で同期変換していたが、重い処理を UI スレッドへ戻さないために独立させた。
+    ///// </summary>
+    //public readonly BackgroundWorker bwMasterPattern;
 
-        if (!loopResult.IsCompleted || bwMasterPattern.CancellationPending)
-        {
-            e.Cancel = true;
-            return;
-        }
+    ///// <summary>MasterPattern 管理用 worker 群を初期化する。</summary>
+    //public EBSD()
+    //{
+    //    bwMasterPattern = new BackgroundWorker
+    //    {
+    //        WorkerSupportsCancellation = true,
+    //        WorkerReportsProgress = true,
+    //    };
+    //    bwMasterPattern.DoWork += MasterPattern_DoWork;
+    //    bwMasterPattern.ProgressChanged += MasterPattern_ProgressChanged;
+    //    bwMasterPattern.RunWorkerCompleted += MasterPattern_RunWorkerCompleted;
+    //}
 
-        e.Result = new MasterPatternCompilationResult(
-            request,
-            // new EbsdMasterPattern(request.GridSize, [.. request.Energies], [.. request.Depths], request.Hemisphere, planes)); // (260321Ch) 旧案: 単一半球の plane 配列だけを保持していた
-            new MasterPattern(request.GridSize, [.. request.Energies], [.. request.Depths], positivePlanes, negativePlanes, request.GridType) // 260331Cl gridType 追加
-            {
-                BeamSelectionRequested = request.BeamSelection.ToString(), BeamSelectionUsed = argument.BeamSelectionUsed, // 261110Cl 追加: ビーム選択の記録
-                BeamSelectionSettingsVersion = argument.BeamSelectionSettingsVersion, BeamSelectionFallbackReason = argument.BeamSelectionFallbackReason,
-                BeamSelectionNative = argument.BeamSelectionNative, // 261110Cl 追加
-                BackSourceAxis = argument.BackSourceAxis, // 261118Cl 追加
-                BeamCandidateCut = argument.BeamCandidateCut, // 261118Cl 追加
-                AssumedB = argument.AssumedB, // 261212Cl 追加 (Q3)
-            });
-    }
+    ///// <summary>BetheMethod の出力ディスクを plane 配列へ並べ替え、MasterPattern を生成する。</summary>
+    //private void MasterPattern_DoWork(object? sender, DoWorkEventArgs e)
+    //{
+    //    var argument = e.Argument as MasterPatternCompilationArgument;
+    //    if (argument == null)
+    //        throw new ArgumentNullException(nameof(e.Argument));
 
-    /// <summary>plane 変換 worker の進捗を MasterPattern 全体の進捗へ換算して通知する。</summary>
-    private void MasterPattern_ProgressChanged(object? sender, ProgressChangedEventArgs e)
-    {
-        var request = currentMasterPatternBuildRequest; // (260327Ch)
-        if (request == null)
-            return;
+    //    var request = argument.Request;
+    //    var planeCount = request.Energies.Length * request.Depths.Length;
+    //    var planeCountForProgress = Math.Max(1, planeCount * 2); // (260321Ch) MasterPattern は常に +Z / -Z の 2 面を持つ
+    //    var reportStep = Math.Max(1, planeCountForProgress / 100);
+    //    var positivePlanes = new float[planeCount][];
+    //    var negativePlanes = new float[planeCount][];
+    //    var count = 0;
 
-        var localProgress = Math.Clamp(e.ProgressPercentage, 0, 100);
-        var progress = BetheStageWeight + Math.Min(CompileStageWeight, (int)Math.Round(localProgress / 100.0 * CompileStageWeight));
-        MasterPatternProgressChanged?.Invoke(this, new MasterPatternProgressChangedEventArgs(progress, e.UserState)); // (260327Ch)
-    }
+    //    bwMasterPattern.ReportProgress(0, "Compiling master planes"); // (260327Ch) 未使用の plane 数 state を持たない
 
-    /// <summary>plane 変換 worker の完了結果を受け取り、公開イベントへ流す。</summary>
-    private void MasterPattern_RunWorkerCompleted(object? sender, RunWorkerCompletedEventArgs e)
-    {
-        var request = currentMasterPatternBuildRequest; // (260327Ch)
+    //    // 260602Cl 変更: plane は planeIndex ごとに完全独立なので Parallel.For 化 (旧実装は逐次二重ループ)。
+    //    //   各 (energyIndex, depthIndex) は distinct な planeIndex を 1 回だけ書くので競合なし。
+    //    //   焼き込み済みの Disks[ei][di] は逐次 null 化して complex amplitudes (gridSize=512 で総計 ~2.6GB,
+    //    //   1024 で ~10GB 級) を早期解放し、ピークメモリを下げる。Disks は当 worker のみが消費する。
+    //    var depthsLen = request.Depths.Length;
+    //    var hemisphereLength = request.GridSize * request.GridSize;
+    //    var loopResult = Parallel.For(0, planeCount, (planeIndex, state) =>
+    //    {
+    //        if (bwMasterPattern.CancellationPending) { state.Stop(); return; }
 
-        if (e.Error != null)
-        {
-            MasterPattern = null;
-            MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, null, e.Error, false));
-            return;
-        }
+    //        int energyIndex = planeIndex / depthsLen, depthIndex = planeIndex % depthsLen;
+    //        var disk = argument.Disks[energyIndex][depthIndex];
+    //        if (disk?.Amplitudes == null)
+    //        {
+    //            positivePlanes[planeIndex] = [];
+    //            negativePlanes[planeIndex] = [];
+    //        }
+    //        else
+    //        {
+    //            var amplitudes = disk.Amplitudes;
+    //            // var positivePlane = new float[hemisphereLength]; // (260402Ch) 変更前
+    //            // var negativePlane = new float[hemisphereLength]; // (260402Ch) 変更前
+    //            var positivePlane = GC.AllocateUninitializedArray<float>(hemisphereLength); // (260402Ch) 直後に全要素を書き切るため未初期化で確保
+    //            var negativePlane = GC.AllocateUninitializedArray<float>(hemisphereLength); // (260402Ch)
+    //            for (int i = 0; i < hemisphereLength; i++)
+    //            {
+    //                var amplitude = i < amplitudes.Length ? amplitudes[i] : Complex.Zero; // (260321Ch) 念のため不足時は 0 で埋める
+    //                positivePlane[i] = (float)(amplitude.Real * amplitude.Real + amplitude.Imaginary * amplitude.Imaginary);
+    //            }
+    //            for (int i = 0; i < hemisphereLength; i++)
+    //            {
+    //                int srcIndex = i + hemisphereLength;
+    //                var amplitude = srcIndex < amplitudes.Length ? amplitudes[srcIndex] : Complex.Zero; // (260321Ch)
+    //                negativePlane[i] = (float)(amplitude.Real * amplitude.Real + amplitude.Imaginary * amplitude.Imaginary);
+    //            }
+    //            positivePlanes[planeIndex] = positivePlane;
+    //            negativePlanes[planeIndex] = negativePlane;
+    //            argument.Disks[energyIndex][depthIndex] = null; // 260602Cl: 焼き込み済み complex amplitudes を逐次解放
+    //        }
 
-        if (e.Cancelled)
-        {
-            MasterPattern = null;
-            MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, null, null, true));
-            return;
-        }
+    //        var done = Interlocked.Add(ref count, 2); // (260321Ch) +Z/-Z の 2 面。260602Cl: 並列化に伴い Interlocked 化
+    //        if (done == planeCountForProgress || done % reportStep == 0)
+    //            bwMasterPattern.ReportProgress(Math.Min(100, (int)Math.Round((double)done / planeCountForProgress * 100.0)), "Compiling master planes"); // (260327Ch)
+    //    });
 
-        var result = e.Result as MasterPatternCompilationResult;
-        MasterPattern = result?.MasterPattern;
-        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(result?.Request ?? request, MasterPattern, null, false));
-    }
+    //    if (!loopResult.IsCompleted || bwMasterPattern.CancellationPending)
+    //    {
+    //        e.Cancel = true;
+    //        return;
+    //    }
+
+    //    e.Result = new MasterPatternCompilationResult(
+    //        request,
+    //        // new EbsdMasterPattern(request.GridSize, [.. request.Energies], [.. request.Depths], request.Hemisphere, planes)); // (260321Ch) 旧案: 単一半球の plane 配列だけを保持していた
+    //        new MasterPattern(request.GridSize, [.. request.Energies], [.. request.Depths], positivePlanes, negativePlanes, request.GridType) // 260331Cl gridType 追加
+    //        {
+    //            BeamSelectionRequested = request.BeamSelection.ToString(), BeamSelectionUsed = argument.BeamSelectionUsed, // 261110Cl 追加: ビーム選択の記録
+    //            BeamSelectionSettingsVersion = argument.BeamSelectionSettingsVersion, BeamSelectionFallbackReason = argument.BeamSelectionFallbackReason,
+    //            BeamSelectionNative = argument.BeamSelectionNative, // 261110Cl 追加
+    //            BackSourceAxis = argument.BackSourceAxis, // 261118Cl 追加
+    //            BeamCandidateCut = argument.BeamCandidateCut, // 261118Cl 追加
+    //            AssumedB = argument.AssumedB, // 261212Cl 追加 (Q3)
+    //        });
+    //}
+
+    ///// <summary>plane 変換 worker の進捗を MasterPattern 全体の進捗へ換算して通知する。</summary>
+    //private void MasterPattern_ProgressChanged(object? sender, ProgressChangedEventArgs e)
+    //{
+    //    var request = currentMasterPatternBuildRequest; // (260327Ch)
+    //    if (request == null)
+    //        return;
+
+    //    var localProgress = Math.Clamp(e.ProgressPercentage, 0, 100);
+    //    var progress = BetheStageWeight + Math.Min(CompileStageWeight, (int)Math.Round(localProgress / 100.0 * CompileStageWeight));
+    //    MasterPatternProgressChanged?.Invoke(this, new MasterPatternProgressChangedEventArgs(progress, e.UserState)); // (260327Ch)
+    //}
+
+    ///// <summary>plane 変換 worker の完了結果を受け取り、公開イベントへ流す。</summary>
+    //private void MasterPattern_RunWorkerCompleted(object? sender, RunWorkerCompletedEventArgs e)
+    //{
+    //    var request = currentMasterPatternBuildRequest; // (260327Ch)
+
+    //    if (e.Error != null)
+    //    {
+    //        MasterPattern = null;
+    //        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, null, e.Error, false));
+    //        return;
+    //    }
+
+    //    if (e.Cancelled)
+    //    {
+    //        MasterPattern = null;
+    //        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, null, null, true));
+    //        return;
+    //    }
+
+    //    var result = e.Result as MasterPatternCompilationResult;
+    //    MasterPattern = result?.MasterPattern;
+    //    MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(result?.Request ?? request, MasterPattern, null, false));
+    //}
+    #endregion
 
     /// <summary>使い終わった BetheMethod のイベント配線を解除する。</summary>
     private void DetachMasterPatternBetheHandlers()

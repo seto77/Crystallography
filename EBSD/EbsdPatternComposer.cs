@@ -338,8 +338,9 @@ public sealed class EbsdPatternComposer
     //260921Cl 変更: Sphere (平面ごとの全球方向平均) を追加
     private (MasterPattern Mp, EbsdMonteCarloDistribution Dist, bool Differential, double[] Pos, double[] Neg, double[] Sphere) planeMeanCache;
 
-    /// <summary>261223Cl 追加: 基準値のキャッシュが持つ MasterPattern への参照を手放す (作り直しの間、古い平面をメモリに残さない)。次の合成で計算し直すので、結果は変わらない</summary>
-    public void ReleaseMasterPattern() => planeMeanCache = default;
+    /// <summary>261223Cl 追加: キャッシュが持つ MasterPattern への参照を手放す (作り直しの間、古い平面をメモリに残さない)。次の合成で計算し直すので、結果は変わらない。
+    /// 合成と同じスレッドから呼ぶこと (合成の途中に別のスレッドから呼んではいけない)</summary>
+    public void ReleaseMasterPattern() => (planeMeanCache, globalNormalizationFactors, globalNormalizationSource) = (default, [], null);
 
     /// <summary>260920Cl 追加 (作者指示): ビームエネルギー [keV]。<see cref="CoherenceLossDecayKeV"/> の基準 E0。NaN なら master pattern の最大エネルギーを使う</summary>
     public double BeamEnergyKeV { get; set; } = double.NaN;

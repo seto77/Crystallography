@@ -486,16 +486,42 @@ public partial class BetheMethod
         return [.. found];
     }
 
+    /// <summary>261223Cl 追加: マスターパターンの構築 (<see cref="EBSD"/>) が渡す、強度の平面の書き先 ([エネルギー × 深さの数 + 深さ]。方向の前半が +Z、後半が −Z の半球)。
+    /// 渡されたら Disks を作らず、強度を float で直接書く。以前は強度の平方根を Complex (1 点 16 バイト) で全エネルギー分ため、後で 2 乗して float へ写していた
+    /// (分割数 384・16 エネルギー・40 深さで 2.8 GiB。直接なら結果の 0.7 GiB だけ)。null なら従来どおり Disks に入れる</summary>
+    internal (float[]?[] Positive, float[]?[] Negative)? EbsdPlaneOutput { get; set; }
+
+    /// <summary>261223Cl 追加: <see cref="EbsdPlaneOutput"/> を渡したときの進捗の目盛り (全部終わると この値)。渡さないときは従来どおり、終えた方向の数を知らせる</summary>
+    internal const int EbsdPlaneProgressScale = 1_000_000;
+
     /// <summary>261107Cl 追加: 自動の塊の大きさの目安にする、前計算の峰の上限 [byte] (既定 2 GiB)。</summary>
     public long EbsdRepresentativeChunkBudgetBytes { get; set; } = 2L << 30;
 
-    /// <summary>261107Cl 追加: 塊の大きさを決める。方向あたりの量は「ポテンシャル行列 N² (+ 後方 TDS 行列 N²) + 位相 N·原子数 の Complex と、
-    /// ビームの配列」の見積もりに、実測 (EbsdOccupancy split の N128・非局所源で 1.69 MiB/方向 ≈ 見積もりの約 3 倍) に合わせた係数 3 を掛けたもの。</summary>
+    /// <summary>方向あたりの前計算の量 [byte]。「ポテンシャル行列 N² (+ 後方 TDS 行列 N²) + 位相 N·原子数 の Complex と、
+    /// ビームの配列」の見積もりに、実測 (EbsdOccupancy split の N128・非局所源で 1.69 MiB/方向 ≈ 見積もりの約 3 倍) に合わせた係数 3 を掛けたもの。
+    /// 261223Cl: 構築のメモリの見積もり (<see cref="EBSD.EstimateBuildMemory"/>) と共用するため、下のメソッドから分けた</summary>
+    private static long EbsdPreparationBytesPerDirection(int beams, int nAtoms, bool includeTDSBackground)
+    {
+        long n = Math.Max(1, beams);
+        return 3 * (n * n * 16 * (includeTDSBackground ? 2 : 1) + n * nAtoms * 16 + n * 512);
+    }
+
+    /// <summary>261223Cl 追加: マスターパターンの前計算の塊が占める量の見積もり [byte] (塊の大きさは自動、方向ごとに解く = 分割数 512 以下のとき)</summary>
+    internal long EstimateEbsdPreparationBytes(int beams, int gridSize, bool includeTDSBackground)
+    {
+        int cells = checked(gridSize * gridSize);
+        var mapping = CreateMasterPatternSymmetryRepresentativeDirectionMapping(checked(2 * cells), cells, gridSize);
+        long perDirection = EbsdPreparationBytesPerDirection(beams, Crystal.Atoms.Sum(a => a.Atom.Count()), includeTDSBackground);
+        return perDirection * Math.Min(mapping.Where((r, i) => r == i).LongCount(), Math.Max(1, EbsdRepresentativeChunkBudgetBytes / perDirection));
+    }
+
+    /// <summary>261107Cl 追加: 塊の大きさを決める。</summary>
     private int ResolveEbsdRepresentativeChunkSize(int representativeCount, int nAtoms)
     {
         if (EbsdRepresentativeChunkSize > 0) return Math.Min(EbsdRepresentativeChunkSize, Math.Max(1, representativeCount));
-        long n = Math.Max(1, MaxNumOfBloch);
-        long bytesPerDirection = 3 * (n * n * 16 * (IncludeTDSBackground ? 2 : 1) + n * nAtoms * 16 + n * 512);
+        // long n = Math.Max(1, MaxNumOfBloch); // 261223Cl 変更前 (2 行)
+        // long bytesPerDirection = 3 * (n * n * 16 * (IncludeTDSBackground ? 2 : 1) + n * nAtoms * 16 + n * 512);
+        long bytesPerDirection = EbsdPreparationBytesPerDirection(MaxNumOfBloch, nAtoms, IncludeTDSBackground); // 261223Cl 変更
         // long size = Math.Max(256, EbsdRepresentativeChunkBudgetBytes / bytesPerDirection); // 261107Cl 変更前 (codex2 第 11 回: 下限 256 は N512・非局所で予算を破る)
         long size = Math.Max(1, EbsdRepresentativeChunkBudgetBytes / bytesPerDirection); // 1 方向分も予算に入らないときは 1 方向ずつ
         return (int)Math.Min(size, Math.Max(1, representativeCount));
@@ -2493,8 +2519,18 @@ public partial class BetheMethod
         bool backSourceAxis = MasterBackSourceAxisCorrection;
         // EbsdBackSourceAxisUsed = ... (ここで決めていた。261118Cl codex2 第 6 回: 着衣の裾を採るかが決まった後に記録する。下の dressedTailRunScope の直後)
 
-        Disks = new CBED_Disk[voltages.Length][];
-        int count = 0;
+        // Disks = new CBED_Disk[voltages.Length][]; // 261223Cl 変更前
+        if (EbsdPlaneOutput == null) Disks = new CBED_Disk[voltages.Length][]; // 261223Cl 変更: 平面へ直接書くときは使わない
+        // int count = 0; // 261223Cl 変更前
+        long count = 0; // 261223Cl 変更: 分割数 8192 では方向 1.3 億 × 16 エネルギーで int を超える
+        int lastProgressStep = -1;
+        void reportDirections(long done, string text) // 261223Cl 追加
+        {
+            if (EbsdPlaneOutput == null) { bwEBSDNew.ReportProgress((int)Math.Min(int.MaxValue, done), text); return; }
+            // 割合で、0.1 % 進むごとに 1 回だけ知らせる (50 方向ごとでは、分割数 384 で最大約 9 万回、8192 では数千万回も画面のスレッドへ届く)
+            int scaled = (int)((double)done / ((long)BeamDirections!.Length * voltages.Length) * EbsdPlaneProgressScale), step = scaled / (EbsdPlaneProgressScale / 1000);
+            if (Interlocked.Exchange(ref lastProgressStep, step) != step) bwEBSDNew.ReportProgress(scaled, text);
+        }
         // 261118Cl 追加 (codex2 第 7 回): native の使用・研究用の EVD の口・試験の口は開始時に 1 度だけ読み、solver の選択・実行・記録に同じ値を使う
         //   (旧は方向のループと積分の分岐で EigenEnabled・EbsdEigenSolverResearchHook を読み直していた)
         bool eigenEnabled = EigenEnabled;
@@ -2708,8 +2744,9 @@ public partial class BetheMethod
                     {
                         var completedDirectionCount = Interlocked.Add(ref count, symmetryRepresentativeWeights[i]);
                         if (completedDirectionCount / 50 != (completedDirectionCount - symmetryRepresentativeWeights[i]) / 50
-                            || completedDirectionCount == BeamDirections.Length * (vIndexLocal + 1))
-                            bwEBSDNew.ReportProgress(completedDirectionCount, reportString);
+                            || completedDirectionCount == (long)BeamDirections.Length * (vIndexLocal + 1))
+                            // bwEBSDNew.ReportProgress(completedDirectionCount, reportString); // 261223Cl 変更前
+                            reportDirections(completedDirectionCount, reportString);
                     });
                 if (bwEBSDNew.CancellationPending) { e.Cancel = true; return; }
             }
@@ -3152,8 +3189,9 @@ public partial class BetheMethod
 
                         var completedDirectionCount = Interlocked.Add(ref count, symmetryRepresentativeWeights[i]); // (260327Ch) progress は full grid 基準で進める
                         if (completedDirectionCount / 50 != (completedDirectionCount - symmetryRepresentativeWeights[i]) / 50
-                            || completedDirectionCount == BeamDirections.Length * (vIndex + 1))
-                            bwEBSDNew.ReportProgress(completedDirectionCount, reportString);
+                            || completedDirectionCount == (long)BeamDirections.Length * (vIndex + 1))
+                            // bwEBSDNew.ReportProgress(completedDirectionCount, reportString); // 261223Cl 変更前
+                            reportDirections(completedDirectionCount, reportString);
                     });
 
                     // 261107Cl 変更前 (埋め戻しは全部の塊が終わってから。塊のループの後へ移動):
@@ -3235,7 +3273,19 @@ public partial class BetheMethod
             }
 
             #region Disk への格納
-            Disks[vIndex] = new CBED_Disk[Thicknesses.Length];
+            if (EbsdPlaneOutput is { } planes) // 261223Cl 追加: 強度を平面へ直接書く
+                Parallel.For(0, Thicknesses.Length, t =>
+                {
+                    int half = BeamDirections.Length / 2, plane = vIndex * Thicknesses.Length + t;
+                    var (positive, negative) = (new float[half], new float[half]);
+                    for (int r = 0; r < BeamDirections.Length; r++)
+                        if (ebsdIntensity[r] is not null)
+                            (r < half ? positive : negative)[r < half ? r : r - half] = (float)Math.Max(0, ebsdBackground?[r]?[t] ?? ebsdIntensity[r][t]);
+                    (planes.Positive[plane], planes.Negative[plane]) = (positive, negative);
+                });
+            else
+            {
+            Disks![vIndex] = new CBED_Disk[Thicknesses.Length];
             Parallel.For(0, Thicknesses.Length, t =>
             {
                 var amplitudes = new Complex[BeamDirections.Length];
@@ -3253,6 +3303,7 @@ public partial class BetheMethod
                     Thicknesses[t], amplitudes);
                 Disks[vIndex]![t]!.Amplitudes = Disks[vIndex]![t]!.RawAmplitudes;
             });
+            } // 261223Cl
             #endregion
 
             // if (bwEBSDNew.CancellationPending) // 261107Cl 変更前: 印を付けるだけでエネルギーのループを続けていた
