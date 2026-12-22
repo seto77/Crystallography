@@ -4714,6 +4714,7 @@ public partial class BetheMethod
         // var potentialMatrix = getPotentialMatrix(Beams); // 261207Cl 変更前
         // 261207Cl 追加 (B1 の STEM、設計書 §9、codex2 第 47 回): Tensor のとき、異方性の原子があれば、プローブの伝播の吸収を
         //  CBED と同じ節点の表 (8 mrad、双線形) から収束の方向ごとに補間する (弾性の部分は従来と同じ)。環状の検出器の TDS の核と EDX の電離の核は従来のまま。
+        //  (261222Cl: 検出器の TDS の局所の核も、席ごとの変位テンソルにした。下の localTensorKernel)
         //  中心は公称の入射 (0, 0, −1) を画素と同じ関数で内部入射方向へ写す
         Complex[]? potentialMatrix = null;
         CbedAbsorptionNodes? absorptionNodes = null;
@@ -4730,7 +4731,8 @@ public partial class BetheMethod
                 + (absorptionNodes.Direct ? $"; the node table exceeds {CbedAbsorptionNodes.NodeByteLimit >> 20} MiB, so every direction is computed directly"
                 : absorptionNodes.DirectDirections > 0 ? $"; {absorptionNodes.DirectDirections} directions more than 60 degrees from the probe center are computed directly" : "")
                 // + "; the annular-detector TDS and EDX kernels keep the previous absorption"; // 261212Cl 変更前 (「前回の計算の吸収」とも読めた)
-                + "; it does not apply to the detector TDS and EDX kernels"; // 261212Cl 変更
+                // + "; it does not apply to the detector TDS and EDX kernels"; // 261212Cl 変更 // 261222Cl 変更前
+                + "; it does not apply to the EDX kernels"; // 261222Cl 変更: 検出器の TDS の核は、下で別に書く
         }
         else
             potentialMatrix = getPotentialMatrix(Beams);
@@ -5476,6 +5478,11 @@ public partial class BetheMethod
         // 261210Cl 追加 (作者の指示 12-10、codex2 第 11 回 §1): 中点の核は検出器の節点の行列積でまとめて作る (等方の原子だけ。異方性の原子があれば null = 下の要素ごとの式)
         // var nonLocalPlan = stemTdsNonLocal && !StemNonLocalKernelDirectForTest ? CreateStemNonLocalKernelPlan(AccVoltage, detAngleInner, detAngleOuter) : null; // 261210Cl 変更前
         var nonLocalPlan = stemTdsNonLocal && !StemNonLocalKernelDirectForTest ? CreateStemNonLocalKernelPlan(AccVoltage, detAngleInner, detAngleOuter, nPhi: stemTdsPhi) : null; //261210Cl 変更: φ の求積 (試作)
+        // 261222Cl 追加 (作者の決定 2026-12-22): 異方性の結晶の局所の核は、席ごとの変位テンソルで作る (説明は StemLocalTensorKernel)。等方の結晶と、吸収を DirectionalB にしたときは null = 従来の値
+        var localTensorKernel = stemTdsNonLocal || absorptionNodes == null ? null : CreateStemLocalTensorKernel(AccVoltage, detAngleInner, detAngleOuter, BaseRotation!, stemTdsPhi);
+        if (absorptionNodes != null)
+            stemAbsorptionDetail += localTensorKernel == null ? "; the detector TDS kernel uses the scalar B along each reflection" : "; the detector TDS kernel uses the displacement tensor of each site"
+                + (localTensorKernel.ScalarAtoms > 0 ? $" (scalar B for {localTensorKernel.ScalarAtoms} atoms with incomplete or non-physical tensors)" : "");
         void fillUq(int qIndex, Complex[] dest, int destOffset)
         {
             var (qh, qk, ql) = qList[qIndex].Index;
@@ -5504,6 +5511,11 @@ public partial class BetheMethod
                         //     detAngleInner, detAngleOuter, cache: false).Imag.Conjugate(); // 261210Cl 変更前
                         dest[destOffset + j * bLen + i] = getU(AccVoltage, new Beam((qh + ih, qk + ik, ql + il), vq / 2 + Beams[i].Vec!), new Beam((jh, jk, jl), vj - vq / 2),
                             detAngleInner, detAngleOuter, nPhi: stemTdsPhi, cache: false).Imag.Conjugate(); //261210Cl 変更: φ の求積 (試作)
+                        continue;
+                    }
+                    if (localTensorKernel != null) // 261222Cl 追加
+                    {
+                        dest[destOffset + j * bLen + i] = localTensorKernel.Imag((qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec!, vj).Conjugate();
                         continue;
                     }
                     // dest[destOffset + j * bLen + i] = getU(AccVoltage, (qh + ih - jh, qk + ik - jk, ql + il - jl), vq, Beams[i].Vec, vj, detAngleInner, detAngleOuter).Imag.Conjugate(); // 261201Cl 変更前

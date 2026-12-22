@@ -164,7 +164,7 @@ public partial class BetheMethod
         foreach (var a in aniso)
         {
             var u = TensorAbsorption.CartesianU(Crystal, a.Dsf, a.Atom[0]); double trace = u[0, 0] + u[1, 1] + u[2, 2];
-            if (!(trace > 0 && TensorAbsorption.SmallestPrincipal(u) >= -1e-6 * trace)) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or not positive definite");
+            if (!(trace > 0 && TensorAbsorption.IsPhysical(u))) return (null, StemCosetObstacle.AnisotropicDisplacement, "some anisotropic displacement parameters are incomplete or not positive definite");
             anisoTensors[a] = StemDisplacementGroups(a, BaseRotation!);
         }
 
@@ -452,7 +452,7 @@ public partial class BetheMethod
         // 261222Cl 追加: 異方性の原子変位の扱い (結果の記録・状態の欄)
         string absorption = string.Join("; ", new[] { r.TensorAbsorption ? "tensor absorption (probe propagation, for incidence along the zone axis)" : "",
             r.DisplacementTensors > 0 ? FormattableString.Invariant($"detector TDS with the displacement tensor of each site ({r.DisplacementTensors} different tensors)")
-            : r.TensorAbsorption && plan.Kernel == StemTdsKernel.Local ? "the local detector TDS kernel uses the B along each reflection, not the displacement tensor" : "" }.Where(x => x != ""));
+            : plan.Kernel == StemTdsKernel.Local && plan.Thermal && Crystal.Atoms.Any(a => a.Occ != 0 && a.Dsf is { UseIso: false, IsZero: false }) ? "the local detector TDS kernel uses the B along each reflection, not the displacement tensor" : "" }.Where(x => x != "")); // 吸収を反射の方向の B にしたとき (DirectionalB)
         var summary = new StemCosetSummary(plan.Kernel, plan.Thermal, plan.HolzLayers, 3 * plan.HolzLayers, plan.PMax, Math.Asin(Math.Min(1, plan.PMax * lambda)), detAngleInner, detAngleOuter,
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)

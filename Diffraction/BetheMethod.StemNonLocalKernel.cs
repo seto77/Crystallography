@@ -59,13 +59,16 @@ public partial class BetheMethod
         internal AbsorptionElasticModel Model;
         /// <summary>γ/(π V)·(γ k0/2)·0.01 (getU の外側の係数と FactorImaginaryAnnular の係数の積)</summary>
         internal double Prefactor;
+        /// <summary>261222Cl 追加: 単位胞の体積 (nm³)</summary>
+        internal double Volume;
     }
 
     /// <summary>261210Cl 追加: 中点の核の行列積の準備を作る。異方性の原子があれば null (従来の式へ)。nTheta・nPhi は getU の既定と同じ
     /// (261210Cl 追加: nPhi &lt; 0 は |nPhi| 点の等しい重みの周期則。FactorImaginaryAnnular の IntegratePhi と同じ節点)</summary>
     // internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20) // 261222Cl 変更前
     // 261222Cl 変更: tensorRotation (結晶の向き) を渡すと、異方性の原子を位置ごとの変位テンソルの群に分けて入れる (行列共有の核 StemExactKernel だけが対応。入射方向別の中点の核は渡さない = 異方性の原子があれば null で従来の式へ)
-    internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20, Matrix3D? tensorRotation = null)
+    // use (261222Cl 追加): 入れる原子を選ぶ (null = 全部)
+    internal StemNonLocalKernelPlan? CreateStemNonLocalKernelPlan(double kV, double inner, double outer, int nTheta = 60, int nPhi = 20, Matrix3D? tensorRotation = null, Func<Atoms, bool>? use = null)
     {
         var uCtx = UContextOf(kV, inner, outer, nTheta, nPhi); // getU と同じ模型 (固定した設定があればそれ)
         var researchScale = BackscatterSourceScaleForResearch;
@@ -82,6 +85,7 @@ public partial class BetheMethod
         {
             var dsf = atoms.Dsf;
             if (dsf.IsZero) continue; // GetUCore: imag = 0
+            if (use?.Invoke(atoms) == false) continue; // 261222Cl 追加
             if (atoms.Occ == 0) continue; // 261219Cl 追加 (codex2 a17): 占有率 0 の原子は寄与しない (異方性でも、ここで断らない)
             // if (!dsf.UseIso) return null; // 異方性: 従来の式 // 261222Cl 変更前
             if (!dsf.UseIso && tensorRotation == null) return null; // 異方性: 従来の式 // 261222Cl 変更
@@ -143,6 +147,7 @@ public partial class BetheMethod
             Groups = [.. groups],
             Model = uCtx.Absorption,
             Prefactor = gamma / Math.PI / Crystal.Volume * (gamma * k0 / 2) * 0.01,
+            Volume = Crystal.Volume, // 261222Cl 追加
         };
     }
 

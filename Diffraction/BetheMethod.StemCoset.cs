@@ -39,7 +39,7 @@ namespace Crystallography;
 /// 剰余類の部分をまたぐ対は f ≠ 0 だけなので、胞の厚さ程度で振動して積もらない。検査は拡張したラベルの空間の T†T + B = I (丸めの範囲) と、
 /// 出口の p に足し戻した A†A + B = I (有限の層の分だけ残る)。</para>
 /// <para>晶帯軸の対称で移り合う剰余類は、代表だけを解いて写す (<see cref="StemCosetSymmetry"/>。値は丸めの範囲で同じ)。</para>
-/// <para>範囲: 吸収は局所の形、熱振動は等方、入射の面は z に垂直。製品の経路 (RunSTEM) は BetheMethod.StemCosetRun.cs。</para></summary>
+/// <para>範囲: 吸収は局所の形、熱振動は等方または異方性 (261222Cl: 席ごとの変位テンソル。核は <see cref="StemExactKernel"/>、伝播の吸収は <see cref="TensorAbsorption"/>)、入射の面は z に垂直。製品の経路 (RunSTEM) は BetheMethod.StemCosetRun.cs。</para></summary>
 public partial class BetheMethod
 {
     /// <summary>261219Cl 追加: 剰余類の散乱行列による STEM の結果 (旧名 StemCosetResearchResult)</summary>
@@ -57,7 +57,7 @@ public partial class BetheMethod
         int EigenCount = 0, double StatesKept = 1, int SolvedCosets = 0, int SymmetryOrder = 1, double ExitRatio = 0,
         double MaxFluxDiagonal = 0, double MaxFluxExcess = 0, int GroupsAtOnce = 1,
         double[][][][]? ImageIonByChannel = null, double[][][]? IonMean = null, double[]? IonHermitian = null, double[]? IonQ0Imag = null, double[][][]? IonScale = null, double IncidentWeight = 0,
-        bool TensorAbsorption = false, int DisplacementTensors = 0); // 261222Cl 追加: 伝播の吸収に変位テンソルを使ったか、検出器の核で区別した変位テンソルの数 (異方性の原子が無い、または局所の核なら 0)
+        bool TensorAbsorption = false, int DisplacementTensors = 0); // 261222Cl 追加: 伝播の吸収に変位テンソルを使ったか、検出器の核で区別した変位テンソルの数 (異方性の原子が無い、または局所の核で反射の方向の B を使ったなら 0)
     // 261220Cl 追加: 電離のチャネルごとの像・q = 0 の成分 (単位胞の平均の電離の数)・I(−q) = I(q)* の残差・q = 0 の虚部 (どちらもチャネルの最大の係数との比) // GroupsAtOnce = 同時に計算した組の数の上限 (261220Cl) // 261220Cl 追加: 入射 1 つの出口の全強度の、1 からのずれの最大と、1 を超えた分の最大 // 261219Cl 追加: 行列の数 (伝播・固有分解の単位)、TDS の和に入れた状態の割合 (固有分解のときだけ 1 未満)、解いた剰余類の数 (残りは対称で写した)、使った対称の操作の数 (恒等を含む)
 
     /// <summary>261219Cl 追加: 剰余類を減らす晶帯軸の対称の操作 1 つ。実験室の z を保つ回転・鏡映 S と並進 w で、ポテンシャルが U_{SG} = U_G e^{2πi SG·w} と移るもの</summary>
@@ -268,7 +268,7 @@ public partial class BetheMethod
     /// <param name="Tolerance">Chebyshev 展開の打ち切りの誤差 (振幅)</param>
     /// <param name="Limit">解く組の数の上限 (速さの測定用)</param>
     /// <param name="Budget">同時に計算する組に使ってよいメモリ (バイト)。0 = 見ない</param>
-    /// <param name="TensorAbsorption">261222Cl 追加: 異方性の原子があるとき、伝播の吸収に席ごとの変位テンソルの値 (入射は晶帯軸に沿うとみなす) を使う (<see cref="AnisotropicAbsorption"/> と同じ意味)。false は反射の方向の B。検出器の核は、この指定によらずテンソル</param>
+    /// <param name="TensorAbsorption">261222Cl 追加: 異方性の原子があるとき、伝播の吸収に席ごとの変位テンソルの値 (入射は晶帯軸に沿うとみなす) を使う (<see cref="AnisotropicAbsorption"/> と同じ意味)。false は反射の方向の B。検出器の核は、運動量を区別する形ならこの指定によらずテンソル、局所の形ならこの指定に従う</param>
     private sealed record StemCosetSettings(string IncidentRule = "own", bool KeepGn2 = false, bool ExactKz = true, int? PotentialLayers = null, bool ExactKernel = true,
         int NTheta = 20, int NPhi = -36, string NormalComponent = "A", double Prune = 3e-4, bool UseSymmetry = true, bool Balance = false, bool Dump = false, string UDump = "",
         bool Fft = true, double NodeScale = 1, double Segment = 50, double Tolerance = 1e-10, int Limit = int.MaxValue, double Budget = 0, int IonLayers = 0, bool TensorAbsorption = true) // 261222Cl 追加: TensorAbsorption // IonLayers = 電離の核の層の差 |d| の上限 (261220Cl)。0 = 深さ方向に平均した核 (製品)。0 でない値は検証用で、電離の数が負になることがある // NPhi は 4 回・6 回の対称の両方に合う数
@@ -438,6 +438,8 @@ public partial class BetheMethod
         int wN1 = (int)Math.Ceiling(2 * pAll * f1 + wM) + 1, wN2 = (int)Math.Ceiling(2 * pAll * f2 + wM) + 1, wS1 = 2 * wN1 + 1, wS2 = 2 * wN2 + 1;
         var wTable = new Complex[wKinds][];
         bool exactKernel = tds && settings.ExactKernel; // 説明は下 (この表の後)
+        // 261222Cl 追加: 局所の核を選んだときの、異方性の結晶の核 (入射方向別の方法と同じ計算器・同じ節点)。等方の結晶と、吸収を反射の方向の B にしたときは null = 従来の値
+        StemLocalTensorKernel?[] localTensor = [.. detectors.Select(d => tds && !exactKernel && tensorAbsorption != null ? w.CreateStemLocalTensorKernel(voltage, d.Inner, d.Outer, baseRotation, -48) : null)];
         for (int kind = exactKernel ? kLen : 0; kind < wKinds; kind++) // 261219Cl 変更 (codex2 a16 §8-1): 非局所の核のときは、検出器の局所の表を作らない (収支の検査の分だけ)
         {
             if (Stop()) return null; // 261220Cl 追加 (codex2 a50 ⑥)
@@ -456,7 +458,8 @@ public partial class BetheMethod
                     if (kd >= ion0) // 261220Cl 追加: 電離の核。ComputeIonizationU は負の位相 e^{−2πiG·r} を直接作っているので、共役は付けない (exactPhase と同じ向き)。係数は入射方向別と同じ 2π/k_vac
                     { table[line * wS1 + n1 + wN1] = 2 * Math.PI / kvac * w.ComputeIonizationU(hkl, mat, ions[kd - ion0], kvac); continue; }
                     // var u = kd == kLen ? w.getU(voltage, beam) : w.getU(voltage, beam, null, detectors[kd].Inner, detectors[kd].Outer); // 261222Cl 変更前
-                    var u = kd == kLen ? Potential(hkl) : w.getU(voltage, beam, null, detectors[kd].Inner, detectors[kd].Outer); // 261222Cl 変更: 収支の検査は伝播と同じ吸収
+                    // var u = kd == kLen ? Potential(hkl) : w.getU(voltage, beam, null, detectors[kd].Inner, detectors[kd].Outer); // 261222Cl 変更: 収支の検査は伝播と同じ吸収 // 261222Cl 変更前
+                    var u = kd == kLen ? Potential(hkl) : localTensor[kd] is { } local ? (Real: Complex.Zero, Imag: local.Imag(hkl, beam.Vec!)) : w.getU(voltage, beam, null, detectors[kd].Inner, detectors[kd].Outer); // 261222Cl 変更: 異方性の結晶の局所の核は、席ごとの変位テンソルで
                     table[line * wS1 + n1 + wN1] = 2 * Math.PI / k0 * Conjugate(u.Imag);
                 }
             });
@@ -515,7 +518,7 @@ public partial class BetheMethod
         // 照合するのは電離と同じ層まで (ふつうは層の差 0 だけ)。層の差のある成分は、弾性の U の減衰 e^{−GᵀBG/4} の中の xz・yz・zz で照合される
         Complex DisplacementCheck((int H, int K, int L) hkl)
         {
-            const double zeta = 5; var g = mat * hkl; double x = g.X, y = g.Y, z = zeta - g.Z; Complex sum = 0; var p = exactPlans[0];
+            const double zeta = 5; var g = mat * hkl; double x = g.X, y = g.Y, z = zeta - g.Z; Complex sum = 0; var p = exactKernel ? exactPlans[0] : localTensor[0]!.Plan;
             foreach (var grp in p.Groups)
             {
                 double m = p.SpeciesList[grp.Species].M[grp.MIndex]; var b = p.SpeciesList[grp.Species].Tensor[grp.MIndex] ?? [m, m, m, 0, 0, 0];
@@ -524,7 +527,7 @@ public partial class BetheMethod
             }
             return sum;
         }
-        bool tensorKernel = exactKernel && exactPlans[0].SpeciesList.Any(s => s.Tensor.Any(x => x != null));
+        bool tensorKernel = exactKernel ? exactPlans[0].SpeciesList.Any(s => s.Tensor.Any(x => x != null)) : localTensor.Any(x => x != null); // 局所の核でも、席ごとの変位テンソルを使うときは照合する
         // var symmetry = settings.UseSymmetry && pAll > 0 ? StemCosetSymmetry(w, grid, mat, voltage, wCouple, 2 * pAll, incidentRule == "own" || holzLayers == 0, thread, // 261222Cl 変更前
         //     [.. ions.Select(ion => (Func<(int H, int K, int L), Complex>)(hkl => Conjugate(w.ComputeIonizationU(hkl, mat, ion, kvac))))], wIon, Stop) : [];
         var symmetry = settings.UseSymmetry && pAll > 0 ? StemCosetSymmetry(Potential, grid, mat, wCouple, 2 * pAll, incidentRule == "own" || holzLayers == 0, thread,
@@ -1296,7 +1299,7 @@ public partial class BetheMethod
             tds ? image[kLen..ion1] : null, balance ? maxBalance : double.NaN, balance && !settings.Fft ? maxExtended : double.NaN, (double)tdsTicks / Stopwatch.Frequency,
             evdCount, allStates > 0 ? (double)keptStates / allStates : 1, work.Length, symmetry.Count + 1, exitRatio, maxFluxDiag, maxFluxExcess, GroupsAtOnce: workers,
             ImageIonByChannel: ionLen > 0 ? image[ion1..] : null, IonMean: ionLen > 0 ? ionMean : null, IonHermitian: ionHermitian, IonQ0Imag: ionQ0Imag, IonScale: ionScale, IncidentWeight: incidentWeight, // 261220Cl 追加
-            TensorAbsorption: tensorAbsorption != null, DisplacementTensors: tensorKernel ? exactPlans[0].SpeciesList.Sum(s => s.Tensor.Count(x => x != null)) : 0); // 261222Cl 追加
+            TensorAbsorption: tensorAbsorption != null, DisplacementTensors: tensorKernel ? (exactKernel ? exactPlans[0] : localTensor[0]!.Plan).SpeciesList.Sum(s => s.Tensor.Count(x => x != null)) : 0); // 261222Cl 追加
 
         // C (m × n) = op(A) (m × k) · B (k × n)、列優先。native の積が無ければ素直な 3 重の和
         static void Gemm(NativeWrapper.GemmOperation opA, int m, int n, int k, Complex[] a, Complex[] b, Complex[] c)

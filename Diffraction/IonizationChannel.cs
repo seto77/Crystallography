@@ -518,7 +518,8 @@ public sealed class StemSimulationResult
 }
 
 /// <summary>261210Cl 追加 (作者の判断 (3)、12-10): STEM の TDS の検出器の核。
-/// <para>Local = 局所の形 (既定)。U'(q + g_i − g_j) を合成の指数で引く。</para>
+/// <para>Local = 局所の形 (既定)。U'(q + g_i − g_j) を合成の指数で引く。261222Cl 追記: 異方性の原子変位を持つ結晶では、席ごとの変位テンソルで作る (BetheMethod.StemLocalTensorKernel.cs)。
+/// Midpoint は、異方性の結晶でも反射の方向の B のまま</para>
 /// <para>Midpoint = 非局所の形 F(g_i + q/2, g_j − q/2) (実験的)。入射の方向を重なりの平均 (K ≈ −q/2) とみなし、ビーム対の平均の運動量 (g_i + g_j)/2 の分だけ
 /// 検出器の環をずらして積分する。深い層の高角の TDS の生成は物理に近づくが、ReciPro には生成の後の再分配が無いので、40–85 mrad 付近の出口の像は
 /// かえって離れることがある。核は検出器の節点の行列積でまとめて作るので、時間は局所とほぼ同じ (Si [001]・N600・div 24・8 スレッドの全体で +3 %。

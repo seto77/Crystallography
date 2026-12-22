@@ -26,7 +26,8 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加 (B1): 異方性の原子の吸収因子の形 (グローバル設定)。<see cref="AbsorptionElasticModel"/> と同じく static で全結晶共有。
     /// 平行ビーム (<see cref="GetDifractedBeamAmpriltudes"/>・<see cref="GetHRTEMImage"/>) と PED (<see cref="GetPrecessionElectronDiffraction"/>) は計算の開始時に、
     /// CBED (<see cref="RunCBED"/>。LACBED と Spot ID の動力学の精密化を含む) は受理のときに 1 度読む (261202Cl 変更: CBED を足した。CBED は内部入射方向の節点の表 <see cref="CbedAbsorptionNodes"/> から補間)。
-    /// 平行ビーム・PED では固有解の使い回しの条件に入る。公開の getU・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値
+    /// 平行ビーム・PED では固有解の使い回しの条件に入る。公開の getU・EBSD・ALCHEMI・菊池は、どちらでも従来の値
+    /// (261207Cl・261222Cl 追記: STEM (<see cref="RunSTEM"/>) も受理のときに 1 度読み、プローブの伝播の吸収と、検出器の TDS の局所の核に使う)
     /// (261202Cl 変更前の 2 行: 「平行ビームと PED だけが、計算の開始時に 1 度読む。固有解の使い回しの条件に入る。公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値」)
     /// <para>既定は Tensor (作者の決定 2026-12-01。保留した 18 条件の採点に全部合格)。従来の値を再現するときは DirectionalB</para></summary>
     // public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB; // 261201Cl 変更前
@@ -349,7 +350,7 @@ public partial class BetheMethod
                 {
                     var u = dsf.UseIso ? IsotropicU(dsf.Biso) : CartesianU(c, dsf, atom);
                     // 有意に負の主値 (非物理な ADP)、または成分の欠測 (CIF の ? は NaN。比較が偽になる) のサイトは従来の式のまま
-                    if (u != null && !(SmallestPrincipal(u) >= NegativePrincipalLimit * (Math.Abs(u[0, 0]) + Math.Abs(u[1, 1]) + Math.Abs(u[2, 2])))) u = null;
+                    if (u != null && !IsPhysical(u)) u = null; // 261222Cl 変更: 条件を IsPhysical へ移した (値は同じ)
                     anisotropic |= !dsf.UseIso && u != null; // 席をまとめる前に見る (まとめた組の先頭の原子の表記や、原子の並び順に依らない)
                     // 並進・反転で結ばれる席は同じテンソル (負号・並進はテンソルに効かない)。丸めず、値が同じものだけまとめる
                     var g = u == null ? null : gs.Find(x => x.Element == atoms.AtomicNumber && x.Sub == sub && x.U != null && Same(x.U, u));
@@ -398,6 +399,9 @@ public partial class BetheMethod
             double det = b00 * (b11 * b22 - b12 * b12) - b01 * (b01 * b22 - b12 * b02) + b02 * (b01 * b12 - b11 * b02);
             return q + 2 * p * Math.Cos(Math.Acos(Math.Clamp(det / 2, -1, 1)) / 3 + 2 * Math.PI / 3);
         }
+
+        /// <summary>261222Cl 追加: 熱振動の変位テンソルとして使えるか (成分が揃い、主値が有意に負でない)</summary>
+        internal static bool IsPhysical(double[,] u) => SmallestPrincipal(u) >= NegativePrincipalLimit * (Math.Abs(u[0, 0]) + Math.Abs(u[1, 1]) + Math.Abs(u[2, 2])); // NaN は偽
 
         private static (int H, int K, int L) Half((int H, int K, int L) d) => d.H < 0 || d.H == 0 && (d.K < 0 || d.K == 0 && d.L < 0) ? (-d.H, -d.K, -d.L) : d;
 
@@ -502,7 +506,7 @@ public partial class BetheMethod
         }
 
         /// <summary>従来の m (getU と同じ規則: g = 0 は B_eq、ほかは g の方向の B)</summary>
-        private static double LegacyB(DiffuseScatteringFactor dsf, Vector3D atom, (int H, int K, int L) d, double s2)
+        internal static double LegacyB(DiffuseScatteringFactor dsf, Vector3D atom, (int H, int K, int L) d, double s2) // 261222Cl 変更: 旧 private (STEM の局所の核の、テンソルの使えない原子でも使う)
         {
             if (d == (0, 0, 0)) return dsf.BisoEffective;
             var (h, k, l) = atom.Operation.ConvertPlaneIndex(d);

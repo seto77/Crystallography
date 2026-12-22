@@ -303,7 +303,10 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         var c = Load(Cif("4.2 4.2 5.3 90 90 90", "P 4", "Mg1 Mg 0 0 0 1; Oh1 OH 0.3 0.3 0.22 1", "Mg1 0.008 0.008 0.010 0 0 0; Oh1 0.010 0.012 0.014 0.002 0.001 -0.001"), (0, 0, 1));
         Assert.Equal(3, c.Atoms.Length); Assert.Equal(c.Atoms[1], c.Atoms[2]); Assert.NotEqual(c.Atoms[1].AtomicNumber, c.Atoms[2].AtomicNumber);
         var r = RunProduct(c); Assert.Equal(StemMethod.Coset, r.Method); Assert.True(r.ImageTDS.Planes[0][0].Min() > 0); output.WriteLine($"{r.Coset.ShortText}; {r.AbsorptionDetail}");
-        var local = RunProduct(c, kernel: StemTdsKernel.Local); Assert.Contains("not the displacement tensor", local.AbsorptionDetail);
+        // 局所の核も席ごとの変位テンソルを使う。吸収を反射の方向の B にしたときは、核もそうして、記録に書く
+        var local = RunProduct(c, kernel: StemTdsKernel.Local); Assert.Contains("detector TDS with the displacement tensor of each site", local.AbsorptionDetail);
+        var saved = BetheMethod.AnisotropicAbsorption; BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
+        try { Assert.Equal("the local detector TDS kernel uses the B along each reflection, not the displacement tensor", RunProduct(c, kernel: StemTdsKernel.Local).AbsorptionDetail); } finally { BetheMethod.AnisotropicAbsorption = saved; }
     }
 
     /// <summary>方法の選び方: 自動は今までどおり入射方向別 (理由つき)、行列共有を指定すれば計算できる。主値が負のテンソルは断る</summary>
