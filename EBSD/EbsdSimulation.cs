@@ -21,9 +21,11 @@ public sealed record EbsdSimulationConditions
     /// <summary>ビームの数 (1 方向あたりの Bloch 波の最大数)</summary>
     public int Beams { get; init; } = 32;
     /// <summary>マスターパターンの一辺の分割数</summary>
-    public int GridSize { get; init; } = 256;
+    // public int GridSize { get; init; } = 256; // 261223Cl 変更前
+    public int GridSize { get; init; } = 384; // 261223Cl 変更: 画面の既定に合わせる
     /// <summary>モンテカルロの入射電子の数</summary>
-    public int IncidentElectrons { get; init; } = 10_000_000;
+    // public int IncidentElectrons { get; init; } = 10_000_000; // 261223Cl 変更前
+    public int IncidentElectrons { get; init; } = 5_000_000; // 261223Cl 変更: 画面の既定に合わせる
     /// <summary>電子の追跡を打ち切るエネルギー [keV]</summary>
     public double CutOffKeV { get; init; } = 2;
     public bool UseNonLocalAbsorption { get; init; } = false;
