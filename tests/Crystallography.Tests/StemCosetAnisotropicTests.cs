@@ -309,15 +309,25 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         try { Assert.Equal("the local detector TDS kernel uses the B along each reflection, not the displacement tensor", RunProduct(c, kernel: StemTdsKernel.Local).AbsorptionDetail); } finally { BetheMethod.AnisotropicAbsorption = saved; }
     }
 
-    /// <summary>方法の選び方: 自動は今までどおり入射方向別 (理由つき)、行列共有を指定すれば計算できる。主値が負のテンソルは断る</summary>
+    /// <summary>方法の選び方: 自動でも行列共有 (12-22 の決定)。予測と実際の計算が一致する。主値が負のテンソルは、自動なら理由つきで入射方向別、行列共有の指定なら断る。
+    /// EDX の基底の半径は面内の最小の主値で決め、面内に揺れない向きのある席は静止した原子と同じに扱う</summary>
     [NativeStemFact]
-    public void Method_IsUsedOnlyWhenSelected()
+    public void Auto_UsesTheSharedMatrix()
     {
         static StemMethodForecast Forecast(Crystal c, StemMethod method) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.004, Method = method }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
-        var quartz = Load(Quartz, (0, 0, 1));
-        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement), (Forecast(quartz, StemMethod.Auto).Method, Forecast(quartz, StemMethod.Auto).Obstacle));
-        var f = Forecast(quartz, StemMethod.Coset); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (f.Method, f.Obstacle));
-        var bad = Load(Quartz.Replace("O1 0.0156", "O1 -0.0156"), (0, 0, 1)); f = Forecast(bad, StemMethod.Coset); output.WriteLine(f.Reason);
-        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement), (f.Method, f.Obstacle));
+        var quartz = Load(Quartz, (0, 0, 1)); var run = RunProduct(quartz, StemMethod.Auto); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (run.Method, run.MethodObstacle));
+        foreach (var method in new[] { StemMethod.Auto, StemMethod.Coset }) { var g = Forecast(quartz, method); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (g.Method, g.Obstacle)); }
+        var bad = Load(Quartz.Replace("O1 0.0156", "O1 -0.0156"), (0, 0, 1)); Assert.NotEqual(Quartz, Quartz.Replace("O1 0.0156", "O1 -0.0156"));
+        foreach (var method in new[] { StemMethod.Auto, StemMethod.Coset }) { var g = Forecast(bad, method); output.WriteLine(g.Reason); Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement), (g.Method, g.Obstacle)); }
+        var other = RunProduct(bad, StemMethod.Auto); Assert.Equal((StemMethod.Conventional, StemCosetObstacle.AnisotropicDisplacement, Forecast(bad, StemMethod.Auto).Reason), (other.Method, other.MethodObstacle, other.MethodReason));
+
+        // EDX の基底の半径 (nm⁻¹) = 像だけのときの 30 に、最小の B (Å²) が 0.3 以上なら 10、それより小さければ 20、0 なら 30 を足す。U = 0.01 Å² は B = 0.79 Å²、0.002 Å² は 0.16 Å²
+        double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(KV);
+        foreach (var (u, radius) in new[] { ("0.01 0.01 0.01", 40), ("0.01 0.01 0.002", 40), ("0.01 0.002 0.01", 50), ("0.01 0 0.01", 60) }) // 11 22 33。c 軸入射なので 33 は効かない
+        {
+            var zn = Load(Cif("4.1 4.1 4.1 90 90 90", "P 1", "Zn1 Zn 0 0 0 1", $"Zn1 {u} 0 0 0"), (0, 0, 1));
+            var g = new BetheMethod(zn).ForecastStemMethod(new() { AngularStep = 0.004, HolzLayers = 0 }, KV, zn.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null);
+            Assert.Equal(StemMethod.Coset, g.Method); Assert.Equal(radius, Math.Sin(g.ElasticMaxAngle) / lambda, 6);
+        }
     }
 }

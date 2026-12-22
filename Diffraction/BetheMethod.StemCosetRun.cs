@@ -39,7 +39,7 @@ public partial class BetheMethod
         public double EdxRadius { get; init; }
         public StemCosetObstacle EdxObstacle { get; init; }
         public string EdxReason { get; init; } = "";
-        /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある。261222Cl 追記: 異方性の席は変位テンソルの面内の最小の主値 (揺れがあれば必ず正) で数える</summary>
+        /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある。261222Cl 追記: 異方性の席は変位テンソルの面内の最小の主値で数える (面内のどれかの向きに揺れなければ 0)</summary>
         public double SmallestB { get; init; }
         /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm) = 1 / 層の間隔。同じ構造をくり返しただけの単位胞でも縮めない
         /// (像に効く最初のラウエ帯の番号で割ると、3 層に 1 層だけ微量の元素がある結晶のように、弾性散乱では見えない周期を見落とす。codex2 a51 A-3)</summary>
@@ -154,10 +154,10 @@ public partial class BetheMethod
         if (UseNonLocalAbsorption) return (null, StemCosetObstacle.NonLocalAbsorption, "non-local absorption is not supported by the shared-matrix method");
         if ((new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length > 1e-12) return (null, StemCosetObstacle.TiltedSurface, "the specimen surface is not normal to the beam");
         // if (Crystal.Atoms.Any(a => a.Occ != 0 && a.Dsf is { UseIso: false, IsZero: false })) return (null, StemCosetObstacle.AnisotropicDisplacement, "anisotropic displacement parameters are not supported by the shared-matrix method"); // 261222Cl 変更前
-        // 261222Cl 変更: 異方性の原子変位は、方法を行列共有に指定したときだけ、席ごとの変位テンソルで計算する (核は StemExactKernel、伝播の吸収は TensorAbsorption)。自動では、作者が既定を決めるまで今までどおり入射方向別
+        // 261222Cl 変更: 異方性の原子変位は、席ごとの変位テンソルで計算する (核は StemExactKernel、伝播の吸収は TensorAbsorption)。自動でも使う (12-22 作者の決定。基底の半径の収束と EDX を、水晶・ルチル・ZnO で等方の結晶と比べて確かめた)
         // 主値が負、または成分の欠けたテンソルは、熱振動として意味がないので断る
         Atoms[] aniso = [.. Crystal.Atoms.Where(a => a.Occ != 0 && a.Atom.Length > 0 && a.Dsf is { UseIso: false, IsZero: false })];
-        if (aniso.Length > 0 && auto) return (null, StemCosetObstacle.AnisotropicDisplacement, "for anisotropic displacement parameters the shared-matrix method is used only when it is selected");
+        // if (aniso.Length > 0 && auto) return (null, StemCosetObstacle.AnisotropicDisplacement, "for anisotropic displacement parameters the shared-matrix method is used only when it is selected"); // 261222Cl 変更前
         // 主値は等価な位置では同じなので、先頭の位置だけ調べる
         // (原子は Atoms の等値でなく参照で区別する。CIF の OH・水の席は、ラベル・座標・占有率の同じ H と O の 2 つの原子になり、等値の辞書では鍵が重なって例外になった)
         var anisoTensors = new Dictionary<Atoms, List<(double[]? B, List<Vector3D> Sites)>>(ReferenceEqualityComparer.Instance);
@@ -188,8 +188,9 @@ public partial class BetheMethod
         double[] isoAll = [.. Crystal.Atoms.Where(a => a.Occ != 0 && !anisoTensors.ContainsKey(a)).Select(a => a.Dsf.IsZero || !(a.Dsf.Biso > 0) ? 0 : a.Dsf.Biso)];
         double[][] tensors = [.. anisoTensors.Values.SelectMany(g => g.Select(x => x.B!))];
         double isoB = isoAll.Length > 0 ? isoAll.Min() : tensors.Length > 0 ? double.NaN : 0;
-        // biso = 等方の B と、変位テンソルの面内の最小の主値のうち、最も小さいもの (EDX の基底の半径に使う。電離の干渉の減衰は面内の成分で決まる)。揺れのある席が静止した原子 (0) と数えられないように、テンソルは正の値にする
-        double biso = tensors.Select(b => Math.Max(1e-9 * (b[0] + b[1] + b[2]), (b[0] + b[1]) / 2 - Math.Sqrt((b[0] - b[1]) * (b[0] - b[1]) / 4 + b[3] * b[3]))).Append(double.IsNaN(isoB) ? double.PositiveInfinity : isoB).Min();
+        // biso = 等方の B と、変位テンソルの面内の最小の主値のうち、最も小さいもの (EDX の基底の半径に使う。電離の干渉の減衰は面内の成分で決まる)。面内のどれかの向きに揺れない席 (主値が跡の 1e-6 以下) は、静止した原子と同じ 0 (最も広い基底) にする
+        // double biso = tensors.Select(b => Math.Max(1e-9 * (b[0] + b[1] + b[2]), (b[0] + b[1]) / 2 - Math.Sqrt((b[0] - b[1]) * (b[0] - b[1]) / 4 + b[3] * b[3]))).Append(double.IsNaN(isoB) ? double.PositiveInfinity : isoB).Min(); // 261222Cl 変更前
+        double biso = tensors.Select(b => (b[0] + b[1]) / 2 - Math.Sqrt((b[0] - b[1]) * (b[0] - b[1]) / 4 + b[3] * b[3]) is var least && least > 1e-6 * (b[0] + b[1] + b[2]) ? least : 0).Append(double.IsNaN(isoB) ? double.PositiveInfinity : isoB).Min();
         // double damping = ring > 0 && folz > 0 ? Math.Exp(-biso * ring * ring / 2) : 0; // 261220Cl 変更前
         // 261220Cl 変更 (codex2 a31 §2-2): 減衰は散乱ベクトル G の長さで決まる。輪の方位で平均し (⟨exp(−B|p − K|²/2)⟩ = exp(−B((p − K)² + ν²)/2)·e^{−x}I₀(x)、x = B p K)、晶帯軸に沿う入射と収束の円の端の入射の大きいほうをとる
         double height = Math.Abs((BaseRotation! * Crystal.MatrixInverseTransposed * zolzGrid.H3).Z);

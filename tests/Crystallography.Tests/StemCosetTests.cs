@@ -463,6 +463,8 @@ public class StemCosetTests(ITestOutputHelper output)
         Assert.Equal((StemMethod.Conventional, StemCosetObstacle.NotZoneAxis), (off.Method, off.MethodObstacle));
         var aniso = Si(0.5);
         foreach (var a in aniso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.U, false, 0, 0, [1e-4, 1e-4, 2e-4, 0, 0, 0], new double[6], aniso.CellValue);
+        Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (Forecast(aniso, options).Method, Forecast(aniso, options).Obstacle)); // 261222Cl 追加: 異方性の原子変位も自動で行列共有
+        foreach (var a in aniso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.U, false, 0, 0, [1e-4, -1e-4, 2e-4, 0, 0, 0], new double[6], aniso.CellValue); // 主値が負のテンソルは入射方向別
         foreach (var (g, obstacle) in new[]
         {
             (Forecast(tilted, options), StemCosetObstacle.NotZoneAxis),
