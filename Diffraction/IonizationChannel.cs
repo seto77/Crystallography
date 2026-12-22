@@ -92,7 +92,7 @@ public sealed record IonizationData(
     IonizationDataProvenance CrossSectionSource,
     IonizationDataProvenance ShapeSource);
 
-/// <summary>261222Cl 追加 (試作): STEM-EDX の一様な寄与を求めるための仮のチャネル。どこでも同じ確率 (深さ 1 nm あたり 1) で電離するので、像は L(R, t) = ∫₀ᵗ C(R, z) dz (nm)。C は、熱散漫散乱を受けずに残った電子の割合。
+/// <summary>261222Cl 追加: STEM-EDX の一様な寄与を求めるための仮のチャネル。どこでも同じ確率 (深さ 1 nm あたり 1) で電離するので、像は L(R, t) = ∫₀ᵗ C(R, z) dz (nm)。C は、熱散漫散乱を受けずに残った電子の割合。
 /// 実際のチャネルと同じ波・同じ深さの求積・同じレンズの因子で計算する</summary>
 internal sealed class CoherentPathShape : INormalizedIonizationShape
 {
@@ -226,13 +226,14 @@ public sealed class StemSignalMap
     public IonizationChannelSpec Channel => Data.Target;
     public SignalQuantity Quantity { get; init; }
     public SignalNormalization Normalization { get; init; }
-    /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)</summary>
+    /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)。261222Cl 変更: 熱散漫散乱を受けた電子による一様な寄与 (<see cref="UniformPart"/>) を含む。
+    /// <see cref="ClampStats"/>・<see cref="MinPixelBeforeClamp"/>・<see cref="Iq"/> は、これを足す前の、弾性散乱の波による分</summary>
     public StemImageStack Image { get; init; } = null!;
-    /// <summary>261222Cl 追加 (試作。<see cref="Image"/> には入れていない): 熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz] (Allen ほか 2003 の式 12・20)。μ₀₀ = 単位胞の平均の、深さ 1 nm あたりの電離の数。
-    /// 負の値も切らずに残す。求めなかったときは null</summary>
-    internal StemImageStack? UniformPart { get; init; }
-    /// <summary>261222Cl 追加 (試作): 深さ 1 nm あたりの、単位胞で平均した電離の数 μ₀₀ (nm⁻¹)</summary>
-    internal double UniformRate { get; init; }
+    /// <summary>261222Cl 追加: <see cref="Image"/> のうち、熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz] (Allen ほか 2003 の式 12・20)。C は、熱散漫散乱を受けずに残った電子の割合。
+    /// 散乱された電子は単位胞の中に一様に広がるとみなす (実際は原子の列の近くに残りやすく、重い元素ではこれより多く電離する)。熱振動する原子が無いときは null</summary>
+    public StemImageStack? UniformPart { get; init; }
+    /// <summary>261222Cl 追加: 深さ 1 nm あたりの、単位胞で平均した電離の数 (線の系列は光子の数) μ₀₀ (nm⁻¹)。<see cref="UniformPart"/> が null のときは 0</summary>
+    public double UniformRate { get; init; }
     /// <summary>±q 対称化前の非 Hermitian 残差最大値 (相対)</summary>
     public double HermitianResidualMax { get; init; }
     /// <summary>この run に適用された許容値 (clamp 後)</summary>
@@ -261,10 +262,11 @@ public sealed class StemSignalMap
     /// <summary>±q 対称化前の I(q,t,d) (CaptureRawIq=true の run のみ、通常 run は null。fixture 用 §6.3 — 対称化後だけでは位相符号・共役ミスが隠れるため)</summary>
     public Complex[,,]? IqBeforeSymmetrization { get; init; }
 
-    /// <summary>261222Cl 追加 (試作): 一様な寄与を足した写し</summary>
-    internal StemSignalMap With(StemImageStack uniform, double rate) => new()
+    /// <summary>261222Cl 追加: 一様な寄与を像へ足した写し (和が負になる画素は 0)</summary>
+    internal StemSignalMap WithUniformPart(double[][][] uniform, double rate) => new()
     {
-        Data = Data, Quantity = Quantity, Normalization = Normalization, Image = Image, UniformPart = uniform, UniformRate = rate, HermitianResidualMax = HermitianResidualMax, HermitianToleranceApplied = HermitianToleranceApplied,
+        Image = new StemImageStack(Image.Size, [.. Image.Planes.Select((x, t) => x.Select((plane, d) => plane.Zip(uniform[t][d], (a, b) => Math.Max(0, a + b)).ToArray()).ToArray())]), UniformPart = new StemImageStack(Image.Size, uniform), UniformRate = rate,
+        Data = Data, Quantity = Quantity, Normalization = Normalization, HermitianResidualMax = HermitianResidualMax, HermitianToleranceApplied = HermitianToleranceApplied,
         QZeroImagMax = QZeroImagMax, MinPixelBeforeClamp = MinPixelBeforeClamp, ClampStats = ClampStats, UsedTailExtrapolation = UsedTailExtrapolation, TruncatedBeyondSMax = TruncatedBeyondSMax, TruncationBound = TruncationBound,
         Iq = Iq, IqBeforeSymmetrization = IqBeforeSymmetrization,
     };
@@ -290,7 +292,7 @@ public sealed class StemSimulationResult
         // (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, (double)vacuum / incident); // 261222Cl 変更前
         (IncidentDirectionCount, VacuumDirectionCount, VacuumFraction) = (incident, vacuum, vacuumFraction ?? (double)vacuum / incident); // 261222Cl 変更
         IncidentWeight = incidentWeight ?? incident; // 261222Cl 追加
-        (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), input.Worker.AddUniformPart(input, edx)); // 261222Cl 変更 (試作): 旧 edx
+        (ImageEla, ImageTDS, EdxSignals) = (new StemImageStack(Size, ela), new StemImageStack(Size, tds), input.Worker.AddUniformPart(input, edx)); // 261222Cl 変更: 旧 edx
         // 261222Cl 追加 (作者の判断 12-22「警告を出す」): プローブの広がりと、方向の刻みが作るプローブの繰り返しの周期を、両方の方法で同じ式で記録する
         (probeCs, probeConvergence, WaveLength) = (input.Cs, input.Convergence, input.WaveLength);
         ProbeRadius = EstimateProbeRadius(input.Cs, input.Convergence, input.Defocusses, input.Thicknesses.DefaultIfEmpty(0).Max());

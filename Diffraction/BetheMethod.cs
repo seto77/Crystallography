@@ -4093,7 +4093,8 @@ public partial class BetheMethod
             throw new ArgumentException("STEM-EDX: duplicate (Z, Shell) channels are not allowed — pass each channel once", nameof(ionizations));
         // 261220Cl 追加 (codex2 a34 A-10): 像の配列 (厚さ × 焦点 × 画素、弾性・TDS・合計・EDX のチャネル) が物理メモリに入らない指定は、確保の前に断る (画素の数は配列の添字の範囲にも収まること)
         long stemPixels = (long)imageSize.Width * imageSize.Height;
-        if (stemPixels > Array.MaxLength || 8.0 * (3 + requests.Length) * stemPixels * thicknesses.Length * defocusses.Length > PhysicalMemory().total)
+        // 261222Cl 変更: EDX は、弾性散乱の波による分・一様な寄与・その和の 3 枚 (旧 3 + requests.Length)
+        if (stemPixels > Array.MaxLength || 8.0 * (3 + 3 * requests.Length) * stemPixels * thicknesses.Length * defocusses.Length > PhysicalMemory().total)
             throw new ArgumentException($"The images ({thicknesses.Length} thickness x {defocusses.Length} defocus values, {imageSize.Width} x {imageSize.Height} pixels) are too large for the memory of this computer.", nameof(imageSize));
         // 261217Cl 追加 (N1-44): 計算する方向 (円の中、StemDoWork の inside と同じ判定) の null は受け付けない (以前は対称の計算などで NRE)。円の外は計算しないので null でよい
         int stemDiameter = (int)Math.Sqrt(beamDirections.Length);
@@ -4107,7 +4108,6 @@ public partial class BetheMethod
         var ionData = new IonizationData[requests.Length];
         for (int i = 0; i < requests.Length; i++)
             ionData[i] = IonizationDataProvider.Resolve(requests[i].Channel, voltage);
-        if (StemEdxUniformForTest && requests.Length > 0) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]); // 261222Cl 追加 (試作): 最後のチャネル = 残った電子の深さの積分
         var runId = Interlocked.Increment(ref _stemRunCounter);
         //MaxNumOfBloch = maxNumOfBloch; // 261105Cl 変更前 (6 行): 共有のインスタンスの状態を書き換えて worker に渡していた
         //
@@ -4207,6 +4207,8 @@ public partial class BetheMethod
         // 261212Cl 追加 (束 S1.4): 受理した条件の記録 (結果に付けて公開する)。基底の選び方と TDS の核は、計算で決まる分があるので完了時に StemBasisSummary から足す (RunInfo.Basis)
         // 261221Ch 変更前
         // stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
+        // 261222Cl 追加 (作者の決定 12-22): STEM-EDX の像に、熱散漫散乱を受けた電子による一様な寄与を足す。そのために、残った電子の深さの積分を求める仮のチャネルを最後に加える (熱振動する原子が無ければ寄与は 0 なので加えない)
+        if (requests.Length > 0 && stem.Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero)) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]);
         var input = new StemInput(stem, runId, solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter,
             inputThicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, options?.Method ?? StemMethod.Conventional, obstacle, reason); // 261221Ch 追加
         stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
@@ -4222,7 +4224,7 @@ public partial class BetheMethod
                     // .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
              // .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
                     .. reason == "" ? Array.Empty<string>() : [$"per-direction method because {reason}"]],
-             .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
+             .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. requests.Where((_, i) => ionData[i].Shape is not CoherentPathShape).Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")], // 261222Cl 変更: 仮のチャネルは書かない
             stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, requests, stem.stemHolzBothSides));
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
@@ -6773,7 +6775,8 @@ public partial class BetheMethod
             var ionization = requests[chIndex];
             var chData = ionData[chIndex];
             //260802Cl 変更: 暫定の文字列プロトコル (旧: var edxStage = $"Calculating I_EDX(Q) (ch {chIndex + 1}/{requests.Length})") を廃し型付き通知へ
-            report(StemStage.IonizationQ, 0, chIndex, ionization.Channel);
+            IonizationChannelSpec? shown = chData.Shape is CoherentPathShape ? null : ionization.Channel; // 261222Cl 追加: 仮のチャネルは名前を出さない
+            report(StemStage.IonizationQ, 0, chIndex, shown);
             //260802Cl 変更: q-major 経路ではここで積む。slice-major 経路では既に TDS と同じ slice ループで
             //積み終わっている (I_EdxAll[chIndex]) ので、そのまま受け取る = 経路によらず以降の後処理は共通。
             Complex[,,] I_Edx;
@@ -6784,7 +6787,7 @@ public partial class BetheMethod
                 I_Edx = new Complex[qList.Count, tLen, dLen];
                 var uIonCache = new ConcurrentDictionary<(int H, int K, int L), Complex>();//uDictionary とは完全分離 (指示書 §2-3)。channel-scoped
                 AccumulateInelasticQ((qIndex, Uq) => FillIonizationUq(Beams, qList[qIndex].Index, mat, chData, kvac, Uq, 0, uIonCache),
-                    I_Edx, StemStage.IonizationQ, chIndex, ionization.Channel);
+                    I_Edx, StemStage.IonizationQ, chIndex, shown); // 261222Cl 変更: 旧 ionization.Channel
             }
             if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
 
@@ -7682,7 +7685,7 @@ public partial class BetheMethod
     /// (vq+vi−vj の浮動小数和はスレッド到達順で最下位ビットが揺れるため使わない、§5.7-4)。</summary>
     public Complex ComputeIonizationU(in (int h, int k, int l) index, in Matrix3D mat, IonizationData data, in double kvac)//260801Cl internal→public (EdxCheck harness から検証するため)
     {
-        if (data.Shape is CoherentPathShape) return index == (0, 0, 0) ? kvac / (2 * Math.PI) : 0; // 261222Cl 追加 (試作): どこでも同じ確率の電離
+        if (data.Shape is CoherentPathShape) return index == (0, 0, 0) ? kvac / (2 * Math.PI) : 0; // 261222Cl 追加: どこでも同じ確率の電離
         var vec = mat * index;      //正準 G ベクトル (qList 構築と同じ mat = BaseRotation * MatrixInverseTransposed)
         var s2 = vec.Length2 / 4;   //(|G|/2)² [nm⁻²] (getU:3143 と同一定義)
         Span<double> sv = stackalloc double[1], fv = stackalloc double[1];

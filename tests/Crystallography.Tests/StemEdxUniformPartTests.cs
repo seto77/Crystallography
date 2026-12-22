@@ -4,7 +4,7 @@ using Xunit.Abstractions;
 
 namespace Crystallography.Tests;
 
-/// <summary>261222Cl 新規 (試作): STEM-EDX の、熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz]。行列共有と入射方向別の両方</summary>
+/// <summary>261222Cl 新規: STEM-EDX の像に足す、熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz]。行列共有と入射方向別の両方</summary>
 [Collection("Bethe global settings")]
 public class StemEdxUniformPartTests(ITestOutputHelper output)
 {
@@ -38,44 +38,49 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         c.RotationMatrix = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn * Math.PI / 180) * StemDirectionGridTests.ZoneRotation(c, 0, 0, 1); return c;
     }
 
-    internal static StemSimulationResult Run(Crystal c, StemMethod method, double[] thicknesses, double[] defocus, double inner = 0, double outer = 1.4, int waves = 60, double step = 0.003, bool uniform = true, double pMax = double.NaN, double slice = 0.5)
+    internal static StemSimulationResult Run(Crystal c, StemMethod method, double[] thicknesses, double[] defocus, double inner = 0, double outer = 1.4, int waves = 60, double step = 0.003, bool rawIq = false, double pMax = double.NaN, double slice = 0.5)
     {
         var bethe = new BetheMethod(c); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
-        var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null); BetheMethod.StemEdxUniformForTest = uniform;
+        var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
         try
         {
             bethe.RunSTEM(waves, KV, 5e5, 3, slice, new System.Drawing.Size(6, 6), A / 6, 0, c.RotationMatrix, thicknesses, defocus, DynamicalRuns.Grid(2 * (int)Math.Ceiling(Conv * 1.05 / step), Math.Sin(Conv * 1.05)), Conv, inner, outer, thread: 8,
-                ionizations: [new(new(8, IonizationShell.K)), new(new(22, IonizationShell.K)), new(new(38, IonizationShell.LTotal))], options: new() { Method = method, AngularStep = step, HolzLayers = method == StemMethod.Coset ? 0 : null, PMax = method == StemMethod.Coset ? pMax : double.NaN });
+                ionizations: [new(new(8, IonizationShell.K), CaptureRawIq: rawIq), new(new(22, IonizationShell.K)), new(new(38, IonizationShell.LTotal))], options: new() { Method = method, AngularStep = step, HolzLayers = method == StemMethod.Coset ? 0 : null, PMax = method == StemMethod.Coset ? pMax : double.NaN });
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
         }
-        finally { SynchronizationContext.SetSynchronizationContext(context); BetheMethod.StemEdxUniformForTest = false; }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(args.Error is null, args.Error?.ToString()); Assert.Equal(method, bethe.ResultStem.Method); return bethe.ResultStem;
     }
 
-    /// <summary>熱振動が無ければ、電子は 1 つも失われないので、どの画素・焦点・厚さでも一様な寄与は 0。厚さの順が逆でも、重なっていても、0 でもよい。
-    /// 入射方向別は、重なり合う 2 つの円盤の片方にしか無い波 (基底の縁) の分だけ画素ごとに残る。画素の平均は、高次ラウエ帯の波が無ければ丸め誤差の範囲で 0、あれば 2e-5 ほど (弾性の像の平均にも同じ大きさのずれがある)。画素ごとの残りは波を増やすと減る</summary>
-    [NativeStemFact] public void StaticLattice_HasNoUniformPart_SharedMatrix() => StaticLattice_HasNoUniformPart(StemMethod.Coset);
-    [NativeStemFact] public void StaticLattice_HasNoUniformPart_PerDirection() => StaticLattice_HasNoUniformPart(StemMethod.Conventional);
-    private void StaticLattice_HasNoUniformPart(StemMethod method)
+    /// <summary>熱振動が無ければ電子は失われないので、一様な寄与は求めず、像にも足さない (要求したチャネルだけが返る)</summary>
+    [NativeStemFact] public void StaticLattice_HasNoUniformPart()
     {
-        double[] t = [20, 5, 0, 20, 12]; bool shared = method == StemMethod.Coset; double previous = double.PositiveInfinity;
-        foreach (int waves in shared ? new[] { 60 } : [60, 250])
+        foreach (var method in new[] { StemMethod.Coset, StemMethod.Conventional })
         {
-            var r = Run(SrTiO3([0, 0, 0]), method, t, [-30.0, 0, 25], waves: waves); Assert.Equal(3, r.EdxSignals.Length); double worst = 0, mean = 0;
-            foreach (var s in r.EdxSignals) for (int i = 0; i < t.Length; i++) foreach (var plane in s.UniformPart.Planes[i]) { worst = Math.Max(worst, plane.Max(Math.Abs) / (s.UniformRate * 20)); mean = Math.Max(mean, Math.Abs(plane.Average()) / (s.UniformRate * 20)); }
-            output.WriteLine($"{method}, {waves} waves: largest |t − L| / t = {worst:e2}, of the mean over the pixels {mean:e2}");
-            Assert.True(mean < (waves == 60 ? 1e-9 : 1e-4), $"{mean:e2}"); Assert.True(shared ? worst < 1e-9 : worst < previous / 2, $"{waves} {worst:e2} {previous:e2}"); previous = worst;
+            var r = Run(SrTiO3([0, 0, 0]), method, [5], [0.0]); Assert.Equal(3, r.EdxSignals.Length);
+            Assert.All(r.EdxSignals, s => { Assert.Null(s.UniformPart); Assert.Equal(0, s.UniformRate); Assert.IsNotType<CoherentPathShape>(s.Data.Shape); });
         }
     }
 
-    /// <summary>熱振動があるとき、L(R, t) = ∫C dz を、検出器を全部の角度に広げた弾性の像 C(R, z) (別の経路の計算) の Gauss–Legendre の求積と比べる。どのチャネルでも (一様な寄与) / μ₀₀ は同じで、厚さとともに増え、
-    /// EDX の像そのものは、項を求めないときと変わらない</summary>
+    /// <summary>像の平均 = 弾性散乱の波による分 (生の I(q = 0) を入射の重みの和で割った値) + 一様な寄与の平均。厚さの順が逆でも、重なっていても、0 でもよい。厚さ 0 では両方とも 0</summary>
+    [NativeStemFact] public void Image_IsTheSumOfBothParts()
+    {
+        double[] t = [20, 5, 0, 20]; var r = Run(SrTiO3([0.62, 0.44, 0.73]), StemMethod.Conventional, t, [-30.0, 25], rawIq: true); var s = r.EdxSignals[0]; int q0 = Array.IndexOf(r.QIndices, (0, 0, 0));
+        for (int i = 0; i < t.Length; i++) for (int d = 0; d < 2; d++)
+            {
+                double image = s.Image.Planes[i][d].Average(), uniform = s.UniformPart.Planes[i][d].Average(), elastic = s.Iq[q0, i, d].Real / r.IncidentWeight;
+                output.WriteLine($"{t[i]} nm: image {image:e6}, elastic {elastic:e6}, uniform {uniform:e6}"); Assert.Equal(elastic + uniform, image, 1e-12 * s.UniformRate * 20); Assert.True(t[i] == 0 ? Math.Abs(image) < 1e-12 * s.UniformRate : uniform > 0);
+            }
+        for (int d = 0; d < 2; d++) for (int p = 0; p < 36; p++) Assert.Equal(s.Image.Planes[0][d][p], s.Image.Planes[3][d][p], 1e-12 * s.UniformRate * 20);
+    }
+
+    /// <summary>熱振動があるとき、L(R, t) = ∫C dz を、検出器を全部の角度に広げた弾性の像 C(R, z) (別の経路の計算) の Gauss–Legendre の求積と比べる。どのチャネルでも (一様な寄与) / μ₀₀ は同じで、厚さとともに増える</summary>
     [NativeStemFact] public void UniformPart_IsTheIntegralOfTheLostElectrons_SharedMatrix() => UniformPart_IsTheIntegralOfTheLostElectrons(StemMethod.Coset);
     [NativeStemFact] public void UniformPart_IsTheIntegralOfTheLostElectrons_PerDirection() => UniformPart_IsTheIntegralOfTheLostElectrons(StemMethod.Conventional);
     private void UniformPart_IsTheIntegralOfTheLostElectrons(StemMethod method)
     {
         const double T = 15; double[] defocus = [-20.0, 10]; var rule = new MathNet.Numerics.Integration.GaussLegendreRule(0, T, 12); double[] z = [.. Enumerable.Range(0, 12).Select(rule.GetAbscissa)];
-        var c = SrTiO3([0.62, 0.44, 0.73]); var r = Run(c, method, [T, T / 2, .. z], defocus, slice: 0.25); var plain = Run(c, method, [T, T / 2, .. z], defocus, uniform: false, slice: 0.25);
+        var c = SrTiO3([0.62, 0.44, 0.73]); var r = Run(c, method, [T, T / 2, .. z], defocus, slice: 0.25);
         double worst = 0, spread = 0, size = 0;
         for (int d = 0; d < 2; d++) for (int p = 0; p < 36; p++)
             {
@@ -84,10 +89,5 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
             }
         output.WriteLine($"{method}: t − L up to {size:f3} of {T} nm; largest difference from the integral of the elastic image {worst / T:e2} t; between the channels {spread / T:e1} t");
         Assert.True(size > 0.05 * T); Assert.True(worst < (method == StemMethod.Coset ? 1e-5 : 3e-3) * T, $"{worst / T:e2}"); Assert.True(spread < 1e-12 * T);
-        for (int e = 0; e < 3; e++)
-        {
-            Assert.Null(plain.EdxSignals[e].UniformPart); Assert.Equal(plain.EdxSignals[e].Channel, r.EdxSignals[e].Channel);
-            for (int i = 0; i < 2; i++) for (int d = 0; d < 2; d++) Assert.True(plain.EdxSignals[e].Image.Planes[i][d].Zip(r.EdxSignals[e].Image.Planes[i][d], (x, y) => Math.Abs(x - y)).Max() < 1e-12 * plain.EdxSignals[e].Image.Planes[i][d].Max());
-        }
     }
 }

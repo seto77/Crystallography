@@ -298,6 +298,7 @@ public partial class BetheMethod
             double zolz = Math.PI * pMax * pMax / area, labels = zolz * (2 * layers + 1); // 次元 = (基底の円の面積 / ZOLZ の胞の面積) × 層の数
             // bool thermal = Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.Biso > 0); // 261222Cl 変更前
             bool thermal = aniso.Length > 0 || Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.UseIso && a.Dsf.Biso > 0); // 261222Cl 変更
+            if (ions > 0 && thermal) ions++; // 261222Cl 追加: 一様な寄与を求める仮のチャネル (RunSTEM と同じ条件) のメモリ
             bool deep = thermal || ions > 0; // 261220Cl 追加: 深さの積分 (TDS・電離) をする
             if (deep && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering and EDX"); // 261219Cl 追加
             // int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1; // 261220Cl 変更前 (収束の円の中に現れない組を数えていないので、収束角が小さいと 10 倍以上の過大な見積もりになった)
@@ -468,7 +469,7 @@ public partial class BetheMethod
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
         { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping,
-            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Length, EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.StaticAtoms, RigidInPlane = !plan.StaticAtoms && plan.SmallestB == 0, FaintFolzLimit = double.IsNaN(plan.FaintRingReach) ? double.NaN : Math.Asin(Math.Min(1, plan.FaintRingReach * lambda)), Period = plan.Period }; // 261220Cl 追加 // 261222Cl 変更: 静止した原子と、面内のどれかの向きに揺れない席を分ける (旧 StaticAtoms = plan.SmallestB == 0)
+            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Count(x => x.Data.Shape is not CoherentPathShape), /* 261222Cl 変更: 旧 edx.Length (仮のチャネルを数えない) */ EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.StaticAtoms, RigidInPlane = !plan.StaticAtoms && plan.SmallestB == 0, FaintFolzLimit = double.IsNaN(plan.FaintRingReach) ? double.NaN : Math.Asin(Math.Min(1, plan.FaintRingReach * lambda)), Period = plan.Period }; // 261220Cl 追加 // 261222Cl 変更: 静止した原子と、面内のどれかの向きに揺れない席を分ける (旧 StaticAtoms = plan.SmallestB == 0)
         // 261221Ch 変更前
         // if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
         // report(1); // 261220Cl 移動 (codex2 a50 ⑥): 像の検査の後
@@ -551,6 +552,7 @@ public partial class BetheMethod
     private double CheckStemEdx(StemInput input, int c, double step, double herm, double imag, IEnumerable<(double Mean, double Scale)> totals)
     {
         var request = input.Requests[c];
+        if (input.Ions[c].Shape is CoherentPathShape) return double.PositiveInfinity; // 261222Cl 追加: 仮のチャネルは判定しない (同じ波から作るので、格子の粗さは実際のチャネルの判定で分かる)
         double tolerance = StemEdxTolerance(request);
         StemEdxResidualException.Check(request.Channel, herm, imag, tolerance, step, input.Model.Method,
             suggestAuto: input.Model.Method == StemMethod.Conventional && input.Obstacle == StemCosetObstacle.None);
@@ -564,10 +566,8 @@ public partial class BetheMethod
         return tolerance;
     }
 
-    /// <summary>261222Cl 追加 (試作、製品の既定は false): STEM-EDX の一様な寄与も求める</summary>
-    internal static bool StemEdxUniformForTest { get; set; }
-
-    /// <summary>261222Cl 追加 (試作): 仮のチャネル (<see cref="CoherentPathShape"/>) の像 L から、実際のチャネルの一様な寄与 μ₀₀·(t − L) を作り、仮のチャネルを外す</summary>
+    /// <summary>261222Cl 追加 (作者の決定 12-22「既定で足す」): 仮のチャネル (<see cref="CoherentPathShape"/>) の像 L から一様な寄与 μ₀₀·(t − L) を作り、各チャネルの像へ足して、仮のチャネルを外す。
+    /// 仮のチャネルが無いとき (EDX なし、または熱振動する原子が無いので L = t) は何もしない</summary>
     internal StemSignalMap[] AddUniformPart(StemInput input, StemSignalMap[] edx)
     {
         if (edx.Length == 0 || edx[^1].Data.Shape is not CoherentPathShape) return edx;
@@ -575,7 +575,7 @@ public partial class BetheMethod
         return [.. edx[..^1].Select(s =>
         {
             double rate = 2 * Math.PI / kvac * ComputeIonizationU((0, 0, 0), mat, s.Data, kvac).Real;
-            return s.With(new StemImageStack(input.Size, [.. path.Select((x, t) => x.Select(plane => plane.Select(l => rate * (input.Thicknesses[t] - l)).ToArray()).ToArray())]), rate);
+            return s.WithUniformPart([.. path.Select((x, t) => x.Select(plane => plane.Select(l => rate * (input.Thicknesses[t] - l)).ToArray()).ToArray())], rate);
         })];
     }
 
