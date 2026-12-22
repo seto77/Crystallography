@@ -244,6 +244,9 @@ public partial class BetheMethod
         static double Quarter(double[] b, double x, double y, double z) => (b[0] * x * x + b[1] * y * y + b[2] * z * z + 2 * (b[3] * x * y + b[4] * x * z + b[5] * y * z)) / 4; // qᵀBq/4
     }
 
+    /// <summary>261222Cl 追加 (製品の計算と試験で共通): 逆格子の層の番号が 1 増えたときに、<see cref="StemExactKernel"/> の進む向きの成分に足す量 (nm⁻¹)。電子は実験室の −z へ進むので、層の代表 h₃ の z の成分の符号を変えたもの</summary>
+    internal static double StemLayerStep(Matrix3D mat, (int H, int K, int L) h3) => -(mat * h3).Z;
+
     /// <summary>261222Cl 追加: <see cref="StemExactKernel"/> が同時に持つ、鍵ごとの行列の数の上限 (散乱因子は小分けの回数だけ計算し直す)</summary>
     private const int StemKernelBatch = 8;
 
@@ -434,7 +437,7 @@ public partial class BetheMethod
         // 261219Cl 追加 (codex2 a25): FFT の伝播の TDS は、出口の波が格子に整列している (同じ p の層が足される) ことと、深さの周波数を全部入れることが前提。そうでない研究の指定は固有分解で解く
         if (settings.Fft && deep && (holzLayers > 0 && !aligned || tdsMaxFrequency < 2 * holzLayers + wM)) settings = settings with { Fft = false }; // 261220Cl 変更: 旧 3 * holzLayers。ここへ移した
         int KindLayers(int kind) => kind < ion0 ? wCouple : wIon;
-        double pAll = holzLayers > 0 ? Math.Max(pMax, pH) : pMax, gn3 = -(mat * h3).Z;
+        double pAll = holzLayers > 0 ? Math.Max(pMax, pH) : pMax, gn3 = StemLayerStep(mat, h3); // 261222Cl 変更: 旧 -(mat * h3).Z
         int wN1 = (int)Math.Ceiling(2 * pAll * f1 + wM) + 1, wN2 = (int)Math.Ceiling(2 * pAll * f2 + wM) + 1, wS1 = 2 * wN1 + 1, wS2 = 2 * wN2 + 1;
         var wTable = new Complex[wKinds][];
         bool exactKernel = tds && settings.ExactKernel; // 説明は下 (この表の後)

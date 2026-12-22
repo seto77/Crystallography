@@ -505,7 +505,8 @@ public partial class BetheMethod
             return result;
         }
 
-        /// <summary>従来の m (getU と同じ規則: g = 0 は B_eq、ほかは g の方向の B)</summary>
+        /// <summary>従来の m (getU と同じ規則: g = 0 は B_eq、ほかは g の方向の B)。
+        /// 261222Cl 追記: 成分の欠けた (CIF の「?」= NaN) テンソルでは、欠けた成分に掛かる指数が 0 でも NaN になるので、どの g でも 0 を返す。つまりその席は熱振動が無いものとして扱い、TDS と吸収に寄与しない (getU も同じ)</summary>
         internal static double LegacyB(DiffuseScatteringFactor dsf, Vector3D atom, (int H, int K, int L) d, double s2) // 261222Cl 変更: 旧 private (STEM の局所の核の、テンソルの使えない原子でも使う)
         {
             if (d == (0, 0, 0)) return dsf.BisoEffective;

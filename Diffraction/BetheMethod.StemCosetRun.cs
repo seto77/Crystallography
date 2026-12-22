@@ -41,6 +41,10 @@ public partial class BetheMethod
         public string EdxReason { get; init; } = "";
         /// <summary>261220Cl 追加: 占有率が 0 でない原子の等方性の B の最小 (nm²)。0 = 熱振動の無い原子がある。261222Cl 追記: 異方性の席は変位テンソルの面内の最小の主値で数える (面内のどれかの向きに揺れなければ 0)</summary>
         public double SmallestB { get; init; }
+        /// <summary>261222Cl 追加: 熱振動の無い (B = 0 の) 原子があるか。面内のどれかの向きに揺れないだけの異方性の席 (SmallestB = 0 になる) は含めない</summary>
+        public bool StaticAtoms { get; init; }
+        /// <summary>261222Cl 追加: 輪が弱いとみなして入れなかったが、減衰が <see cref="StemCosetFaintFolz"/> 以上あるときの、輪を入れるのに要る基底の半径 (nm⁻¹)。それ以外は NaN</summary>
+        public double FaintRingReach { get; init; } = double.NaN;
         /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm) = 1 / 層の間隔。同じ構造をくり返しただけの単位胞でも縮めない
         /// (像に効く最初のラウエ帯の番号で割ると、3 層に 1 層だけ微量の元素がある結晶のように、弾性散乱では見えない周期を見落とす。codex2 a51 A-3)</summary>
         public double Period { get; init; }
@@ -60,8 +64,9 @@ public partial class BetheMethod
     /// <param name="pixels">1 枚の画素の数</param>
     /// <param name="edxChannels">STEM-EDX のチャネルの数 (メモリの見積もりに使う)</param>
     /// <param name="conventionalBasis">入射方向別の方法だけの基底の指定 (RunSTEM の holzBothSides・holzImportance) を渡すつもりか</param>
+    /// <param name="rawIq">EDX の像の Fourier 係数 (<see cref="StemIonizationRequest.CaptureRawIq"/>) を残すつもりか (残すのは入射方向別の方法だけ。261222Cl 追加)</param>
     public StemMethodForecast ForecastStemMethod(StemCalculationOptions options, double voltage, Matrix3D baseRotation, double convergenceAngle, int images, int pixels,
-        Solver solver = Solver.Auto, int thread = 0, int edxChannels = 0, StemTdsKernel? tdsKernel = null, bool conventionalBasis = false) // 261220Cl 変更: 旧 bool edx
+        Solver solver = Solver.Auto, int thread = 0, int edxChannels = 0, StemTdsKernel? tdsKernel = null, bool conventionalBasis = false, bool rawIq = false) // 261220Cl 変更: 旧 bool edx // 261222Cl 変更: rawIq を追加
     {
         ArgumentNullException.ThrowIfNull(options);
         // 261221Ch 変更前
@@ -70,7 +75,7 @@ public partial class BetheMethod
         if (options.Method != StemMethod.Conventional && double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options)); // 261221Ch
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
-        var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels);
+        var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels, rawIq); // 261222Cl 変更: rawIq
         // return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN) // 261222Cl 変更前
         // 261222Cl 変更: 入射方向別でも、逆格子にそろえた格子を使うなら、その方向の数と刻みを答える。HOLZ が乗らない格子は、使うビームによって正方の格子になりうるので、正方の格子として答える
         var aligned = plan == null && w.PerDirectionGrid(convergenceAngle, options.AngularStep) is { HolzAligned: true } g ? g : null;
@@ -110,6 +115,11 @@ public partial class BetheMethod
     /// 室温の結晶の多く (Si の B = 0.5 Å² で 0.02) では輪が弱い。層 0 と層 1 の像の差 (200 kV・25 mrad・40 nm まで・8 つの結晶。方向の格子は HOLZ に合わせた) は、B = 0.5 Å² で BF〜LAADF の平均が 1 % 以内、
     /// 80–250 mrad は層 0 のほうが 0〜5 % 高い。減衰が 0.5 になる Al2O3 [001] (B = 0.2 Å²) では BF が 40 nm で 1.7 % 高い</summary>
     private const double StemCosetFolzDamping = 0.2;
+
+    /// <summary>261222Cl 追加: 輪を入れない条件のうち、輪を含む検出器の強度が数 % 以上低くなりうることを知らせる、減衰の下限。
+    /// Zn と O の単位胞 (4.1 × 5.2 × 7.4 Å、輪 82 mrad)・200 kV・α 10 mrad で、層 0 の平均の強度は、輪の外まで広げた層 1 に対して次のとおり (60–120 mrad、10 nm と 30 nm)。
+    /// 減衰 0.03 で +7 % と +1 %、0.05 で +5 % と −1 %、0.10 で +2 % と −4 %、0.15 で −2 % と −8 %、0.19 で −5 % と −10 %。薄い所で高いのは、投影ポテンシャルの近似による分</summary>
+    private const double StemCosetFaintFolz = 0.1;
 
     /// <summary>行列共有の方法の行列の次元の上限 (Auto と、FOLZ の輪まで広げるかの判定)。行列は作らず FFT で伝播するので、伝播の時間は次元にほぼ比例する。
     /// これを超えるのは第 1 ラウエ帯の輪が遠い高い加速電圧・大きな単位胞</summary>
@@ -323,7 +333,7 @@ public partial class BetheMethod
             string memory = FormattableString.Invariant($"estimate {perWorker / 1e9:f2} GB per group of directions, budget {budget / 1e9:f1} GB (total {total / 1e9:f1}, free {free / 1e9:f1})");
             if (workers < 1) return (null, StemCosetObstacle.Memory, $"not enough memory for the shared-matrix method ({memory})");
             return (new StemCosetPlan(grid, pMax, layers, thermal, kernel ?? StemTdsKernel.Momentum, matrices, (int)Math.Ceiling(labels), workers, memory, missingRing ? Math.Asin(folz / kvac) : double.NaN)
-            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, FirstLaueZone = first, Budget = budget, SmallestB = biso, Period = 1 / height, RadiusGiven = !double.IsNaN(options.PMax) }, StemCosetObstacle.None, "");
+            { AutoLayers = options.HolzLayers is null, RingRadius = ring, RingDamping = damping, FirstLaueZone = first, Budget = budget, SmallestB = biso, StaticAtoms = isoB == 0, FaintRingReach = !ringVisible && damping >= StemCosetFaintFolz && (layers < first || folz > pMax) ? StemCosetFolzMargin * folz : double.NaN, Period = 1 / height, RadiusGiven = !double.IsNaN(options.PMax) }, StemCosetObstacle.None, "");
         }
     }
 
@@ -458,7 +468,7 @@ public partial class BetheMethod
             r.IncidentCount, r.CosetCount, r.SolvedCosets, r.SymmetryOrder, r.EigenCount, r.BlockMin, r.BlockMax, r.StatesKept, plan.Grid.EffectiveStep, plan.Grid.RequestedStep, plan.Grid.Zone, plan.MissingFolzAngle,
             plan.Thermal ? double.NaN : r.MaxFluxError, thread, r.EvdSeconds, r.TdsSeconds, r.TotalSeconds, r.Detail)
         { AutoHolzLayers = plan.AutoLayers, HolzObstacle = plan.LayerObstacle, HolzReason = plan.LayerReason, FolzAngle = Math.Asin(Math.Min(1, plan.RingRadius * lambda)), FolzDamping = plan.RingDamping,
-            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Length, EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.SmallestB == 0, Period = plan.Period }; // 261220Cl 追加
+            FirstLaueZone = plan.FirstLaueZone, FluxError = plan.Thermal ? r.MaxFluxExcess : r.MaxFluxDiagonal, GroupsAtOnce = r.GroupsAtOnce, EdxChannels = edx.Length, EdxRadius = plan.EdxRadius, EdxObstacle = plan.EdxObstacle, EdxReason = plan.EdxReason, RadiusGiven = plan.RadiusGiven, StaticAtoms = plan.StaticAtoms, RigidInPlane = !plan.StaticAtoms && plan.SmallestB == 0, FaintFolzLimit = double.IsNaN(plan.FaintRingReach) ? double.NaN : Math.Asin(Math.Min(1, plan.FaintRingReach * lambda)), Period = plan.Period }; // 261220Cl 追加 // 261222Cl 変更: 静止した原子と、面内のどれかの向きに揺れない席を分ける (旧 StaticAtoms = plan.SmallestB == 0)
         // 261221Ch 変更前
         // if (bwSTEM.CancellationPending) { e.Cancel = true; return; }
         // report(1); // 261220Cl 移動 (codex2 a50 ⑥): 像の検査の後

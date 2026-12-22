@@ -132,6 +132,18 @@ public class StemLocalTensorKernelTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>成分の欠けた (CIF の「?」) テンソルの席は、熱振動が無いものとして扱われ、TDS に寄与しない。ほかの原子は変位テンソルのまま</summary>
+    [Fact]
+    public void MissingComponents_GiveNoDiffuseScattering()
+    {
+        const string zn = "Zn1 Zn 0.13 0.21 0.32 1", o = "O1 O 0.37 0.08 0.61 1", good = "Zn1 0.012 0.007 0.019 0.003 0.002 -0.001"; const string cell = "5.1 6.2 7.4 90 103 90", group = "P 1 21 1";
+        Crystal both = Load(Cif(cell, group, zn + "; " + o, good + "; O1 0.009 ? 0.008 -0.002 0.001 0.003"), (1, -2, 2)), first = Load(Cif(cell, group, zn, good), (1, -2, 2));
+        Assert.True(double.IsNaN(both.Atoms.Single(a => a.AtomicNumber == 8).Dsf.B22));
+        Crystal alone = Load(Cif(cell, group, o, "O1 0.009 ? 0.008 -0.002 0.001 0.003"), (1, -2, 2)); Assert.Null(Create(alone, 0.03, 0.12));
+        var kernel = Create(both, 0.03, 0.12); Assert.Equal(1, kernel.ScalarAtoms); var expected = Create(first, 0.03, 0.12); double peak = Kernel(expected, first, (0, 0, 0)).Magnitude;
+        foreach (var h in Reflections) Assert.True((Kernel(kernel, both, h) - Kernel(expected, first, h)).Magnitude < 1e-12 * peak, $"{h}");
+    }
+
     private static StemSimulationResult Run(Crystal crystal, double inner = 0.04, double outer = 0.1, StemTdsKernel? kernel = null, int waves = 60)
     {
         var bethe = new BetheMethod(crystal); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };

@@ -638,16 +638,19 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public string[] Notes => [.. new[]
     {
         ElasticTruncated ? FormattableString.Invariant($"Elastic scattering is included up to {ElasticMaxAngle * 1e3:f0} mrad; the detector reaches {DetectorOuter * 1e3:f0} mrad{(HasTds ? " (thermal diffuse scattering is included over the whole detector)" : "")}.") : "",
-        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"{RingName} {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high.")
+        double.IsNaN(MissingFolzAngle) ? "" : FormattableString.Invariant($"{RingName} {(FolzPartlyIncluded ? "extends to" : "at")} {MissingFolzAngle * 1e3:f0} mrad {(FolzPartlyIncluded ? "and is only partly" : "is not")} included although its estimated thermal damping is weak; low-angle intensities of thick specimens may be several percent too high{(DetectorInner < MissingFolzAngle && MissingFolzAngle < DetectorOuter ? ", and the intensity of this detector, which contains the ring, may be too low" : "")}.") // 261222Cl 変更: 輪を含む検出器
             + (HolzReason == "" ? "" : $" It could not be included: {HolzReason}.")
             // 261220Cl 追加 (codex2 a51 E-1): SrTiO₃ [001]・200 kV・25 mrad・B = 0・20 nm・60 nm⁻¹ で、0 層の Sr-K は 1 層より約 35 % 高い
             + (EdxChannels > 0 ? " EDX intensities can change more when HOLZ reflections are omitted; check the convergence with both the HOLZ layers and the elastic scattering limit." : ""),
+        // 261222Cl 追加: 輪が弱いとみなして入れなかったが、輪を含む検出器では無視できないとき (数値は BetheMethod.StemCosetFaintFolz の説明の測定)
+        FaintFolzNotable ? FormattableString.Invariant($"{RingName} ({FolzAngle * 1e3:f0} mrad, estimated thermal damping {FolzDamping:g2}) lies within the detector but was treated as weak and is not included. In a test at 200 kV (30 nm), the mean intensity of such a detector was 4 % too low at a damping of 0.1 and 10 % too low at 0.19. To include the ring, set the number of HOLZ layers to {FirstLaueZone} and the elastic scattering limit to {FaintFolzLimit * 1e3:f0} mrad.") : "",
         FluxNotable ? FormattableString.Invariant($"With {HolzLayers} HOLZ layer(s), the total elastic intensity {(HasTds ? "exceeds" : "differs from")} the incident intensity by up to {FluxError * 100:0.0} %, which shows a limitation of the finite HOLZ basis. Compare with more HOLZ layers before using the intensities quantitatively.") : "", // 261220Cl 追加
         // 261220Cl 追加 (codex2 a50): EDX の基底が既定より狭いとき (自動で狭めたときは理由も)・熱振動の無い原子があるとき・入射の方向の周期が長いとき
         !EdxBasisNarrow ? "" : (!RadiusGiven ? FormattableString.Invariant($"For EDX, the basis radius was reduced from {EdxRadius:g4} to {PMax:g4} nm^-1: {EdxReason}.") : FormattableString.Invariant($"The specified basis radius ({PMax:g4} nm^-1) is smaller than the default for EDX ({EdxRadius:g4} nm^-1)."))
             + " The EDX intensities of the inner shells of heavy atoms may be off, in some crystals by more than 10 %.",
         // EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). The EDX intensities then converge slowly with the basis radius, and those of the inner shells of heavy atoms may be off by several percent. Set the displacement parameters (B) of the atoms for quantitative EDX." : "", // 261220Ch 変更前
         EdxChannels > 0 && StaticAtoms ? "Some atoms have no thermal vibration (B = 0). EDX intensities then converge slowly. In a test on Au [001] (20 nm), the mean Au-L intensity on Auto was 24.5 % higher than with more HOLZ layers and a higher elastic scattering limit. Set the displacement parameters (B) of the atoms for quantitative EDX." : "", // 261220Ch
+        EdxChannels > 0 && RigidInPlane ? "Some atoms do not vibrate along one direction perpendicular to the beam (a principal value of the displacement tensor is 0). EDX intensities then converge slowly with the elastic scattering limit and the HOLZ layers. Check the displacement parameters of the atoms for quantitative EDX." : "", // 261222Cl 追加
         EdxChannels > 0 && Period > 1 ? FormattableString.Invariant($"The unit cell repeats every {Period:g3} nm along the beam, and the ionization probability is averaged over this period. The EDX intensity of an element located at only a few heights in the period may differ by about 10 %.") : "",
     }.Where(x => x != "")];
 
@@ -671,6 +674,8 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public bool EdxBasisReduced => EdxBasisNarrow && !RadiusGiven;
     /// <summary>261220Cl 追加: 熱振動の無い (B = 0 の) 原子があるか</summary>
     public bool StaticAtoms { get; init; }
+    /// <summary>261222Cl 追加: 熱振動の無い原子は無いが、面内 (ビームに垂直な面) のどれかの向きに揺れない異方性の席があるか (EDX の収束は、静止した原子と同じように遅い)</summary>
+    public bool RigidInPlane { get; init; }
     /// <summary>261220Cl 追加: 入射の方向の、結晶の周期 (nm)。電離の核はこの周期で平均する</summary>
     public double Period { get; init; }
     private bool EdxBasisNarrow => EdxChannels > 0 && PMax < EdxRadius * (1 - 1e-9);
@@ -678,6 +683,11 @@ public sealed record StemCosetSummary(StemTdsKernel TdsKernel, bool HasTds, int 
     public string EdxBasisNotDefault => !EdxBasisNarrow ? "" : RadiusGiven ? FormattableString.Invariant($"basis radius below the default for EDX ({EdxRadius:g4} nm^-1)")
         : FormattableString.Invariant($"basis radius for EDX reduced from {EdxRadius:g4} to {PMax:g4} nm^-1 ({EdxObstacle switch { StemCosetObstacle.Memory => "memory", StemCosetObstacle.TooManyBeams => "matrix size", StemCosetObstacle.LowVoltage => "low voltage", _ => "HOLZ ring" }})");
     private const string EdxKernelText = "local ionization kernel averaged over one period along the beam";
+
+    /// <summary>261222Cl 追加: 輪が弱いとみなして入れなかったが減衰が 0.1 以上あるときの、輪を入れるのに要る弾性散乱角の上限 (rad)。それ以外は NaN</summary>
+    public double FaintFolzLimit { get; init; } = double.NaN;
+    /// <summary>261222Cl 追加: 入れなかった弱い輪が検出器の中にあり、その強度が数 % 以上低くなりうるか</summary>
+    public bool FaintFolzNotable => !double.IsNaN(FaintFolzLimit) && DetectorInner < FolzAngle && FolzAngle < DetectorOuter;
 
     /// <summary>ツールチップとマクロの詳しい文 (英語、複数行)</summary>
     public string DetailText => string.Join("\r\n", (string[])

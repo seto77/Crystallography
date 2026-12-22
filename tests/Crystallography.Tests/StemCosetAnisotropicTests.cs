@@ -219,7 +219,8 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>HOLZ の層をまたぐ核の、進む向きの成分の符号。全部の角度を集めたときの収支 (弾性 + TDS − 1) が、層を入れても 0 層だけのときと変わらないこと。
+    /// <summary>HOLZ の層をまたぐ核の、進む向きの成分の符号。全部の角度を集めたときの収支 (弾性 + TDS − 1) が、層を入れても 0 層だけのときと変わらず、どちらも 0 に近いこと。
+    /// 基底の半径 (14 nm⁻¹) は第 1 ラウエ帯の輪 (27.0 nm⁻¹) より内側なので、輪への強い散乱は入っていない。見ているのは、層の間の結合と、それを通る TDS の収支だけ (核の要素の符号は Kernel_BetweenLayers_UsesTheReciprocalLatticeVector)。
     /// U13・U23 の大きい重い原子で、層の差の符号を逆にすると、ずれは 1.2e-4 から 1.5e-3 に増える (2026-12-22 に実測)</summary>
     [NativeStemFact]
     public void HolzLayers_KeepTheBalance()
@@ -229,6 +230,46 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         double[][] sum = [.. r.Select(x => x.ImageElaByDetector[0][0][0].Zip(x.ImageTdsByDetector[0][0][0], (e, t) => e + t - 1).ToArray())];
         double change = sum[0].Zip(sum[1], (x, y) => Math.Abs(x - y)).Max(); output.WriteLine($"dimension {r[0].BlockMax} / {r[1].BlockMax}, elastic + TDS − 1: change by the HOLZ layers {change:e2}, TDS {r[1].ImageTdsByDetector[0][0][0].Average():f3}");
         Assert.True(r[1].BlockMax > r[0].BlockMax); Assert.True(change < 4e-4, $"{change:e2}");
+        double[] residual = [.. sum.Select(s => s.Max(Math.Abs))]; output.WriteLine($"largest |elastic + TDS − 1|: {residual[0]:e2} (0 layers), {residual[1]:e2} (1 layer)"); Assert.All(residual, x => Assert.True(x < 2.5e-3, $"{x:e2}")); // 実測 1.7e-3 (TDS 0.126 の 1.4 %)。核の求積の点を 2 倍にしても変わらない。伝播の吸収が局所の形であることと、90° を超える散乱が検出器に入らないことによる分
+    }
+
+    /// <summary>層をまたぐ核 (d = ±1) の進む向きの成分の符号と、d &lt; 0 を行と列の入れ替えで作ることを、結晶の本当の逆格子ベクトルで確かめる。p_i − p_j = G の面内の成分、|p_i| = |p_j| の対では、
+    /// 2 つの波数ベクトルの差がちょうど G = d·h₃ + … になるので、核の定義の χ(G) に指数 h k l をそのまま使える。符号を逆にすると U13・U23 の項で値が変わる</summary>
+    [Fact]
+    public void Kernel_BetweenLayers_UsesTheReciprocalLatticeVector()
+    {
+        const double u11 = 0.004, u22 = 0.005, u33 = 0.030, u12 = 0.001, u13 = 0.008, u23 = 0.005; const double kv = 100;
+        var c = Load(Cif("4.1 5.2 7.4 90 90 90", "P 1", "Au1 Au 0.13 0.21 0.32 1", $"Au1 {u11} {u22} {u33} {u12} {u13} {u23}"), (0, 0, 1), 23); var rot = c.RotationMatrix; var mat = rot * c.MatrixInverseTransposed; var back = rot.Inverse();
+        var grid = StemDirectionGrid.Create(c, rot, kv, Conv, 0.003, maxGrowth: 4); double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kv);
+        var plan = new BetheMethod(c).CreateStemNonLocalKernelPlan(kv, 0.03, 0.12, 10, -18, rot); var sp = plan.SpeciesList.Single(); double step = BetheMethod.StemLayerStep(mat, grid.H3);
+        double[] star = [1 / 4.1, 1 / 5.2, 1 / 7.4], u = [u11, u22, u33, u12, u13, u23]; // Å
+        double Chi(double h, double k, double l) { double x = h * star[0], y = k * star[1], z = l * star[2]; return Math.Exp(-2 * Math.PI * Math.PI * (u[0] * x * x + u[1] * y * y + u[2] * z * z + 2 * (u[3] * x * y + u[4] * x * z + u[5] * y * z))); }
+        double ChiLab(Vector3DBase q) { var v = back * q; return Chi(v.X * 0.41, v.Y * 0.52, v.Z * 0.74); } // 直交の軸なので、指数 = q·a (nm)
+        double worst = 0, wrong = 1;
+        foreach (int d in new[] { 1, -1 })
+            foreach (var (h, k) in new[] { (2, 0), (0, 3), (3, -2), (-4, 1) })
+            {
+                var hkl = (h * grid.H1.H + k * grid.H2.H + d * grid.H3.H, h * grid.H1.K + k * grid.H2.K + d * grid.H3.K, h * grid.H1.L + k * grid.H2.L + d * grid.H3.L); var g = mat * hkl;
+                // 面内の G の垂直二等分線の上の、|p| の等しい 2 点
+                double len = Math.Sqrt(g.X * g.X + g.Y * g.Y), side = 5; PointD pi = new(g.X / 2 - side * g.Y / len, g.Y / 2 + side * g.X / len), pj = new(pi.X - g.X, pi.Y - g.Y);
+                double pz = Math.Sqrt(k0 * k0 - pi.Length2) - k0; Assert.Equal(pi.Length2, pj.Length2, 1e-9 * pi.Length2);
+                double value = double.NaN; // 製品と同じ: 層の差 |d| で作り、d < 0 は行と列を入れ替える
+                BetheMethod.StemExactKernel(plan, [(0, 0)], [pi, pj], [pz, pz], Math.Abs(d) * step, () => false, (_, v, stride) => value = d >= 0 ? v[1] : v[stride]);
+                double Direct(double gz) // 実験室の座標での直接の和。2 つの波数の差は (G の面内の成分, gz)
+                {
+                    Vector3DBase a = new(pi.X, pi.Y, -pz + gz / 2), b = new(pj.X, pj.Y, -pz - gz / 2); double sum = 0;
+                    for (int q = 0; q < sp.NodeCount; q++)
+                    {
+                        Vector3DBase kappa = new(sp.Kx[q], sp.Ky[q], k0 - Math.Sqrt(k0 * k0 - sp.Kx[q] * sp.Kx[q] - sp.Ky[q] * sp.Ky[q])), qa = kappa - a, qb = kappa - b;
+                        sum += sp.W[q] * sp.Es.ElasticFactorWithTail(qa.Length2 / 400, true, plan.Model) * sp.Es.ElasticFactorWithTail(qb.Length2 / 400, true, plan.Model) * ((gz == g.Z ? Chi(hkl.Item1, hkl.Item2, hkl.Item3) : ChiLab(a - b)) - ChiLab(qa) * ChiLab(qb));
+                    }
+                    return sum;
+                }
+                double right = Direct(g.Z), flipped = Direct(-g.Z);
+                worst = Math.Max(worst, Math.Abs(value / right - 1)); wrong = Math.Min(wrong, Math.Abs(flipped / right - 1));
+                output.WriteLine($"d = {d}, hkl = {hkl}: {value / right - 1:e1} (符号を逆にすると {flipped / right - 1:e1})");
+            }
+        Assert.True(worst < 1e-9, $"{worst:e2}"); Assert.True(wrong > 0.01, $"{wrong:e2}");
     }
 
     /// <summary>1 つの元素の変位テンソルが小分け (8 個) を超える結晶 (P m -3 の一般の位置、12 通り) と等方の原子の混ざった核は、鍵を 1 つずつ計算した核と同じ</summary>
@@ -250,14 +291,14 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         }
     }
 
-    private static StemSimulationResult RunProduct(Crystal crystal, StemMethod method = StemMethod.Coset, StemTdsKernel? kernel = null, int? layers = null)
+    private static StemSimulationResult RunProduct(Crystal crystal, StemMethod method = StemMethod.Coset, StemTdsKernel? kernel = null, int? layers = null, StemIonizationRequest[] ions = null)
     {
         var bethe = new BetheMethod(crystal); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
         var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
         try
         {
             bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, crystal.RotationMatrix, [10.0], [-5.0], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0.04, 0.1, thread: 8, tdsKernel: kernel,
-                options: new() { Method = method, AngularStep = 0.003, HolzLayers = layers });
+                options: new() { Method = method, AngularStep = 0.003, HolzLayers = layers }, ionizations: ions);
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
@@ -279,7 +320,7 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
             Assert.Equal(y.Coset.FolzDamping, x.Coset.FolzDamping, 1e-9 * y.Coset.FolzDamping);
             foreach (var (p, q) in new[] { (x.ImageEla, y.ImageEla), (x.ImageTDS, y.ImageTDS) })
                 Assert.True(p.Planes[0][0].Zip(q.Planes[0][0], (s, t) => Math.Abs(s - t)).Max() < 1e-5 * q.Planes[0][0].Max());
-            Assert.True(x.ImageTDS.Planes[0][0].Min() > 0); Assert.False(x.Coset.StaticAtoms);
+            Assert.True(x.ImageTDS.Planes[0][0].Min() > 0); Assert.False(x.Coset.StaticAtoms || x.Coset.RigidInPlane);
             Assert.Contains("tensor absorption", x.AbsorptionDetail); Assert.Contains("displacement tensor of each site", x.AbsorptionDetail); Assert.Equal(x.AbsorptionDetail, x.Run.Absorption); Assert.Equal("", y.AbsorptionDetail);
         }
     }
@@ -294,6 +335,12 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         static StemMethodForecast F(Crystal c) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.003, Method = StemMethod.Coset }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
         var (x, y) = (F(c), F(iso)); output.WriteLine($"tensor: {x.HolzLayers} layers, dimension {x.Dimension}; isotropic with the smallest principal value: {y.HolzLayers} layers, dimension {y.Dimension}");
         Assert.Equal((0, 1), (x.HolzLayers, y.HolzLayers));
+        // 減衰が 0.1 と 0.2 の間の輪は入れないが、輪を含む検出器なら知らせる。文の中の角度を指定すると、輪が入る
+        foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.0022, 0, new double[6], new double[6], iso.CellValue);
+        var faint = RunProduct(iso).Coset; output.WriteLine($"damping {faint.FolzDamping:f3}, ring {faint.FolzAngle * 1e3:f1} mrad, limit {faint.FaintFolzLimit * 1e3:f1} mrad: {string.Join(" ", faint.Notes)}");
+        Assert.Equal(0, faint.HolzLayers); Assert.InRange(faint.FolzDamping, 0.1, 0.2); Assert.False(faint.FaintFolzNotable); // 検出器 40–100 mrad、輪は 104 mrad
+        Assert.True((faint with { DetectorOuter = 0.12 }).FaintFolzNotable); Assert.Contains((faint with { DetectorOuter = 0.12 }).Notes, s => s.Contains("treated as weak"));
+        Assert.True(double.IsNaN(faint.MissingFolzAngle)); Assert.True(faint.FaintFolzLimit > faint.FolzAngle + Conv);
     }
 
     /// <summary>CIF の OH の席は、ラベル・座標・占有率の同じ O と H の 2 つの異方性の原子になる (Atoms の等値では区別できない)。行列共有を指定したら計算できる</summary>
@@ -337,5 +384,25 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
             var g = new BetheMethod(zn).ForecastStemMethod(new() { AngularStep = 0.004, HolzLayers = 0 }, KV, zn.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null);
             Assert.Equal(StemMethod.Coset, g.Method); Assert.Equal(radius, Math.Sin(g.ElasticMaxAngle) / lambda, 6);
         }
+        // EDX の像の Fourier 係数を残す計算は入射方向別になる。予測も同じ答え
+        var raw = new BetheMethod(quartz).ForecastStemMethod(new() { AngularStep = 0.004, Method = StemMethod.Auto }, KV, quartz.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null, rawIq: true);
+        Assert.Equal((StemMethod.Conventional, StemCosetObstacle.ConventionalSettings), (raw.Method, raw.Obstacle));
+    }
+
+    /// <summary>面内の 1 つの方向に揺れない席は、EDX の基底では静止した原子と同じに扱うが、注意の文では「熱振動の無い原子」とは言わない</summary>
+    [NativeStemFact]
+    public void RigidDirection_IsNotCalledAStaticAtom()
+    {
+        StemIonizationRequest[] ions = [new(new IonizationChannelSpec(30, IonizationShell.K))];
+        StemCosetSummary Summary(string aniso, bool isotropicZero = false)
+        {
+            var c = Load(Cif("4.1 4.1 4.1 90 90 90", "P 1", "Zn1 Zn 0 0 0 1", aniso), (0, 0, 1));
+            if (isotropicZero) foreach (var a in c.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0, 0, new double[6], new double[6], c.CellValue);
+            return RunProduct(c, layers: 0, ions: ions).Coset;
+        }
+        var rigid = Summary("Zn1 0.01 0 0.01 0 0 0"); var fixedAtom = Summary("Zn1 0.01 0 0.01 0 0 0", true); var usual = Summary("Zn1 0.01 0.01 0.01 0 0 0");
+        Assert.Equal((false, true), (rigid.StaticAtoms, rigid.RigidInPlane)); Assert.Equal((true, false), (fixedAtom.StaticAtoms, fixedAtom.RigidInPlane)); Assert.Equal((false, false), (usual.StaticAtoms, usual.RigidInPlane));
+        Assert.Contains(rigid.Notes, x => x.Contains("do not vibrate along one direction")); Assert.DoesNotContain(rigid.Notes, x => x.Contains("B = 0"));
+        Assert.Contains(fixedAtom.Notes, x => x.Contains("B = 0")); Assert.DoesNotContain(usual.Notes, x => x.Contains("vibrat"));
     }
 }
