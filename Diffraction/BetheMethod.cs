@@ -4208,7 +4208,8 @@ public partial class BetheMethod
         // 261221Ch 変更前
         // stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
         // 261222Cl 追加 (作者の決定 12-22): STEM-EDX の像に、熱散漫散乱を受けた電子による一様な寄与を足す。そのために、残った電子の深さの積分を求める仮のチャネルを最後に加える (熱振動する原子が無ければ寄与は 0 なので加えない)
-        if (requests.Length > 0 && stem.Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero)) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]);
+        var asked = requests;
+        if (requests.Length > 0 && !stem.Crystal.IsStaticLattice) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]);
         var input = new StemInput(stem, runId, solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter,
             inputThicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, options?.Method ?? StemMethod.Conventional, obstacle, reason); // 261221Ch 追加
         stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
@@ -4224,8 +4225,8 @@ public partial class BetheMethod
                     // .. stem.stemMethodReason == "" ? Array.Empty<string>() : [$"per-direction method because {stem.stemMethodReason}"]],
              // .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
                     .. reason == "" ? Array.Empty<string>() : [$"per-direction method because {reason}"]],
-             .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. requests.Where((_, i) => ionData[i].Shape is not CoherentPathShape).Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")], // 261222Cl 変更: 仮のチャネルは書かない
-            stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, requests, stem.stemHolzBothSides));
+             .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. asked.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")], // 261222Cl 変更: 仮のチャネルは書かない
+            stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, asked, stem.stemHolzBothSides));
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
@@ -4686,7 +4687,8 @@ public partial class BetheMethod
             //261211Cl 変更 (作者の判断 12-11「開示を先に」): 検出器の中の HOLZ の環の帯が基底に入っているかも調べる (弾性の U だけを、キャッシュを使わずに評価する。値と時間は変えない)
             detAngleInner, detAngleOuter, MaxNumOfBloch, stemHolzBothSides, stemTdsKernel, totalRule, convergenceAngle,
             (idx, vec) => GetUCore(AccVoltage, new Beam(idx, vec), null, double.NaN, double.NaN, 60, 20, cache: false, fixedOrientation: false, elasticOnly: true).Real.Magnitude,
-            importanceRule: totalRule && stemHolzImportance); // 261211Cl 追加 (作者の判断 12-11): 同じ物差しの基底で選んだか
+            importanceRule: totalRule && stemHolzImportance) // 261211Cl 追加 (作者の判断 12-11): 同じ物差しの基底で選んだか
+            with { StaticLattice = Crystal.IsStaticLattice }; // 261222Cl 追加
 
         int dLen = defocusses.Length, tLen = thicknesses.Length, bLen = Beams.Length;
 
@@ -4779,7 +4781,7 @@ public partial class BetheMethod
         //同じ値から作るので両者が食い違わない。ChannelCount は全ステージで載せる = GUI が Stage4 の配分を先に決められる
         void report(StemStage stage, double fraction, int chIndex = -1, IonizationChannelSpec? ch = null)
             => bwSTEM.ReportProgress((int)(1E6 * fraction),
-                new StemProgressInfo(stage, fraction, stage == StemStage.EigenSolve ? reportString : null, chIndex, requests.Length, ch));
+                new StemProgressInfo(stage, fraction, stage == StemStage.EigenSolve ? reportString : null, chIndex, requests.Length, ch, ionData.Length > 0 && ionData[^1].Shape is CoherentPathShape)); // 261222Cl 変更: 仮のチャネルの有無も
         #endregion
 
         #region 260711Cl 追加 (全-slice tc 物化): slice 分割の前倒しと経路選択

@@ -761,6 +761,9 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
     double DetectorInner, double DetectorOuter, int RingBeams, int RingHolzBeams, bool HolzBothSides, StemTdsKernel TdsKernel, double WaveLength,
     double ZoneAxisDeviation = double.NaN, bool HolzTotalRule = false, double Convergence = double.NaN, StemHolzRing? HolzRing = null, bool ImportanceRule = false)
 {
+    /// <summary>261222Cl 追加: 熱振動のない静止格子か (<see cref="Crystal.IsStaticLattice"/>)。TDS が 0 なので、TDS の核の近似についての注意は出さない</summary>
+    public bool StaticLattice { get; init; }
+
     /// <summary>261211Cl 追加: 帯の大半が基底に入っていないか (帯のビームのうち基底に入る割合が <see cref="HolzRingCoveredFraction"/> 未満)。状態の欄と画面の句はこのときだけ出す</summary>
     public bool HolzRingUndercovered => HolzRing is { } h && h.InBasis < HolzRingCoveredFraction * h.BandBeams;
 
@@ -837,8 +840,8 @@ public sealed record StemBasisSummary(int RequestedBeams, int BeamCount, (int U,
                 : "Selection: HOLZ both sides, |g| order = the candidates closed under g -> -g, smallest |g| shells up to the requested count");
             sb.Append(TdsKernel == StemTdsKernel.Midpoint ? "TDS kernel: midpoint, non-local (experimental)" : "TDS kernel: local");
             // 261222Cl 追加: 行列共有との差 (10 mrad、10〜40 nm、80〜400 波) は、HAADF 80–250 で Si −3〜−5 %・SrTiO3 −15〜−32 %・ルチル −11〜−32 %・Au −22〜−28 %、LAADF 26–60 で −29〜+40 %
-            if (TdsKernel == StemTdsKernel.Local && DetectorInner >= Convergence)
-                sb.Append(" (dark-field intensities of this method can be off by tens of percent, HAADF usually too low; more beams reduce only part of the error. Use the shared-matrix method for absolute intensities if it is available)");
+            if (TdsKernel == StemTdsKernel.Local && DetectorInner >= Convergence && !StaticLattice)
+                sb.Append(" (dark-field intensities of this method can be off by tens of percent, HAADF usually too low; more beams reduce only part of the error for HAADF, and can even increase it for LAADF. Use the shared-matrix method for absolute intensities if it is available)");
             return sb.ToString();
         }
     }
@@ -1028,11 +1031,12 @@ public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, Inela
 /// <param name="Fraction">当該ステージ内の進捗 0–1。<c>ProgressPercentage</c> は同じ値の 1E6 倍なので両者は必ず一致する</param>
 /// <param name="SolverLabel">Stage1 と CosetMatrix のみ: 実際に使った solver とスレッド数 (例 "Eigen8")。それ以外は null</param>
 /// <param name="ChannelIndex">Stage5 のみ: 計算中の EDX チャネル (0 始まり)。それ以外は -1</param>
-/// <param name="ChannelCount">この run が要求された EDX チャネル数 (EDX なしは 0)。**全ステージで有効** = GUI は Stage4 の
+/// <param name="ChannelCount">この run が計算する EDX チャネル数 (EDX なしは 0。<paramref name="UniformPart"/> が true なら、一様な寄与を求める仮のチャネルを含む)。**全ステージで有効** = GUI は Stage4 の
 /// 進捗配分を Stage5 に入る前から決められる (旧実装が GUI 側のチェック状態を見に行かずに済む)</param>
-/// <param name="Channel">Stage5 のみ: 計算中のチャネル指定。それ以外は null</param>
+/// <param name="Channel">Stage5 のみ: 計算中のチャネル指定。それ以外と、仮のチャネルのときは null</param>
+/// <param name="UniformPart">261222Cl 追加: 最後のチャネルが、一様な寄与を求める仮のチャネル (要求されていないので、名前と番号を表示しない) か</param>
 public sealed record StemProgressInfo(StemStage Stage, double Fraction, string? SolverLabel = null,
-    int ChannelIndex = -1, int ChannelCount = 0, IonizationChannelSpec? Channel = null);
+    int ChannelIndex = -1, int ChannelCount = 0, IonizationChannelSpec? Channel = null, bool UniformPart = false);
 
 /// <summary>260801Cl 追加: チャネル利用可否 (GUI は本 enum を 11 言語の表示文へ変換する。例外文字列を UI に直接出さない。設計書 §5.9-3)</summary>
 public enum IonizationAvailability { Available, BelowEdge, UnsupportedShell, UnsupportedElement, E0OutOfRange }

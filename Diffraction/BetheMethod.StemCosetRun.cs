@@ -298,7 +298,7 @@ public partial class BetheMethod
             double zolz = Math.PI * pMax * pMax / area, labels = zolz * (2 * layers + 1); // 次元 = (基底の円の面積 / ZOLZ の胞の面積) × 層の数
             // bool thermal = Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.Biso > 0); // 261222Cl 変更前
             bool thermal = aniso.Length > 0 || Crystal.Atoms.Any(a => a.Occ != 0 && !a.Dsf.IsZero && a.Dsf.UseIso && a.Dsf.Biso > 0); // 261222Cl 変更
-            if (ions > 0 && thermal) ions++; // 261222Cl 追加: 一様な寄与を求める仮のチャネル (RunSTEM と同じ条件) のメモリ
+            int channels = ions > 0 && !Crystal.IsStaticLattice ? ions + 1 : ions; // 261222Cl 追加: 一様な寄与を求める仮のチャネル (RunSTEM と同じ条件) を含む数。メモリの見積もりに使う (ions は候補を試すたびに同じ値でなければならないので、書き換えない)
             bool deep = thermal || ions > 0; // 261220Cl 追加: 深さの積分 (TDS・電離) をする
             if (deep && !NativeWrapper.ComplexGemmAvailable) return (null, StemCosetObstacle.NoNativeLibrary, "the native library does not provide the matrix product needed for thermal diffuse scattering and EDX"); // 261219Cl 追加
             // int parts = layers > 0 ? Math.Max(1, (int)Math.Round((double)grid.M1 * grid.M2 / grid.CosetCount)) : 1; // 261220Cl 変更前 (収束の円の中に現れない組を数えていないので、収束角が小さいと 10 倍以上の過大な見積もりになった)
@@ -322,9 +322,9 @@ public partial class BetheMethod
             //   スレッドごと = 伝播の作業領域 (Vector の幅の列をまとめて、深さの出力の分の和) と TDS の区画の積
             // double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 4 : 1, images, 1, 1, species, layers, layers, thermal); // 261220Cl 変更前
             // 261220Cl 変更: 核の層の差は、実行のときと同じ式 StemCosetKernelLayers で決める (codex2 a50 ①。一時 2·layers と多く数えていて、EDX の基底を早く狭めすぎた。製品は、層の間の結合 = layers、電離の核 = 0)。並進の z の成分は 6 回のらせんまで考えて 6 種類とみなす
-            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 6 : 1, images, 1, 1, species, layers, StemCosetKernelLayers(layers, layers, thermal, ions, 0).Max, thermal, ions);
+            double perWorker = StemCosetGroupBytes(exitP, labels, members, layers > 0 ? 6 : 1, images, 1, 1, species, layers, StemCosetKernelLayers(layers, layers, thermal, channels, 0).Max, thermal, channels);
             if (thread <= 0) thread = Environment.ProcessorCount;
-            double shared = StemCosetSharedBytes(labels, members, exitP, grid.IncidentCount, images, pixels, 2 * species + 4 + 2 * ions, thread, thermal, ions); // 261220Cl 変更: 式を StemCosetSharedBytes へ移した (実行のときと共有)。表 = TDS の核、実空間のポテンシャル、対称の照合 (U・U'・電離)、電離の核
+            double shared = StemCosetSharedBytes(labels, members, exitP, grid.IncidentCount, images, pixels, 2 * species + 4 + 2 * channels, thread, thermal, channels); // 261220Cl 変更: 式を StemCosetSharedBytes へ移した (実行のときと共有)。表 = TDS の核、実空間のポテンシャル、対称の照合 (U・U'・電離)、電離の核
             // var (total, free) = PhysicalMemory(); // 261220Cl 変更前
             // double reserve = Math.Max(2L << 30, 0.15 * total), budget = Math.Min(total / 2.0, free - reserve) - shared; // 261220Cl 変更前
             // 261220Cl 変更: 空きが予備 (全体の 15 %) より少なくても、空きの半分までは使う。1 組に要るのはふつう 0.1〜0.5 GB なので、以前は 64 GB の機械で空きが 10 GB を切っただけで使えなくなっていた

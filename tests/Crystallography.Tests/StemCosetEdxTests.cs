@@ -352,6 +352,31 @@ O1 O 0.5 0.5 0 1
         }
     }
 
+    /// <summary>261222Cl 追加: 必要なメモリの見積もりは、その前に試した基底の数によらない (一時、一様な寄与を求める仮のチャネルを、候補を試すたびに 1 つずつ多く数えた)。
+    /// 自動で最も狭い半径まで下げたときに断られる空きの量と、同じ半径を初めから指定したときの量を比べる</summary>
+    [NativeStemFact]
+    public void MemoryEstimate_DoesNotDependOnTheBasesTriedBefore()
+    {
+        const long total = 68L << 30;
+        foreach (double biso in new[] { 0.5, 0.2 })
+        {
+            var crystal = Load(SrTiO3, biso);
+            double Limit(double pMax) // 行列共有を使える最小の空き
+            {
+                double lo = 1e6, hi = 8e9;
+                while (hi / lo > 1 + 1e-6)
+                {
+                    double free = Math.Sqrt(lo * hi);
+                    var f = new BetheMethod(crystal) { StemPhysicalMemoryForTest = () => (total, (long)free) }.ForecastStemMethod(new() { AngularStep = 0.005, HolzLayers = 0, PMax = pMax }, KV, crystal.RotationMatrix, Conv, 1, 100, thread: 4, edxChannels: 1);
+                    if (f.Method == StemMethod.Coset) hi = free; else lo = free;
+                }
+                return hi;
+            }
+            double narrowed = Limit(double.NaN), given = Limit(30); output.WriteLine($"B {biso}: narrowed to 30 nm^-1 {narrowed / 1e6:f3} MB, given {given / 1e6:f3} MB");
+            Assert.Equal(1, narrowed / given, 1e-5);
+        }
+    }
+
     /// <summary>加速電圧が低く、EDX の既定の半径が半波数を超えるとき、狭めた半径 (予測と同じ) で計算し、理由が結果の要約・注意・計算条件の記録に残る (一時、理由が空で「指定した半径」と書かれた。codex2 a51 A-1)</summary>
     [NativeStemFact]
     public void LowVoltage_ReducesTheEdxBasisWithTheReason()

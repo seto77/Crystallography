@@ -38,9 +38,10 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         c.RotationMatrix = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn * Math.PI / 180) * StemDirectionGridTests.ZoneRotation(c, 0, 0, 1); return c;
     }
 
-    internal static StemSimulationResult Run(Crystal c, StemMethod method, double[] thicknesses, double[] defocus, double inner = 0, double outer = 1.4, int waves = 60, double step = 0.003, bool rawIq = false, double pMax = double.NaN, double slice = 0.5)
+    internal static StemSimulationResult Run(Crystal c, StemMethod method, double[] thicknesses, double[] defocus, double inner = 0, double outer = 1.4, int waves = 60, double step = 0.003, bool rawIq = false, double pMax = double.NaN, double slice = 0.5, List<StemProgressInfo> progress = null)
     {
         var bethe = new BetheMethod(c); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
+        if (progress != null) bethe.StemProgressChanged += (s, e) => { lock (progress) progress.Add((StemProgressInfo)e.UserState); };
         var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
         try
         {
@@ -59,6 +60,17 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         {
             var r = Run(SrTiO3([0, 0, 0]), method, [5], [0.0]); Assert.Equal(3, r.EdxSignals.Length);
             Assert.All(r.EdxSignals, s => { Assert.Null(s.UniformPart); Assert.Equal(0, s.UniformRate); Assert.IsNotType<CoherentPathShape>(s.Data.Shape); });
+        }
+    }
+
+    /// <summary>暗視野の強度の注意 (結果の要約) は、熱振動があるときだけ付く。進捗の仮のチャネルは名前を持たず、要求したチャネルの後に 1 つだけ来る</summary>
+    [NativeStemFact] public void DarkFieldNoteAndProgress_FollowTheThermalVibration()
+    {
+        foreach (bool thermal in new[] { true, false })
+        {
+            var progress = new List<StemProgressInfo>(); var r = Run(SrTiO3(thermal ? [0.62, 0.44, 0.73] : [0, 0, 0]), StemMethod.Conventional, [5], [0.0], inner: 0.03, outer: 0.1, progress: progress);
+            Assert.Equal(thermal, r.Basis.DetailText.Contains("dark-field intensities")); StemProgressInfo[] seen; lock (progress) seen = [.. progress];
+            Assert.NotEmpty(seen); Assert.All(seen, p => { Assert.Equal((thermal, thermal ? 4 : 3), (p.UniformPart, p.ChannelCount)); if (p.Stage == StemStage.IonizationQ) Assert.Equal(p.ChannelIndex < 3, p.Channel is not null); });
         }
     }
 
