@@ -483,7 +483,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
 
         //ここから原子座標の読み取り
-        bool IsOcc = false, IsisoUsed = false, IsanisoUsed = false, IsUtypeUsed = false;
+        //bool IsOcc = false, IsisoUsed = false, IsanisoUsed = false, IsUtypeUsed = false; // 261224Cl 変更前
+        // 261224Cl 変更: U か B かの印を、等方の列と異方性の列で別々に持つ。以前は 1 つで、後から見る異方性の列で上書きしていたため、見出しに Biso と U(1,1) の両方がある記録で、
+        // 等方の値だけを持つ原子の B を U と読み、8π² = 78.96 倍にしていた (133 記録の 986 原子。例: 0000784 Althausite の H が 1.6 → 126.3 Å²)。Uiso と B(1,1) の記録では 78.96 分の 1 (11 記録の 43 原子)
+        bool IsOcc = false, IsisoUsed = false, IsanisoUsed = false, isoIsU = false, anisoIsU = false;
         if (str[n].Contains("occ"))
             IsOcc = true;
 
@@ -491,23 +494,27 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         if (str[n].Contains("Uiso") || str[n].Contains("uiso"))
         {
             IsisoUsed = true;
-            IsUtypeUsed = true;
+            //IsUtypeUsed = true; // 261224Cl 変更前
+            isoIsU = true;
         }
         else if (str[n].Contains("Biso") || str[n].Contains("biso"))
         {
             IsisoUsed = true;
-            IsUtypeUsed = false;
+            //IsUtypeUsed = false; // 261224Cl 変更前
+            isoIsU = false;
         }
 
         if (str[n].Contains("U(1,1)") || str[n].Contains("u(1,1)"))
         {
             IsanisoUsed = true;
-            IsUtypeUsed = true;
+            //IsUtypeUsed = true; // 261224Cl 変更前
+            anisoIsU = true;
         }
         else if (str[n].Contains("B(1,1)") || str[n].Contains("b(1,1)"))
         {
             IsanisoUsed = true;
-            IsUtypeUsed = false;
+            //IsUtypeUsed = false; // 261224Cl 変更前
+            anisoIsU = false;
         }
 
         var tempStr = str[n].Split(" ", true);
@@ -617,20 +624,26 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
             var IsIso = aniso == null || aniso.All(e => e.Length == 0);
 
+            // 261224Cl 追加: Atoms2 の U・B の印は原子ごとに 1 つ。使う方の列の種類を印にする (等方の列が無い記録は、以前と同じく異方性の列の種類)。
+            // 異方性の原子に添えられた等価な等方の値は、列の種類が違えば、同じ種類へ換算して入れる (CIF の読み込みと同じ考え方)
+            bool isU = IsIso && IsisoUsed ? isoIsU : anisoIsU;
+            if (!IsIso && IsisoUsed && isoIsU != anisoIsU)
+                iso = double.TryParse(iso, System.Globalization.NumberStyles.Float, Inv, out var value) ? (isoIsU ? value * 8 * Math.PI * Math.PI : value / (8 * Math.PI * Math.PI)).ToString("0.######", Inv) : "";
+
             if (atomicNumber > 0)
             {
-                atoms.Add(new Atoms2(label, (byte)atomicNumber, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
+                atoms.Add(new Atoms2(label, (byte)atomicNumber, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
             }
             else if (atomicNumber == -1)//"OH"のときの対処
             {
-                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
-                atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
+                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
+                atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
             }
             else if (atomicNumber == -2)//"Wat"水のときの対処
             {
-                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
-                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
-                atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, IsUtypeUsed, iso, aniso));
+                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
+                atoms.Add(new Atoms2(label, 1, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
+                atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
             }
         }
         crystal!.name = Name;

@@ -1,0 +1,59 @@
+using Xunit;
+
+namespace Crystallography.Tests;
+
+/// <summary>261224Cl 新規: AMC (AMCSD) の読み込みで、等方の列と異方性の列の種類 (U・B) が違う記録を正しく読む。
+/// 以前は U か B かの印が 1 つで、等方の値だけを持つ原子の B を U と読んで 8π² = 78.96 倍にしていた (逆の組み合わせでは 78.96 分の 1)</summary>
+public class AmcDisplacementTypeTests
+{
+    private const double EightPi2 = 8 * Math.PI * Math.PI;
+
+    /// <summary>AMC の 1 件を作って読む (header = 見出しの、座標より後ろの列)</summary>
+    private static Atoms[] Read(string header, params string[] rows)
+        => ConvertCrystalData.ConvertFromAmc([ "Test", "Author A", "Journal 1 (2000) 1-2", "Title", "_database_code_amcsd 0000000", "8.258 6.054 14.383 90 90 90 Pnma", header, .. rows ])!.ToCrystal().Atoms;
+
+    /// <summary>等方 B と異方性 U (0000784 Althausite の実際の行)。H は B = 1.6 Å² のまま、Mg は U_ij のまま</summary>
+    [Fact]
+    public void IsotropicBWithAnisotropicU()
+    {
+        var a = Read("atom      x      y      z occ Biso U(1,1) U(2,2) U(3,3) U(1,2) U(1,3) U(2,3)",
+                     "Mg1  .13402 .00414 .16858          0.0067 0.0049 0.0085 0.0009 0.0004 0.0009",
+                     "H    .15400    .25 .03500 .37  1.6");
+        Assert.True(a[1].Dsf.UseIso); Assert.Equal(DiffuseScatteringFactor.Type.B, a[1].Dsf.OriginalType); Assert.Equal(0.016, a[1].Dsf.Biso, 12); Assert.Equal(0.37, a[1].Occ, 12);
+        Assert.False(a[0].Dsf.UseIso); Assert.Equal(DiffuseScatteringFactor.Type.U, a[0].Dsf.OriginalType); Assert.Equal(0.000067, a[0].Dsf.U11, 12); Assert.Equal(0.000085, a[0].Dsf.U33, 12);
+    }
+
+    /// <summary>等方 U と異方性 B (= β)。等方だけの原子は U のまま、異方性の原子に添えられた U_eq は、異方性の値から求めた等価な B と合う (β11 = 2π² a*² U11 で作った、U = 0.02 Å² の丸い振動)</summary>
+    [Fact]
+    public void IsotropicUWithAnisotropicB()
+    {
+        double Beta(double axis) => 2 * Math.PI * Math.PI * 0.02 / (axis * axis);
+        var a = Read("atom      x      y      z   Uiso  B(1,1)  B(2,2)  B(3,3)  B(1,2)  B(1,3)  B(2,3)",
+                     FormattableString.Invariant($"Na1  .13402 .00414 .16858 .02000 {Beta(8.258):f5} {Beta(6.054):f5} {Beta(14.383):f5}  .00000  .00000  .00000"),
+                     "H1   .15400 .25000 .03500   .044");
+        Assert.True(a[1].Dsf.UseIso); Assert.Equal(DiffuseScatteringFactor.Type.U, a[1].Dsf.OriginalType); Assert.Equal(0.00044 * EightPi2, a[1].Dsf.Biso, 12);
+        Assert.False(a[0].Dsf.UseIso); Assert.Equal(DiffuseScatteringFactor.Type.B, a[0].Dsf.OriginalType); Assert.Equal(0.0002 * EightPi2, a[0].Dsf.Biso000, 4); Assert.Equal(a[0].Dsf.Biso000, a[0].Dsf.Biso, 4);
+    }
+
+    /// <summary>異方性の原子に添えられた等価な B は、U に換算して持つ (B = 1.6 Å² は U = 0.0203 Å²)</summary>
+    [Fact]
+    public void EquivalentIsotropicValueFollowsTheAnisotropicType()
+    {
+        var a = Read("atom      x      y      z Biso U(1,1) U(2,2) U(3,3) U(1,2) U(1,3) U(2,3)",
+                     "Mg1  .13402 .00414 .16858  1.6 0.0203 0.0203 0.0203 0.0000 0.0000 0.0000");
+        Assert.False(a[0].Dsf.UseIso); Assert.Equal(DiffuseScatteringFactor.Type.U, a[0].Dsf.OriginalType); Assert.Equal(0.016, a[0].Dsf.Biso, 6); Assert.Equal(a[0].Dsf.Biso000, a[0].Dsf.Biso, 4);
+    }
+
+    /// <summary>種類が 1 つだけの記録と、値の無い原子は、今までと同じ</summary>
+    [Theory]
+    [InlineData("Uiso", "", ".02", 0.0002 * EightPi2)]
+    [InlineData("Biso", "", "1.6", 0.016)]
+    [InlineData("Uiso", " U(1,1) U(2,2) U(3,3) U(1,2) U(1,3) U(2,3)", ".02", 0.0002 * EightPi2)]
+    [InlineData("Biso", " B(1,1) B(2,2) B(3,3) B(1,2) B(1,3) B(2,3)", "1.6", 0.016)]
+    [InlineData("Biso", " U(1,1) U(2,2) U(3,3) U(1,2) U(1,3) U(2,3)", "", double.NaN)]
+    public void OneTypeOrMissing(string iso, string aniso, string value, double expected)
+    {
+        var a = Read("atom      x      y      z " + iso + aniso, "H1   .15400 .25000 .03500 " + value.PadLeft(4));
+        Assert.True(a[0].Dsf.UseIso); Assert.Equal(expected, a[0].Dsf.Biso, 12);
+    }
+}
