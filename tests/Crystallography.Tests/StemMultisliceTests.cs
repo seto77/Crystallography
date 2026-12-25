@@ -32,11 +32,11 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
     /// <param name="alpha">収束半角、rings = 検出器の環 (どちらも mrad)</param>
     /// <param name="exits">出口の位置 (層の数)。null なら thickness (nm) から決める</param>
     /// <param name="width">入射の方向の刻みを決める幅 (nm、プローブの繰り返しの周期)</param>
-    internal static StemMultislice Solve(Crystal c, Matrix3D rot, double kv, double alpha, (double In, double Out)[] rings, double[] thickness, double width, int[] exits = null, int runs = 0, int seed = 1, IonizationData[] channels = null, bool symmetric = true, bool amplitude = false, int threads = 8, double defocus = 0, StemMultisliceOptions how = null)
+    internal static StemMultislice Solve(Crystal c, Matrix3D rot, double kv, double alpha, (double In, double Out)[] rings, double[] thickness, double width, int[] exits = null, int runs = 0, int seed = 1, IonizationData[] channels = null, bool symmetric = true, bool amplitude = false, int threads = 8, double defocus = 0, StemMultisliceOptions how = null, StemStack stack = null) // 261225Cl stack を追加
     {
-        how ??= StemMultisliceOptions.Reference;
+        how ??= StemMultisliceOptions.Reference with { AverageColumns = false }; // 261225Cl 変更: 計算法そのものの試験は、表面を 1 枚の面に決めたままにする
         double lambda = Lambda(kv); double K(double mrad) => Math.Sin(mrad * 1e-3) / lambda;
-        var stack = how.Stack(c, rot, kv); var symmetry = stack.Symmetry(); if (!symmetric) symmetry = symmetry[..1];
+        stack ??= how.Stack(c, rot, kv); var symmetry = stack.Symmetry(); if (!symmetric) symmetry = symmetry[..1];
         var step = StemIncidentGrid.ForStep(stack, K(alpha), lambda / width, symmetry); var grid = new StemIncidentGrid(stack, K(alpha), step.M1, step.M2) { AmplitudeWeights = amplitude };
         return new(stack, kv, StemSiteSettings.For(stack, kv, rings.Max(r => K(r.Out)), K(alpha), exits == null ? thickness.Max() : stack.Thickness(exits.Max())), grid, symmetry, [.. rings.Select(r => (K(r.In), K(r.Out)))],
             exits == null ? [.. thickness.Select(stack.Exits)] : [.. exits.Select(n => new[] { (n, 1.0) })], [defocus], (p, q, f) => Complex.FromPolarCoordinates(1, -Math.PI * lambda * (p.X * p.X + p.Y * p.Y - q.X * q.X - q.Y * q.Y) * f), runs, seed, threads, channels: channels, how: how);
@@ -261,6 +261,35 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
                 Assert.All(p.Zip(q), v => Assert.Equal(v.First, v.Second, 4e-3 * x.Mean(x.Elastic[d][0][0]))); Assert.All(r.Zip(t), v => Assert.InRange(v.Second / v.First, 0.92, 1.08));
             }
         }
+    }
+
+    /// <summary>261225Cl 追加: 並進で重なる列を平均した像 (<see cref="StemMultisliceOptions.AverageColumns"/>) は、層に平行な面の選び方によらない。平均しなければ、列の明るさは面によって変わる (この試験に意味があることの確認)</summary>
+    [Fact] public void AveragedColumns_DoNotDependOnThePlane()
+    {
+        var c = Cubic("F m -3 m", 4.078, "Au 0 0 0 1 0.6"); var rot = Zone(c, (1, 2, 5)); var how = new StemMultisliceOptions { NodeSpacing = 0, FineStep = false }; (double Mean, double[] Image)[] Run((int, int, int)? plane, bool average)
+        {
+            var stack = StemStack.Create(c, rot, 200, how.MergeSpan, plane, average: average); output.WriteLine($"{stack.Plane} tilt {stack.Tilt * 1e3:f0} mrad, column {stack.Column}"); Assert.Equal(average, stack.Column.N > 1);
+            var s = Solve(c, rot, 200, 15, [(0, 12), (60, 200)], [4], 0.8, how: how, stack: stack); var at = from i in Enumerable.Range(0, 12) from j in Enumerable.Range(0, 12) select (0.05 * i, 0.05 * j); // 0.6 nm 四方 (列 3 本ぶんより広い)
+            return [.. Enumerable.Range(0, 2).Select(d => (Total(s, d, 0), s.Values([.. s.Elastic[d][0][0].Zip(s.Diffuse[d][0][0], (p, q) => p + q)], [.. at])))];
+        }
+        var (a, b, x, y) = (Run((-1, -1, -3), true), Run((-1, -3, -5), true), Run((-1, -1, -3), false), Run((-1, -3, -5), false));
+        for (int d = 0; d < 2; d++)
+        {
+            double Most((double Mean, double[] Image)[] p, (double Mean, double[] Image)[] q) => p[d].Image.Zip(q[d].Image, (u, v) => Math.Abs(u - v)).Max() / q[d].Image.Max();
+            output.WriteLine($"signal {d}: mean {a[d].Mean / b[d].Mean - 1:p2}, largest difference {Most(a, b):p2} averaged, {Most(x, y):p2} not averaged; averaging changes the mean by {a[d].Mean / x[d].Mean - 1:e1}");
+            Assert.Equal(1, a[d].Mean / x[d].Mean, 1e-6); Assert.True(Most(a, b) < 0.01); Assert.True(Most(x, y) > 0.05);
+        }
+    }
+
+    /// <summary>261225Cl 追加: 列の向きは、晶帯軸ではその軸の最短の並進になり、軸から 2° 傾けても変わらない</summary>
+    [Fact] public void Column_FollowsTheZoneAxis()
+    {
+        foreach (var (c, zone, layers) in new[] { (Cubic("P m -3 m", 3.905, STO), (0, 0, 1), 1), (Cubic("I m -3 m", 3.165, "W 0 0 0 1 0.3"), (0, 0, 1), 2), (Cubic("F m -3 m", 4.078, "Au 0 0 0 1 0.6"), (1, 1, 0), 2), (Cubic("P m -3 m", 3.905, STO), (1, 3, 7), 17) })
+            foreach (double tilt in new[] { 0, 0.001, 0.035 })
+            {
+                var s = StemStack.Create(c, Zone(c, zone, tilt), 200, average: true); output.WriteLine($"{zone} tilt {tilt}: plane {s.Plane}, column {s.Column}"); if (tilt == 0 || zone != (1, 3, 7)) Assert.Equal(layers, s.Column.N);
+                for (int h = -4; h <= 4; h++) for (int k = -4; k <= 4; k++) { var ((u, v, n), x, y) = (s.Column, h * s.B1.X + k * s.B2.X, h * s.B1.Y + k * s.B2.Y); double turns = x * s.Shift.X + y * s.Shift.Y; if (tilt == 0) Assert.Equal(s.Common(h, k), Math.Abs(turns - Math.Round(turns)) < 1e-6); }
+            }
     }
 
     /// <summary>試料の入口の層は、結晶の原点の選び方 (ビームに沿ったずれ) に左右されない</summary>
@@ -503,13 +532,13 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
     #endregion
 
     #region RunSTEM
-    internal static BetheMethod Run(Crystal c, double alpha, double inner, double outer, double[] thickness, double[] defocus, int pixels, double pixel, double step, StemIonizationRequest[] channels = null, Action<BetheMethod> started = null, double cs = 0, double source = 0, StemTdsKernel? kernel = null, int threads = 8, double delta = 0, StemMethod method = StemMethod.Multislice, Action<BetheMethod> prepare = null, double kv = 200) // cs は nm
+    internal static BetheMethod Run(Crystal c, double alpha, double inner, double outer, double[] thickness, double[] defocus, int pixels, double pixel, double step, StemIonizationRequest[] channels = null, Action<BetheMethod> started = null, double cs = 0, double source = 0, StemTdsKernel? kernel = null, int threads = 8, double delta = 0, StemCalculationOptions options = null, Action<BetheMethod> prepare = null, double kv = 200) // cs は nm。options を省けば、答え合わせ用の凍結フォノン
     {
-        var bethe = new BetheMethod(c); prepare?.Invoke(bethe); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
+        options = (options ?? new() { How = StemMultisliceOptions.Reference }) with { Method = StemMethod.Coset, AngularStep = step }; var bethe = new BetheMethod(c); prepare?.Invoke(bethe); using var done = new ManualResetEventSlim(); RunWorkerCompletedEventArgs args = null; bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
         var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            bethe.RunSTEM(method == StemMethod.Multislice ? 0 : 400, kv, cs, delta, method == StemMethod.Multislice ? 0 : 1, new System.Drawing.Size(pixels, pixels), pixel, source, c.RotationMatrix, thickness, defocus, DynamicalRuns.Grid(2, 1e-3), alpha, inner, outer, thread: threads, ionizations: channels, tdsKernel: kernel, options: new() { Method = method, AngularStep = step });
+            bethe.RunSTEM(options.StructureMatrix ? 400 : 0, kv, cs, delta, options.StructureMatrix ? 1 : 0, new System.Drawing.Size(pixels, pixels), pixel, source, c.RotationMatrix, thickness, defocus, DynamicalRuns.Grid(2, 1e-3), alpha, inner, outer, thread: threads, ionizations: channels, tdsKernel: kernel, options: options);
             started?.Invoke(bethe); Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
@@ -524,7 +553,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
             var c = Make("P 1", [4.6, 5.3, 4.1, 90, 90, 98], "Pb 0.21 0.34 0.3 1 0.6|O 0.7 0.75 0.6 1 0.8"); c.RotationMatrix = Matrix3D.Rot(new Vector3DBase(0, 0, 1), turn) * Zone(c, (0, 0, 1)); const int n = 40; const double pixel = 0.0125;
             var r = Run(c, 0.025, 0.06, 0.15, [1.2], [0], n, pixel, 0.004).ResultStem; var image = r.ImageBoth.Planes[0][0]; int top = Array.IndexOf(image, image.Max()); double x = (top % n - n / 2.0) * pixel, y = -(top / n - n / 2.0) * pixel;
             var real = c.RotationMatrix * c.MatrixReal; var atom = real * new Vector3DBase(0.21 - 0.5, 0.34 - 0.5, 0.3 - 0.5); double best = double.MaxValue; for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { var t = real * new Vector3DBase(i, j, 0); best = Math.Min(best, Math.Sqrt(Math.Pow(atom.X + t.X - x, 2) + Math.Pow(atom.Y + t.Y - y, 2))); }
-            output.WriteLine($"turn {turn}: brightest ({x:f4}, {y:f4}) nm, {best:f4} nm from the atom"); Assert.True(best < pixel); Assert.Equal(StemMethod.Multislice, r.Method); Assert.NotEmpty(r.StatisticalError); Assert.InRange(r.StatisticalError[0], 1e-4, 0.05);
+            output.WriteLine($"turn {turn}: brightest ({x:f4}, {y:f4}) nm, {best:f4} nm from the atom"); Assert.True(best < pixel); Assert.Equal(StemMethod.Coset, r.Method); Assert.NotEmpty(r.StatisticalError); Assert.InRange(r.StatisticalError[0], 1e-4, 0.05);
         }
     }
 
@@ -542,7 +571,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
         foreach (var (inner, outer) in new[] { (0.0, 0.006), (0.007, 0.015) })
         {
             // 球面収差 0.2 mm。プローブの裾 (0.7 nm) が隣の像と重ならないように、方向の刻みを細かくする (像は 1.7 nm おきに繰り返す)
-            double[][] Images(StemMethod method) => Run(c, 0.015, inner, outer, [7 * 0.38403], [-45, 0, 20], n, 0.06, 0.0015, cs: 2e5, delta: 6, source: 0.05, method: method).ResultStem.ImageBoth.Planes[0]; var (a, b) = (Images(StemMethod.Multislice), Images(StemMethod.Coset));
+            double[][] Images(StemCalculationOptions options) => Run(c, 0.015, inner, outer, [7 * 0.38403], [-45, 0, 20], n, 0.06, 0.0015, cs: 2e5, delta: 6, source: 0.05, options: options).ResultStem.ImageBoth.Planes[0]; var (a, b) = (Images(null), Images(new() { StructureMatrix = true }));
             for (int f = 0; f < 3; f++) { double mean = b[f].Average(), contrast = b[f].Max() - b[f].Min(), most = a[f].Zip(b[f], (x, y) => Math.Abs(x - y)).Max(); output.WriteLine($"{inner * 1e3}-{outer * 1e3} mrad, defocus {f}: mean {mean:f4}, contrast {contrast / mean:p1}, largest difference {most / mean:p2}"); Assert.True(most < 0.02 * mean); if (f == 1) Assert.True(contrast > 0.08 * mean); }
         }
     }
@@ -579,13 +608,16 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
         Assert.Null(Run(c, 0.02, 0.08, 0.25, [60], [0], 64, 0.01, 0.0005, started: b => { Thread.Sleep(300); b.CancelSTEM(); }).ResultStem); output.WriteLine($"{clock.Elapsed.TotalSeconds:f1} s"); Assert.True(clock.Elapsed.TotalSeconds < 20);
     }
 
-    /// <summary>Bloch 波の方法だけの設定は、黙って無視せずに断る</summary>
-    [Fact] public void BlochWaveSettings_AreRefused()
+    /// <summary>入射方向別の方法だけの設定は、黙って無視しない。行列共有の指定では断り、自動では、理由を付けて入射方向別にする</summary>
+    [Fact] public void PerDirectionSettings_AreRefused()
     {
-        var c = Cubic("P m -3 m", 3.905, STO); c.RotationMatrix = Zone(c, (0, 0, 1)); Assert.Throws<ArgumentException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, 0.004, kernel: StemTdsKernel.Midpoint));
-        Assert.Throws<ArgumentException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, 0)); Assert.Throws<ArgumentException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, 0.004, [new(new(22, IonizationShell.K)) { CaptureRawIq = true }]));
-        Assert.Throws<InvalidOperationException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, 0.004, prepare: b => b.Surface = new Vector3D(0, 0.1, -1)));
-        var forecast = new BetheMethod(c).ForecastStemMethod(new() { Method = StemMethod.Multislice, AngularStep = 0.004 }, 200, c.RotationMatrix, 0.01, 1, 4); Assert.Equal((StemMethod.Multislice, StemCosetObstacle.None, true), (forecast.Method, forecast.Obstacle, forecast.LatticeAligned)); Assert.InRange(forecast.IncidentCount, 10, 1000); Assert.InRange(forecast.AngularStep, 1e-3, 0.004);
+        var c = Cubic("P m -3 m", 3.905, STO); c.RotationMatrix = Zone(c, (0, 0, 1)); void Refused(string reason, StemTdsKernel? kernel = null, StemIonizationRequest[] channels = null, Action<BetheMethod> prepare = null) => Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, 0.004, channels, kernel: kernel, prepare: prepare)).Message);
+        Refused("TDS kernel", StemTdsKernel.Midpoint); Refused("CaptureRawIq", channels: [new(new(22, IonizationShell.K)) { CaptureRawIq = true }]); Refused("surfaces", prepare: b => b.Surface = new Vector3D(0, 0.1, -1));
+        foreach (double step in new[] { -0.001, 0.02, 1e-7, double.PositiveInfinity }) Assert.ThrowsAny<ArgumentException>(() => Run(c, 0.01, 0.08, 0.2, [2], [0], 2, 0.1, step));
+        StemMethodForecast Forecast(StemMethod method, double step, StemTdsKernel? kernel = null) => new BetheMethod(c).ForecastStemMethod(new() { Method = method, AngularStep = step }, 200, c.RotationMatrix, 0.01, 1, 4, tdsKernel: kernel);
+        foreach (var method in new[] { StemMethod.Auto, StemMethod.Coset }) { var f = Forecast(method, 0.004, StemTdsKernel.Local); Assert.Equal((StemMethod.Conventional, StemCosetObstacle.ConventionalSettings), (f.Method, f.Obstacle)); Assert.Null(f.Layers); Assert.NotEqual("", f.Reason); }
+        var given = Forecast(StemMethod.Auto, 0.004); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None, true), (given.Method, given.Obstacle, given.LatticeAligned)); Assert.InRange(given.IncidentCount, 10, 1000); Assert.InRange(given.AngularStep, 1e-3, 0.004);
+        var free = Forecast(StemMethod.Auto, 0); Assert.Equal((StemMethod.Coset, 0, (0, 0, 1)), (free.Method, free.IncidentCount, free.Layers.Plane)); Assert.Equal(0, free.Layers.Tilt, 1e-9); Assert.Equal(0.3905, free.Layers.Period, 1e-9); Assert.Equal("", free.Layers.Limited);
     }
     #endregion
 }

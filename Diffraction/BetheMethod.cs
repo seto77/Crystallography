@@ -4233,19 +4233,19 @@ public partial class BetheMethod
         // }
         // 261221Ch 変更: 予測と同じ判定を受理した写しでやり直す。明示指定の不成立だけはエラー。
         stem.stemRequestedStep = options?.AngularStep ?? double.NaN; // 261222Cl 追加
-        stem.stemMultislice = options?.Method == StemMethod.Multislice; // 261223Cl 追加
-        if (stem.stemMultislice && (solver != Solver.Auto || holzBothSides != null || holzImportance != null || tdsKernel != null)) // 261223Cl 追加: 黙って無視しない
-            throw new ArgumentException("The solver, the HOLZ basis and the TDS kernel are settings of the Bloch-wave STEM methods; the multislice method does not use them.", nameof(options));
-        if (stem.stemMultislice && requests.Any(r => r.CaptureRawIq)) throw new ArgumentException("The multislice method does not keep the Fourier coefficients of the EDX images (CaptureRawIq).", nameof(options)); // 261224Cl 追加
-        if (stem.stemMultislice && (new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length > 1e-12) throw new InvalidOperationException("The multislice method takes the specimen surfaces parallel to its layers of atoms; the direction of the surface cannot be given."); // 261224Cl 追加
+        // 261225Cl 変更 (作者の決定 12-25): 行列共有は、原子の層の積み重ねで計算する (StructureMatrix は、試験の比較用に残した以前の計算)
+        var refused = (Obstacle: StemCosetObstacle.None, Reason: ""); bool layered = options is { Method: not StemMethod.Conventional, StructureMatrix: false }; if (options != null && !Enum.IsDefined(options.Method)) throw new ArgumentOutOfRangeException(nameof(options), options.Method, "Unknown STEM method.");
+        if (layered) { refused = StemLayerObstacle(solver, holzBothSides != null || holzImportance != null, tdsKernel, requests.Any(r => r.CaptureRawIq)); stem.stemMultislice = refused.Obstacle == StemCosetObstacle.None; stem.stemMultisliceHow = StemHow(options!); }
+        else stem.stemMultislice = false;
+        if (!stem.stemMultislice && stem.stemRequestedStep == 0) stem.stemRequestedStep = double.NaN; // 自動の刻みは行列共有だけ。入射方向別では、渡された方向の格子の刻み
         if (stem.stemMultislice && double.IsNaN(stem.stemRequestedStep)) // 261223Cl 追加: 方向の刻みの指定が無ければ、渡された方向の格子の、中央の行の隣どうしの間隔 (1 方向だけなら収束半角)
         {
             int c = stemDiameter / 2; stem.stemRequestedStep = c > 0 && beamDirections[c * stemDiameter + c - 1] is { } left && beamDirections[c * stemDiameter + c] is { } right ? Math.Asin(Math.Min(1, Math.Abs(right.X - left.X))) : convergenceAngle;
         }
-        if (stem.stemMultislice) CheckStemInput(convergenceAngle, detAngleInner, detAngleOuter, stem.stemRequestedStep); // 261224Cl 追加
-        (stem.stemCosetPlan, var obstacle, var reason) = stem.stemMultislice ? (null, StemCosetObstacle.None, "") : stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
+        if (stem.stemMultislice && stem.stemRequestedStep != 0) CheckStemInput(convergenceAngle, detAngleInner, detAngleOuter, stem.stemRequestedStep); // 261224Cl 追加 // 261225Cl 変更: 0 = 自動
+        (stem.stemCosetPlan, var obstacle, var reason) = layered ? (null, refused.Obstacle, refused.Reason) : stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
             holzBothSides != null || holzImportance != null, tdsKernel, checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
-        if (stem.stemCosetPlan == null && options?.Method == StemMethod.Coset)
+        if (stem.stemCosetPlan == null && !stem.stemMultislice && options?.Method == StemMethod.Coset)
         {
             string message = $"The shared-matrix STEM method cannot be used: {reason}.";
             throw obstacle == StemCosetObstacle.Memory ? new InsufficientMemoryException(message) : new InvalidOperationException(message);
@@ -4284,7 +4284,7 @@ public partial class BetheMethod
              FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"), FormattableString.Invariant($"source size FWHM {sourceSize * 1E3:g6} pm"),
              // FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261219Cl 変更前
              $"method requested {input.Requested}, used {input.Model.Method}, approximation: {input.Model.Approximation}", // 261221Ch 追加
-             .. stem.stemMultislice ? new[] { FormattableString.Invariant($"requested angular step {stem.stemRequestedStep * 1E3:g6} mrad") } : stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
+             .. stem.stemMultislice ? new[] { stem.stemRequestedStep == 0 ? "angular step: automatic" : FormattableString.Invariant($"requested angular step {stem.stemRequestedStep * 1E3:g6} mrad") } : stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
                  ? new[] { $"direction grid: {cosetPlan.Grid.Summary()}" }
                  // : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更前
                  : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"requested direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更: 渡された正方の格子。使った格子は結果の DirectionGrid
@@ -4375,7 +4375,7 @@ public partial class BetheMethod
         double Convergence, double Inner, double Outer, double[] Thicknesses, double[] Defocusses, Size Size, double Resolution, double SourceSize,
         StemIonizationRequest[] Requests, IonizationData[] Ions, StemMethod Requested, StemCosetObstacle Obstacle, string Reason)
     {
-        internal (StemMethod Method, string Approximation) Model { get; } = Worker.stemMultislice ? (StemMethod.Multislice, Worker.StemMultisliceHow.FrozenPhonons ? "frozen-phonon multislice" : "multislice with successive diffuse scattering") : Worker.stemCosetPlan == null
+        internal (StemMethod Method, string Approximation) Model { get; } = Worker.stemMultislice ? (StemMethod.Coset, Worker.stemMultisliceHow.FrozenPhonons ? "frozen-phonon multislice" : "periodic scattering matrices of the atomic layers with multiple diffuse scattering") : Worker.stemCosetPlan == null
             ? (StemMethod.Conventional, "P row scaling") : (StemMethod.Coset, "square-root diagonal, common 2k"); // 261221Ch 追加
         internal Matrix3D Rotation { get; } = new(Worker.BaseRotation!); // 261221Ch 追加
         internal double WaveLength { get; } = UniversalConstants.Convert.EnergyToElectronWaveLength(Worker.AccVoltage); // 261222Cl 追加: プローブの繰り返しの周期 λ/Δθ 用 (受理の前に stem.AccVoltage を入れてある)
@@ -4500,7 +4500,7 @@ public partial class BetheMethod
         // stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
         // 261221Ch 変更: どちらも完成した結果だけを所有元へ戻す。途中の例外は BackgroundWorker に任せる。
         var input = (StemInput)e.Argument!;
-        if (input.Model.Method == StemMethod.Multislice) input.Worker.StemMultisliceDoWork(e, input); // 261223Cl 追加
+        if (input.Worker.stemMultislice) input.Worker.StemMultisliceDoWork(e, input); // 261223Cl 追加
         else if (input.Model.Method == StemMethod.Coset) input.Worker.StemCosetDoWork(e, input);
         else input.Worker.StemDoWorkCore(e, input);
         if (e.Cancel || bwSTEM.CancellationPending) e.Cancel = true;

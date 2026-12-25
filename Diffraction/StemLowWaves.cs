@@ -42,7 +42,10 @@ internal sealed unsafe class StemLowWaves
             foreach (var (h, k, p, count) in lines) { int gh = h - offset[a].H + h1; if (gh < 0 || gh > 2 * h1) continue; for (int i = 0; i < count; i++) { int gk = k + i - offset[a].K + k1; if (gk < 0 || gk >= wide || place[gh * wide + gk] is var g && g < 0) continue; long to = (long)g * n + at; re[e][to] = x[2L * (p + i) * w]; im[e][to] = x[(2L * (p + i) + 1) * w]; } }
         }
     }
-    double Phase(int e, double kx, double ky, double qx, double qy) { var (_, z, wraps) = level[e]; return 2 * Math.PI * (z * (stack.Rate(kx, ky) + stack.Rate(qx, qy)) / 2 + wraps * (kx * stack.Shift.X + ky * stack.Shift.Y)); }
+    /// <summary>261225Cl 追加: 補間の前に除く、自由に進む波の位相の割合。原子の列の間を自由に進む波の振幅は、この位相を全部 (1) 除くと方向に対してなめらかになるが、列に沿って進む (束縛された) 波は、除かない (0) ほうがなめらかで、
+    /// 全部除くと、厚い試料では見かけの横のずれ λ·厚さ·(k + q)/2 が補間の核からはみ出す。半分にすると、どちらの波のずれも半分で済む (SrTiO3 200 kV 100 nm、収束 10 mrad・検出器 0–10 mrad の、画素の最大の差が 1.9 → 0.4 %)</summary>
+    const double FreeShare = 0.5;
+    double Phase(int e, double kx, double ky, double qx, double qy) { var (_, z, wraps) = level[e]; return 2 * Math.PI * (z * FreeShare * (stack.Rate(kx, ky) + stack.Rate(qx, qy)) / 2 + wraps * (kx * stack.Shift.X + ky * stack.Shift.Y)); }
     (double X, double Y) Wave(int g) { int h = list[g] / wide - h1, k = list[g] % wide - k1; return (h * stack.B1.X + k * stack.B2.X, h * stack.B1.Y + k * stack.B2.Y); }
 
     /// <summary>方向ごとの伝播の位相を除いてから、対称操作で移り合う節点の分を写し (A_{Sκ}(Sκ + SG) = A_κ(κ + G) e^{−2πi SG·t}。1 周期ごとの横のずれによる位相は、方向だけで決まる分なので、先に除いてある)、補間の連立方程式を解いておく</summary>

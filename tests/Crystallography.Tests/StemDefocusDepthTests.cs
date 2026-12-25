@@ -45,7 +45,7 @@ public class StemDefocusDepthTests(ITestOutputHelper output)
             var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(null);
             try
             {
-                bethe.RunSTEM(40, 200, 0, 0, 0.5, new System.Drawing.Size(16, 16), a / 16, 0, c.RotationMatrix, edges, [defocus], DynamicalRuns.Grid(26, Math.Sin(conv * 1.05)), conv, 0.04, 0.08, thread: 8, options: new() { Method = method, AngularStep = 0.0018 });
+                bethe.RunSTEM(40, 200, 0, 0, 0.5, new System.Drawing.Size(16, 16), a / 16, 0, c.RotationMatrix, edges, [defocus], DynamicalRuns.Grid(26, Math.Sin(conv * 1.05)), conv, 0.04, 0.08, thread: 8, options: new() { StructureMatrix = true, Method = method, AngularStep = 0.0018 });
                 Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
             }
             finally { SynchronizationContext.SetSynchronizationContext(context); }

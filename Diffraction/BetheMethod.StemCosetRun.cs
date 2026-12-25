@@ -73,15 +73,18 @@ public partial class BetheMethod
         // if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
         // if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
         if (options.Method != StemMethod.Conventional && double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options)); // 261221Ch
-        if (options.Method == StemMethod.Multislice) // 261224Cl 追加: 使えない条件は無く、行列も作らない。入射方向の数と刻みだけを答える
+        // 261225Cl 変更: 行列共有は、原子の層の積み重ねで計算する。層の取り方と、刻みを指定したときは入射方向の数と刻みを答える (自動の刻みは、レンズの条件と結晶で決まるので、計算の結果で示す)
+        var refused = (Obstacle: StemCosetObstacle.None, Reason: ""); bool layered = options is { Method: not StemMethod.Conventional, StructureMatrix: false };
+        if (layered && options.AngularStep != 0) CheckStemInput(convergenceAngle, 0, convergenceAngle, options.AngularStep);
+        if (layered && (refused = StemLayerObstacle(solver, conventionalBasis, tdsKernel, rawIq)).Obstacle == StemCosetObstacle.None)
         {
-            double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(voltage); var stack = StemMultisliceHow.Stack(Crystal, baseRotation, voltage); var symmetry = stack.Symmetry(); if (!StemUseSymmetry) symmetry = symmetry[..1];
-            var grid = StemIncidentGrid.ForStep(stack, Math.Sin(convergenceAngle) / lambda, options.AngularStep, symmetry);
-            return new(StemMethod.Multislice, StemCosetObstacle.None, "", 0, 0, double.NaN) { LatticeAligned = true, IncidentCount = grid.Points.Length, AngularStep = grid.Step };
+            var stack = StemHow(options).Stack(Crystal, baseRotation, voltage); StemIncidentGrid? steps = null;
+            if (options.AngularStep > 0) { var symmetry = stack.Symmetry(); steps = StemIncidentGrid.ForStep(stack, Math.Sin(convergenceAngle) / UniversalConstants.Convert.EnergyToElectronWaveLength(voltage), options.AngularStep, StemUseSymmetry ? symmetry : symmetry[..1]); }
+            return new(StemMethod.Coset, StemCosetObstacle.None, "", 0, 0, double.NaN) { LatticeAligned = true, IncidentCount = steps?.Points.Length ?? 0, AngularStep = steps?.Step ?? double.NaN, Layers = LayerSummary(stack) };
         }
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
-        var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels, rawIq); // 261222Cl 変更: rawIq
+        var (plan, obstacle, reason) = layered ? (null, refused.Obstacle, refused.Reason) : w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels, rawIq); // 261222Cl 変更: rawIq
         // return plan == null ? new(StemMethod.Conventional, obstacle, reason, 0, 0, double.NaN) // 261222Cl 変更前
         // 261222Cl 変更: 入射方向別でも、逆格子にそろえた格子を使うなら、その方向の数と刻みを答える。HOLZ が乗らない格子は、使うビームによって正方の格子になりうるので、正方の格子として答える
         var aligned = plan == null && w.PerDirectionGrid(convergenceAngle, options.AngularStep) is { HolzAligned: true } g ? g : null;

@@ -311,6 +311,8 @@ public sealed class StemSimulationResult
 
     /// <summary>261223Cl 追加: 走査で平均した強度 (<see cref="ImageBoth"/>) に対する、乱数による標準誤差の目安の割合 (厚さごと)。乱数を使わない方法では空</summary>
     public double[] StatisticalError { get; init; } = [];
+    /// <summary>261225Cl 追加: 行列共有で計算したときの、原子の層の取り方と、解いた入射の方向。入射方向別 (と、以前の行列共有) では null</summary>
+    public StemLayerSummary? Layers { get; init; }
     public StemMethod MethodRequested { get; init; } // 261221Ch 追加
     public string Approximation { get; init; } = ""; // 261221Ch 追加
     public double AngularStep { get; init; } // 261221Ch 追加: 実際の方向刻み (rad)
@@ -433,8 +435,8 @@ public sealed class StemSimulationResult
                 (wide ? $" 수렴 반각은 실험에서 바꿀 수 있습니다. 이 가속 전압에서 Cs = {c} mm이면 프로브는 약 {o} mrad(디포커스 약 {f} nm)에서 가장 가늘고, {al} mrad에서는 실험에서도 프로브가 넓어집니다. 수렴 반각이 실험과 맞는지 확인하세요." : ""));
     }
     #endregion
-    public string BasisText => Coset?.ShortText ?? Basis?.ShortText ?? ""; // 261221Ch 追加
-    public string BasisDetail => Coset?.DetailText ?? Basis?.DetailText ?? ""; // 261221Ch 追加
+    public string BasisText => Layers?.ShortText ?? Coset?.ShortText ?? Basis?.ShortText ?? ""; // 261221Ch 追加 // 261225Cl 変更: Layers を追加
+    public string BasisDetail => Layers?.DetailText ?? Coset?.DetailText ?? Basis?.DetailText ?? ""; // 261221Ch 追加 // 261225Cl 変更: Layers を追加
     public StemTdsKernel? TdsKernel => Coset is { HasTds: true } shared ? shared.TdsKernel : Basis?.TdsKernel; // 261221Ch 追加
 
     public long RunId { get; init; }
@@ -566,8 +568,10 @@ public enum StemTdsKernel { Local, Midpoint, Momentum }
 /// <para>Coset = 逆格子にそろえた入射方向の格子を使い、逆格子でつながる方向の組 (剰余類) ごとに 1 つの散乱行列を解く方法。方向の間の補間が無い。0 次のラウエ帯だけなら弾性の強度の収支は丸めの範囲で合い、HOLZ の層を入れると打ち切りによる残差 (Si [001] で 0.2 % 程度) が残る。
 /// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。EDX はどちらの方法でも計算できる (261220Cl)。</para>
 /// <para>画面・マクロ・MCP での名前 (作者の判断 12-19): Coset = 行列共有 / Shared matrix ('shared_matrix')、Conventional = 入射方向別 / Per direction ('per_direction')。</para>
-/// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para></summary>
-public enum StemMethod { Auto, Coset, Conventional, Multislice }
+/// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para>
+/// <para>261225Cl 変更 (作者の決定 12-25): Coset の中身を、結晶を原子の層の積み重ねとして解く計算 (<see cref="StemMultislice"/>・<see cref="StemLadder"/>) に入れ替えた。入射の方向を選ばず、Auto が Conventional になるのは、
+/// その方法だけの設定 (解法・HOLZ の基底・TDS の核・EDX の Fourier 係数) か、試料の表面の向きが指定されたときだけ。上の説明 (構造行列) は、試験の比較用に残した <see cref="StemCalculationOptions.StructureMatrix"/> のもの</para></summary>
+public enum StemMethod { Auto, Coset, Conventional }
 
 /// <summary>261219Cl 追加: 行列共有の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
 /// ConventionalSettings = 入射方向別の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
@@ -584,6 +588,8 @@ public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obs
     public bool LatticeAligned { get; init; }
     /// <summary>収束の円に入る入射方向の数と、その刻み (rad)。261222Cl 追記: LatticeAligned のときだけ</summary>
     public int IncidentCount { get; init; }
+    /// <summary>261225Cl 追加: 行列共有で計算するときの、原子の層の取り方。入射方向別では null</summary>
+    public StemLayerSummary? Layers { get; init; }
     public double AngularStep { get; init; }
 }
 
@@ -592,17 +598,43 @@ public sealed record StemMethodForecast(StemMethod Method, StemCosetObstacle Obs
 public sealed record StemCalculationOptions
 {
     /// <summary>261220Cl 追加: <see cref="HolzLayers"/> に指定できる上限。自動もこれを超えない</summary>
-    public const int MaxHolzLayers = 8;
+    internal const int MaxHolzLayers = 8; // 261225Cl 変更: 旧 public (以前の行列共有だけ)
 
     public StemMethod Method { get; init; } = StemMethod.Auto;
-    /// <summary>逆格子にそろえた格子の、入射方向の刻みの上限 (rad)。NaN なら RunSTEM に渡した方向の格子の刻み。261222Cl 変更: 入射方向別の方法でも、そろえた格子を使うときはこの値 (HOLZ を格子に乗せる細分の繰り上げは 2 つの方法で違うので、実際の刻みは同じとは限らない)</summary>
+    /// <summary>261225Cl 追加: 行列共有を、構造行列を使う以前の計算で行うか (試験の比較用。<see cref="PMax"/> と <see cref="HolzLayers"/> は、このときだけ使う)</summary>
+    internal bool StructureMatrix { get; init; }
+    /// <summary>261225Cl 追加: 層ごとの計算の進め方 (試験用)。null なら製品の設定 (<see cref="AngularStep"/> が 0 なら粗い方向で解いて補間し、正の値なら、その刻みのすべての方向を解く)</summary>
+    internal StemMultisliceOptions? How { get; init; }
+    /// <summary>逆格子にそろえた格子の、入射方向の刻みの上限 (rad)。0 なら自動 (261225Cl 追加。行列共有だけ: レンズの積分の刻みをプローブの広がりから決め、結晶は粗い方向だけで解いて補間する。入射方向別では NaN と同じ)。NaN なら RunSTEM に渡した方向の格子の刻み。261222Cl 変更: 入射方向別の方法でも、そろえた格子を使うときはこの値 (HOLZ を格子に乗せる細分の繰り上げは 2 つの方法で違うので、実際の刻みは同じとは限らない)</summary>
     public double AngularStep { get; init; } = double.NaN;
     /// <summary>行列共有の方法の基底の半径 (出口の横の波数 p、nm⁻¹)。NaN なら max(30, sin α / λ + 20)、STEM-EDX も求めるときは、B の最小が 0.3 Å² 以上なら 10、それより小さければ 20、熱振動の無い原子があれば 30 広い (メモリや大きさの都合で狭めることがある)。熱振動が弱く第 1 ラウエ帯の輪が効くときは輪の 1.25 倍まで自動で広げる</summary>
-    public double PMax { get; init; } = double.NaN;
+    internal double PMax { get; init; } = double.NaN; // 261225Cl 変更: 旧 public (以前の行列共有だけ)
     /// <summary>行列共有の方法で入れる HOLZ の層 (|l| ≤ HolzLayers)。0 = 投影ポテンシャル、1 = 第 1 ラウエ帯まで。
     /// null (既定) = 自動: 熱振動が弱く第 1 ラウエ帯の輪が像に効くときだけ 1、ほかは 0 (室温の結晶の多くは 0 で、BF〜LAADF の差は 1 % 以内、80–250 mrad は 0〜5 % 高い)。
     /// 層を 3〜4 まで増やした像との差は、c = 1.3 nm のコランダムと 1.4 nm の赤鉄鉱の [001] でも、平均 0.5 % 以下 (80–250 mrad は 1.3 % 以下)・画素 1 % 以下</summary>
-    public int? HolzLayers { get; init; }
+    internal int? HolzLayers { get; init; } // 261225Cl 変更: 旧 public (以前の行列共有だけ)
+}
+
+/// <summary>261225Cl 追加: 行列共有の計算での、原子の層の取り方と、解いた入射の方向 (<see cref="StemMethodForecast.Layers"/>・<see cref="StemSimulationResult.Layers"/>)。
+/// 結晶を格子面 <paramref name="Plane"/> に平行な原子の層に分ける。並進で重なる原子の列は平均するので (<see cref="StemMultisliceOptions.AverageColumns"/>)、像は面の選び方によらない。試料の 2 つの表面はビームに垂直とみなし、デフォーカスは、ビームの入る側の表面から測る。面は、画面・マクロ・MCP には出さない (作者の決定 12-25)</summary>
+/// <param name="Plane">層に平行な格子面 (hkl)。ビームの来る側 (入射側の表面の外) を向く、公約数の無い指数</param>
+/// <param name="Tilt">面の法線とビームの角 (rad)</param>
+/// <param name="Period">層の並びの周期 (nm)</param>
+/// <param name="Count">1 周期の中の層の数</param>
+/// <param name="Limited">熱振動を上限 (B = 20 Å²) に抑えて計算する原子の名前ともとの B (英語の一覧)。無ければ空</param>
+public sealed record StemLayerSummary((int H, int K, int L) Plane, double Tilt, double Period, int Count, string Limited)
+{
+    /// <summary>結晶の中の波を解いた入射の方向の数 (対称で移り合うものも含む) と、その間隔 (rad)。計算の前は 0 と NaN</summary>
+    public int SolvedDirections { get; init; }
+    public double SolvedStep { get; init; } = double.NaN;
+    /// <summary>解いた方向の間を補間し、レンズの位相を細かい刻みで積分したか。false なら、方向の格子の点をすべて解いた</summary>
+    public bool Interpolated { get; init; }
+
+    /// <summary>短い説明と詳しい説明 (英語。状態の欄・マクロ・MCP で共通)</summary>
+    public string ShortText => FormattableString.Invariant($"Shared matrix") + (SolvedDirections > 0 ? FormattableString.Invariant($": {SolvedDirections} incident directions solved") : "");
+    public string DetailText => FormattableString.Invariant($"Shared-matrix method. The crystal is a stack of layers of atoms, {Count} layers in each {Period:0.####} nm. The defocus is measured from the entrance surface.")
+        + (SolvedDirections > 0 ? FormattableString.Invariant($" The waves in the crystal were calculated for {SolvedDirections} incident directions ({SolvedStep * 1e3:0.###} mrad apart)") + (Interpolated ? ", and interpolated between them." : ".") : "")
+        + (Limited == "" ? "" : $" Thermal vibration was limited to B = 20 A2 for: {Limited}.");
 }
 
 /// <summary>261219Cl 追加: 行列共有の方法で計算した STEM の条件と診断 (<see cref="StemSimulationResult.Coset"/>)</summary>

@@ -298,7 +298,7 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         try
         {
             bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, crystal.RotationMatrix, [10.0], [-5.0], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0.04, 0.1, thread: 8, tdsKernel: kernel,
-                options: new() { Method = method, AngularStep = 0.003, HolzLayers = layers }, ionizations: ions);
+                options: new() { StructureMatrix = true, Method = method, AngularStep = 0.003, HolzLayers = layers }, ionizations: ions);
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }
@@ -332,7 +332,7 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         // 面内の主値 0.0010 と 0.0230 Å²
         var c = Load(Cif("4.1 5.2 4.6 90 90 90", "P -1", "Zn1 Zn 0.13 0.21 0.32 1", "Zn1 0.020 0.004 0.010 0.0075 0 0"), (0, 0, 1)); var iso = new Crystal(c) { RotationMatrix = c.RotationMatrix };
         foreach (var a in iso.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 8 * Math.PI * Math.PI * 0.00103 / 100, 0, new double[6], new double[6], iso.CellValue);
-        static StemMethodForecast F(Crystal c) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.003, Method = StemMethod.Coset }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
+        static StemMethodForecast F(Crystal c) => new BetheMethod(c).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.003, Method = StemMethod.Coset }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
         var (x, y) = (F(c), F(iso)); output.WriteLine($"tensor: {x.HolzLayers} layers, dimension {x.Dimension}; isotropic with the smallest principal value: {y.HolzLayers} layers, dimension {y.Dimension}");
         Assert.Equal((0, 1), (x.HolzLayers, y.HolzLayers));
         // 減衰が 0.1 と 0.2 の間の輪は入れないが、輪を含む検出器なら知らせる。文の中の角度を指定すると、輪が入る
@@ -369,7 +369,7 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
     [NativeStemFact]
     public void Auto_UsesTheSharedMatrix()
     {
-        static StemMethodForecast Forecast(Crystal c, StemMethod method) => new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.004, Method = method }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
+        static StemMethodForecast Forecast(Crystal c, StemMethod method) => new BetheMethod(c).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.004, Method = method }, KV, c.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 0, null);
         var quartz = Load(Quartz, (0, 0, 1)); var run = RunProduct(quartz, StemMethod.Auto); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (run.Method, run.MethodObstacle));
         foreach (var method in new[] { StemMethod.Auto, StemMethod.Coset }) { var g = Forecast(quartz, method); Assert.Equal((StemMethod.Coset, StemCosetObstacle.None), (g.Method, g.Obstacle)); }
         var bad = Load(Quartz.Replace("O1 0.0156", "O1 -0.0156"), (0, 0, 1)); Assert.NotEqual(Quartz, Quartz.Replace("O1 0.0156", "O1 -0.0156"));
@@ -381,11 +381,11 @@ public class StemCosetAnisotropicTests(ITestOutputHelper output)
         foreach (var (u, radius) in new[] { ("0.01 0.01 0.01", 40), ("0.01 0.01 0.002", 40), ("0.01 0.002 0.01", 50), ("0.01 0 0.01", 60) }) // 11 22 33。c 軸入射なので 33 は効かない
         {
             var zn = Load(Cif("4.1 4.1 4.1 90 90 90", "P 1", "Zn1 Zn 0 0 0 1", $"Zn1 {u} 0 0 0"), (0, 0, 1));
-            var g = new BetheMethod(zn).ForecastStemMethod(new() { AngularStep = 0.004, HolzLayers = 0 }, KV, zn.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null);
+            var g = new BetheMethod(zn).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.004, HolzLayers = 0 }, KV, zn.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null);
             Assert.Equal(StemMethod.Coset, g.Method); Assert.Equal(radius, Math.Sin(g.ElasticMaxAngle) / lambda, 6);
         }
         // EDX の像の Fourier 係数を残す計算は入射方向別になる。予測も同じ答え
-        var raw = new BetheMethod(quartz).ForecastStemMethod(new() { AngularStep = 0.004, Method = StemMethod.Auto }, KV, quartz.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null, rawIq: true);
+        var raw = new BetheMethod(quartz).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.004, Method = StemMethod.Auto }, KV, quartz.RotationMatrix, Conv, 1, 16, BetheMethod.Solver.Auto, 4, 1, null, rawIq: true);
         Assert.Equal((StemMethod.Conventional, StemCosetObstacle.ConventionalSettings), (raw.Method, raw.Obstacle));
     }
 

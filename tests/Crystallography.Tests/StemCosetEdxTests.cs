@@ -328,7 +328,7 @@ O1 O 0.5 0.5 0 1
     [NativeStemFact]
     public void Memory_NarrowsTheEdxBasisStepByStep()
     {
-        const long total = 68L << 30; var options = new StemCalculationOptions { AngularStep = 0.005 }; var requests = Requests();
+        const long total = 68L << 30; var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.005 }; var requests = Requests();
         foreach (var (biso, radii) in new[] { (0.5, new[] { 40, 30 }), (0.2, [50, 40, 30]) })
         {
             var crystal = Load(SrTiO3, biso);
@@ -367,7 +367,7 @@ O1 O 0.5 0.5 0 1
                 while (hi / lo > 1 + 1e-6)
                 {
                     double free = Math.Sqrt(lo * hi);
-                    var f = new BetheMethod(crystal) { StemPhysicalMemoryForTest = () => (total, (long)free) }.ForecastStemMethod(new() { AngularStep = 0.005, HolzLayers = 0, PMax = pMax }, KV, crystal.RotationMatrix, Conv, 1, 100, thread: 4, edxChannels: 1);
+                    var f = new BetheMethod(crystal) { StemPhysicalMemoryForTest = () => (total, (long)free) }.ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.005, HolzLayers = 0, PMax = pMax }, KV, crystal.RotationMatrix, Conv, 1, 100, thread: 4, edxChannels: 1);
                     if (f.Method == StemMethod.Coset) hi = free; else lo = free;
                 }
                 return hi;
@@ -382,7 +382,7 @@ O1 O 0.5 0.5 0 1
     public void LowVoltage_ReducesTheEdxBasisWithTheReason()
     {
         const double kv = 30, conv = 0.16; // EDX の断面積は 30 kV 以上。その電圧で半波数 (71.6 nm⁻¹) に届くのは、B = 0 で、収束半角がこれほど大きいとき (収束の円の半径 22.8 + 20 + EDX のための 30)
-        var crystal = Load(SrTiO3, 0); var options = new StemCalculationOptions { AngularStep = 0.02 }; StemIonizationRequest[] one = [new(new(8, IonizationShell.K))];
+        var crystal = Load(SrTiO3, 0); var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.02 }; StemIonizationRequest[] one = [new(new(8, IonizationShell.K))];
         double radius = Math.Sin(new BetheMethod(crystal).ForecastStemMethod(options, kv, crystal.RotationMatrix, conv, 1, 100, thread: 4, edxChannels: 1).ElasticMaxAngle) / UniversalConstants.Convert.EnergyToElectronWaveLength(kv);
         var result = Run(crystal, one, options, [1.0], kv: kv, conv: conv).Item1; var s = result.Coset; string text = "basis radius for EDX reduced from 72.83 to 62.83 nm^-1 (low voltage)";
         output.WriteLine($"{s.PMax} nm^-1, {s.HolzLayers} layer(s): {string.Join(" / ", s.Notes)}");
@@ -410,7 +410,7 @@ O1 O 0.5 0.5 0 1
     [NativeStemFact]
     public void EdxBasisFollowsTheThermalVibration()
     {
-        double Radius(Crystal c, int edx) => Math.Sin(new BetheMethod(c).ForecastStemMethod(new() { AngularStep = 0.005, HolzLayers = 0 }, KV, c.RotationMatrix, Conv, 1, 100, thread: 4, edxChannels: edx).ElasticMaxAngle) / Lambda;
+        double Radius(Crystal c, int edx) => Math.Sin(new BetheMethod(c).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.005, HolzLayers = 0 }, KV, c.RotationMatrix, Conv, 1, 100, thread: 4, edxChannels: edx).ElasticMaxAngle) / Lambda;
         foreach (var (biso, expected) in new[] { (0.5, 40), (0.3, 40), (0.29, 50), (0.01, 50), (0, 60) })
         {
             var c = Load(SrTiO3, biso); Assert.Equal(expected, Radius(c, 1), 1e-9); Assert.Equal(30, Radius(c, 0), 1e-9);
@@ -418,7 +418,7 @@ O1 O 0.5 0.5 0 1
         var mixed = Load(SrTiO3, 0.5); mixed.Atoms[2].Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.001, 0, new double[6], new double[6], mixed.CellValue);
         Assert.Equal(50, Radius(mixed, 1), 1e-9); mixed.Atoms[2].Occ = 0; Assert.Equal(40, Radius(mixed, 1), 1e-9); // 占有率 0 の原子は数えない
 
-        var narrow = new StemCalculationOptions { AngularStep = 0.005, PMax = 20, HolzLayers = 0 }; StemIonizationRequest[] one = [new(new(22, IonizationShell.K))];
+        var narrow = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.005, PMax = 20, HolzLayers = 0 }; StemIonizationRequest[] one = [new(new(22, IonizationShell.K))];
         string[] Notes(Crystal c) => Run(c, one, narrow, [1.0]).Item1.Coset.Notes;
         static bool Has(string[] notes, string text) => notes.Any(n => n.Contains(text));
         var still = Notes(Load(SrTiO3, 0)); Assert.True(Has(still, "no thermal vibration") && Has(still, "The specified basis radius (20 nm^-1)") && Has(still, "(60 nm^-1)")); Assert.False(Has(still, "repeats every"));
@@ -477,10 +477,10 @@ O1 O 0.5 0.5 0 1
     public void CancellingKeepsThePreviousResult()
     {
         var crystal = Load(SrTiO3, 0.5); var bethe = new BetheMethod(crystal); var requests = Requests();
-        var (first, _) = Run(crystal, requests, new() { AngularStep = 0.005 }, [2.0], bethe: bethe); int cancelled = 0;
+        var (first, _) = Run(crystal, requests, new() { StructureMatrix = true, AngularStep = 0.005 }, [2.0], bethe: bethe); int cancelled = 0;
         foreach (int delay in new[] { 0, 10, 40, 100, 200, 400, 800 })
         {
-            var (kept, args) = Run(crystal, requests, new() { AngularStep = 0.0015, HolzLayers = 1 }, [20.0, 60.0], bethe: bethe, cancelAfter: delay);
+            var (kept, args) = Run(crystal, requests, new() { StructureMatrix = true, AngularStep = 0.0015, HolzLayers = 1 }, [20.0, 60.0], bethe: bethe, cancelAfter: delay);
             if (!args.Cancelled) break; // 計算のほうが先に終わった
             cancelled++; Assert.Same(first, kept); Assert.Equal(3, kept.EdxSignals.Length);
         }
@@ -491,7 +491,7 @@ O1 O 0.5 0.5 0 1
     [NativeStemFact]
     public void RunSTEM_CalculatesEdxWithTheSharedMatrices()
     {
-        var options = new StemCalculationOptions { AngularStep = 0.004, PMax = 30 }; // EDX の有無で同じ基底にする
+        var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.004, PMax = 30 }; // EDX の有無で同じ基底にする
         var requests = Requests();
         var sto = Load(SrTiO3, 0.5);
         var (with, _) = Run(sto, requests, options, [5.0, 0.4]);
@@ -512,7 +512,7 @@ O1 O 0.5 0.5 0 1
             Assert.InRange(mean, 0.95, 1.1); Assert.True(s.HermitianResidualMax < 1e-12 && s.MinPixelBeforeClamp > 0);
         }
         // 入射方向別の方法とは、どちらも十分に細かい角の刻み (行列共有は 1.5 mrad 以下、入射方向別は約 0.66 mrad) で比べる。薄い試料では近く、5 nm では入射方向別がビームの打ち切りで少なめに出る (80 → 160 本で差が縮む)
-        var fine = new StemCalculationOptions { AngularStep = 0.0015 }; var (shared, _) = Run(sto, requests, fine, [0.4, 5.0], cs: 0);
+        var fine = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.0015 }; var (shared, _) = Run(sto, requests, fine, [0.4, 5.0], cs: 0);
         Assert.Equal(StemMethod.Coset, shared.Method); Assert.Equal(40, shared.Coset.PMax, 1e-9); Assert.DoesNotContain(shared.Coset.Notes, n => n.Contains("EDX"));
         StemSimulationResult[] old = [.. new[] { 80, 160 }.Select(n => Run(sto, requests, fine with { Method = StemMethod.Conventional }, [0.4, 5.0], beams: n, div: 49, slice: 0.2, cs: 0).Item1)];
         Assert.All(old, r => Assert.Equal(StemMethod.Conventional, r.Method));

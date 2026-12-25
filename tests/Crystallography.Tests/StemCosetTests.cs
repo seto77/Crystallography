@@ -41,7 +41,7 @@ public class StemCosetTests(ITestOutputHelper output)
         return (bethe.ResultStem, args);
     }
 
-    private static readonly StemCalculationOptions Coset = new() { Method = StemMethod.Coset, HolzLayers = 1 };
+    private static readonly StemCalculationOptions Coset = new() { StructureMatrix = true, Method = StemMethod.Coset, HolzLayers = 1 };
 
     /// <summary>静止格子・投影ポテンシャルでは散乱行列がユニタリなので、全角度の検出器の像はどの画素でも 1 (従来の方法は基底の打ち切りの食い違いでずれる)</summary>
     [NativeStemFact]
@@ -84,7 +84,7 @@ public class StemCosetTests(ITestOutputHelper output)
     [NativeStemFact]
     public void Auto_ChoosesTheMethodAndRecordsTheReason()
     {
-        var auto = new StemCalculationOptions();
+        var auto = new StemCalculationOptions { StructureMatrix = true };
         var (on, _) = Run(Si(0.5), auto, 0.04, 0.1, [5.0]);
         Assert.Equal((StemMethod.Coset, ""), (on.Method, on.MethodReason));
         Assert.Null(on.Basis);
@@ -276,7 +276,7 @@ public class StemCosetTests(ITestOutputHelper output)
     public void StaticLattice_BasisReachesTheFirstLaueZoneRing()
     {
         const double kv = 100; // 輪の半径が小さく (約 32 nm⁻¹)、行列が小さくて済む
-        var options = new StemCalculationOptions { AngularStep = 0.006 };
+        var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.006 };
         var (cold, _) = Run(Si(0), options, 0, 0.1, [20.0], kv: kv);
         var (warm, _) = Run(Si(0.5), options, 0, 0.1, [20.0], kv: kv);
         var (small, _) = Run(Si(0), options with { PMax = 25 }, 0, 0.1, [20.0], kv: kv);
@@ -300,33 +300,33 @@ public class StemCosetTests(ITestOutputHelper output)
         var ortho = ConvertCrystalData.ConvertFromCifText(StemDirectionGridTests.OrthoCifText).ToCrystal();
         foreach (var a in ortho.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], ortho.CellValue);
         ortho.RotationMatrix = StemDirectionGridTests.ZoneRotation(ortho, 1, 1, 0);
-        var (auto, _) = Run(ortho, new() { HolzLayers = 1 }, 0, 0.02, [5.0]);
+        var (auto, _) = Run(ortho, new() { StructureMatrix = true, HolzLayers = 1 }, 0, 0.02, [5.0]);
         Assert.Equal(StemMethod.Conventional, auto.Method);
         Assert.Contains("common direction grid", auto.MethodReason);
         Assert.Contains("0 HOLZ layers", Assert.Throws<InvalidOperationException>(() => Run(ortho, Coset, 0, 0.02, [5.0])).Message);
         var (flat, _) = Run(ortho, Coset with { HolzLayers = 0, AngularStep = 0.005 }, 0, 0.02, [5.0]);
         Assert.Equal(StemMethod.Coset, flat.Method);
         // 層の数の自動では、HOLZ が乗らない向きも投影ポテンシャルで計算する
-        var f = new BetheMethod(ortho).ForecastStemMethod(new() { AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
+        var f = new BetheMethod(ortho).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
         Assert.Equal((StemMethod.Coset, 0, StemCosetObstacle.None), (f.Method, f.HolzLayers, f.HolzObstacle)); // 熱振動で輪が弱いので、もともと要らない
         // 熱振動が無く輪が効くのに入れられないときは、投影ポテンシャルで計算し、理由を残す
         foreach (var a in ortho.Atoms) a.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0, 0, new double[6], new double[6], ortho.CellValue);
-        var (still, _) = Run(ortho, new() { AngularStep = 0.005 }, 0, 0.02, [5.0]);
-        var sf = new BetheMethod(ortho).ForecastStemMethod(new() { AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
+        var (still, _) = Run(ortho, new() { StructureMatrix = true, AngularStep = 0.005 }, 0, 0.02, [5.0]);
+        var sf = new BetheMethod(ortho).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.005 }, KV, ortho.RotationMatrix, Conv, 1, 16);
         output.WriteLine(still.Coset.DetailText);
         Assert.Equal((0, StemCosetObstacle.HolzOffGrid, true), (still.Coset.HolzLayers, still.Coset.HolzObstacle, still.Coset.AutoHolzLayers));
         Assert.Equal((0, StemCosetObstacle.HolzOffGrid), (sf.HolzLayers, sf.HolzObstacle));
         Assert.Contains("common direction grid", still.Coset.HolzReason);
         Assert.Contains(still.Coset.Notes, n => n.Contains("could not be included"));
 
-        foreach (var bad in new StemCalculationOptions[] { new() { HolzLayers = -1 }, new() { HolzLayers = 9 }, new() { PMax = 1 }, new() { PMax = double.PositiveInfinity }, new() { AngularStep = 0 }, new() { AngularStep = double.PositiveInfinity }, new() { Method = (StemMethod)9 } })
+        foreach (var bad in new StemCalculationOptions[] { new() { StructureMatrix = true, HolzLayers = -1 }, new() { StructureMatrix = true, HolzLayers = 9 }, new() { StructureMatrix = true, PMax = 1 }, new() { StructureMatrix = true, PMax = double.PositiveInfinity }, new() { StructureMatrix = true, AngularStep = 0 }, new() { StructureMatrix = true, AngularStep = double.PositiveInfinity }, new() { StructureMatrix = true, Method = (StemMethod)9 } })
             Assert.Throws<ArgumentOutOfRangeException>(() => Run(Si(0.5), bad, 0, 0.02, [5.0]));
 
         var si = Si(0.5);
         var ghost = (Atoms)si.Atoms[0].Clone(); ghost.Occ = 0;
         ghost.Dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.U, false, 0, 0, [1e-4, 1e-4, 2e-4, 0, 0, 0], new double[6], si.CellValue);
         si.Atoms = [.. si.Atoms, ghost];
-        var (r, _) = Run(si, new() { AngularStep = 0.005 }, 0, 0.02, [5.0]);
+        var (r, _) = Run(si, new() { StructureMatrix = true, AngularStep = 0.005 }, 0, 0.02, [5.0]);
         Assert.Equal((StemMethod.Coset, StemTdsKernel.Momentum), (r.Method, r.Coset.TdsKernel));
     }
 
@@ -341,7 +341,7 @@ public class StemCosetTests(ITestOutputHelper output)
         const long total = 68L << 30;
         foreach (var (crystal, layers) in new[] { (Si(0.5), 0), (Si(0.5), 1), (ortho, 1) })
         {
-            var options = new StemCalculationOptions { Method = StemMethod.Auto, HolzLayers = layers, AngularStep = 0.005 };
+            var options = new StemCalculationOptions { StructureMatrix = true, Method = StemMethod.Auto, HolzLayers = layers, AngularStep = 0.005 };
             StemMethodForecast forecast(long free) => new BetheMethod(crystal) { StemPhysicalMemoryForTest = () => (total, free) }.ForecastStemMethod(options, KV, crystal.RotationMatrix, Conv, 1, 16, thread: 4);
             Assert.Equal(StemMethod.Coset, forecast(6L << 30).Method); // 予備は 10 GiB
             long low = 1 << 20, high = 6L << 30;
@@ -362,7 +362,7 @@ public class StemCosetTests(ITestOutputHelper output)
         StemSimulationResult run(long later)
         {
             int call = 0;
-            return Run(Si(0.5), new() { Method = StemMethod.Coset, HolzLayers = 1, AngularStep = 0.005 }, 0, 0.02, [5.0], memory: () => (total, call++ == 0 ? 40L << 30 : later)).Result;
+            return Run(Si(0.5), new() { StructureMatrix = true, Method = StemMethod.Coset, HolzLayers = 1, AngularStep = 0.005 }, 0, 0.02, [5.0], memory: () => (total, call++ == 0 ? 40L << 30 : later)).Result;
         }
         var (plenty, tight) = (run(40L << 30), run(90L << 20));
         output.WriteLine($"{plenty.Coset.GroupsAtOnce} {tight.Coset.GroupsAtOnce}");
@@ -384,7 +384,7 @@ public class StemCosetTests(ITestOutputHelper output)
             bethe.StemCompleted += (s, e) => { args = e; done.Set(); };
             var context = SynchronizationContext.Current;
             SynchronizationContext.SetSynchronizationContext(null);
-            try { bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, si.RotationMatrix, [2.0], [-5], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0, 0.02, thread: 4, options: new() { Method = StemMethod.Conventional }); }
+            try { bethe.RunSTEM(40, KV, 5e5, 3, 2.0, new System.Drawing.Size(4, 4), 0.07, 0, si.RotationMatrix, [2.0], [-5], DynamicalRuns.Grid(9, Math.Sin(Conv * 1.05)), Conv, 0, 0.02, thread: 4, options: new() { StructureMatrix = true, Method = StemMethod.Conventional }); }
             finally { SynchronizationContext.SetSynchronizationContext(context); }
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
             return args;
@@ -399,7 +399,7 @@ public class StemCosetTests(ITestOutputHelper output)
     {
         static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, double conv = Conv, StemTdsKernel? kernel = null, bool basis = false)
             => new BetheMethod(c).ForecastStemMethod(options, kv, c.RotationMatrix, conv, 1, 16, thread: 4, tdsKernel: kernel, conventionalBasis: basis);
-        var options = new StemCalculationOptions { AngularStep = 0.005 };
+        var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.005 };
         double k = UniversalConstants.Convert.EnergyToElectronWaveNumber(KV), nu = 1 / Si(0.5).C, ring2 = 2 * k * nu - nu * nu, edge = -2 * Math.Log(0.2) / ring2 * 100; // 減衰が 0.2 になる B (Å²)
         Assert.Equal((1, 0), (Forecast(Si(edge * 0.98), options).HolzLayers, Forecast(Si(edge * 1.02), options).HolzLayers));
         var wide = Forecast(Si(edge * 0.98), options);
@@ -440,7 +440,7 @@ public class StemCosetTests(ITestOutputHelper output)
     {
         static StemMethodForecast Forecast(Crystal c, StemCalculationOptions options, double kv = KV, int edx = 0, BetheMethod.Solver solver = BetheMethod.Solver.Auto, StemTdsKernel? kernel = null)
             => new BetheMethod(c).ForecastStemMethod(options, kv, c.RotationMatrix, Conv, 1, 16, solver, 4, edx, kernel);
-        var options = new StemCalculationOptions { AngularStep = 0.005 };
+        var options = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.005 };
         var si = Si(0.5);
         var f = Forecast(si, options);
         var (r, _) = Run(si, options, 0.04, 0.1, [5.0]);

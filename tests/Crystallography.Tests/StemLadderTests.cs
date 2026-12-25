@@ -135,14 +135,12 @@ public class StemLadderTests(ITestOutputHelper output)
     #endregion
 
     #region RunSTEM
-    private static void Use(BetheMethod b) => b.StemMultisliceHow = New;
-
     /// <summary>製品の入口 (RunSTEM) から計算できる。像の明るい所は重い原子の位置。計算の条件に、面・傾き・方向の数が残り、乱数の誤差は書かない</summary>
     [Fact] public void RunSTEM_UsesTheMethod()
     {
-        var c = Make("P 1", [4.6, 5.3, 4.1, 90, 90, 98], "Pb 0.21 0.34 0.3 1 0.6|O 0.7 0.75 0.6 1 0.8"); c.RotationMatrix = Zone(c, (0, 0, 1)); const int n = 40; const double pixel = 0.0125; var r = Run(c, 0.025, 0.06, 0.15, [1.2, 0], [0, -5], n, pixel, 0.004, [new(new(8, IonizationShell.K))], prepare: Use).ResultStem; var image = r.ImageBoth.Planes[0][0];
+        var c = Make("P 1", [4.6, 5.3, 4.1, 90, 90, 98], "Pb 0.21 0.34 0.3 1 0.6|O 0.7 0.75 0.6 1 0.8"); c.RotationMatrix = Zone(c, (0, 0, 1)); const int n = 40; const double pixel = 0.0125; var r = Run(c, 0.025, 0.06, 0.15, [1.2, 0], [0, -5], n, pixel, 0.004, [new(new(8, IonizationShell.K))], options: new()).ResultStem; var image = r.ImageBoth.Planes[0][0];
         int top = Array.IndexOf(image, image.Max()); double x = (top % n - n / 2.0) * pixel, y = -(top / n - n / 2.0) * pixel, best = double.MaxValue; var real = c.RotationMatrix * c.MatrixReal; var atom = real * new Vector3DBase(0.21 - 0.5, 0.34 - 0.5, 0.3 - 0.5); for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { var t = real * new Vector3DBase(i, j, 0); best = Math.Min(best, Math.Sqrt(Math.Pow(atom.X + t.X - x, 2) + Math.Pow(atom.Y + t.Y - y, 2))); }
-        output.WriteLine($"brightest {best:f4} nm from the atom; {r.PathDetail}"); Assert.True(best < pixel); Assert.Equal(StemMethod.Multislice, r.Method); Assert.Empty(r.StatisticalError); Assert.Contains("layers parallel to", r.PathDetail); Assert.Contains("scattered electrons:", r.PathDetail); Assert.DoesNotContain("random", r.PathDetail); Assert.Contains("successive diffuse scattering", r.Run.Basis);
+        output.WriteLine($"brightest {best:f4} nm from the atom; {r.PathDetail}"); Assert.True(best < pixel); Assert.Equal(StemMethod.Coset, r.Method); Assert.Empty(r.StatisticalError); Assert.Contains("layers per", r.PathDetail); Assert.Contains("scattered electrons:", r.PathDetail); Assert.DoesNotContain("random", r.PathDetail); Assert.Contains("multiple diffuse scattering", r.Run.Basis); Assert.Equal((r.IncidentDirectionCount, false), (r.Layers.SolvedDirections, r.Layers.Interpolated)); // 刻みを指定すると、すべての方向を解く
         Assert.All(r.EdxSignals[0].Image.Planes[0][0], v => Assert.True(v >= 0 && double.IsFinite(v))); Assert.All(r.EdxSignals[0].Image.Planes[1][0], v => Assert.Equal(0, v)); Assert.All(r.ClampStats, x => Assert.True(x.MinBeforeClamp > -1e-3 * image.Average()));
     }
 
@@ -152,17 +150,41 @@ public class StemLadderTests(ITestOutputHelper output)
         var c = Cubic("F d -3 m", 5.431, "Si 0 0 0 1 0.45"); c.RotationMatrix = Zone(c, (1, 1, 0)); const int n = 12;
         foreach (var (inner, outer) in new[] { (0.0, 0.006), (0.007, 0.015) })
         {
-            StemSimulationResult One(StemMethod method) => Run(c, 0.015, inner, outer, [7 * 0.38403], [-45, 0, 20], n, 0.06, 0.0015, cs: 2e5, delta: 6, source: 0.05, method: method, prepare: Use).ResultStem; var (a, b) = (One(StemMethod.Multislice), One(StemMethod.Coset)); output.WriteLine(a.PathDetail);
+            StemSimulationResult One(double step, StemCalculationOptions options) => Run(c, 0.015, inner, outer, [7 * 0.38403], [-45, 0, 20], n, 0.06, step, cs: 2e5, delta: 6, source: 0.05, options: options).ResultStem; var (a, b) = (One(0, new()), One(0.0015, new() { StructureMatrix = true })); output.WriteLine(a.PathDetail);
             for (int f = 0; f < 3; f++) { double[] x = a.ImageBoth.Planes[0][f], y = b.ImageBoth.Planes[0][f]; double mean = y.Average(), contrast = y.Max() - y.Min(), most = x.Zip(y, (p, q) => Math.Abs(p - q)).Max(); output.WriteLine($"{inner * 1e3}-{outer * 1e3} mrad, defocus {f}: mean {mean:f4}, contrast {contrast / mean:p1}, largest difference {most / mean:p2}"); Assert.True(most < 0.02 * mean); if (f == 1) Assert.True(contrast > 0.08 * mean); }
         }
+    }
+
+    /// <summary>方向の刻みの自動は、細かい刻みのすべての方向を解いた像と合う。プローブが広がる条件 (球面収差、焦点外れ) では、自動で細かくなる。弾性の低角の像 (明視野・環状明視野) と、散漫散乱の像 (HAADF)・EDX のどちらも</summary>
+    [Fact] public void AutomaticStep_MatchesAFineStep()
+    {
+        var c = Cubic("P m -3 m", 3.905, STO); c.RotationMatrix = Zone(c, (0, 0, 1)); const int n = 10;
+        foreach (var (inner, outer, cs, defocus) in new[] { (0.0, 0.01, 0.0, 0.0), (0.01, 0.02, 2e5, -40.0), (0.08, 0.2, 0.0, 10.0) })
+        {
+            StemSimulationResult One(double step) => Run(c, 0.02, inner, outer, [12], [defocus], n, 0.3905 / n, step, [new(new(22, IonizationShell.K))], cs: cs, options: new()).ResultStem; var (a, b) = (One(0), One(0.0004)); output.WriteLine($"{a.Layers.SolvedDirections} directions, {a.Layers.SolvedStep * 1e3:f2} mrad; lens step {a.AngularStep * 1e3:f3} mrad (all: {b.Layers.SolvedDirections})"); Assert.True(a.Layers.Interpolated && !b.Layers.Interpolated && a.Layers.SolvedDirections < b.Layers.SolvedDirections); Assert.False(a.ProbeAliasing); Assert.Contains("angular step: automatic", a.Run.Conditions.Parameters);
+            foreach (var (name, x, y) in new[] { ("image", a.ImageBoth.Planes[0][0], b.ImageBoth.Planes[0][0]), ("EDX", a.EdxSignals[0].Image.Planes[0][0], b.EdxSignals[0].Image.Planes[0][0]) }) { double mean = y.Average(), most = x.Zip(y, (p, q) => Math.Abs(p - q)).Max(); output.WriteLine($"{inner * 1e3}-{outer * 1e3} mrad, {name}: mean {x.Average() / mean:f5}, largest difference {most / mean:p3}"); Assert.True(most < 0.01 * mean); }
+        }
+    }
+
+    /// <summary>自動の節点の間隔。入射方向の周期が長い軸 ([137]、3.0 nm) では、高次ラウエ帯のリング (約 41 mrad から) が低角の環に入って弾性の波が強いので、環の外の縁 (60 mrad) でも細かい間隔にする
+    /// (そうしないと、30 nm の像が画素で 2.4 % ずれた)。リングが環より外にある [001] と、高角の環だけのときは変えない。261225Cl 追加</summary>
+    [Fact] public void AutomaticNodes_ResolveTheLaueZonesInALowAngleRing()
+    {
+        var c = Cubic("P m -3 m", 3.905, STO); const double t = 30;
+        double Shift((int, int, int) zone, double inner, double outer) // 間隔 × (円の縁と検出器の縁の波の横のずれ)。0.7 以下なら、補間の核に収まる
+        {
+            var s = StemStack.Create(c, Zone(c, zone), 200, average: true); double edge = Math.Sin(outer) * s.K, aperture = Math.Sin(0.02) * s.K, d = StemMultislice.NodeRule(s, aperture, [(Math.Sin(inner) * s.K, edge)], t); output.WriteLine($"{zone} {inner * 1e3}-{outer * 1e3} mrad: period {s.Axis.Length:f3} nm, {s.Axis.Angle * 1e3:f2} mrad from the beam, spacing {d:f3} nm-1"); return d * t * (aperture + edge) / s.K;
+        }
+        Assert.Equal(Math.Sqrt(59) * 0.3905, StemStack.Create(c, Zone(c, (1, 3, 7)), 200, average: true).Axis.Length, 1e-9);
+        Assert.InRange(Shift((1, 3, 7), 0.022, 0.06), 0.5, 0.7 + 1e-9); Assert.InRange(Shift((0, 0, 1), 0.022, 0.06), 0.9, 1.1); Assert.True(Shift((1, 3, 7), 0.08, 0.25) > 2);
     }
 
     /// <summary>計算を途中で止めると、すぐに終わり、結果は公開されない。メモリが足りなければ、別の方法に切り替えずに断る</summary>
     [Fact] public void Cancel_AndLackOfMemory()
     {
         var c = Make("P 32 2 1", [4.9134, 4.9134, 5.4052, 90, 90, 120], "Si 0.4697 0 0.6666666667 1 0.5|O 0.4133 0.2672 0.7854666667 1 1"); c.RotationMatrix = Zone(c, (0, 0, 1));
-        foreach (int wait in new[] { 300, 1500 }) { var clock = System.Diagnostics.Stopwatch.StartNew(); Assert.Null(Run(c, 0.02, 0.08, 0.25, [60], [0], 64, 0.01, 0.0005, started: b => { Thread.Sleep(wait); b.CancelSTEM(); }, prepare: Use).ResultStem); output.WriteLine($"cancelled after {wait} ms: {clock.Elapsed.TotalSeconds:f1} s"); Assert.True(clock.Elapsed.TotalSeconds < 20); }
-        foreach (double free in new[] { 1e6, 2e8 }) { var error = Assert.ThrowsAny<Exception>(() => Run(c, 0.02, 0.08, 0.25, [60], [0], 8, 0.05, 0.001, prepare: b => { Use(b); b.StemPhysicalMemoryForTest = () => (64L << 30, (long)free); })); output.WriteLine($"{free / 1e6:f0} MB: {error.Message[..Math.Min(200, error.Message.Length)]}"); Assert.Contains("Not enough memory", error.Message); }
+        foreach (int wait in new[] { 300, 1500 }) { var clock = System.Diagnostics.Stopwatch.StartNew(); Assert.Null(Run(c, 0.02, 0.08, 0.25, [60], [0], 64, 0.01, 0.0005, started: b => { Thread.Sleep(wait); b.CancelSTEM(); }, options: new()).ResultStem); output.WriteLine($"cancelled after {wait} ms: {clock.Elapsed.TotalSeconds:f1} s"); Assert.True(clock.Elapsed.TotalSeconds < 20); }
+        foreach (double free in new[] { 1e6, 2e8 }) { var error = Assert.ThrowsAny<Exception>(() => Run(c, 0.02, 0.08, 0.25, [60], [0], 8, 0.05, 0.001, options: new(), prepare: b => b.StemPhysicalMemoryForTest = () => (64L << 30, (long)free))); output.WriteLine($"{free / 1e6:f0} MB: {error.Message[..Math.Min(200, error.Message.Length)]}"); Assert.Contains("Not enough memory", error.Message); }
     }
     #endregion
 }

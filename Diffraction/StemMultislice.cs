@@ -17,6 +17,10 @@ internal sealed record StemMultisliceOptions
     public bool FrozenPhonons { get; init; }
     /// <summary>入射側の層をまとめる距離 (nm)</summary>
     public double MergeSpan { get; init; } = 0.03;
+    /// <summary>261225Cl 追加 (作者の決定 12-25: 表面はビームに垂直とみなし、表面が切れる高さは平均する): 並進で重なる原子の列を平均した像にするか。
+    /// 層に平行な格子面はビームに垂直とは限らないので、そのままでは、並進で重なる列どうしで、表面から最初の原子までの深さが変わり、明るさも変わる (エジリン輝石 [011]、5 nm の HAADF で、平均の 83〜107 %)。どの列が明るいかは、選んだ面によって入れ替わる。
+    /// 平均した像は面によらない (傾き 3〜14° の 3 つの面で、最大の明るさの 0.8 % 以内)</summary>
+    public bool AverageColumns { get; init; } = true;
     /// <summary>入射の方向を飛び飛びに解いて補間するときの間隔 (<see cref="StemLensNodes"/>、nm⁻¹)。0 なら補間しない。負なら条件から決める</summary>
     public double NodeSpacing { get; init; } = -1;
     /// <summary>方向の刻みを、プローブの広がりに合わせて、指定より細かくするか</summary>
@@ -26,7 +30,7 @@ internal sealed record StemMultisliceOptions
     public double FreeMemory { get; init; }
 
     /// <summary>この進め方に合わせた、結晶の層の積み重ね。乱数を使わないときは、1 つの席の中の離れた原子を別の席に分ける</summary>
-    public StemStack Stack(Crystal crystal, Matrix3D rotation, double voltage, ElasticIonModel ions = ElasticIonModel.Neutral) { var stack = StemStack.Create(crystal, rotation, voltage, MergeSpan, ions: ions); return FrozenPhonons ? stack : stack.Separate(); }
+    public StemStack Stack(Crystal crystal, Matrix3D rotation, double voltage, ElasticIonModel ions = ElasticIonModel.Neutral) { var stack = StemStack.Create(crystal, rotation, voltage, MergeSpan, ions: ions, average: AverageColumns); return FrozenPhonons ? stack : stack.Separate(); }
 }
 
 /// <summary>261223Cl 新規: 実空間 (層ごとの FFT) で結晶の中の波を解く STEM の像。
@@ -36,8 +40,9 @@ internal sealed class StemMultislice
 {
     /// <summary>入射の方向を補間する (<see cref="StemLensNodes"/>) ときの係数。Share・Margin = 補間の行列の、残す固有値と円の外の余白。Slope = 弾性の波を、振幅の補間から強度の補間へ移す幅 (nm⁻¹)。Middle = 位相の基準にする面の深さ ÷ 厚さ。
     /// 間隔の規則: Wave = 原子の列に沿って進む波の広がり、Cone = 収束した波の広がり、Lines・Beam = 高次ラウエ帯の線の、環の強度とビームの強度への影響の許容 (<see cref="Lines"/>)</summary>
-    const double NodeShare = 0.75, NodeMargin = 1.5, NodeSlope = 4, NodeMiddle = 0.5, NodeWave = 0.2, NodeCone = 0.5, NodeLines = 1.5e-3, NodeBeam = 3e-4;
-    public readonly StemStack Stack; public readonly StemSiteTable[] Tables; public readonly StemIncidentGrid Grid; public readonly StemStack.Operation[] Symmetry;
+    const double NodeShare = 0.75, NodeMargin = 1.5, NodeSlope = 4, NodeMiddle = 0.5, NodeWave = 0.2, NodeCone = 0.5, NodeLow = 0.7, NodeLines = 1.5e-3, NodeBeam = 3e-4;
+    public readonly StemStack Stack; public readonly StemSiteTable[] Tables; public readonly StemIncidentGrid Grid; // Grid = レンズの位相を積分する方向の格子 (自動では、プローブの広がりに合わせて、渡されたものより細かい)
+    public readonly StemStack.Operation[] Symmetry;
     /// <summary>像の Fourier 成分 (h, k) と波数 (nm⁻¹)</summary>
     public readonly (int H, int K)[] Index; public readonly (double X, double Y)[] Q;
     /// <summary>弾性散乱だけの電子による分と、熱散漫散乱を受けた電子による分の Fourier 係数 [信号][厚さ][焦点][成分]。信号は、検出器の環、その後に電離 (EDX) の殻 (入射の電子 1 個あたりの電離の数)</summary>
@@ -50,6 +55,8 @@ internal sealed class StemMultislice
     public readonly bool Scatters;
     /// <summary>出口側の表 (要らなければ null)、その計算の条件を表す文 (英語。凍結フォノンでは空)、解いた入射の方向の数 (対称で移り合うものも含む) と、その組の数、かかった時間 (秒)</summary>
     public readonly StemExitWaves? Exit; public readonly string ExitDetail = ""; public readonly int Directions, Solved; public readonly double ExitSeconds, MeanSeconds; readonly int zero; // Index の中の (0, 0) の番号
+    /// <summary>261225Cl 追加: 解いた方向の間を補間したかと、解いた方向の間隔 (rad)</summary>
+    public readonly bool Interpolated; public readonly double SolvedStep;
 
     /// <param name="rings">検出器の環 (sin θ / λ、nm⁻¹)</param>
     /// <param name="exits">厚さごとの、出口の位置と混ぜる重み (<see cref="StemStack.Exits"/>)</param>
@@ -98,9 +105,7 @@ internal sealed class StemMultislice
         ExitSeconds = clock.Elapsed.TotalSeconds; clock.Restart();
 
         // 3. 入射側の波。対称操作で移り合う入射の方向の組は、代表だけを解く。大きい組から 1 つずつ配る
-        // 節点の間隔: 散らされた電子の分は、原子の列に沿って進む波の広がり (√(λ·厚さ)) と、列の間を進む収束した波が厚さの半分で広がる半径 (α·厚さ/2) で、弾性の波が検出器の縁を横切る分は、出口の波の横のずれ (λ·G·厚さ) で決まる
-        // (低角の環では、縁がかかる弾性の波を、出口の波の振幅の補間で作る。その範囲は、環の外の縁の少し先まで。約 25 nm⁻¹ より上では、縁にかかる弾性の波は弱い)
-        double depth = Math.Max(stack.Thickness(top), 1), edge = rings.Where(r => r.Inner < 25 + NodeSlope / 2).Select(r => Math.Min(r.Outer + NodeSlope / 2, 25)).DefaultIfEmpty(0).Max(), spacing = how.NodeSpacing >= 0 ? how.NodeSpacing : Math.Min(Math.Min(0.9, grid.Aperture / 3), Math.Min(NodeWave * Math.Sqrt(stack.K / depth), stack.K / depth * Math.Min(NodeCone / grid.Aperture, edge > 0 ? 0.8 / edge : 1e9)));
+        double depth = Math.Max(stack.Thickness(top), 1), spacing = how.NodeSpacing >= 0 ? how.NodeSpacing : NodeRule(stack, grid.Aperture, rings, depth);
         double lines = Lines(stack, Tables, grid.Aperture, rings, depth, spacing > 0 ? spacing : 0.5, symmetry.Length, settings.WaveBand, NodeLines, NodeBeam), sharp = lines > 0 ? stack.K / (lines * depth) : double.PositiveInfinity; if (how.NodeSpacing < 0) spacing = Math.Min(spacing, sharp);
         // 細かい格子の刻み: 方向を飛び飛びに取ることは、プローブを 1/刻み (nm) の間隔で繰り返し置くことと同じなので、隣のプローブと重ならないようにする。プローブの広がりは、レンズの位相の傾きと、厚さの分の伝播で決まる
         double blur = 0; var middle = stack.Center(grid.Aperture); for (int i = 1; i <= 16; i++) for (int j = 0; j < 8; j++) foreach (double defocus in defocuses)
@@ -109,13 +114,14 @@ internal sealed class StemMultislice
                     double lx = Slope(d, 0), ly = Slope(0, d), tx = (stack.Rate(x + d, y) - stack.Rate(x - d, y)) / (2 * d) * depth, ty = (stack.Rate(x, y + d) - stack.Rate(x, y - d)) / (2 * d) * depth; blur = Math.Max(blur, Math.Max(Math.Sqrt(lx * lx + ly * ly), Math.Sqrt((lx + tx) * (lx + tx) + (ly + ty) * (ly + ty))));
                 }
         double finest = how.FineStep ? Math.Max(Math.Min(1 / (2 * blur + 12 / grid.Aperture), Math.Min(sharp, spacing > 0 ? spacing : double.PositiveInfinity)), Math.Sqrt(Math.PI / 3e5) * grid.Aperture) : double.PositiveInfinity; // 方向の数は 30 万まで
-        if (finest < stack.K * Math.Sin(grid.Step) * (1 - 1e-6)) grid = StemIncidentGrid.ForStep(stack, grid.Aperture, Math.Asin(finest / stack.K), symmetry);
+        if (finest < stack.K * Math.Sin(grid.Step) * (1 - 1e-6)) grid = StemIncidentGrid.ForStep(stack, grid.Aperture, Math.Asin(finest / stack.K), symmetry); Grid = grid;
         var nodes = spacing > 0 ? new StemLensNodes(stack, grid.Aperture, spacing, symmetry, defocuses, lens, NodeShare, NodeMargin, middle: NodeMiddle * depth) : null;
         // 重みを作る手間が、減る波の計算の手間を超えるなら、細かい格子のまま解く (行列の計算は、波の計算の 2 倍ほど速い)
-        if (nodes != null) { double each = 60.0 * top * mean.N1 * mean.N2 / symmetry.Length; if (how.NodeSpacing < 0 && (0.5 * nodes.Work + each * nodes.Grid.Points.Length > each * grid.Points.Length || nodes.Bytes > 0.5 * Free(how.FreeMemory))) nodes = null; else nodes.Solve(options); }
-        var points = nodes?.Grid ?? grid; Directions = points.Points.Length;
-        double split = nodes == null ? 0 : Math.Min(0.8 * stack.K / (nodes.Spacing * Math.Max(stack.Thickness(top), 1e-3)), 25); // 弾性の波のうち、振幅を補間する範囲 (nm⁻¹): 出口の波の広がり (2 つの向きの波のずれ λ·G·t の半分) が、補間の核に収まる範囲
-        var low = split > 0 && rings.Any(r => r.Inner < split + NodeSlope / 2) ? new StemLowWaves(stack, points, nodes!.Reach, split, NodeSlope, [.. exits.SelectMany(e => e.Select(x => x.Layers))], options, grid.Aperture + grid.Cell.Radius) : null;
+        double split = nodes == null ? 0 : Math.Min(0.8 * stack.K / (nodes.Spacing * Math.Max(stack.Thickness(top), 1e-3)), 25); bool lows = split > 0 && rings.Any(r => r.Inner < split + NodeSlope / 2); // 弾性の波のうち、振幅を補間する範囲 (nm⁻¹): 出口の波の広がり (2 つの向きの波のずれ λ·G·t の半分) が、補間の核に収まる範囲
+        // 261225Cl 変更: 低角の波の振幅を補間する手間 (方向の数の 3 乗の分解と、波ごとの重ね合わせ) も数える
+        if (nodes != null) { double each = 60.0 * top * mean.N1 * mean.N2 / symmetry.Length, n = nodes.Grid.Points.Length, reach = split + NodeSlope / 2 + 2 * grid.Aperture, low1 = lows ? n * n * n / 3 + 2 * Math.PI * reach * reach * stack.Area * exits.Sum(e => e.Length) * n * (n + grid.Points.Length / symmetry.Length) : 0; if (how.NodeSpacing < 0 && (0.5 * (nodes.Work + low1) + each * nodes.Grid.Points.Length > each * grid.Points.Length || nodes.Bytes > 0.5 * Free(how.FreeMemory))) nodes = null; else nodes.Solve(options); }
+        var points = nodes?.Grid ?? grid; Directions = points.Points.Length; Interpolated = nodes != null; SolvedStep = points.Step;
+        var low = nodes != null && lows ? new StemLowWaves(stack, points, nodes!.Reach, split, NodeSlope, [.. exits.SelectMany(e => e.Select(x => x.Layers))], options, grid.Aperture + grid.Cell.Radius) : null;
         Complex[][][][] Empty() => [.. Enumerable.Range(0, ns).Select(_ => Enumerable.Range(0, nt).Select(_ => Enumerable.Range(0, nf).Select(_ => new Complex[all]).ToArray()).ToArray())]; var (elastic, diffuse) = (Empty(), Empty()); Transmitted = new double[nt];
         int solvedGroups = 0; Sum(points, nodes, false); Solved = solvedGroups; if (low != null) { low.Complete(symmetry, options); Sum(grid, null, true); }
         void Sum(StemIncidentGrid points, StemLensNodes? nodes, bool filled) { var solve = points.Representatives(symmetry).OrderByDescending(x => points.Groups[x.Group].Length).ToArray(); if (!filled) solvedGroups = solve.Length; var (outer, inner) = Workers(threads, solve.Length, sums, group, thread, how.FreeMemory);
@@ -124,8 +130,8 @@ internal sealed class StemMultislice
             if (cancelled?.Invoke() == true) return;
             var g = mean.Run(points, points.Groups[x.Group], exits, rings, filled ? null : Exit, null, x.Count, inner, cancelled, filled ? low : null, filled ? null : low); int r = g.Members.Length;
             var at = new int[r * r]; var factor = new Complex[nf][]; (double X, double Y)[] k = [.. g.Members.Select(n => stack.Transverse(points.Q[n]))];
-            for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) { var (pa, pb) = (points.Points[g.Members[a]], points.Points[g.Members[b]]); int dh = (pa.I - pb.I) / points.M1, dk = (pa.J - pb.J) / points.M2; at[b * r + a] = Math.Abs(dh) > h1 || Math.Abs(dk) > k1 ? -1 : (dh + h1) * wide + dk + k1; }
-            for (int f = 0; f < nf; f++) { factor[f] = new Complex[r * r]; for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) factor[f][b * r + a] = nodes != null ? nodes[f, g.Members[a], g.Members[b]] : lens?.Invoke(k[b], k[a], defocuses[f]) ?? 1; }
+            for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) { var (pa, pb) = (points.Points[g.Members[a]], points.Points[g.Members[b]]); int dh = (pa.I - pb.I) / points.M1, dk = (pa.J - pb.J) / points.M2; at[b * r + a] = Math.Abs(dh) > h1 || Math.Abs(dk) > k1 || !stack.Common(dh, dk) /* 261225Cl 追加 */ ? -1 : (dh + h1) * wide + dk + k1; }
+            for (int f = 0; f < nf; f++) { factor[f] = new Complex[r * r]; for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) if (at[b * r + a] >= 0) factor[f][b * r + a] = nodes != null ? nodes[f, g.Members[a], g.Members[b]] : lens?.Invoke(k[b], k[a], defocuses[f]) ?? 1; }
             for (int d = 0; d < g.Elastic.Length; d++) for (int t = 0; t < nt; t++) for (int f = 0; f < nf; f++) foreach (var (from, to) in new[] { (g.Elastic[d][t], elastic[d][t][f]), (g.Diffuse[d][t], diffuse[d][t][f]) }) lock (to) for (int p = 0; p < from.Length; p++) if (at[p] >= 0) to[at[p]] += from[p] * factor[f][p];
             if (filled) return; lock (Transmitted) for (int t = 0; t < nt; t++) Transmitted[t] += g.Transmitted[t];
             report?.Invoke(share + (1 - share) * Interlocked.Increment(ref done) / solve.Length);
@@ -155,6 +161,20 @@ internal sealed class StemMultislice
             double value = Math.Abs(Mean(Diffuse[d][t][0])); return value == 0 || !random ? 0 : sum != 0 ? Math.Sqrt(variance) / Math.Abs(sum) * value : double.NaN;
         }).ToArray())];
         MeanSeconds = first + clock.Elapsed.TotalSeconds; foreach (var x in Exit?.Surfaces ?? []) if (x != null) Array.Clear(x.W); // 大きいので、使い終わったら放す
+    }
+
+    /// <summary>自動の節点の間隔 (nm⁻¹)。261225Cl 追加 (コンストラクターから切り出した)</summary>
+    internal static double NodeRule(StemStack stack, double aperture, (double Inner, double Outer)[] rings, double depth)
+    {
+        // 節点の間隔: 散らされた電子の分は、原子の列に沿って進む波の広がり (√(λ·厚さ)) と、列の間を進む収束した波が厚さの半分で広がる半径 (α·厚さ/2) で、弾性の波が検出器の縁を横切る分は、出口の波の横のずれ (λ·G·厚さ) で決まる
+        // (低角の環では、縁がかかる弾性の波を、出口の波の振幅の補間で作る。その範囲は、環の外の縁の少し先まで。約 25 nm⁻¹ より上では、縁にかかる弾性の波は弱い)
+        // 261225Cl 追加: 低角の強い回折波の円を検出器の縁が横切るとき (縁が 15 nm⁻¹ = 200 kV で約 38 mrad まで) は、円の縁の方向の波 (収束角) と検出器の縁の波の、両方の横のずれを補間の核に収める
+        // (SrTiO3 の 0–10 mrad の 100・200 nm、12–25 mrad の 60 nm で、間隔 × 厚さ × (収束角 + 縁) / K が 0.65–0.75 以下なら画素の差 0.1 %、1 で 0.3–1.3 %)
+        // 入射方向の周期が長い結晶では、高次ラウエ帯のリング (半径 √(2K/周期)、収束角の分だけ広がる) が低角に来て、15 nm⁻¹ より外でも弾性の波が強い。リングより外の縁も、振幅を補間する範囲 (27 nm⁻¹ まで) では同じ規則にする
+        // (SrTiO3 [137] 30 nm の 22–60 mrad で、画素の差が 2.4 → 0.1 %)
+        double off = stack.K * Math.Sin(stack.Axis.Angle), holz = stack.Axis.Length > 0 ? Math.Sqrt(2 * stack.K / stack.Axis.Length + off * off) - off - aperture : 0, reach = 25 + NodeSlope / 2;
+        double low = rings.SelectMany(r => new[] { r.Inner, r.Outer }).Where(x => x > 0 && (x <= 15 || x <= reach && x >= holz)).DefaultIfEmpty(0).Max(), edge = rings.Where(r => r.Inner < reach).Select(r => Math.Min(r.Outer + NodeSlope / 2, 25)).DefaultIfEmpty(0).Max();
+        return Math.Min(Math.Min(0.9, aperture / 3), Math.Min(NodeWave * Math.Sqrt(stack.K / depth), stack.K / depth * Math.Min(Math.Min(NodeCone / aperture, low > 0 ? NodeLow / (aperture + low) : 1e9), edge > 0 ? 0.8 / edge : 1e9)));
     }
 
     /// <summary>高次ラウエ帯の反射は、入射の方向について幅 K/(G·厚さ) の細い線になる (G = 反射の波数)。間隔 spacing の節点で線を足したときの、検出器の環の強度の誤差 (標準偏差) を運動学で見積もり、

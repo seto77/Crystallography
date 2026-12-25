@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Xunit;
 using Xunit.Abstractions;
@@ -267,7 +267,7 @@ public class StemLensWeightRunTests(ITestOutputHelper output)
         try
         {
             bethe.RunSTEM(beams, KV, 0, 0, 1, new System.Drawing.Size(8, 8), 0.05, 0, c.RotationMatrix, [thickness], [0.0], DynamicalRuns.Grid(div, Math.Sin(conv * 1.05)), conv, detector.Inner, detector.Outer,
-                thread: 4, options: (options ?? new StemCalculationOptions { HolzLayers = 0 }) with { Method = method });
+                thread: 4, options: (options ?? new StemCalculationOptions { StructureMatrix = true, HolzLayers = 0 }) with { Method = method });
         }
         finally { System.Threading.SynchronizationContext.SetSynchronizationContext(context); }
         Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM did not finish in 5 minutes");
@@ -329,7 +329,7 @@ public class StemLensWeightRunTests(ITestOutputHelper output)
         Assert.True(outermost > radius * 1.01); // 円の外の方向がある刻み
         foreach (var method in new[] { StemMethod.Auto, StemMethod.Coset })
         {
-            var options = new StemCalculationOptions { Method = method, HolzLayers = 0, PMax = radius, AngularStep = 0.0021 };
+            var options = new StemCalculationOptions { StructureMatrix = true, Method = method, HolzLayers = 0, PMax = radius, AngularStep = 0.0021 };
             var forecast = new BetheMethod(c).ForecastStemMethod(options, KV, c.RotationMatrix, conv, 1, 64);
             Assert.Equal(StemMethod.Coset, forecast.Method);
             var r = Run(method, true, conv, (0, conv), 1, options: options);
@@ -337,7 +337,7 @@ public class StemLensWeightRunTests(ITestOutputHelper output)
             Assert.Equal(outermost, r.Coset!.PMax, 1e-12);
             Assert.Equal(forecast.ElasticMaxAngle, r.Coset.ElasticMaxAngle, 1e-12);
         }
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BetheMethod(c).ForecastStemMethod(new() { HolzLayers = 0, PMax = radius * 0.99, AngularStep = 0.0021 }, KV, c.RotationMatrix, conv, 1, 64));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BetheMethod(c).ForecastStemMethod(new() { StructureMatrix = true, HolzLayers = 0, PMax = radius * 0.99, AngularStep = 0.0021 }, KV, c.RotationMatrix, conv, 1, 64));
     }
 
     /// <summary>計算の前の予測が、入射方向別の方法でも、使う格子の種類・方向の数・刻みを計算と同じに答える (画面の表示と、EDX の分割数の警告を出すかに使う)</summary>
@@ -347,7 +347,7 @@ public class StemLensWeightRunTests(ITestOutputHelper output)
         const double conv = 0.010;
         foreach (var step in new[] { 0.0021, 0.0009 })
         {
-            var options = new StemCalculationOptions { HolzLayers = 0, AngularStep = step };
+            var options = new StemCalculationOptions { StructureMatrix = true, HolzLayers = 0, AngularStep = step };
             int div = (int)Math.Ceiling(2 * 1.05 * conv / step); // 画面と同じ
             foreach (var method in new[] { StemMethod.Conventional, StemMethod.Coset })
             {
@@ -361,9 +361,9 @@ public class StemLensWeightRunTests(ITestOutputHelper output)
             }
         }
         var tilted = Si(); tilted.RotationMatrix = Matrix3D.Rot(new Vector3DBase(1, 0, 0), 0.01);
-        var forecast = new BetheMethod(tilted).ForecastStemMethod(new() { AngularStep = 0.0021 }, KV, tilted.RotationMatrix, conv, 1, 64);
+        var forecast = new BetheMethod(tilted).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.0021 }, KV, tilted.RotationMatrix, conv, 1, 64);
         Assert.Equal((StemMethod.Conventional, StemCosetObstacle.NotZoneAxis, false, 0), (forecast.Method, forecast.Obstacle, forecast.LatticeAligned, forecast.IncidentCount));
-        Assert.False(Run(StemMethod.Conventional, true, conv, (0, conv), 1, beams: 20, div: 12, options: new() { AngularStep = 0.0021 }, tilt: 0.01).LatticeAligned);
+        Assert.False(Run(StemMethod.Conventional, true, conv, (0, conv), 1, beams: 20, div: 12, options: new() { StructureMatrix = true, AngularStep = 0.0021 }, tilt: 0.01).LatticeAligned);
     }
 
     /// <summary>薄い結晶では、2 つの方法の明視野・環状明視野の弾性の像が合う。3 つの縁 (入射の 2 つの円と検出器) を扱うところは方法ごとに別の書き方なので、互いの確認になる</summary>

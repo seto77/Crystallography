@@ -46,7 +46,7 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         try
         {
             bethe.RunSTEM(waves, KV, 5e5, 3, slice, new System.Drawing.Size(6, 6), A / 6, 0, c.RotationMatrix, thicknesses, defocus, DynamicalRuns.Grid(2 * (int)Math.Ceiling(Conv * 1.05 / step), Math.Sin(Conv * 1.05)), Conv, inner, outer, thread: 8,
-                ionizations: [new(new(8, IonizationShell.K), CaptureRawIq: rawIq), new(new(22, IonizationShell.K)), new(new(38, IonizationShell.LTotal))], options: new() { Method = method, AngularStep = step, HolzLayers = method == StemMethod.Coset ? 0 : null, PMax = method == StemMethod.Coset ? pMax : double.NaN });
+                ionizations: [new(new(8, IonizationShell.K), CaptureRawIq: rawIq), new(new(22, IonizationShell.K)), new(new(38, IonizationShell.LTotal))], options: new() { StructureMatrix = true, Method = method, AngularStep = step, HolzLayers = method == StemMethod.Coset ? 0 : null, PMax = method == StemMethod.Coset ? pMax : double.NaN });
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)));
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }

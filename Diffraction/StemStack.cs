@@ -36,6 +36,12 @@ internal sealed unsafe class StemStack
     public (double X, double Y) A2 { get; private init; }
     public (double X, double Y) Shift { get; private init; }
     public double Period { get; private init; }
+    /// <summary>261225Cl 追加: 原子の列の向き (ビームに沿う、またはごく近い、短い並進 U a₁ + V a₂ + N a₃)。並進で重なる列は、表面から最初の原子までの深さが N 通りに分かれる。(0, 0, 1) なら、深さはそろっているか、分けて考えない</summary>
+    public (int U, int V, int N) Column { get; private init; } = (0, 0, 1);
+    /// <summary>261225Cl 追加: ビームに近い並進 (原子の列の 1 周期) の長さ (nm) と、ビームとの角 (rad)。短い並進が無ければ (0, 0)</summary>
+    public (double Length, double Angle) Axis { get; private init; }
+    /// <summary>261225Cl 追加: 像の Fourier 成分 (h, k) が、並進で重なる列のすべてに共通か (g·[uvw] = 0 の反射だけが作る成分)。共通の成分だけを足すと、像は、N 通りの深さの列を平均したものになる</summary>
+    public bool Common(int h, int k) => (h * Column.U + k * Column.V) % Column.N == 0;
     /// <summary>面内の単位胞の幅 (射影しない長さ、nm)。A₂ に平行な辺どうし・A₁ に平行な辺どうしの間隔</summary>
     public (double Across1, double Across2) Width { get; private init; }
     /// <summary>射影した単位胞の面積 (nm²)</summary>
@@ -127,7 +133,7 @@ internal sealed unsafe class StemStack
                 if (ionic.Length > 0) charge.Add([.. ionic[n].Select((row, h) => row.Select((_, k) => { Complex sum = 0; for (int l = n; l < end; l++) sum += ionic[l][h][k]; return sum; }).ToArray())]);
             }
         double[] gap = [.. layers.Select((l, i) => (i + 1 < layers.Count ? layers[i + 1].Height : Period + layers[0].Height) - l.Height)];
-        return (new() { Plane = Plane, Tilt = Tilt, A1 = A1, A2 = A2, Shift = Shift, Period = Period, Width = Width, Layers = [.. layers], Gap = gap, Types = Types, Limited = Limited, K = K, nx = nx, ny = ny, nb = nb, cuts = [.. cuts.Select(n => n == Layers.Length ? layers.Count : place[n].Item1)], ionic = [.. charge] }, place);
+        return (new() { Plane = Plane, Tilt = Tilt, A1 = A1, A2 = A2, Shift = Shift, Period = Period, Width = Width, Column = Column, Axis = Axis, Layers = [.. layers], Gap = gap, Types = Types, Limited = Limited, K = K, nx = nx, ny = ny, nb = nb, cuts = [.. cuts.Select(n => n == Layers.Length ? layers.Count : place[n].Item1)], ionic = [.. charge] }, place);
     }
 
     /// <summary>261224Cl 1 つの席の中で原子の位置が離れている (分かれた席) とき、その散漫散乱を、独立な 2 つの分に分けた積み重ね。
@@ -140,13 +146,14 @@ internal sealed unsafe class StemStack
         var types = Types.Select(t => Apart(t) ? [.. t.Select(o => o with { Part = Part.Static })] : t).ToList();
         var moving = Types.Select(t => !Apart(t) ? [] : t.Where(o => o.Variance.Max > 0).Select(o => { Occupant[] own = [o with { X = 0, Y = 0, Part = Part.Thermal }]; int k = types.FindIndex(u => Overlap(own, u, 1, 0, 0, 1, Same)); if (k < 0) { k = types.Count; types.Add(own); } return (Type: k, o.X, o.Y); }).ToArray()).ToArray();
         Layer[] layers = [.. Layers.Select(l => l with { Sites = [.. l.Sites, .. l.Sites.SelectMany((s, j) => moving[s.Type].Select(m => new Site(m.Type, s.X + m.X, s.Y + m.Y, j)))] })];
-        return new() { Plane = Plane, Tilt = Tilt, A1 = A1, A2 = A2, Shift = Shift, Period = Period, Width = Width, Layers = layers, Gap = Gap, Types = [.. types], Limited = Limited, K = K, nx = nx, ny = ny, nb = nb, cuts = cuts, ionic = ionic };
+        return new() { Plane = Plane, Tilt = Tilt, A1 = A1, A2 = A2, Shift = Shift, Period = Period, Width = Width, Column = Column, Axis = Axis, Layers = layers, Gap = Gap, Types = [.. types], Limited = Limited, K = K, nx = nx, ny = ny, nb = nb, cuts = cuts, ionic = ionic };
     }
 
     /// <param name="mergeTolerance">高さの差がこれ以下の原子は同じ層にまとめる (nm)。0.03 nm なら、弾性散乱の像の変化は平均の 0.1〜2 % 以内 (0.05 nm では 5 %、0.1 nm では、高次ラウエ帯の環が入る検出器で 20 % に達する結晶がある)</param>
     /// <param name="plane">使う格子面 (null なら自動で選ぶ)</param>
     /// <param name="ions">イオンの散乱因子の扱い</param>
-    public static StemStack Create(Crystal crystal, Matrix3D rotation, double voltage, double mergeTolerance = 0.03, (int H, int K, int L)? plane = null, ElasticIonModel ions = ElasticIonModel.Neutral)
+    /// <param name="average">261225Cl 追加: 並進で重なる列を平均した像にするか (<see cref="Common"/>)</param>
+    public static StemStack Create(Crystal crystal, Matrix3D rotation, double voltage, double mergeTolerance = 0.03, (int H, int K, int L)? plane = null, ElasticIonModel ions = ElasticIonModel.Neutral, bool average = false)
     {
         var mat = rotation * crystal.MatrixInverseTransposed; var real = rotation * crystal.MatrixReal;
         // 単位胞の原子。熱振動は、ビームに垂直な面へ射影する
@@ -210,7 +217,10 @@ internal sealed unsafe class StemStack
                 for (int h = -hs; h <= hs; h++) for (int k = -ks; k <= ks; k++) for (int l = -ls; l <= ls; l++)
                         {
                             var g = mat * (h, k, l); double length = Length(g); if (!(-g.Z > 0.8 * length)) continue; // 約 37° 以内
-                            double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * (1 + tilt * tilt / 0.04);
+                            // 261225Cl 変更: 等しい列を平均するようになり (Column)、傾いた面でも像がほぼ変わらないので、傾きの罰を弱め、面積の小さい面 (計算が速い) を選びやすくした。電子線に沿った面の間隔 1/|g.Z| が大きいほど、
+                            // 列を切る高さが粗く、薄い試料で差が出るので、罰を強める。係数と指数は、計算時間と像の差の実測で決めた
+                            //double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * (1 + tilt * tilt / 0.04);
+                            double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * Math.Pow(1 + tilt * tilt / 0.12 * (1 + 10 / (g.Z * g.Z)), 2.0 / 3);
                             if (c < cost * (1 - 1e-9) && Primitive(h, k, l) is { } p) (best, n, cost) = ((h, k, l), p, c);
                         }
                 if (cost * axes.Max() < m + 1) break;
@@ -316,8 +326,24 @@ internal sealed unsafe class StemStack
             int start = Enumerable.Range(0, count).Where(i => gap[(i + count - 1) % count] > most - Same).MaxBy(i => i, Comparer<int>.Create((i, j) => Enumerable.Range(0, count).SelectMany(k => new[] { weight[(i + k) % count] - weight[(j + k) % count], gap[(i + k) % count] - gap[(j + k) % count] }).Select(x => Math.Abs(x) < 1e-3 ? 0 : Math.Sign(x)).Concat(Pattern(i, j)).FirstOrDefault(x => x != 0)));
             layers = [.. layers.Skip(start), .. layers.Take(start).Select(l => new Layer(l.Height + period, [.. l.Sites.Select(s => s with { X = s.X + a3.X, Y = s.Y + a3.Y })]))];
         }
+        // 7. 261225Cl 追加: 原子の列の向き。ビームに近い並進のうち、短くて傾きの小さいもの。傾き 20 mrad で長さ 2 倍と同じ重みにすると、[001] から 2° ほど傾けても [001] を選び、[1 3 7] のような長い晶帯軸にぴったり合わせたときは、その軸を選ぶ。
+        //    傾きが 50 mrad を超えるか、周期が 4 nm を超えるなら、列として扱わない
+        (int U, int V, int N) column = (0, 0, 1); (double Length, double Angle) axis = (0, 0);
+        {
+            double cross = a1.X * a2.Y - a1.Y * a2.X, least = double.PositiveInfinity;
+            for (int m = 1; m * period < Math.Min(least, 4); m++)
+            {
+                double c1 = -m * (a3.X * a2.Y - a3.Y * a2.X) / cross, c2 = -m * (a1.X * a3.Y - a1.Y * a3.X) / cross;
+                for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
+                    {
+                        var (p, q) = ((int)Math.Round(c1) + i, (int)Math.Round(c2) + j); var r = a1 * p + a2 * q + a3 * m; double angle = Math.Atan2(Math.Sqrt(r.X * r.X + r.Y * r.Y), Math.Abs(r.Z)), value = Length(r) * (1 + angle * angle / 4e-4);
+                        if (angle < 0.05 && Length(r) < 4 && value < least * (1 - 1e-9)) (least, column, axis) = (value, (p, q, m), (Length(r), angle));
+                    }
+            }
+        }
         var stack = new StemStack
         {
+            Column = average ? column : (0, 0, 1), Axis = axis,
             Plane = best, Tilt = Math.Atan2(Math.Sqrt(normal.X * normal.X + normal.Y * normal.Y), -normal.Z), A1 = (a1.X, a1.Y), A2 = (a2.X, a2.Y), Shift = (a3.X, a3.Y), Period = period, Width = (Math.Sqrt(det / g22), Math.Sqrt(det / g11)),
             Layers = [.. layers], Gap = Gaps(), Types = [.. types], Limited = string.Join(", ", limited),
             K = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage), nx = normal.X / gLength, ny = normal.Y / gLength, nb = -normal.Z / gLength,

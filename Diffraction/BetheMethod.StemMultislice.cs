@@ -11,8 +11,26 @@ public partial class BetheMethod
 {
     /// <summary>261223Cl 追加: STEM を実空間の方法 (<see cref="StemMultislice"/>) で計算するか (RunSTEM の複製だけが持つ)</summary>
     private bool stemMultislice;
-    /// <summary>261225Cl 追加: 実空間の方法の進め方。既定は、答え合わせ用の凍結フォノン。乱数を使わない方法 (new StemMultisliceOptions()) は、検査が済むまで内部だけで使う</summary>
-    internal StemMultisliceOptions StemMultisliceHow { get; set; } = StemMultisliceOptions.Reference;
+    /// <summary>261225Cl 追加: 実空間の方法の進め方 (RunSTEM の複製だけが持つ)</summary>
+    private StemMultisliceOptions stemMultisliceHow = new();
+    /// <summary>261225Cl 追加: 指定に合わせた進め方。刻みが 0 (自動) なら、粗い方向で解いて補間する。正の値なら、確かめのために、その刻みのすべての方向をそのまま解く</summary>
+    private static StemMultisliceOptions StemHow(StemCalculationOptions options) => options.How ?? (options.AngularStep == 0 ? new() : new() { NodeSpacing = 0, FineStep = false });
+
+    /// <summary>261225Cl 追加: 層ごとの計算で行列共有ができない理由。どれも、入射方向別の方法だけの設定が指定されたとき (黙って無視しない)</summary>
+    private (StemCosetObstacle Obstacle, string Reason) StemLayerObstacle(Solver solver, bool conventionalBasis, StemTdsKernel? kernel, bool rawIq)
+        => conventionalBasis ? (StemCosetObstacle.ConventionalSettings, "the HOLZ basis options apply to the per-direction method only")
+            : rawIq ? (StemCosetObstacle.ConventionalSettings, "the Fourier coefficients of the EDX images (CaptureRawIq) are kept by the per-direction method only")
+            : kernel != null ? (StemCosetObstacle.ConventionalSettings, "the TDS kernel is a setting of the per-direction method")
+            : solver != Solver.Auto ? (StemCosetObstacle.ConventionalSettings, "a solver was specified for the per-direction method")
+            : (new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length > 1e-12 ? (StemCosetObstacle.TiltedSurface, "the shared-matrix method takes the surfaces of the specimen as perpendicular to the beam; their direction cannot be given")
+            : (StemCosetObstacle.None, "");
+
+    /// <summary>261225Cl 追加: 層の取り方の要約。面は、ビームの来る側を向く、公約数の無い指数にする (層の計算の中では、ビームの進む側を向く (0 0 -2) など)</summary>
+    private static StemLayerSummary LayerSummary(StemStack stack)
+    {
+        var (h, k, l) = stack.Plane; int common = (int)BigInteger.GreatestCommonDivisor(BigInteger.GreatestCommonDivisor(h, k), l);
+        return new((-h / common, -k / common, -l / common), stack.Tilt, stack.Period, stack.Layers.Length, stack.Limited);
+    }
 
     /// <summary>261223Cl 追加: 実空間の方法 (<see cref="StemMultislice"/>) による STEM のワーカー (RunSTEM の複製で走る)</summary>
     private void StemMultisliceDoWork(DoWorkEventArgs e, StemInput input)
@@ -29,9 +47,9 @@ public partial class BetheMethod
         try
         {
             // 1. 像の Fourier 係数
-            var how = StemMultisliceHow with { Ladder = StemMultisliceHow.Ladder with { Symmetric = StemUseSymmetry }, FreeMemory = StemPhysicalMemoryForTest?.Invoke().free ?? 0 }; var stack = how.Stack(Crystal, BaseRotation!, AccVoltage, pinnedRunSettings?.Ion ?? ElasticIonModel); var symmetry = stack.Symmetry(); if (!StemUseSymmetry) symmetry = symmetry[..1];
-            var grid = StemIncidentGrid.ForStep(stack, aperture, stemRequestedStep, symmetry); var settings = StemSiteSettings.For(stack, AccVoltage, ring.Outer, aperture, input.Thicknesses.Max(), ring.Inner);
-            var s = new StemMultislice(stack, AccVoltage, settings, grid, symmetry, [ring], [.. input.Thicknesses.Select(stack.Exits)], input.Defocusses, Lens, threads: threads, cancelled: () => bwSTEM.CancellationPending, report: x => report(0.95 * x), channels: input.Ions, how: how);
+            var how = stemMultisliceHow with { Ladder = stemMultisliceHow.Ladder with { Symmetric = StemUseSymmetry }, FreeMemory = StemPhysicalMemoryForTest?.Invoke().free ?? 0 }; var stack = how.Stack(Crystal, BaseRotation!, AccVoltage, pinnedRunSettings?.Ion ?? ElasticIonModel); var symmetry = stack.Symmetry(); if (!StemUseSymmetry) symmetry = symmetry[..1];
+            var grid = StemIncidentGrid.ForStep(stack, aperture, stemRequestedStep > 0 ? stemRequestedStep : input.Convergence / 3, symmetry); var settings = StemSiteSettings.For(stack, AccVoltage, ring.Outer, aperture, input.Thicknesses.Max(), ring.Inner);
+            var s = new StemMultislice(stack, AccVoltage, settings, grid, symmetry, [ring], [.. input.Thicknesses.Select(stack.Exits)], input.Defocusses, Lens, threads: threads, cancelled: () => bwSTEM.CancellationPending, report: x => report(0.95 * x), channels: input.Ions, how: how); grid = s.Grid; // 261225Cl: 自動では、もっと細かい格子に替わる
 
             // 2. 像。位置 r の強度 = Σ_Q F(Q) e^{2πi Q·r}、r = (画素の幅 × (x − 幅/2), −画素の幅 × (y − 高さ/2)) + 単位胞の中心。F(−Q) = F(Q)* なので、(h, k) の半分を 2 倍して足す。
             //  x と y の指数関数に分けて行列の積にし、行を少しずつ区切って求める
@@ -71,13 +89,13 @@ public partial class BetheMethod
             StemSignalMap[] edx = [.. input.Ions.Select((_, c) => BuildStemSignal(input, c, coherent[c + 1], 0, 0, 0, diffuse: scatters ? diffuse[c + 1] : null, error: how.FrozenPhonons ? error[c + 1] : null))];
             double vacuum = 0; int counted = 0; for (int i = 0; i < grid.Points.Length; i++) if (grid.DetectorWeight(i, i, grid.Q[i], ring.Inner, ring.Outer) is > 1e-9 and var v) { vacuum += v; counted++; } // 真空で検出器に入る方向
             string directions = FormattableString.Invariant($"{grid.Points.Length} directions on the reciprocal lattice of the layers ({grid.M1} x {grid.M2} per cell)");
-            string detail = FormattableString.Invariant($"{input.Model.Approximation}, layers parallel to ({stack.Plane.H} {stack.Plane.K} {stack.Plane.L}) ({stack.Tilt * 1e3:g4} mrad from the plane normal to the beam), {stack.Layers.Length} layers per {stack.Period:g5} nm; {directions}, solved at {s.Directions} directions ({s.Solved} groups; {s.Symmetry.Length} symmetry operations); wave numbers up to {settings.Band:f0} nm-1 (incident waves {settings.WaveBand:f0} nm-1)")
+            string detail = FormattableString.Invariant($"{input.Model.Approximation}, {stack.Layers.Length} layers per {stack.Period:g5} nm; {directions}, solved at {s.Directions} directions ({s.Solved} groups; {s.Symmetry.Length} symmetry operations); wave numbers up to {settings.Band:f0} nm-1 (incident waves {settings.WaveBand:f0} nm-1)")
                 + (s.ExitDetail != "" ? "; " + s.ExitDetail : s.Exit is { } x ? FormattableString.Invariant($"; random runs through {x.Cells1} x {x.Cells2} cells ({x.N1} x {x.N2} points): ") + string.Join(", ", x.Surfaces.Where(y => y != null).Select(y => FormattableString.Invariant($"{y!.Runs} (up to {y.Depth} layers)"))) : "")
                 + (scatters && how.FrozenPhonons ? "; estimated random error of the mean intensity " + string.Join(", ", input.Thicknesses.Select((t, i) => FormattableString.Invariant($"{(double.IsNaN(error[0][i]) ? "not known" : $"{(100 * error[0][i]).ToString("f2", System.Globalization.CultureInfo.InvariantCulture)} %")} ({t:g4} nm)"))) : "") + FormattableString.Invariant($"; exit waves {s.ExitSeconds:f1} s, incident waves {s.MeanSeconds:f1} s") + (stack.Limited == "" ? "" : "; the thermal vibration was limited to B = 20 A2 for " + stack.Limited);
             report(1);
             e.Result = new StemSimulationResult(input, coherent[0], diffuse[0], edx, grid.Points.Length, counted, grid.Step, vacuum, 1 / grid.Full)
             {
-                QIndices = [], QEntryCounts = [], ClampStats = clamp, PathDetail = detail, LatticeAligned = true, DirectionGrid = directions, StatisticalError = scatters && how.FrozenPhonons ? error[0] : [],
+                QIndices = [], QEntryCounts = [], ClampStats = clamp, PathDetail = detail, LatticeAligned = true, DirectionGrid = directions, Layers = LayerSummary(stack) with { SolvedDirections = s.Directions, SolvedStep = s.SolvedStep, Interpolated = s.Interpolated }, StatisticalError = scatters && how.FrozenPhonons ? error[0] : [],
                 ReferenceQuality = new StemReferenceQuality(double.NaN, double.NaN, double.NaN, double.NaN, clamp.Where(c => !c.Tds).Min(c => c.MinBeforeClamp), clamp.Where(c => c.Tds).Min(c => c.MinBeforeClamp), 0, 0),
                 Run = new RunInfo(stemConditions!, 0, "", NativeWrapper.LoadedNativeLibrary is { Length: > 0 } library ? $"native ({library})" : "managed", "", detail, []),
             };

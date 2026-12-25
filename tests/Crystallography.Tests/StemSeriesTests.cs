@@ -68,7 +68,7 @@ public class StemSeriesTests(ITestOutputHelper output)
         var grid = StemDirectionGrid.Create(crystal, rotation, KV, 0.001, 0.0004, maxGrowth: 4);
         Assert.Equal((24, 24, true, 21), (grid.M1, grid.M2, grid.HolzAligned, grid.CosetCount));
         Assert.Equal((1, 2), (grid.ExitResidues([0], 0), grid.ExitResidues([0], 1)));
-        var f = new BetheMethod(crystal).ForecastStemMethod(new() { AngularStep = 0.0004 }, KV, rotation, 0.001, 1, 16);
+        var f = new BetheMethod(crystal).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.0004 }, KV, rotation, 0.001, 1, 16);
         output.WriteLine($"{f.Method}, HOLZ layers {f.HolzLayers}, {f.Matrices} matrices, dimension {f.Dimension}, obstacle {f.HolzObstacle} {f.Reason}");
         Assert.Equal((StemMethod.Coset, 1, StemCosetObstacle.None), (f.Method, f.HolzLayers, f.HolzObstacle));
     }
@@ -83,7 +83,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     [NativeStemFact]
     public void RepeatedCellAlongTheBeam_GivesTheSameImage()
     {
-        var auto = new StemCalculationOptions { AngularStep = 0.0004 };
+        var auto = new StemCalculationOptions { StructureMatrix = true, AngularStep = 0.0004 };
         foreach (var (biso, n) in new[] { (0, 2), (0.1, 3) })
         {
             StemSimulationResult Image(string cif) => Run(FromCif(cif, biso), auto, 0.001, 0.09, 0.11, [5.0, 20.0]);
@@ -108,11 +108,11 @@ public class StemSeriesTests(ITestOutputHelper output)
     public void RepeatedCell_MissingRingIsNotReportedAsPartlyIncluded()
     {
         var two = FromCif(RepeatedCell(2), 0);
-        var r = Run(two, new() { Method = StemMethod.Coset, AngularStep = 0.0004, HolzLayers = 1, PMax = 45 }, 0.001, 0, 0.005, [5.0]).Coset;
+        var r = Run(two, new() { StructureMatrix = true, Method = StemMethod.Coset, AngularStep = 0.0004, HolzLayers = 1, PMax = 45 }, 0.001, 0, 0.005, [5.0]).Coset;
         Assert.Equal((1, 2), (r.HolzLayers, r.FirstLaueZone));
         Assert.True(r.FolzAngle < r.ElasticMaxAngle && !double.IsNaN(r.MissingFolzAngle));
         Assert.False(r.FolzPartlyIncluded); Assert.Contains(r.Notes, n => n.Contains("is not included"));
-        var four = new BetheMethod(FromCif(RepeatedCell(4), 0)).ForecastStemMethod(new() { AngularStep = 0.0004 }, KV, new Matrix3D(), 0.001, 1, 16);
+        var four = new BetheMethod(FromCif(RepeatedCell(4), 0)).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.0004 }, KV, new Matrix3D(), 0.001, 1, 16);
         Assert.Equal((StemMethod.Coset, 4), (four.Method, four.HolzLayers));
     }
 
@@ -122,7 +122,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     {
         static string Cif(double shift) => "data_x\n_cell_length_a 4\n_cell_length_b 4\n_cell_length_c 10\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n_symmetry_space_group_name_H-M 'P 1'\n" +
             "loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nA Si 0 0 0\n" + FormattableString.Invariant($"B Si {shift:r} 0 0.5\n");
-        int Layers(double shift, double biso) => new BetheMethod(FromCif(Cif(shift), biso)).ForecastStemMethod(new() { AngularStep = 0.0004 }, KV, new Matrix3D(), 0.001, 1, 16).HolzLayers;
+        int Layers(double shift, double biso) => new BetheMethod(FromCif(Cif(shift), biso)).ForecastStemMethod(new() { StructureMatrix = true, AngularStep = 0.0004 }, KV, new Matrix3D(), 0.001, 1, 16).HolzLayers;
         foreach (var shift in new[] { 0, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.05 }) output.WriteLine($"shift {shift}: B 0.1 {Layers(shift, 0.1)} layers, B 0.25 {Layers(shift, 0.25)} layers");
         Assert.Equal((2, 0), (Layers(0, 0.1), Layers(0, 0.25)));
         Assert.Equal((2, 1), (Layers(0.03, 0.1), Layers(0.03, 0.25)));
@@ -134,7 +134,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     public void DetectorEdgeOnAGridPoint_MatchesTheVacuum()
     {
         var si = Si(0); double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(KV);
-        var options = new StemCalculationOptions { Method = StemMethod.Coset, AngularStep = 0.002, HolzLayers = 0 };
+        var options = new StemCalculationOptions { StructureMatrix = true, Method = StemMethod.Coset, AngularStep = 0.002, HolzLayers = 0 };
         var grid = StemDirectionGrid.Create(si, new Matrix3D(), KV, 0.01, 0.002, maxGrowth: 1);
         double e1x = grid.B1.X / grid.M1, e1y = grid.B1.Y / grid.M1, e2x = grid.B2.X / grid.M2, e2y = grid.B2.Y / grid.M2;
         var radii = grid.Points.Select(p => new PointD(p.I * e1x + p.J * e2x, p.I * e1y + p.J * e2y).Length).Where(x => x > 0).Select(x => Math.Round(x, 9)).Distinct().Order().Take(6).ToArray();
@@ -165,7 +165,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     public void ThicknessSeries_DoesNotDependOnTheOrder()
     {
         double[] sorted = [0, 10, 20], mixed = [20, 0, 10, 20];
-        foreach (var options in new StemCalculationOptions[] { null, new() { Method = StemMethod.Coset, AngularStep = 0.003 } })
+        foreach (var options in new StemCalculationOptions[] { null, new() { StructureMatrix = true, Method = StemMethod.Coset, AngularStep = 0.003 } })
         {
             StemIonizationRequest[] edx = options == null ? [new(new IonizationChannelSpec(14, IonizationShell.K))] : null;
             var crystal = Si(0.5);
@@ -190,7 +190,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     public void SourceSize_MultipliesTheFourierComponents()
     {
         const int n = 27; double a = Si(0.5).A, pixel = a / n;
-        foreach (var options in new StemCalculationOptions[] { null, new() { Method = StemMethod.Coset, AngularStep = 0.003, HolzLayers = 0 } })
+        foreach (var options in new StemCalculationOptions[] { null, new() { StructureMatrix = true, Method = StemMethod.Coset, AngularStep = 0.003, HolzLayers = 0 } })
             foreach (var fwhm in new[] { 0.5 * pixel, 0.06 })
             {
                 double[] Image(double source) => Run(Si(0.5), options, 0.012, 0, 0.006, [10.0], sourceSize: source, size: n, pixel: pixel).ImageEla.Planes[0][0];
@@ -214,7 +214,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     [NativeStemFact]
     public void FewHolzLayers_AreReportedForHeavyStaticLattices()
     {
-        StemCosetSummary Summary(string cif, int layers) => Run(FromCif(cif, 0), new() { Method = StemMethod.Coset, AngularStep = 0.003, HolzLayers = layers }, 0.01, 0, 0.005, [10.0, 30.0, 100.0]).Coset;
+        StemCosetSummary Summary(string cif, int layers) => Run(FromCif(cif, 0), new() { StructureMatrix = true, Method = StemMethod.Coset, AngularStep = 0.003, HolzLayers = layers }, 0.01, 0, 0.005, [10.0, 30.0, 100.0]).Coset;
         StemCosetSummary au = Summary(Au, 1), flat = Summary(Au, 0), si = Summary(StemDepthPhaseTests.SiCifText, 1);
         output.WriteLine($"Au 1 layer {au.FluxError:e2}, Au 0 layers {flat.FluxError:e2}, Si 1 layer {si.FluxError:e2}");
         Assert.True(au.FluxNotable && au.FluxError < 0.05); Assert.Contains(au.Notes, n => n.Contains("Compare with more HOLZ layers"));
@@ -244,7 +244,7 @@ public class StemSeriesTests(ITestOutputHelper output)
     {
         foreach (var method in new[] { StemMethod.Conventional, StemMethod.Auto })
         {
-            var options = new StemCalculationOptions { Method = method, AngularStep = 0.002, HolzLayers = 0 };
+            var options = new StemCalculationOptions { StructureMatrix = true, Method = method, AngularStep = 0.002, HolzLayers = 0 };
             double[] thickness = [12, 6], focus = [0, 5];
             var r = Run(Si(0.5), options, 0.01, 0, 0.02, thickness, focus, div: 13);
             thickness[0] = focus[0] = 99;
@@ -274,7 +274,7 @@ public class StemSeriesTests(ITestOutputHelper output)
         {
             var crystal = FromCif(Au, 0);
             var bethe = new BetheMethod(crystal);
-            var options = new StemCalculationOptions { Method = method, AngularStep = 0.00175, HolzLayers = 0 };
+            var options = new StemCalculationOptions { StructureMatrix = true, Method = method, AngularStep = 0.00175, HolzLayers = 0 };
             using var done = new ManualResetEventSlim();
             Exception error = null;
             bethe.StemCompleted += (_, e) => { error = e.Error; done.Set(); };

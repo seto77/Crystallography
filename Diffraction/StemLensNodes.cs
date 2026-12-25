@@ -44,7 +44,7 @@ internal sealed class StemLensNodes
         double Length((double X, double Y) b) => Math.Sqrt(b.X * b.X + b.Y * b.Y); double h = Spacing = Math.Max(Length(stack.B1) / m1, Length(stack.B2) / m2); Reach = share / 2 / h;
         Grid = new(stack, aperture, m1, m2, margin * h); int n = Grid.Points.Length, nf = defocuses.Length; H1 = (int)(2 * aperture * Length(stack.A1)) + 1; K1 = (int)(2 * aperture * Length(stack.A2)) + 1; Wide = 2 * K1 + 1; int all = (2 * H1 + 1) * Wide;
         v = [.. Enumerable.Range(0, nf).Select(_ => new Complex[]?[all])]; for (int i = 0; i < n; i++) index[Grid.Points[i]] = i; turn = [.. Grid.Q.Select(q => Complex.FromPolarCoordinates(1, 2 * Math.PI * middle * stack.Rate(q.X, q.Y)))];
-        var list = new List<(int H, int K)>(); for (int i = 0; i <= H1; i++) for (int j = -K1; j <= K1; j++) if (i > 0 || j >= 0) { double x = i * stack.B1.X + j * stack.B2.X, y = i * stack.B1.Y + j * stack.B2.Y; if (x * x + y * y < 4 * aperture * aperture * (1 - 1e-9)) list.Add((i, j)); } Harmonics = 2 * list.Count - 1;
+        var list = new List<(int H, int K)>(); for (int i = 0; i <= H1; i++) for (int j = -K1; j <= K1; j++) if (i > 0 || j >= 0) { double x = i * stack.B1.X + j * stack.B2.X, y = i * stack.B1.Y + j * stack.B2.Y; if (x * x + y * y < 4 * aperture * aperture * (1 - 1e-9) && stack.Common(i, j)) list.Add((i, j)); /* 261225Cl 変更: 像に足さない成分の重みは作らない */ } Harmonics = 2 * list.Count - 1;
         solve = [.. list.Where(q => symmetry.All(g => { var (a, b) = g.Wave(q.H, q.K); return (a > 0 || a == 0 && b >= 0 ? (a, b) : (-a, -b)).CompareTo(q) >= 0; }))];
     }
     /// <summary>差が Q = h B₁ + k B₂ の節点の対 (κ, κ − Q) の、κ の側の番号</summary>
