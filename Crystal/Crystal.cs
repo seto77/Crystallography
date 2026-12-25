@@ -1825,6 +1825,40 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// 動力学の計算では熱散漫散乱 (TDS) が 0 になる。画面の案内・MCP の注記・<see cref="RunConditions"/> で共通の判定</summary>
     public bool IsStaticLattice => !Atoms.Any(a => a.Occ != 0 && (a.Dsf?.BisoEffective ?? 0) > 0);
 
+    /// <summary>261225Cl 追加 (作者の決定 12-25): 0.5 Å 以内に重なる原子の占有率の和が 1 を超える、実在しない席の一覧。違う元素の席が重なるもの ("Zr1 (Zr 1) + Si1 (Si 1)") と、
+    /// 同じ席の等価な原子どうしが近すぎるもの ("O4 (O 1) × 2") の両方。計算はできるが、その位置の散乱は 2 個分以上になる。画面の確認・MCP の注記・<see cref="RunConditions"/> で共通の判定。
+    /// <para>混晶や分かれた席 (和が 1 以下) は入らない。水や OH を O と同じ座標の H で表す記録があり、散乱も弱いので、H は数えない</para></summary>
+    /// <param name="limit">占有率の和の上限 (丸めや分析値の端数の分だけ 1 より大きくしてある)</param>
+    public string[] GetOverfilledSites(double limit = 1.1)
+    {
+        if (A_Star == null || B_Star == null || C_Star == null || A_Axis == null || B_Axis == null || C_Axis == null) SetAxis();
+        const double near = 0.05; // nm
+        double nx = near * A_Star.Length, ny = near * B_Star.Length, nz = near * C_Star.Length; // 座標の差がこれを超えたら、near より遠い (距離を計算しないで済ませる)
+        var sites = Atoms.Where(a => a.AtomicNumber != 1 && a.Occ > 0 && a.Atom is { Length: > 0 }).ToArray();
+        var found = new List<string>();
+        foreach (var site in sites)
+        {
+            var p = site.Atom[0]; // 席の中の原子は等価なので、先頭の 1 個のまわりだけ見ればよい
+            double sum = 0;
+            var here = new List<string>();
+            foreach (var other in sites)
+            {
+                int count = 0;
+                foreach (var q in other.Atom)
+                {
+                    double x = q.X - p.X, y = q.Y - p.Y, z = q.Z - p.Z; // 近い組だけを探すので、端数を丸めた 1 つの像で足りる
+                    if (Math.Abs(x -= Math.Round(x)) <= nx && Math.Abs(y -= Math.Round(y)) <= ny && Math.Abs(z -= Math.Round(z)) <= nz && (x * A_Axis + y * B_Axis + z * C_Axis).Length < near) count++;
+                }
+                if (count == 0) continue;
+                sum += count * other.Occ;
+                here.Add(FormattableString.Invariant($"{(string.IsNullOrWhiteSpace(other.Label) ? AtomStatic.AtomicName(other.AtomicNumber) : other.Label.Trim())} ({AtomStatic.AtomicName(other.AtomicNumber)} {other.Occ:0.###}){(count > 1 ? $" × {count}" : "")}"));
+            }
+            var text = string.Join(" + ", here);
+            if (sum > limit && !found.Contains(text)) found.Add(text);
+        }
+        return [.. found];
+    }
+
     /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席 (<see cref="DiffuseScatteringFactor.IsMissing"/>) に等方の 0.5 Å²
     /// (<see cref="DiffuseScatteringFactor.DefaultBisoNm2"/>) を入れ、補った席の記録を返す (無ければ "")。例 "B = 0.5 Å² assumed at 2 of 3 atom sites: Si1, O1"。
     /// 菊池と EBSD は**計算用の写し**に対して呼び、元の結晶は変えない。元の結晶に対して呼ぶのは、利用者が明示に選んだときだけ</summary>

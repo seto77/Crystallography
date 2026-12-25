@@ -19,6 +19,8 @@ public sealed record RunConditions
     public string StructureId { get; private init; } = "";
     /// <summary>261220Cl 追加: 有効な原子変位パラメータを持つ席が無い (静止格子。TDS は 0)</summary>
     public bool StaticLattice { get; private init; }
+    /// <summary>261225Cl 追加: 原子が重なって占有率の和が 1 を超える席 (<see cref="Crystal.GetOverfilledSites"/>)。無ければ空</summary>
+    public IReadOnlyList<string> OverfilledSites { get; private init; } = [];
     public double VoltageKv { get; private init; }
     /// <summary>要求したビームの数 (実際の数は <see cref="RunInfo.BeamCount"/>)</summary>
     public int RequestedBeams { get; private init; }
@@ -57,6 +59,7 @@ public sealed record RunConditions
                 + FormattableString.Invariant($"alpha {crystal.Alpha * 180 / Math.PI:g6} beta {crystal.Beta * 180 / Math.PI:g6} gamma {crystal.Gamma * 180 / Math.PI:g6} deg"),
             StructureId = Id(MasterPatternFile.CrystalFingerprint(crystal, false) + (ionic ? string.Join(",", crystal.Atoms.Select(a => a.SubNumberElectron)) : "")),
             StaticLattice = crystal.IsStaticLattice, // 261220Cl 追加
+            OverfilledSites = crystal.GetOverfilledSites(), // 261225Cl 追加
             VoltageKv = voltageKv,
             RequestedBeams = requestedBeams,
             Rotation = [r.E11 + 0.0, r.E12 + 0.0, r.E13 + 0.0, r.E21 + 0.0, r.E22 + 0.0, r.E23 + 0.0, r.E31 + 0.0, r.E32 + 0.0, r.E33 + 0.0], // + 0.0 は負のゼロを 0 に直す (文に "-0" と出さない)
@@ -117,6 +120,7 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
                 ? FormattableString.Invariant($"{c.VoltageKv:g6} kV; up to {BeamCount} beams per matrix")
                 : FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}");
             if (c.StaticLattice) yield return "static lattice: no effective atomic displacement parameters, so no thermal diffuse scattering (TDS = 0)"; // 261220Cl 追加
+            if (c.OverfilledSites.Count > 0) yield return "WARNING: atoms within 0.05 nm of each other have occupancies that add up to more than 1: " + string.Join("; ", c.OverfilledSites).Replace('×', 'x'); // 261225Cl 追加 (AsciiText にもそのまま出るように ASCII で)
             if (c.Parameters.Count > 0) yield return string.Join("; ", c.Parameters);
             if (Basis != "") yield return Basis;
             yield return "crystal rotation (row-major) " + string.Join(" ", c.Rotation.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));
