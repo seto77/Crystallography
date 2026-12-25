@@ -345,7 +345,8 @@ public partial class BetheMethod
             {
                 var dsf = atoms.Dsf;
                 if (atoms.Occ == 0 || dsf.IsZero || dsf.UseIso && !(dsf.Biso > 0)) continue; // 占有率 0、または B = 0 (負・欠測も 0 とみなす。getU と同じ規則): 吸収 0
-                int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
+                // int sub = ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261225Cl 変更前
+                const int sub = 0; // 261225Cl 変更: getU と同じく、吸収はいつも中性原子の因子
                 foreach (var atom in atoms.Atom)
                 {
                     var u = dsf.UseIso ? IsotropicU(dsf.Biso) : CartesianU(c, dsf, atom);

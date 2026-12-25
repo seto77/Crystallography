@@ -53,14 +53,15 @@ public sealed class KikuchiTdsEinsteinKernel : IKikuchiInelasticKernel
         for (int i = 0; i < n; i++)
         {
             var atoms = crystal.Atoms[i];
-            // 弾性散乱因子は getU と同じ ElasticIonModel 規約 (Neutral は中性エントリを強制)。
+            // 弾性散乱因子は getU と同じ ElasticIonModel 規約 (Neutral は中性エントリを強制)。 // 261225Cl 変更前 (3 行)
             // IonFull の g≠0 単極子は連続 q の TDS 源には持ち込まない (有限部分のみ)
-            int sub = BetheMethod.ElasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
+            // int sub = BetheMethod.ElasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
+            // 261225Cl 変更: 熱散漫散乱の源は、getU の吸収と同じく、イオンの割り当てがあっても中性原子の因子を使う (イオンの有限の部分だけでは強さが違ってしまう。ElasticIonModel の説明)
             // _factor[i] = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor; // 261128Cl 変更前
             // 261128Cl 変更 (作者の決定 11-28): getU と同じく、中性原子 (sub = 0) は BetheMethod.ElasticFactorTable の表 (既定 Kirkland)、イオンは Peng のまま
-            _factor[i] = BetheMethod.ElasticFactorTable == ElasticFactorTable.Kirkland && sub == 0
+            _factor[i] = BetheMethod.ElasticFactorTable == ElasticFactorTable.Kirkland
                 ? AtomStatic.ElectronScatteringKirkland[atoms.AtomicNumber].Factor
-                : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].Factor;
+                : AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][0].Factor;
             var dsf = atoms.Dsf;
             //var b = double.IsNaN(dsf.Biso) ? dsf.Biso000 : dsf.Biso; // v1 は等方 ADP のみ (設計 §3) // 261105Cl 変更前
             var b = dsf.BisoEffective; // v1 は等方 ADP のみ (設計 §3)。261105Cl 変更: 非等方で Iso が 0 以下のときも B_eq (選択規則は Dsf.BisoEffective に集約)

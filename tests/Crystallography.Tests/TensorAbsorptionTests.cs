@@ -207,6 +207,7 @@ public class TensorAbsorptionTests
         Assert.True((bool)same.Invoke(null, [T(baseU), T(baseU)]));
         for (int i = 0; i < 6; i++) { double[] v = [.. baseU]; v[i] = Math.BitIncrement(v[i]); Assert.False((bool)same.Invoke(null, [T(baseU), T(v)]), $"成分 {i}"); }
         // 元素は同じでもイオンのエントリが違えば、まとめない (中性の O と O²⁻、イオンの因子を使う模型)
+        // 261225Cl 変更: 吸収はいつも中性原子の因子なので、中性の O と O²⁻ は同じ値になり、まとめても和 (下の和の検査はそのまま)
         {
             int sub = Enumerable.Range(0, AtomStatic.ElectronScatteringPeng[8].Length).First(i => AtomStatic.ElectronScatteringPeng[8][i].Valence != 0);
             Atoms O(string name, int s, double x, double y, double z) => new(name, 8, 0, s, null, P1, new Vector3DBase(x, y, z), new Vector3DBase(0, 0, 0), 1, 0, new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, false, 0, 0, beta, new double[6], cell));
@@ -214,7 +215,8 @@ public class TensorAbsorptionTests
             var (o1, o2) = (O("O1", 0, 0.1, 0.2, 0.3), O("O2", sub, 0.45, 0.7, 0.85));
             var both = Table(ElasticIonModel.IonScreened, Of(o1, o2), n, ds); var a = Table(ElasticIonModel.IonScreened, Of(o1), n, ds); var b = Table(ElasticIonModel.IonScreened, Of(o2), n, ds);
             foreach (var d in ds) Assert.True((both[d] - a[d] - b[d]).Magnitude <= 1e-12 * both[(0, 0, 0)].Magnitude, $"イオン、{d}");
-            Assert.True(Math.Abs(a[(0, 0, 0)].Real - b[(0, 0, 0)].Real) > 1e-3 * a[(0, 0, 0)].Real); // 中性とイオンで値が違う (試験が鈍くない)
+            // Assert.True(Math.Abs(a[(0, 0, 0)].Real - b[(0, 0, 0)].Real) > 1e-3 * a[(0, 0, 0)].Real); // 中性とイオンで値が違う (試験が鈍くない) // 261225Cl 変更前
+            Assert.True(a[(0, 0, 0)].Real > 0 && Math.Abs(a[(0, 0, 0)].Real - b[(0, 0, 0)].Real) <= 1e-12 * a[(0, 0, 0)].Real); // 261225Cl 変更: 中性とイオンで同じ値
         }
         // 元素が違えば、テンソルが同じでもまとめない
         {
@@ -481,13 +483,16 @@ public class TensorAbsorptionTests
         var b = new BetheMethod(c); var (ion, abs) = (BetheMethod.ElasticIonModel, BetheMethod.AbsorptionElasticModel);
         try
         {
-            Out? prev = null;
+            Out? prev = null; AbsorptionElasticModel prevA = default;
             foreach (var (i, a) in new[] { (ElasticIonModel.Neutral, AbsorptionElasticModel.TemariHybrid), (ElasticIonModel.Neutral, AbsorptionElasticModel.PengTail), (ElasticIonModel.IonScreened, AbsorptionElasticModel.PengTail), (ElasticIonModel.IonScreened, AbsorptionElasticModel.TemariHybrid), (ElasticIonModel.Neutral, AbsorptionElasticModel.TemariHybrid) })
             {
                 (BetheMethod.ElasticIonModel, BetheMethod.AbsorptionElasticModel) = (i, a);
                 var got = Tensor(b, RotA); AssertSame(Tensor(new BetheMethod(c), RotA), got, 1e-12, $"{i} {a}");
-                if (prev is { } p) Assert.True(Math.Abs(p.Uimag[0].Real - got.Uimag[0].Real) > 1e-5 * got.Uimag[0].Real, $"{i} {a}: 000 の U′ が前の模型と同じ (試験が鈍い)");
-                prev = got;
+                // if (prev is { } p) Assert.True(Math.Abs(p.Uimag[0].Real - got.Uimag[0].Real) > 1e-5 * got.Uimag[0].Real, $"{i} {a}: 000 の U′ が前の模型と同じ (試験が鈍い)"); // 261225Cl 変更前
+                // 261225Cl 変更: U′ を変えるのは吸収の模型だけ (イオンの模型は、いつも中性原子の因子を使う吸収を変えない)
+                if (prev is { } p) Assert.True(a == prevA ? MaxDiff(p, got) > 1e-5 && Math.Abs(p.Uimag[0].Real - got.Uimag[0].Real) <= 1e-12 * got.Uimag[0].Real
+                    : Math.Abs(p.Uimag[0].Real - got.Uimag[0].Real) > 1e-5 * got.Uimag[0].Real, $"{i} {a}: 前の模型との違いが想定と違う");
+                (prev, prevA) = (got, a);
             }
         }
         finally { (BetheMethod.ElasticIonModel, BetheMethod.AbsorptionElasticModel) = (ion, abs); }

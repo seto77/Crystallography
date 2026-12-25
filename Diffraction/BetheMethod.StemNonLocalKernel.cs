@@ -93,8 +93,9 @@ public partial class BetheMethod
             double m = dsf.UseIso ? dsf.Biso : double.NaN; // 261222Cl 変更: 旧 dsf.Biso
             // if (!(m > 0)) continue; // 261222Cl 変更前
             if (dsf.UseIso && !(m > 0)) continue; // GetUCore と同じ: 0 以下・NaN は m = 0 = 寄与なし // 261222Cl 変更: 等方のときだけ
-            int sub = uCtx.Ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron;
-            var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub];
+            // int sub = uCtx.Ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261225Cl 変更前 (2 行)
+            // var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub];
+            var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][0]; // 261225Cl 変更: getU と同じく、熱散漫散乱はいつも中性原子の因子
             int si = species.FindIndex(s => ReferenceEquals(s.Es, es));
             if (si < 0)
             {

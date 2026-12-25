@@ -102,7 +102,8 @@ public partial class BetheMethod
         if (aniso.Length == unusable.Length) return null;
         var plan = CreateStemNonLocalKernelPlan(kV, inner, outer, 60, nPhi, rotation, a => !unusable.Any(x => ReferenceEquals(x, a)))!;
         var scale = BackscatterSourceScaleForResearch;
-        return new(plan, [.. unusable.Select(a => (a, AtomStatic.ElectronScatteringPeng[a.AtomicNumber][UContextOf(kV, inner, outer, 60, nPhi).Ion == ElasticIonModel.Neutral ? 0 : a.SubNumberElectron],
+        // return new(plan, [.. unusable.Select(a => (a, AtomStatic.ElectronScatteringPeng[a.AtomicNumber][UContextOf(kV, inner, outer, 60, nPhi).Ion == ElasticIonModel.Neutral ? 0 : a.SubNumberElectron], // 261225Cl 変更前
+        return new(plan, [.. unusable.Select(a => (a, AtomStatic.ElectronScatteringPeng[a.AtomicNumber][0], // 261225Cl 変更: getU と同じく、熱散漫散乱はいつも中性原子の因子
             a.Occ * (scale?.Invoke(a.AtomicNumber, kV) ?? 1)))], kV, inner, outer, nPhi);
     }
 }

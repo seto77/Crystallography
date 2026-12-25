@@ -33,10 +33,11 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
         c.NotifyStructureChanged();
     }
 
-    [Fact] // 261220Ch 追加: MC の深さ分布を作る間にイオン散乱因子を切り替えても、吸収長は受理時の模型を使う
+    // 261225Cl 変更: 吸収はイオンの模型に依らなくなった (いつも中性原子の因子) ので、固定の確かめは吸収の模型の切り替えで行い、イオンの模型では値が変わらないことを見る
+    [Fact] // 261220Ch 追加: MC の深さ分布を作る間に模型を切り替えても、吸収長は受理時の模型を使う
     public void MonteCarloAbsorptionKeepsTheAcceptedIonModel()
     {
-        var old = BetheMethod.ElasticIonModel;
+        var old = BetheMethod.ElasticIonModel; var oldAbsorption = BetheMethod.AbsorptionElasticModel;
         try
         {
             var crystal = SiIon();
@@ -45,11 +46,13 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
             var expected = new BetheMethod(new Crystal(crystal)).MeanAbsorptionLengthNm(energies);
             var accepted = BetheMethod.ForMonteCarloAbsorption(crystal);
             BetheMethod.ElasticIonModel = ElasticIonModel.IonFull;
+            Assert.Equal(expected, new BetheMethod(new Crystal(crystal)).MeanAbsorptionLengthNm(energies)); // 261225Cl 追加
+            BetheMethod.AbsorptionElasticModel = AbsorptionElasticModel.PengTail; // 261225Cl 追加
             var changed = new BetheMethod(new Crystal(crystal)).MeanAbsorptionLengthNm(energies);
             Assert.True(Worst(expected, changed) > 1e-8);
             Assert.Equal(expected, accepted.MeanAbsorptionLengthNm(energies));
         }
-        finally { BetheMethod.ElasticIonModel = old; }
+        finally { BetheMethod.ElasticIonModel = old; BetheMethod.AbsorptionElasticModel = oldAbsorption; }
     }
 
     private static double Worst(double[] a, double[] b) => a.Zip(b, (x, y) => Math.Abs(x - y)).Max() / a.Max(Math.Abs);

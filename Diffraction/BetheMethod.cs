@@ -28,6 +28,9 @@ namespace Crystallography;
 /// <summary>
 /// 弾性電子散乱因子におけるイオンの扱い (260613Cl 追加)。
 /// 物理・文献的根拠は .project-guidance/ReciPro/ReciPro_イオン電子散乱因子.md を参照。
+/// <para>261225Cl 追記: 効くのは弾性散乱の実部 (U_g) だけ。吸収・熱散漫散乱・後方散乱の源は、どのモデルでも中性原子の因子を使う。
+/// イオンの Peng の因子は「有限の部分 + 電荷の単極子」に分かれていて、有限の部分だけでは吸収の強さが大きく違ってしまう (200 kV の U′₀ が、SrTiO₃ の Ti⁴⁺ で中性原子の 0.58 倍、O²⁻ で 1.82 倍)。
+/// 単極子を足すと、独立な熱振動の近似では小さい s の積分が発散する。イオンの電荷が変えるのは小さい s だけなので、吸収には中性原子の因子を使う (Peng 1998 と同じ扱い)</para>
 /// </summary>
 public enum ElasticIonModel
 {
@@ -2687,14 +2690,15 @@ public partial class BetheMethod
                 int siteIndex = 0;
                 // 261118Cl 追加 (codex2 第 3 回): 模型と研究用の倍率は区画の入口で 1 度だけ読む (原子ごとに読み直さない)
                 // var ionModel = _elasticIonModel; var absModel = AbsorptionElasticModel; var researchScale = BackscatterSourceScaleForResearch; // 261118Cl 変更前
-                var ionModel = pinnedRunSettings?.Ion ?? _elasticIonModel; var absModel = pinnedRunSettings?.Absorption ?? AbsorptionElasticModel; var researchScale = BackscatterSourceScaleForResearch; // 261118Cl 変更 (第 8 回): 構築の開始時に固定した模型
+                // var ionModel = pinnedRunSettings?.Ion ?? _elasticIonModel; // 261225Cl 変更前 (後方散乱の源は、いつも中性原子の因子)
+                var absModel = pinnedRunSettings?.Absorption ?? AbsorptionElasticModel; var researchScale = BackscatterSourceScaleForResearch; // 261118Cl 変更 (第 8 回): 構築の開始時に固定した模型
                 foreach (var atoms in Crystal.Atoms)
                 {
                     double m = Math.Max(atoms.Dsf?.BisoEffective ?? 0, DiffuseScatteringFactor.BisoFloorNm2); // getU の g=0 と同じ m [nm²] (選択規則は Dsf.BisoEffective に集約)。B 未設定の原子は下限で持ち上げるので、その場合 Σσ_n は (2π/k)U'_0,back (=0) より大きい
                     // int sub = _elasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261118Cl 変更前
                     // var fBack = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].FactorImaginaryAnnular(AccVoltage, zeroVec, m, Math.PI / 2, Math.PI, 30, 12); // 261118Cl 変更前
-                    int sub = ionModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261118Cl 変更
-                    var fBack = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub].FactorImaginaryAnnular(AccVoltage, zeroVec, m, Math.PI / 2, Math.PI, 30, 12, model: absModel); // 261118Cl 変更
+                    // int sub = ionModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261118Cl 変更 // 261225Cl 変更前
+                    var fBack = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][0].FactorImaginaryAnnular(AccVoltage, zeroVec, m, Math.PI / 2, Math.PI, 30, 12, model: absModel); // 261118Cl 変更
                     double sigma = sigmaScale * atoms.Occ * fBack;
                     // if (BackscatterSourceScaleForResearch != null) sigma *= BackscatterSourceScaleForResearch(atoms.AtomicNumber, AccVoltage); // 261107Cl 追加 (研究用の口、既定 null) // 261118Cl 変更前
                     if (researchScale != null) sigma *= researchScale(atoms.AtomicNumber, AccVoltage); // 261118Cl 変更: 入口で読んだ参照
@@ -7458,6 +7462,7 @@ public partial class BetheMethod
                 // int sub = _elasticIonModel == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261118Cl 変更前
                 int sub = uCtx.Ion == ElasticIonModel.Neutral ? 0 : atoms.SubNumberElectron; // 261118Cl 変更: 入口で読んだ模型
                 var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][sub];//5 gaussian
+                var esAbs = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][0]; // 261225Cl 追加: 吸収 (下の imag) は、イオンの割り当てがあっても中性原子の因子から (ElasticIonModel の説明)
                 //var es = AtomStatic.ElectronScatteringPeng[atoms.AtomicNumber][atoms.SubNumberElectron];//260613Cl 旧: 常に割当イオン (= IonScreened 固定)
                 //var es = AtomStatic.ElectronScatteringEightGaussian[atoms.AtomicNumber];//8 gaussian
                 // var real = es.Factor(s2);//弾性散乱因子 (Peng 有限部分) // 261128Cl 変更前
@@ -7499,9 +7504,10 @@ public partial class BetheMethod
                             // if (BackscatterSourceScaleForResearch != null && !double.IsNaN(inner * outer)) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                             //     imag *= BackscatterSourceScaleForResearch(atoms.AtomicNumber, kV);
                             // 261118Cl 変更 (codex2 第 3 回): 吸収の模型と研究用の倍率は入口で読んだ値を渡す
-                            imag = m == 0 || elasticOnly ? 0 : !annular ? FactorImaginaryMemo(es, atoms.AtomicNumber, sub, kV, s2, m, uCtx.Absorption) :
-                                h is null && !cache ? FactorImaginaryAnnularMemo(es, atoms.AtomicNumber, sub, kV, g.Vec!, m, inner, outer, nTheta, nPhi, uCtx.Absorption) : // 261219Cl 追加: 指数の鍵で記憶しない呼び出し (後方源の 3 点) は、長さの等しい G をまとめて記憶する
-                                h is null ? es.FactorImaginaryAnnular(kV, g.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : es.FactorImaginaryAnnular(kV, g.Vec!, h.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元
+                            // 261225Cl 変更: es・sub → esAbs・0 (以下 3 行)
+                            imag = m == 0 || elasticOnly ? 0 : !annular ? FactorImaginaryMemo(esAbs, atoms.AtomicNumber, 0, kV, s2, m, uCtx.Absorption) :
+                                h is null && !cache ? FactorImaginaryAnnularMemo(esAbs, atoms.AtomicNumber, 0, kV, g.Vec!, m, inner, outer, nTheta, nPhi, uCtx.Absorption) : // 261219Cl 追加: 指数の鍵で記憶しない呼び出し (後方源の 3 点) は、長さの等しい G をまとめて記憶する
+                                h is null ? esAbs.FactorImaginaryAnnular(kV, g.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : esAbs.FactorImaginaryAnnular(kV, g.Vec!, h.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元
                             if (researchScale != null && annular) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                                 imag *= researchScale(atoms.AtomicNumber, kV);
                         }
