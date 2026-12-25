@@ -56,4 +56,35 @@ public class AmcDisplacementTypeTests
         var a = Read("atom      x      y      z " + iso + aniso, "H1   .15400 .25000 .03500 " + value.PadLeft(4));
         Assert.True(a[0].Dsf.UseIso); Assert.Equal(expected, a[0].Dsf.Biso, 12);
     }
+
+    /// <summary>261225Cl 追加: 見出しは Uiso でも、水素以外の原子の値がどれも 0.5 Å² を超える記録は B と読む (0005315 十字石の実際の行)。
+    /// 0.5 Å² 以下の原子が 1 つでもあれば (高温のドロマイト 0003620、乱れた水のある記録など)、大きいのが水素だけなら、また異方性の列が U なら、見出しどおり U と読む</summary>
+    [Theory]
+    [InlineData("Fe8      0      0      0  1.068", "Fe9      0      0     .5    .91", false)]
+    [InlineData("Fe8      0      0      0  1.068", "Fe9      0      0     .5    .91", false, " B(1,1) B(2,2) B(3,3) B(1,2) B(1,3) B(2,3)")]
+    [InlineData("Fe8      0      0      0  1.068", "Fe9      0      0     .5    .91", true, " U(1,1) U(2,2) U(3,3) U(1,2) U(1,3) U(2,3)")]
+    [InlineData("Ca1      0      0      0   .278", "C1       0      0 .24000   .374", true)]
+    [InlineData("Si1      0      0      0   .020", "O1       0      0     .5   .900", true)]
+    [InlineData("Si1      0      0      0       ", "H1       0      0     .5   .900", true)]
+    public void ImpossiblyLargeUisoIsReadAsB(string row1, string row2, bool isU, string aniso = "")
+    {
+        var a = Read("atom      x      y      z   Uiso" + aniso, row1, row2);
+        var value = double.Parse(row2[^5..], System.Globalization.CultureInfo.InvariantCulture) / 100;
+        Assert.Equal(isU ? value * EightPi2 : value, a[1].Dsf.Biso, 12);
+    }
+
+    /// <summary>261225Cl 追加: 見出しの桁からはみ出した数値と、タブの入った行を、数値の途中で切らずに読む (0007365 Cordierite・0014932 Potassic-arfvedsonite と同じ形)</summary>
+    [Fact]
+    public void NumbersAreNotCutAtTheColumnEdges()
+    {
+        var a = Read("atom        x      y      z  occ   Uiso",
+                     "Al1 -.17361 .27795     .5       .00873",
+                     "NaM4        0 .27795     .5\t  .0165",
+                     "Si1    .27470 .08610 .29088\t .00669",
+                     "O1     .10992 .09152  .2078       .00961");
+        Assert.Equal(-0.17361, a[0].X, 12); Assert.Equal(0.27795, a[0].Y, 12); Assert.Equal(0.0000873 * EightPi2, a[0].Dsf.Biso, 12);
+        Assert.Equal(0.000165 * EightPi2, a[1].Dsf.Biso, 12); Assert.Equal(1, a[1].Occ, 12);
+        Assert.Equal(0.29088, a[2].Z, 12); Assert.Equal(0.0000669 * EightPi2, a[2].Dsf.Biso, 12);
+        Assert.Equal(0.0000961 * EightPi2, a[3].Dsf.Biso, 12);
+    }
 }

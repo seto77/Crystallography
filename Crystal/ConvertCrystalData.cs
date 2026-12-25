@@ -420,6 +420,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
 
+    /// <summary>261225Cl 追加: AMC の原子の行の、前後が空白の 1 つの数値 (小数・分数・誤差つき)</summary>
+    [GeneratedRegex(@"(?<!\S)(?:[-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:\(\d+\))?|-?\d+/\d+)(?!\S)")]
+    private static partial Regex AmcNumberRegex();
+
     /// <summary>amcファイルの読み込み</summary>
     /// <param name="str"></param>
     /// <returns></returns>
@@ -482,6 +486,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             crystal.sym--;
 
 
+        // 261225Cl 追加: 見出しから下のタブを 8 桁ごとの空白に直す。桁の位置で欄を切るため、1 文字のままだと後ろの欄がずれる (0014932 で Uiso の .00669 を 669 と読んでいた)
+        for (int i = n; i < str.Length; i++)
+            for (int p; (p = str[i].IndexOf('\t')) >= 0;)
+                str[i] = str[i][..p] + new string(' ', 8 - p % 8) + str[i][(p + 1)..];
+
         //ここから原子座標の読み取り
         //bool IsOcc = false, IsisoUsed = false, IsanisoUsed = false, IsUtypeUsed = false; // 261224Cl 変更前
         // 261224Cl 変更: U か B かの印を、等方の列と異方性の列で別々に持つ。以前は 1 つで、後から見る異方性の列で上書きしていたため、見出しに Biso と U(1,1) の両方がある記録で、
@@ -534,6 +543,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         bool anisoColumn13Before23 = column13 >= 0 && column23 >= 0 && column13 < column23;
 
         var atoms = new List<Atoms2>();
+        double smallestIso = double.PositiveInfinity; // 261225Cl 追加: 記録の中の、水素以外の原子の等方の値の最小
         for (int i = n + 1; i < str.Length; i++)
         {//原子座標読み取りループ開始
             str[i] = str[i].PadRight(str[n].Length, ' ');
@@ -541,10 +551,22 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             var item = str[i].Split(" ", true);
             if (item.Length != l.Length - 1)
             {
+                // 261225Cl 追加: 見出しの桁からはみ出した数値を途中で切らない。欄の境目が 1 つの数値の中に来たら、右端の近い方の欄にその数値を丸ごと入れるように、境目をずらす
+                // (以前は 0007365 Cordierite の x = -.17361 の符号が落ち、0009551 Afwillite の .102 が .10 になるなど、24 記録の 75 欄で切れていた)
+                var edge = (int[])l.Clone();
+                foreach (Match m in AmcNumberRegex().Matches(str[i]))
+                    for (int k = 1; k < l.Length; k++)
+                        if (m.Index < l[k] && l[k] < m.Index + m.Length)
+                        {
+                            int end = m.Index + m.Length;
+                            edge[k] = k + 1 < l.Length && Math.Abs(l[k + 1] - end) < Math.Abs(l[k] - end) ? m.Index : end;
+                        }
+
                 item = new string[l.Length - 1];
                 for (int k = 0; k < item.Length; k++)
                 {
-                    item[k] = str[i][l[k]..l[k + 1]].Trim().TrimEnd();
+                    //item[k] = str[i][l[k]..l[k + 1]].Trim().TrimEnd(); // 261225Cl 変更前
+                    item[k] = str[i][edge[k]..edge[k + 1]].Trim().TrimEnd();
                     item[k] = item[k].Replace(',', '.');//たまにカンマとピリオドが間違えられている
                     if (item[k].Length > 3 && item[k][1] == ' ')
                     {
@@ -624,6 +646,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
             var IsIso = aniso == null || aniso.All(e => e.Length == 0);
 
+            if (atomicNumber > 1 && double.TryParse(iso, System.Globalization.NumberStyles.Float, Inv, out var isoValue) && isoValue > 0) // 261225Cl 追加
+                smallestIso = Math.Min(smallestIso, isoValue);
+
             // 261224Cl 追加: Atoms2 の U・B の印は原子ごとに 1 つ。使う方の列の種類を印にする (等方の列が無い記録は、以前と同じく異方性の列の種類)。
             // 異方性の原子に添えられた等価な等方の値は、列の種類が違えば、同じ種類へ換算して入れる (CIF の読み込みと同じ考え方)
             bool isU = IsIso && IsisoUsed ? isoIsU : anisoIsU;
@@ -646,6 +671,19 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 atoms.Add(new Atoms2(label, 8, 0, 0, [x, y, z], occ, IsIso, isU, iso, aniso));
             }
         }
+
+        // 261225Cl 追加: 見出しは Uiso なのに、水素以外の原子の値がどれも 0.5 Å² を超える記録は、B の値に Uiso の見出しが付いたものとして読む。
+        // U = 0.5 Å² は B = 39 Å² で、いちばん動かない原子の値としてはあり得ない (AMCSD では 0005315 十字石の 0.91 だけ。同じ論文の姉妹記録は Biso。次に大きい記録は 0.246)
+        // 異方性の列が U の記録は除く (等方の値が乱れた水だけにある記録で、ほんとうに大きい U を B と取り違えないように)
+        if (isoIsU && !anisoIsU && smallestIso > 0.5 && double.IsFinite(smallestIso))
+            foreach (var a in atoms)
+            {
+                if (a.IsIso)
+                    a.IsU = false;
+                else if (double.TryParse(a.IsoText, System.Globalization.NumberStyles.Float, Inv, out var eq))
+                    a.IsoText = (eq / (8 * Math.PI * Math.PI)).ToString("0.######", Inv); // 等価な等方の値も、U でなく B から換算したものにする
+            }
+
         crystal!.name = Name;
         crystal.sect = Title;
         crystal.auth = AuthorName;
