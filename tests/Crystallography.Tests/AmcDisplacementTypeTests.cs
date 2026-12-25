@@ -87,4 +87,18 @@ public class AmcDisplacementTypeTests
         Assert.Equal(0.29088, a[2].Z, 12); Assert.Equal(0.0000669 * EightPi2, a[2].Dsf.Biso, 12);
         Assert.Equal(0.0000961 * EightPi2, a[3].Dsf.Biso, 12);
     }
+
+    /// <summary>261225Cl 追加: COD から取り込まれた記録で、B(1,1) の列に B_ij [Å²] が入っているもの (0016652 尿素の実際の値) は、B_ij として読む。
+    /// COD 由来でない記録と、β としてふつうの大きさの記録は、β のまま</summary>
+    [Theory]
+    [InlineData(true, "2.35   2.35    .85", (2.35 + 2.35 + .85) / 3)]
+    [InlineData(false, "2.35   2.35    .85", 4 * (2.35 * 5.661 * 5.661 * 2 + .85 * 4.712 * 4.712) / 3)]
+    [InlineData(true, ".0183  .0183  .0096", 4 * (.0183 * 5.661 * 5.661 * 2 + .0096 * 4.712 * 4.712) / 3)]
+    public void CodRecordsWithBijInsteadOfBeta(bool fromCod, string b, double expected)
+    {
+        var a = ConvertCrystalData.ConvertFromAmc([ "Urea", "Author A", "Journal 1 (2000) 1-2", "Title", .. fromCod ? new[] { "_cod_database_code 1008776" } : [], "_database_code_amcsd 0016652", "5.661 5.661 4.712 90 90 90 P-42_1m",
+            "atom     x     y     z B(1,1) B(2,2) B(3,3) B(1,2) B(1,3) B(2,3)",
+            "C1       0    .5  .333   " + b + "      0      0      0" ])!.ToCrystal().Atoms;
+        Assert.False(a[0].Dsf.UseIso); Assert.Equal(expected, a[0].Dsf.Biso000 * 100, 4);
+    }
 }

@@ -676,6 +676,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         // U = 0.5 Å² は B = 39 Å² で、いちばん動かない原子の値としてはあり得ない (AMCSD では 0005315 十字石の 0.91 だけ。同じ論文の姉妹記録は Biso。次に大きい記録は 0.246)
         // 異方性の列が U の記録は除く (等方の値が乱れた水だけにある記録で、ほんとうに大きい U を B と取り違えないように)
         if (isoIsU && !anisoIsU && smallestIso > 0.5 && double.IsFinite(smallestIso))
+        {
             foreach (var a in atoms)
             {
                 if (a.IsIso)
@@ -683,6 +684,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 else if (double.TryParse(a.IsoText, System.Globalization.NumberStyles.Float, Inv, out var eq))
                     a.IsoText = (eq / (8 * Math.PI * Math.PI)).ToString("0.######", Inv); // 等価な等方の値も、U でなく B から換算したものにする
             }
+            addNote(crystal!, "ReciPro: the values under Uiso are too large for U in square angstroms and were read as Biso.");
+        }
 
         crystal!.name = Name;
         crystal.sect = Title;
@@ -692,7 +695,26 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         // 261211Cl 追加: 原本の異方性 ADP の誤り (列の順・0 と書かれた従属の成分・別の席の値) を、席の対称性で見つけて直す (例: AMCSD 0019092 Rutile は値が行の順)
         if (extra == null && IsanisoUsed && FixAmcAnisoColumnOrder(crystal, anisoColumn13Before23) is { } fixNote)
-            crystal.note = string.IsNullOrEmpty(crystal.note) ? fixNote : crystal.note + "\r\n" + fixNote;
+            //crystal.note = string.IsNullOrEmpty(crystal.note) ? fixNote : crystal.note + "\r\n" + fixNote; // 261225Cl 変更前
+            addNote(crystal, fixNote);
+
+        // 261225Cl 追加: COD から取り込まれた記録 (_cod_database_code がある) には、B(1,1) の見出しで、無次元の β でなく B_ij [Å²] を載せているものがある (YBCO の 0016291〜0016332、尿素 0016652 など 67 記録)。
+        // β と読むと B が数十〜数千 Å² になる。β としてはあり得ない大きさ (いちばん動かない原子でも等価な B > 10 Å²) のときだけ、U_ij = B_ij/8π² に直して入れる。67 記録とも COD の CIF の項目名は aniso_B で、β 読みの最小は 29.9 Å²。
+        // β で載っている COD 由来の記録 (0018262 Kieserite) は 0.3 Å²。COD 由来でない記録は、β を 10 倍・1000 倍で載せたもの (0009309・0018536) もあって値だけでは決められないので、そのまま読む (tools/AmcsdBuild の suspect が一覧に出す)。
+        // 上の FixAmcAnisoColumnOrder は原本の文字列の桁を丸めの幅に使うので、換算はその後に行う
+        if (IsanisoUsed && !anisoIsU && str.Take(n).Any(s => s.Contains("_cod_database_code", Ord)))
+        {
+            var beq = crystal.ToCrystal().Atoms.Where(a => a.AtomicNumber > 1 && !a.Dsf.UseIso && a.Dsf.Biso000 > 0).Select(a => a.Dsf.Biso000 * 100).ToArray(); // nm² → Å²
+            if (beq.Length > 0 && beq.Min() > 10)
+            {
+                static string toU(string? s) => double.TryParse(s, System.Globalization.NumberStyles.Float, Inv, out var b) ? (b / (8 * Math.PI * Math.PI)).ToString("0.#######", Inv) : s ?? "";
+                foreach (var a in atoms.Where(a => !a.IsIso))
+                    (a.IsU, a.IsoText, a.AnisoTexts) = (true, toU(a.IsoText), [.. a.AnisoTexts!.Select(toU)]);
+                addNote(crystal, "ReciPro: the columns B(1,1)... of this record hold B_ij in square angstroms (as in the COD file), not the dimensionless beta_ij; they were converted to U_ij.");
+            }
+        }
+
+        static void addNote(Crystal2 c, string note) => c.note = string.IsNullOrEmpty(c.note) ? note : c.note + "\r\n" + note; // 261225Cl 追加
 
         //最後に,extra (ファイル中の空間格子と、ソフト内の空間格子の記号が違う場合のみ)を処理
         if (extra != null)
