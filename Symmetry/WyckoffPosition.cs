@@ -235,6 +235,67 @@ public readonly struct WyckoffPosition
                 break;
             }
     }
+
+    /// <summary>261225Cl 追加: 特殊位置からわずかに外れて書かれ、同じ原子が 2 回以上数えられる座標を、特殊位置の上へ戻す。戻す必要の無い座標は、そのまま返す。
+    /// <para>戻すのは次のどちらか。①書かれた桁の丸めの範囲 (<paramref name="rounding"/>) の中に特殊位置がある (例: 三方晶の (x, 2x, z) の席が .098, .5491 と書かれている)。
+    /// ②重なる原子の占有率の和が 1 を超え (分かれた席ではありえない)、動く距離が 0.05 Å 以下 (熱振動の振幅より小さい)</para></summary>
+    /// <param name="rounding">座標ごとの丸めの幅 (最後の桁の半分。分数・整数など、丸めの無い座標は 0)</param>
+    /// <param name="occ">その座標にある原子の占有率の和 (②の判定に来たときだけ呼ぶ)</param>
+    /// <param name="cell">格子定数 (nm、rad)</param>
+    public static (double X, double Y, double Z) SnapToSpecialPosition((double X, double Y, double Z) pos, (double X, double Y, double Z) rounding, Func<double> occ, int symmetrySeriesNumber,
+        (double A, double B, double C, double Alpha, double Beta, double Gamma) cell)
+    {
+        const double maxShift = 0.005; // nm
+        if (!double.IsFinite(pos.X + pos.Y + pos.Z)) return pos;
+        var general = SymmetryStatic.WyckoffPositions[symmetrySeriesNumber][0];
+        var ops = general.PositionGenerator;
+        // 点のそばへ移す操作と、その格子の並進・動きの大きさ
+        double window = Math.Max(6 * Math.Max(rounding.X, Math.Max(rounding.Y, rounding.Z)), 4 * maxShift / Math.Min(cell.A, Math.Min(cell.B, cell.C)));
+        var near = new List<(double Size, AffineGen Op, double X, double Y, double Z)>();
+        foreach (var g in ops)
+        {
+            var (u, v, w) = g.Apply(pos.X, pos.Y, pos.Z);
+            double tx = Math.Round(u - pos.X), ty = Math.Round(v - pos.Y), tz = Math.Round(w - pos.Z);
+            double size = Math.Max(Math.Abs(u - pos.X - tx), Math.Max(Math.Abs(v - pos.Y - ty), Math.Abs(w - pos.Z - tz)));
+            if (size <= window) near.Add((size, g, tx, ty, tz));
+        }
+        if (near.Count < 2) return pos;
+        Span<int> representative = stackalloc int[ops.Length];
+        general.ClassifyPositions(pos.X, pos.Y, pos.Z, representative, PositionTolerance);
+        int count = 0; // 今の判定での等価位置の数
+        for (int i = 0; i < representative.Length; i++) if (representative[i] == i) count++;
+        near.Sort((a, b) => a.Size.CompareTo(b.Size));
+        for (int n = near.Count; n > 1 && ops.Length < count * n; n--) // 対称性の高い席から試す。今の判定と同じか、それより一般の席になったら終わり
+        {
+            if (n < near.Count && near[n].Size - near[n - 1].Size < 1e-9) continue; // 同じ大きさの動きは分けない
+            (double X, double Y, double Z) Average((double X, double Y, double Z) p) // 席の対称操作で移した点の平均 = 特殊位置への射影
+            {
+                double x = 0, y = 0, z = 0;
+                for (int i = 0; i < n; i++) { var (u, v, w) = near[i].Op.Apply(p.X, p.Y, p.Z); x += u - near[i].X; y += v - near[i].Y; z += w - near[i].Z; }
+                return (x / n, y / n, z / n);
+            }
+            var q = Average(pos);
+            int fixedBy = 0; // 候補の操作が席の対称操作の全部になっているか
+            foreach (var g in ops) { var (u, v, w) = g.Apply(q.X, q.Y, q.Z); if (general.SamePosition(u, v, w, q.X, q.Y, q.Z, 1e-9)) fixedBy++; }
+            if (fixedBy != n) continue;
+            // ① 特殊位置と、丸めの範囲の箱の両方に入る点を、交互の射影で探す
+            var r = q;
+            for (int i = 0; i < 60; i++)
+            {
+                var box = (X: Math.Clamp(r.X, pos.X - rounding.X, pos.X + rounding.X), Y: Math.Clamp(r.Y, pos.Y - rounding.Y, pos.Y + rounding.Y), Z: Math.Clamp(r.Z, pos.Z - rounding.Z, pos.Z + rounding.Z));
+                if (Math.Abs(box.X - r.X) + Math.Abs(box.Y - r.Y) + Math.Abs(box.Z - r.Z) < 1e-9) return Clean(r);
+                r = Average(box);
+            }
+            // ② 重なると占有率の和が 1 を超える。重なる数は、今の等価位置の数 ÷ 特殊位置の等価位置の数 (n は、もとの席の対称操作の分も含む)
+            if (!(occ() * count * n / ops.Length > 1.02)) continue;
+            double dx = (q.X - pos.X) * cell.A, dy = (q.Y - pos.Y) * cell.B, dz = (q.Z - pos.Z) * cell.C;
+            if (dx * dx + dy * dy + dz * dz + 2 * (dy * dz * Math.Cos(cell.Alpha) + dz * dx * Math.Cos(cell.Beta) + dx * dy * Math.Cos(cell.Gamma)) <= maxShift * maxShift) return Clean(q);
+        }
+        return pos;
+
+        static (double, double, double) Clean((double X, double Y, double Z) p) => (Exact(p.X), Exact(p.Y), Exact(p.Z));
+        static double Exact(double v) => Math.Round(v * 24) / 24 is var e && Math.Abs(v - e) < 1e-9 ? e : v; // 平均の計算の誤差 (7E-20 など) を残さず、0・1/3・1/4 などはちょうどの値にする
+    }
     #endregion
 
     #region static メソッド

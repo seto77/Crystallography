@@ -186,6 +186,7 @@ public partial class Crystal2
                     throw new System.IO.InvalidDataException($"The atom '{a.Label}' in this crystal record has an incomplete position or anisotropic displacement.");
                 var pos = a.PositionTexts!.Select(x => Decompose(x, c.sym)).ToArray();
                 var occ = a.OccText == null ? (Value: 1.0, Error: double.NaN) : Decompose(a.OccText);
+                (pos[0].Value, pos[1].Value, pos[2].Value) = SnapToSpecialPosition(a.PositionTexts!, (pos[0].Value, pos[1].Value, pos[2].Value), () => SiteOccupancy(c.atoms, a), c.sym, cell.Values); // 261225Cl 追加
                 var iso = Decompose(a.IsoText ?? "");
                 //Atoms2の単位はA^2なので、nm^2に変換
                 iso = (iso.Value / 100, double.IsNaN(iso.Error) ? iso.Error : iso.Error / 100);
@@ -220,6 +221,38 @@ public partial class Crystal2
 
         //return new Crystal(cell.Values, cell.Errors, c.sym, c.name!, System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth!, c.jour, c.sect!), bonds); // 261217Cl 変更前
         return new Crystal(cell.Values, cell.Errors, c.sym, c.name ?? "", System.Drawing.Color.FromArgb(c.argb), new Matrix3D(), [.. atom], (c.note, c.auth ?? "", c.jour, c.sect ?? ""), bonds); // 261217Cl 変更 (N2-17): 名前・著者・節の無いレコードは空文字列
+    }
+
+    /// <summary>261225Cl 追加: 同じ座標が書かれた席の占有率の和 (元素が分け合う席。1 つの席の原子がそろって動くように、和で判断する)。
+    /// 水や OH は、O と同じ座標に H を書く記録があるので、H 以外がある席では H を数えない</summary>
+    private static double SiteOccupancy(List<Atoms2> atoms, Atoms2 site)
+    {
+        static bool IsH(Atoms2 a) => a.AtomNo is 1 or 255;
+        var here = atoms.Where(a => a?.HasCompleteArrays() == true && a.PositionTexts!.SequenceEqual(site.PositionTexts!)).ToArray();
+        double Sum(IEnumerable<Atoms2> list) => list.Sum(a => a.OccText == null ? 1.0 : Decompose(a.OccText).Value);
+        return here.Any(a => !IsH(a)) ? Sum(here.Where(a => !IsH(a))) : Sum(here);
+    }
+
+    /// <summary>261225Cl 追加: 特殊位置からわずかに外れて書かれた座標を戻す (<see cref="WyckoffPosition.SnapToSpecialPosition"/>)。
+    /// 丸めの幅は、3 桁以上で書かれた座標のうち、いちばん粗い桁にそろえる (.667 と .3330 のように、桁の違う書き方が 1 つの席に混ざるため)。
+    /// 分数・整数・2 桁以下 (.25 など) は、丸めの無い値とみなす。8 桁以上の座標は、計算や入力で決まった値 (<see cref="FromCrystal"/> が書く) なので動かさない</summary>
+    private static (double X, double Y, double Z) SnapToSpecialPosition(string[] texts, (double X, double Y, double Z) pos, Func<double> occ, int sym, (double A, double B, double C, double Alpha, double Beta, double Gamma) cell)
+    {
+        static int Places(string t) // 小数点以下の桁数 (指数を含めて)。分数・整数は 0
+        {
+            int bar = t.AsSpan().IndexOfAny('|', '('), e = t.IndexOf('E'), end = bar >= 0 && (e < 0 || bar < e) ? bar : e >= 0 ? e : t.Length, point = t.IndexOf('.'), n = 0;
+            if (t.Contains('/') || point < 0 || point > end) return 0;
+            if (e >= 0)
+            {
+                var exp = t.AsSpan(e + 1); if (exp.IndexOfAny('|', '(') is var b and >= 0) exp = exp[..b];
+                if (!int.TryParse(exp, NumberStyles.AllowLeadingSign, culture, out n)) return 0;
+            }
+            return end - point - 1 - n;
+        }
+        int px = Places(texts[0]), py = Places(texts[1]), pz = Places(texts[2]);
+        if (px >= 8 || py >= 8 || pz >= 8) return pos;
+        double half = 0.5 * Math.Pow(10, -new[] { px, py, pz }.Where(p => p >= 3).DefaultIfEmpty(99).Min());
+        return WyckoffPosition.SnapToSpecialPosition(pos, (px >= 3 ? half : 0, py >= 3 ? half : 0, pz >= 3 ? half : 0), occ, sym, cell);
     }
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(c))]
@@ -266,6 +299,14 @@ public partial class Crystal2
                         && Decompose(positions[i], c2.sym).Value != Decompose(positions[i]).Value)
                         positions[i] += "0";
                 }
+
+            // 261225Cl 追加: 利用者が入力した座標などを、読み直しで特殊位置へ動かさない。動きうる書き方なら、桁を増やして書く (上の 1/3 の扱いと同じ考え)。占有率は、同じ席の原子の分だけ大きいかもしれないので、1 以上とみなす
+            {
+                var read = Array.ConvertAll(positions, t => Decompose(t.Replace('(', '|').Replace(')', '|'), c2.sym).Value);
+                if (SnapToSpecialPosition(positions, (read[0], read[1], read[2]), () => Math.Max(1, a.Occ), c2.sym, c.CellValue) != (read[0], read[1], read[2]))
+                    positions = [Exact(a.X, a.X_err), Exact(a.Y, a.Y_err), Exact(a.Z, a.Z_err)];
+                static string Exact(double value, double error) => value.ToString("F9", culture) + (error > 0 ? "(" + (error * 1e9).ToString("F0", culture) + ")" : "");
+            }
 
             var atom2 = new Atoms2
             {

@@ -109,7 +109,8 @@ public class AdpSiteTests
     public void StoredPrecisionDeterminesWhetherThirdsAreRestored(string x, string y, int n)
     {
         var stored = new Crystal2 { sym = 430, CellTexts = ["4","4","6","90","90","120"],
-            atoms = [new() { AtomNo = 14, PositionTexts = [x, y, ".17"], IsIso = false, IsU = false,
+            //atoms = [new() { AtomNo = 14, PositionTexts = [x, y, ".17"], IsIso = false, IsU = false, // 261225Cl 変更前: 占有率 1 (省略) では、近くに重なる 3 個は 1 個の原子に戻る (SpecialPositionSnapTests)
+            atoms = [new() { AtomNo = 14, PositionTexts = [x, y, ".17"], OccText = ".3", IsIso = false, IsU = false, // 261225Cl 変更: 分かれた席として成り立つ占有率にする
                 AnisoTexts = [".01",".01",".02",".005","0",".003(1)"] }] };
         var crystal = Crystal2.Deserialize(stored.Serialize()).ToCrystal();
         var a = Assert.Single(crystal.Atoms);
