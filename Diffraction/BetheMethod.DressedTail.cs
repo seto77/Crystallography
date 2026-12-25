@@ -141,7 +141,7 @@ public partial class BetheMethod
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx status);
 
     /// <summary>261110Cl 追加: 物理メモリの全体と、今使える量 (待機中のキャッシュを含む) [byte]。取れなければ GC の値</summary>
-    private static (long total, long free) PhysicalMemory()
+    internal static (long total, long free) PhysicalMemory()
     {
         try
         {

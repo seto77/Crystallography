@@ -59,7 +59,7 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         foreach (var method in new[] { StemMethod.Coset, StemMethod.Conventional })
         {
             var r = Run(SrTiO3([0, 0, 0]), method, [5], [0.0]); Assert.Equal(3, r.EdxSignals.Length);
-            Assert.All(r.EdxSignals, s => { Assert.Null(s.UniformPart); Assert.Equal(0, s.UniformRate); Assert.IsNotType<CoherentPathShape>(s.Data.Shape); });
+            Assert.All(r.EdxSignals, s => { Assert.Null(s.DiffusePart); Assert.Equal(0, s.UniformRate); Assert.IsNotType<CoherentPathShape>(s.Data.Shape); });
         }
     }
 
@@ -80,7 +80,7 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         double[] t = [20, 5, 0, 20]; var r = Run(SrTiO3([0.62, 0.44, 0.73]), StemMethod.Conventional, t, [-30.0, 25], rawIq: true); var s = r.EdxSignals[0]; int q0 = Array.IndexOf(r.QIndices, (0, 0, 0));
         for (int i = 0; i < t.Length; i++) for (int d = 0; d < 2; d++)
             {
-                double image = s.Image.Planes[i][d].Average(), uniform = s.UniformPart.Planes[i][d].Average(), elastic = s.Iq[q0, i, d].Real / r.IncidentWeight;
+                double image = s.Image.Planes[i][d].Average(), uniform = s.DiffusePart.Planes[i][d].Average(), elastic = s.Iq[q0, i, d].Real / r.IncidentWeight;
                 output.WriteLine($"{t[i]} nm: image {image:e6}, elastic {elastic:e6}, uniform {uniform:e6}"); Assert.Equal(elastic + uniform, image, 1e-12 * s.UniformRate * 20); Assert.True(t[i] == 0 ? Math.Abs(image) < 1e-12 * s.UniformRate : uniform > 0);
             }
         for (int d = 0; d < 2; d++) for (int p = 0; p < 36; p++) Assert.Equal(s.Image.Planes[0][d][p], s.Image.Planes[3][d][p], 1e-12 * s.UniformRate * 20);
@@ -96,8 +96,8 @@ public class StemEdxUniformPartTests(ITestOutputHelper output)
         double worst = 0, spread = 0, size = 0;
         for (int d = 0; d < 2; d++) for (int p = 0; p < 36; p++)
             {
-                double lost = Enumerable.Range(0, 12).Sum(i => rule.GetWeight(i) * (1 - r.ImageEla.Planes[i + 2][d][p])); double[] term = [.. r.EdxSignals.Select(s => s.UniformPart.Planes[0][d][p] / s.UniformRate)];
-                worst = Math.Max(worst, Math.Abs(term[0] - lost)); spread = Math.Max(spread, term.Max() - term.Min()); size = Math.Max(size, lost); Assert.True(r.EdxSignals[0].UniformPart.Planes[1][d][p] < r.EdxSignals[0].UniformPart.Planes[0][d][p]);
+                double lost = Enumerable.Range(0, 12).Sum(i => rule.GetWeight(i) * (1 - r.ImageEla.Planes[i + 2][d][p])); double[] term = [.. r.EdxSignals.Select(s => s.DiffusePart.Planes[0][d][p] / s.UniformRate)];
+                worst = Math.Max(worst, Math.Abs(term[0] - lost)); spread = Math.Max(spread, term.Max() - term.Min()); size = Math.Max(size, lost); Assert.True(r.EdxSignals[0].DiffusePart.Planes[1][d][p] < r.EdxSignals[0].DiffusePart.Planes[0][d][p]);
             }
         output.WriteLine($"{method}: t − L up to {size:f3} of {T} nm; largest difference from the integral of the elastic image {worst / T:e2} t; between the channels {spread / T:e1} t");
         Assert.True(size > 0.05 * T); Assert.True(worst < (method == StemMethod.Coset ? 1e-5 : 3e-3) * T, $"{worst / T:e2}"); Assert.True(spread < 1e-12 * T);

@@ -38,13 +38,15 @@ public sealed record RunConditions
     /// <summary>今の条件を記録する。<paramref name="settings"/> は計算が使う設定 (受理のときに固定したもの)、
     /// <paramref name="netCharge"/> は単位胞の正味の電荷 (<see cref="BetheMethod.NetCellCharge"/>)、<paramref name="environment"/> は読み取り済みの研究用の環境変数、<paramref name="notDefault"/> は計算の種類ごとの「既定と違う設定」</summary>
     internal static RunConditions Create(string method, Crystal crystal, double voltageKv, int requestedBeams, Matrix3D rotation, BetheMethod.RunSettings settings,
-        double netCharge, AnisotropicAbsorptionModel anisotropicAbsorption, IEnumerable<string> parameters, IReadOnlyDictionary<string, string>? environment = null, IEnumerable<string>? notDefault = null)
+        double netCharge, AnisotropicAbsorptionModel anisotropicAbsorption, IEnumerable<string> parameters, IReadOnlyDictionary<string, string>? environment = null, IEnumerable<string>? notDefault = null, bool multislice = false) // 261223Cl 追加: multislice = 実空間の方法 (吸収の模型・ビームの選び方・散乱因子の表の選択を使わない)
     {
         var (s, r) = (settings, rotation.Tuple);
         var differ = new List<string>();
         // イオンの因子・異方性の吸収の形は、それが効く原子がある結晶だけ (無ければ値は既定と同じ)。正味の電荷が 0 でない結晶では IonFull でも単極子を加えない (getU と同じ規則)
         bool ionic = s.Ion != ElasticIonModel.Neutral && crystal.Atoms.Any(a => a.SubNumberElectron != 0), quadratic = BetheMethod.QuadraticBeamEnumeration && s.CandidateMultiplier == 0;
         if (ionic) differ.Add("ionic scattering factors" + (s.Ion == ElasticIonModel.IonFull && Math.Abs(netCharge) > 1e-6 ? " (without the monopole term: the cell is not neutral)" : ""));
+        if (!multislice) // 261223Cl 追加
+        {
         if (anisotropicAbsorption != AnisotropicAbsorptionModel.Tensor && crystal.Atoms.Any(a => a.Occ != 0 && a.Dsf is { UseIso: false, IsZero: false })) differ.Add($"anisotropic absorption {anisotropicAbsorption}");
         if (s.FactorTable != ElasticFactorTable.Kirkland) differ.Add($"elastic factor table {s.FactorTable}");
         if (s.Absorption != AbsorptionElasticModel.TemariHybrid) differ.Add($"absorption model {s.Absorption}");
@@ -52,6 +54,7 @@ public sealed record RunConditions
         if (s.CandidateCut != BeamCandidateCutMode.Legacy && s.CandidateMultiplier == 0) differ.Add($"beam candidate cut {s.CandidateCut}");
         if (s.CandidateMultiplier != 0) differ.Add($"beam candidates x{s.CandidateMultiplier}");
         if (!BetheMethod.QuadraticBeamEnumeration) differ.Add("RECIPRO_BEAM_ENUMERATION=B");
+        }
         return new RunConditions
         {
             Method = method,
@@ -64,7 +67,7 @@ public sealed record RunConditions
             RequestedBeams = requestedBeams,
             Rotation = [r.E11 + 0.0, r.E12 + 0.0, r.E13 + 0.0, r.E21 + 0.0, r.E22 + 0.0, r.E23 + 0.0, r.E31 + 0.0, r.E32 + 0.0, r.E33 + 0.0], // + 0.0 は負のゼロを 0 に直す (文に "-0" と出さない)
             Parameters = [.. parameters],
-            Models = [$"elastic ion model {s.Ion}", $"elastic factor table {s.FactorTable}", $"absorption model {s.Absorption}", $"anisotropic absorption {anisotropicAbsorption}",
+            Models = multislice ? [$"elastic ion model {s.Ion}", $"elastic factor table {ElasticFactorTable.Kirkland}"] : [$"elastic ion model {s.Ion}", $"elastic factor table {s.FactorTable}", $"absorption model {s.Absorption}", $"anisotropic absorption {anisotropicAbsorption}",
                 $"beam boundary ties {s.TieMode}", $"beam candidate cut {(s.CandidateMultiplier == 0 ? s.CandidateCut : "not applied")}", $"beam enumeration {(quadratic ? "quadratic" : "BFS")}"],
             NotDefault = [.. differ, .. notDefault ?? []],
             Environment = environment == null ? [] : [.. environment.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => $"{e.Key}={e.Value}")],
@@ -116,10 +119,11 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
             var c = Conditions;
             yield return $"{c.Method} of {c.Crystal}; structure id {c.StructureId}";
             // yield return FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}"); // 261219Cl 変更前
-            yield return BeamListId == "" // 261219Cl 変更: STEM の剰余類の方法は、剰余類ごとに基底が違い、要求の本数を使わない
+            if (BeamCount == 0) yield return FormattableString.Invariant($"{c.VoltageKv:g6} kV"); // 261224Cl 追加: 実空間の方法 (凍結フォノン・マルチスライス) はビームを選ばない
+            else yield return BeamListId == "" // 261219Cl 変更: STEM の剰余類の方法は、剰余類ごとに基底が違い、要求の本数を使わない
                 ? FormattableString.Invariant($"{c.VoltageKv:g6} kV; up to {BeamCount} beams per matrix")
                 : FormattableString.Invariant($"{c.VoltageKv:g6} kV; {BeamCount} beams in the calculation ({c.RequestedBeams} requested), beam list id {BeamListId}");
-            if (c.StaticLattice) yield return "static lattice: no effective atomic displacement parameters, so no thermal diffuse scattering (TDS = 0)"; // 261220Cl 追加
+            if (c.StaticLattice) yield return "static lattice: no effective atomic displacement parameters, so no thermal diffuse scattering" + (BeamCount == 0 ? "" : " (TDS = 0)"); // 261220Cl 追加 // 261224Cl 変更: 凍結フォノン・マルチスライスでは、混じった席・空席による散漫散乱が残りうる
             if (c.OverfilledSites.Count > 0) yield return "WARNING: atoms within 0.05 nm of each other have occupancies that add up to more than 1: " + string.Join("; ", c.OverfilledSites).Replace('×', 'x'); // 261225Cl 追加 (AsciiText にもそのまま出るように ASCII で)
             if (c.Parameters.Count > 0) yield return string.Join("; ", c.Parameters);
             if (Basis != "") yield return Basis;

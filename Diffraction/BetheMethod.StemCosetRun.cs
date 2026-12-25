@@ -73,6 +73,12 @@ public partial class BetheMethod
         // if (options.Method == StemMethod.Conventional) return new(StemMethod.Conventional, StemCosetObstacle.None, "", 0, 0, double.NaN);
         // if (double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options));
         if (options.Method != StemMethod.Conventional && double.IsNaN(options.AngularStep)) throw new ArgumentException("The angular step must be given.", nameof(options)); // 261221Ch
+        if (options.Method == StemMethod.Multislice) // 261224Cl 追加: 使えない条件は無く、行列も作らない。入射方向の数と刻みだけを答える
+        {
+            double lambda = UniversalConstants.Convert.EnergyToElectronWaveLength(voltage); var stack = StemMultisliceHow.Stack(Crystal, baseRotation, voltage); var symmetry = stack.Symmetry(); if (!StemUseSymmetry) symmetry = symmetry[..1];
+            var grid = StemIncidentGrid.ForStep(stack, Math.Sin(convergenceAngle) / lambda, options.AngularStep, symmetry);
+            return new(StemMethod.Multislice, StemCosetObstacle.None, "", 0, 0, double.NaN) { LatticeAligned = true, IncidentCount = grid.Points.Length, AngularStep = grid.Step };
+        }
         var w = (BetheMethod)MemberwiseClone();
         (w.AccVoltage, w.BaseRotation, w.uDictionary) = (voltage, new Matrix3D(baseRotation), new()); // 261220Cl 変更: 構造因子の表も別にする (結晶のほかの計算と共有しない)
         var (plan, obstacle, reason) = w.PlanStemCoset(options, convergenceAngle, solver, thread, edxChannels, conventionalBasis, tdsKernel, images, pixels, rawIq); // 261222Cl 変更: rawIq
@@ -575,13 +581,17 @@ public partial class BetheMethod
         return [.. edx[..^1].Select(s =>
         {
             double rate = 2 * Math.PI / kvac * ComputeIonizationU((0, 0, 0), mat, s.Data, kvac).Real;
-            return s.WithUniformPart([.. path.Select((x, t) => x.Select(plane => plane.Select(l => rate * (input.Thicknesses[t] - l)).ToArray()).ToArray())], rate);
+            return s.WithDiffusePart([.. path.Select((x, t) => x.Select(plane => plane.Select(l => rate * (input.Thicknesses[t] - l)).ToArray()).ToArray())], rate);
         })];
     }
 
     // 261221Ch 追加: 入射本数で割った像を指定順で受ける。全殻の検査後にだけ StemDoWork で公開する。
+    // private static StemSignalMap BuildStemSignal(StemInput input, int c, double[][][] planes, double herm, double imag,
+    //     double tolerance, Complex[,,]? iq = null, Complex[,,]? raw = null) // 261224Cl 変更前
+    /// <param name="diffuse">261224Cl 追加: planes のうちの、熱散漫散乱を受けた電子による分 (凍結フォノン・マルチスライス法)。null なら無い</param>
+    /// <param name="error">261224Cl 追加: 走査で平均した強度の、乱数による誤差の目安の割合</param>
     private static StemSignalMap BuildStemSignal(StemInput input, int c, double[][][] planes, double herm, double imag,
-        double tolerance, Complex[,,]? iq = null, Complex[,,]? raw = null)
+        double tolerance, Complex[,,]? iq = null, Complex[,,]? raw = null, double[][][]? diffuse = null, double[]? error = null)
     {
         var data = input.Ions[c];
         var (tail, truncated, bound) = ShapeFlags(data);
@@ -603,6 +613,7 @@ public partial class BetheMethod
             MinPixelBeforeClamp = stats.Min(x => x.MinBeforeClamp), ClampStats = stats,
             UsedTailExtrapolation = tail, TruncatedBeyondSMax = truncated, TruncationBound = bound,
             Iq = iq ?? new Complex[0, input.Thicknesses.Length, input.Defocusses.Length], IqBeforeSymmetrization = raw,
+            DiffusePart = diffuse == null ? null : new StemImageStack(input.Size, diffuse), StatisticalError = diffuse == null ? [] : error ?? [], // 261224Cl 追加
         };
     }
 

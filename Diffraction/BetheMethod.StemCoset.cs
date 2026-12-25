@@ -82,6 +82,7 @@ public partial class BetheMethod
         var b1 = (mat * h1).ToPointD; var b2 = (mat * h2).ToPointD; var b3 = (mat * h3).ToPointD;
         double g11 = b1 * b1, g22 = b2 * b2, g12 = b1 * b2, det = b1.X * b2.Y - b1.Y * b2.X, tol = 1e-9 * (g11 + g22);
         double f1 = Math.Sqrt(g22) / Math.Abs(det), f2 = Math.Sqrt(g11) / Math.Abs(det); var (c1, c2) = grid.C;
+        double z1 = (mat * h1).Z, z2 = (mat * h2).Z, zTol = 1e-9 * Math.Sqrt(g11 + g22);
         // 照合する U の表 (n1, n2, 層の差)
         int N1 = (int)Math.Ceiling(gMax * f1 + layers) + 1, N2 = (int)Math.Ceiling(gMax * f2 + layers) + 1, S1 = 2 * N1 + 1, S2 = 2 * N2 + 1;
         var re = new Complex[S1 * S2 * (2 * layers + 1)]; var im = new Complex[re.Length]; var has = new bool[re.Length]; var ext = (extra ?? []).Select(_ => new Complex[re.Length]).ToArray(); // 261220Cl 追加: ext
@@ -122,6 +123,7 @@ public partial class BetheMethod
             if (Math.Abs(a * a * g11 + 2 * a * c * g12 + c * c * g22 - g11) > tol || Math.Abs(b * b * g11 + 2 * b * dd * g12 + dd * dd * g22 - g22) > tol
                 || Math.Abs(a * b * g11 + (a * dd + b * c) * g12 + c * dd * g22 - g12) > tol) continue;
             if ((b != 0 || c != 0) && grid.M1 != grid.M2) continue; // 入射方向の格子が移らない
+            if (Math.Abs(a * z1 + c * z2 - z1) > zTol || Math.Abs(b * z1 + dd * z2 - z2) > zTol) continue; // 261223Cl 追加: 傾き (面の法線に沿う成分) を変える操作は使えない
             double x1 = a * c1 + b * c2 - c1, x2 = c * c1 + dd * c2 - c2; int u1 = (int)Math.Round(x1), u2 = (int)Math.Round(x2);
             if (layers > 0 && Math.Abs(x1 - u1) + Math.Abs(x2 - u2) > 1e-7) continue; // HOLZ の投影が格子に移らない
             (int N1, int N2, int D) Map((int N1, int N2, int D) n) => (a * n.N1 + b * n.N2 + u1 * n.D, c * n.N1 + dd * n.N2 + u2 * n.D, n.D);

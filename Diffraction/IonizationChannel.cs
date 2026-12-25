@@ -226,13 +226,17 @@ public sealed class StemSignalMap
     public IonizationChannelSpec Channel => Data.Target;
     public SignalQuantity Quantity { get; init; }
     public SignalNormalization Normalization { get; init; }
-    /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)。261222Cl 変更: 熱散漫散乱を受けた電子による一様な寄与 (<see cref="UniformPart"/>) を含む。
-    /// <see cref="ClampStats"/>・<see cref="MinPixelBeforeClamp"/>・<see cref="Iq"/> は、これを足す前の、弾性散乱の波による分</summary>
+    /// <summary>実空間マップ (±q 対称化・実部合成・負値 clamp 済み)。261222Cl 変更: 熱散漫散乱を受けた電子による分 (<see cref="DiffusePart"/>) を含む。
+    /// <see cref="Iq"/> と、行列共有・入射方向別の <see cref="ClampStats"/>・<see cref="MinPixelBeforeClamp"/> は、これを足す前の、弾性散乱の波による分</summary>
     public StemImageStack Image { get; init; } = null!;
-    /// <summary>261222Cl 追加: <see cref="Image"/> のうち、熱散漫散乱を受けた電子による一様な寄与 μ₀₀·[t − ∫₀ᵗ C(R, z) dz] (Allen ほか 2003 の式 12・20)。C は、熱散漫散乱を受けずに残った電子の割合。
-    /// 散乱された電子は単位胞の中に一様に広がるとみなす (実際は原子の列の近くに残りやすく、重い元素ではこれより多く電離する)。熱振動する原子が無いときは null</summary>
-    public StemImageStack? UniformPart { get; init; }
-    /// <summary>261222Cl 追加: 深さ 1 nm あたりの、単位胞で平均した電離の数 (線の系列は光子の数) μ₀₀ (nm⁻¹)。<see cref="UniformPart"/> が null のときは 0</summary>
+    /// <summary>261222Cl 追加: <see cref="Image"/> のうち、熱散漫散乱を受けた電子による分。散漫に散らすもの (熱振動。凍結フォノン・マルチスライス法では、混じった席と空席も) が無いときは null。
+    /// 凍結フォノン・マルチスライス法では、散乱された電子が結晶の中を進みながら電離する数を求める。
+    /// 行列共有・入射方向別では、散乱された電子が単位胞の中に一様に広がるとみなした μ₀₀·[t − ∫₀ᵗ C(R, z) dz] (Allen ほか 2003 の式 12・20。C は、熱散漫散乱を受けずに残った電子の割合。
+    /// 実際は原子の列の近くに残りやすく、重い元素ではこれより多く電離する)。261223Cl 変更: 旧名 UniformPart</summary>
+    public StemImageStack? DiffusePart { get; init; }
+    /// <summary>261223Cl 追加: 走査で平均した強度 (<see cref="Image"/>) に対する、乱数による標準誤差の目安の割合 (厚さごと)。乱数を使わない方法では空</summary>
+    public double[] StatisticalError { get; init; } = [];
+    /// <summary>261222Cl 追加: 深さ 1 nm あたりの、単位胞で平均した電離の数 (線の系列は光子の数) μ₀₀ (nm⁻¹)。一様に広がるとみなす方法だけで、ほかは 0</summary>
     public double UniformRate { get; init; }
     /// <summary>±q 対称化前の非 Hermitian 残差最大値 (相対)</summary>
     public double HermitianResidualMax { get; init; }
@@ -262,10 +266,10 @@ public sealed class StemSignalMap
     /// <summary>±q 対称化前の I(q,t,d) (CaptureRawIq=true の run のみ、通常 run は null。fixture 用 §6.3 — 対称化後だけでは位相符号・共役ミスが隠れるため)</summary>
     public Complex[,,]? IqBeforeSymmetrization { get; init; }
 
-    /// <summary>261222Cl 追加: 一様な寄与を像へ足した写し (和が負になる画素は 0)</summary>
-    internal StemSignalMap WithUniformPart(double[][][] uniform, double rate) => new()
+    /// <summary>261222Cl 追加: 熱散漫散乱を受けた電子による一様な寄与を像へ足した写し (和が負になる画素は 0)</summary>
+    internal StemSignalMap WithDiffusePart(double[][][] diffuse, double uniformRate) => new() // 261223Cl 変更: 旧名 WithUniformPart
     {
-        Image = new StemImageStack(Image.Size, [.. Image.Planes.Select((x, t) => x.Select((plane, d) => plane.Zip(uniform[t][d], (a, b) => Math.Max(0, a + b)).ToArray()).ToArray())]), UniformPart = new StemImageStack(Image.Size, uniform), UniformRate = rate,
+        Image = new StemImageStack(Image.Size, [.. Image.Planes.Select((x, t) => x.Select((plane, d) => plane.Zip(diffuse[t][d], (a, b) => Math.Max(0, a + b)).ToArray()).ToArray())]), DiffusePart = new StemImageStack(Image.Size, diffuse), UniformRate = uniformRate,
         Data = Data, Quantity = Quantity, Normalization = Normalization, HermitianResidualMax = HermitianResidualMax, HermitianToleranceApplied = HermitianToleranceApplied,
         QZeroImagMax = QZeroImagMax, MinPixelBeforeClamp = MinPixelBeforeClamp, ClampStats = ClampStats, UsedTailExtrapolation = UsedTailExtrapolation, TruncatedBeyondSMax = TruncatedBeyondSMax, TruncationBound = TruncationBound,
         Iq = Iq, IqBeforeSymmetrization = IqBeforeSymmetrization,
@@ -305,6 +309,8 @@ public sealed class StemSimulationResult
         ImageBoth = new(Size, both);
     }
 
+    /// <summary>261223Cl 追加: 走査で平均した強度 (<see cref="ImageBoth"/>) に対する、乱数による標準誤差の目安の割合 (厚さごと)。乱数を使わない方法では空</summary>
+    public double[] StatisticalError { get; init; } = [];
     public StemMethod MethodRequested { get; init; } // 261221Ch 追加
     public string Approximation { get; init; } = ""; // 261221Ch 追加
     public double AngularStep { get; init; } // 261221Ch 追加: 実際の方向刻み (rad)
@@ -561,7 +567,7 @@ public enum StemTdsKernel { Local, Midpoint, Momentum }
 /// 入射が晶帯軸に平行なときだけ使える (<see cref="BetheMethod"/> の BetheMethod.StemCoset.cs の冒頭)。EDX はどちらの方法でも計算できる (261220Cl)。</para>
 /// <para>画面・マクロ・MCP での名前 (作者の判断 12-19): Coset = 行列共有 / Shared matrix ('shared_matrix')、Conventional = 入射方向別 / Per direction ('per_direction')。</para>
 /// <para>Auto = Coset が使える条件なら Coset、そうでなければ Conventional (理由を <see cref="StemSimulationResult.MethodReason"/> に残す)</para></summary>
-public enum StemMethod { Auto, Coset, Conventional }
+public enum StemMethod { Auto, Coset, Conventional, Multislice }
 
 /// <summary>261219Cl 追加: 行列共有の方法が使えない理由。NotZoneAxis = 入射が (指数の低い) 晶帯軸に平行でない、HolzOffGrid = HOLZ の投影を入射方向の格子に乗せられない、
 /// ConventionalSettings = 入射方向別の方法だけの設定 (解法・HOLZ の基底・中点の核) が指定された、TooManyBeams = 行列が大きすぎる (Auto のときだけ)</summary>
@@ -1021,7 +1027,7 @@ public sealed record StemClampStats(int ThicknessIndex, int DefocusIndex, bool T
 
 /// <summary>260802Cl 追加: STEM run の進捗ステージ (設計書 §5.9-8)。値は GUI の "Stage n" 表示と一致させてある。</summary>
 // public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5 } // 261219Cl 変更前
-public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5, CosetMatrix = 6 } // 261219Cl 追加: CosetMatrix = 行列共有の方法 (弾性と TDS を剰余類ごとに一度に求めるので、段はこれ 1 つ)
+public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, InelasticQ = 4, IonizationQ = 5, CosetMatrix = 6, Multislice = 7 } // 261219Cl 追加: CosetMatrix = 行列共有の方法 (弾性と TDS を剰余類ごとに一度に求めるので、段はこれ 1 つ)
 
 /// <summary>260802Cl 追加: STEM の進捗通知 (<see cref="System.ComponentModel.ProgressChangedEventArgs.UserState"/> に載せる。設計書 §5.9-8)。
 /// v0b までは "Calculating I_EDX(Q) (ch 2/3)" のような文字列前方一致プロトコルだったが、ステージが増えるたびに

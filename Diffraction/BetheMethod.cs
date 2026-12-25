@@ -4233,14 +4233,24 @@ public partial class BetheMethod
         // }
         // 261221Ch 変更: 予測と同じ判定を受理した写しでやり直す。明示指定の不成立だけはエラー。
         stem.stemRequestedStep = options?.AngularStep ?? double.NaN; // 261222Cl 追加
-        (stem.stemCosetPlan, var obstacle, var reason) = stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
+        stem.stemMultislice = options?.Method == StemMethod.Multislice; // 261223Cl 追加
+        if (stem.stemMultislice && (solver != Solver.Auto || holzBothSides != null || holzImportance != null || tdsKernel != null)) // 261223Cl 追加: 黙って無視しない
+            throw new ArgumentException("The solver, the HOLZ basis and the TDS kernel are settings of the Bloch-wave STEM methods; the multislice method does not use them.", nameof(options));
+        if (stem.stemMultislice && requests.Any(r => r.CaptureRawIq)) throw new ArgumentException("The multislice method does not keep the Fourier coefficients of the EDX images (CaptureRawIq).", nameof(options)); // 261224Cl 追加
+        if (stem.stemMultislice && (new Vector3DBase(Surface.X, Surface.Y, Surface.Z) - new Vector3DBase(0, 0, -1)).Length > 1e-12) throw new InvalidOperationException("The multislice method takes the specimen surfaces parallel to its layers of atoms; the direction of the surface cannot be given."); // 261224Cl 追加
+        if (stem.stemMultislice && double.IsNaN(stem.stemRequestedStep)) // 261223Cl 追加: 方向の刻みの指定が無ければ、渡された方向の格子の、中央の行の隣どうしの間隔 (1 方向だけなら収束半角)
+        {
+            int c = stemDiameter / 2; stem.stemRequestedStep = c > 0 && beamDirections[c * stemDiameter + c - 1] is { } left && beamDirections[c * stemDiameter + c] is { } right ? Math.Asin(Math.Min(1, Math.Abs(right.X - left.X))) : convergenceAngle;
+        }
+        if (stem.stemMultislice) CheckStemInput(convergenceAngle, detAngleInner, detAngleOuter, stem.stemRequestedStep); // 261224Cl 追加
+        (stem.stemCosetPlan, var obstacle, var reason) = stem.stemMultislice ? (null, StemCosetObstacle.None, "") : stem.PlanStemCoset(options, convergenceAngle, solver, thread, requests.Length,
             holzBothSides != null || holzImportance != null, tdsKernel, checked(thicknesses.Length * defocusses.Length), imageSize.Width * imageSize.Height, requests.Any(r => r.CaptureRawIq));
         if (stem.stemCosetPlan == null && options?.Method == StemMethod.Coset)
         {
             string message = $"The shared-matrix STEM method cannot be used: {reason}.";
             throw obstacle == StemCosetObstacle.Memory ? new InsufficientMemoryException(message) : new InvalidOperationException(message);
         }
-        if (stem.stemCosetPlan == null && !(sliceThickness > 0 && double.IsFinite(sliceThickness))) // 261220Cl 追加 (codex2 a34 A-10): 入射方向別の方法だけが使う
+        if (stem.stemCosetPlan == null && !stem.stemMultislice && !(sliceThickness > 0 && double.IsFinite(sliceThickness))) // 261220Cl 追加 (codex2 a34 A-10): 入射方向別の方法だけが使う
             throw new ArgumentException("The slice thickness must be positive.", nameof(sliceThickness));
         if (stem.stemCosetPlan == null && tdsKernel == StemTdsKernel.Momentum)
             // 261221Ch 変更前
@@ -4251,7 +4261,7 @@ public partial class BetheMethod
         stem.stemThicknessRank = null;
         // 261221Ch 変更前
         // if (stem.stemCosetPlan == null && thicknesses.Zip(thicknesses.Skip(1)).Any(x => x.First > x.Second))
-        if (stem.stemCosetPlan == null && inputThicknesses.Zip(inputThicknesses.Skip(1)).Any(x => x.First > x.Second)) // 261221Ch
+        if (stem.stemCosetPlan == null && !stem.stemMultislice && inputThicknesses.Zip(inputThicknesses.Skip(1)).Any(x => x.First > x.Second)) // 261221Ch
         {
             // 261221Ch 変更前
             // int[] order = [.. Enumerable.Range(0, thicknesses.Length).OrderBy(i => thicknesses[i])];
@@ -4266,15 +4276,15 @@ public partial class BetheMethod
         // stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
         // 261222Cl 追加 (作者の決定 12-22): STEM-EDX の像に、熱散漫散乱を受けた電子による一様な寄与を足す。そのために、残った電子の深さの積分を求める仮のチャネルを最後に加える (熱振動する原子が無ければ寄与は 0 なので加えない)
         var asked = requests;
-        if (requests.Length > 0 && !stem.Crystal.IsStaticLattice) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]);
+        if (requests.Length > 0 && !stem.stemMultislice && !stem.Crystal.IsStaticLattice) (requests, ionData) = ([.. requests, new(CoherentPathShape.Data.Target)], [.. ionData, CoherentPathShape.Data]);
         var input = new StemInput(stem, runId, solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter,
             inputThicknesses, defocusses, imageSize, resolution, sourceSize, requests, ionData, options?.Method ?? StemMethod.Conventional, obstacle, reason); // 261221Ch 追加
-        stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
+        stem.stemConditions = RunConditions.Create("STEM", stem.Crystal, voltage, stem.stemMultislice ? 0 : maxNumOfBloch, stem.BaseRotation, stem.pinnedRunSettings, stem.NetCellCharge(), stem.stemAnisotropicAbsorption,
             [FormattableString.Invariant($"convergence {convergenceAngle * 1E3:g6} mrad"), FormattableString.Invariant($"detector {detAngleInner * 1E3:g6}-{detAngleOuter * 1E3:g6} mrad"),
              FormattableString.Invariant($"Cs {cs * 1E-6:g6} mm"), FormattableString.Invariant($"chromatic defocus spread {delta:g6} nm"), FormattableString.Invariant($"source size FWHM {sourceSize * 1E3:g6} pm"),
              // FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261219Cl 変更前
              $"method requested {input.Requested}, used {input.Model.Method}, approximation: {input.Model.Approximation}", // 261221Ch 追加
-             .. stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
+             .. stem.stemMultislice ? new[] { FormattableString.Invariant($"requested angular step {stem.stemRequestedStep * 1E3:g6} mrad") } : stem.stemCosetPlan is { } cosetPlan // 261219Cl 変更: 行列共有の方法は深さの刻みも正方の方向の格子も使わない
                  ? new[] { $"direction grid: {cosetPlan.Grid.Summary()}" }
                  // : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更前
                  : [FormattableString.Invariant($"requested TDS slice {sliceThickness:g6} nm"), $"requested direction grid {(int)Math.Sqrt(beamDirections.Length)} x {(int)Math.Sqrt(beamDirections.Length)}", // 261222Cl 変更: 渡された正方の格子。使った格子は結果の DirectionGrid
@@ -4283,7 +4293,7 @@ public partial class BetheMethod
              // .. RunConditions.ImageParameters(thicknesses, defocusses, imageSize, resolution), .. requests.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")],
                     .. reason == "" ? Array.Empty<string>() : [$"per-direction method because {reason}"]],
              .. RunConditions.ImageParameters(inputThicknesses, defocusses, imageSize, resolution), .. asked.Select(r => $"EDX Z={r.Channel.Z} {r.Channel.Shell}")], // 261222Cl 変更: 仮のチャネルは書かない
-            stem.stemEnvironment, StemEnvironmentNotDefault(stem.stemEnvironment, asked, stem.stemHolzBothSides));
+            stem.stemEnvironment, stem.stemMultislice ? [] : StemEnvironmentNotDefault(stem.stemEnvironment, asked, stem.stemHolzBothSides), stem.stemMultislice); // 261223Cl 変更
         lastStemRun = stem; // 261105Cl 追加: 完了時に、使ったビームの一覧をこのインスタンスへ渡すため (Stem_RunWorkerCompleted)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, thicknesses, defocusses, imageSize, resolution, sourceSize, ionization, ionData, runId));//260801Cl 変更前 (1 チャネル)
         //bwSTEM.RunWorkerAsync((solver, thread, cs, delta, sliceThickness, convergenceAngle, detAngleInner, detAngleOuter, Thicknesses, (double[])defocusses.Clone(), imageSize, resolution, sourceSize, requests, ionData, runId)); // 261105Cl 変更前
@@ -4365,7 +4375,7 @@ public partial class BetheMethod
         double Convergence, double Inner, double Outer, double[] Thicknesses, double[] Defocusses, Size Size, double Resolution, double SourceSize,
         StemIonizationRequest[] Requests, IonizationData[] Ions, StemMethod Requested, StemCosetObstacle Obstacle, string Reason)
     {
-        internal (StemMethod Method, string Approximation) Model { get; } = Worker.stemCosetPlan == null
+        internal (StemMethod Method, string Approximation) Model { get; } = Worker.stemMultislice ? (StemMethod.Multislice, Worker.StemMultisliceHow.FrozenPhonons ? "frozen-phonon multislice" : "multislice with successive diffuse scattering") : Worker.stemCosetPlan == null
             ? (StemMethod.Conventional, "P row scaling") : (StemMethod.Coset, "square-root diagonal, common 2k"); // 261221Ch 追加
         internal Matrix3D Rotation { get; } = new(Worker.BaseRotation!); // 261221Ch 追加
         internal double WaveLength { get; } = UniversalConstants.Convert.EnergyToElectronWaveLength(Worker.AccVoltage); // 261222Cl 追加: プローブの繰り返しの周期 λ/Δθ 用 (受理の前に stem.AccVoltage を入れてある)
@@ -4490,7 +4500,8 @@ public partial class BetheMethod
         // stem.StemDoWorkCore(sender, e); // 複製の中では this == stem
         // 261221Ch 変更: どちらも完成した結果だけを所有元へ戻す。途中の例外は BackgroundWorker に任せる。
         var input = (StemInput)e.Argument!;
-        if (input.Model.Method == StemMethod.Coset) input.Worker.StemCosetDoWork(e, input);
+        if (input.Model.Method == StemMethod.Multislice) input.Worker.StemMultisliceDoWork(e, input); // 261223Cl 追加
+        else if (input.Model.Method == StemMethod.Coset) input.Worker.StemCosetDoWork(e, input);
         else input.Worker.StemDoWorkCore(e, input);
         if (e.Cancel || bwSTEM.CancellationPending) e.Cancel = true;
         else Volatile.Write(ref _resultStem, (StemSimulationResult)e.Result!);
