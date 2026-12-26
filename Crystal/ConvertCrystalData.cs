@@ -977,9 +977,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         else if (SgName == "P2/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "P12/m1";
         else if (SgName == "P2/m" && Alpha == 90.0 && Beta == 90.0) SgName = "P112/m";
         else if (SgName == "P2/m" && Beta == 90.0 && Gamma == 90.0) SgName = "P2/m11";
-        else if (SgName == "P2sub/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "P12sub1/m1";
-        else if (SgName == "P2sub/m" && Alpha == 90.0 && Beta == 90.0) SgName = "P112sub1/m";
-        else if (SgName == "P2sub/m" && Beta == 90.0 && Gamma == 90.0) SgName = "P2sub1/m11";
+        // 261226Cl 変更 (3 行): 照合する名前を "P2sub/m" から "P2sub1/m" へ直した。以前は P 21/m がどれにも当たらず、b 軸以外の設定でも b 軸の設定で読んでいた
+        else if (SgName == "P2sub1/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "P12sub1/m1";
+        else if (SgName == "P2sub1/m" && Alpha == 90.0 && Beta == 90.0) SgName = "P112sub1/m";
+        else if (SgName == "P2sub1/m" && Beta == 90.0 && Gamma == 90.0) SgName = "P2sub1/m11";
         else if (SgName == "C2/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "C12/m1";
         else if (SgName == "A2/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "A12/m1";
         else if (SgName == "I2/m" && Alpha == 90.0 && Gamma == 90.0) SgName = "I12/m1";
@@ -1467,6 +1468,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 while (str[n].Contains('\''))
                 {
                     var firstIndex = str[n].IndexOf('\'');
+                    // 261226Cl 追加: 語の途中の ' (H18'a・C18' などのラベル) は、引用の始まりではない。以前は次の ' までを 1 つの値にして列がずれ、原子の表が全部捨てられていた (COD 2003718 など)
+                    while (firstIndex > 0 && str[n][firstIndex - 1] != ' ')
+                        firstIndex = str[n].IndexOf('\'', firstIndex + 1);
+                    if (firstIndex < 0)
+                        break;
                     var next = str[n].IndexOf('\'', firstIndex + 1);
                     if (next == -1)
                         break;
@@ -2439,9 +2445,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         else if (temp == "P2/m" && isAlpha90 && isGamma90) SgNameHM = "P 1 2/m 1";
         else if (temp == "P2/m" && isAlpha90 && isBeta90) SgNameHM = "P 1 1 2/m";
         else if (temp == "P2/m" && isBeta90 && isGamma90) SgNameHM = "P 2/m 1 1";
-        else if (temp == "P2sub/m" && isAlpha90 && isGamma90) SgNameHM = "P 1 2sub1/m 1";
-        else if (temp == "P2sub/m" && isAlpha90 && isBeta90) SgNameHM = "P 1 1 2sub1/m";
-        else if (temp == "P2sub/m" && isBeta90 && isGamma90) SgNameHM = "P 2sub1/m 1 1";
+        // 261226Cl 変更 (3 行): AMC と同じく、照合する名前を "P2sub/m" から "P2sub1/m" へ直した。以前は P 21/m がどれにも当たらず、b 軸以外の設定でも b 軸の設定で読んでいた
+        else if (temp == "P2sub1/m" && isAlpha90 && isGamma90) SgNameHM = "P 1 2sub1/m 1";
+        else if (temp == "P2sub1/m" && isAlpha90 && isBeta90) SgNameHM = "P 1 1 2sub1/m";
+        else if (temp == "P2sub1/m" && isBeta90 && isGamma90) SgNameHM = "P 2sub1/m 1 1";
         else if (temp == "C2/m" && isAlpha90 && isGamma90) SgNameHM = "C 1 2/m 1";
         else if (temp == "A2/m" && isAlpha90 && isGamma90) SgNameHM = "A 1 2/m 1";
         else if (temp == "I2/m" && isAlpha90 && isGamma90) SgNameHM = "I 1 2/m 1";

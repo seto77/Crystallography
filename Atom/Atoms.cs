@@ -322,8 +322,10 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     #region SymmetrizeAdp 異方性 ADP を席の対称性に合わせる
     /// <summary>261211Cl 追加: 異方性 ADP が席の対称性 (R β Rᵀ = β) をはっきり破っていて (どれかの成分が 5 % を超えてずれる)、席の対称操作で平均したか。
     /// 原本の ADP が席の対称性を破っていると、等価な原子に当てる β が操作の選び方で変わり、等価な反射の強度が違ってしまう (AMCSD の約 470 件)。</summary>
-    [XmlIgnore]
-    public bool AdpSymmetrized { get; private set; }
+    //[XmlIgnore] // 261226Cl 変更前 (2 行)
+    //public bool AdpSymmetrized { get; private set; }
+    public bool AdpSymmetrized { get; set; } // 261226Cl 変更: 結晶リストの XML に残す (残る値は平均した後のものなので、読み直しても印は立たない)
+    public bool ShouldSerializeAdpSymmetrized() => AdpSymmetrized; // 261226Cl 追加: 立っていない席 (ほとんど) では書かない
 
     /// <summary>261211Cl 追加: 異方性 ADP が席の対称性を破るとき、席の対称操作で平均する (最も近い対称な値への射影。正定値は保たれる)。
     /// 数値の誤差を超えるずれはすべて平均する (丸めの範囲のずれも)。Dsf の値そのものを書き換える。</summary>

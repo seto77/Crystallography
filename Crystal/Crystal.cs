@@ -647,6 +647,9 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         PublAuthorName = cry.PublAuthorName;
         Journal = cry.Journal;
         PublSectionTitle = cry.PublSectionTitle;
+        // 261226Cl 追加: 雑誌の細目・多結晶の設定・EOS を使うかも引き継ぐ (どれも結晶リストの XML に保存される項目。以前は既定の値に戻った)
+        (JournalName, JournalVolume, JournalIssue, JournalYear, JournalPageFirst, JournalPageLast) = (cry.JournalName, cry.JournalVolume, cry.JournalIssue, cry.JournalYear, cry.JournalPageFirst, cry.JournalPageLast);
+        (GrainSize, AngleResolution, SubDivision, DoesUseEOS, Reserved, Residual) = (cry.GrainSize, cry.AngleResolution, cry.SubDivision, cry.DoesUseEOS, cry.Reserved, cry.Residual);
 
         GetFormulaAndDensity();
 
