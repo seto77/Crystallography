@@ -27,4 +27,22 @@ public class XrayFactorTableTests
         var pd4 = AtomStatic.XrayScatteringWK[46].Single(e => e.Valence == 4);
         Assert.Equal(40.37, pd4.Factor(1) * 10, 2);
     }
+
+    /// <summary>Ions at s = 6 Å⁻¹ (s² = 3600 nm⁻²), values from the coefficients in DABAX f0_WaasKirf.dat. b5 is small here and needs all its digits</summary>
+    [Theory]
+    [InlineData(17, -1, 0.361)]
+    [InlineData(42, 5, 1.382)]
+    [InlineData(64, 3, 3.124)]
+    public void Ions_MatchDabaxAtHighAngle(int z, int valence, double expected)
+    {
+        var ion = AtomStatic.XrayScatteringWK[z].Single(e => e.Valence == valence);
+        Assert.Equal(expected, ion.Factor(3600) * 10, 2);
+    }
+
+    /// <summary>Peng (1998) lists I⁻ and Y³⁺</summary>
+    [Theory]
+    [InlineData(39, 3)]
+    [InlineData(53, -1)]
+    public void PengIons_HaveTheirValence(int z, int valence)
+        => Assert.Contains(AtomStatic.ElectronScatteringPeng[z], e => e.Valence == valence);
 }
