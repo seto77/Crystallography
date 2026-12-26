@@ -1599,6 +1599,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var spaceGroupItNumber = -1; // 261219Cl 追加: _space_group_IT_number (空間群の名前が無く、対称操作で設定を決めるときの照合だけに使う)
         var author = new List<string>();
         var operations = new List<string>();
+        string cellTemperature = "", ambientTemperature = ""; // 261227Cl 追加: 格子・回折を測った温度 (K)
         var operationLabel = ""; // 261226Cl 追加: 対称操作を読んだ表の名前
 
         for (int i = 0; i < CIF.Count; i++)
@@ -1638,6 +1639,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 else if (label.Contains("_Int_Tables_number", StringComparison.OrdinalIgnoreCase)) int.TryParse(data, out symmetry_Int_Tables_number);
                 else if (label.Equals("_space_group_IT_number", StringComparison.OrdinalIgnoreCase)) int.TryParse(data, out spaceGroupItNumber); // 261219Cl 追加
                 else if (label == "_chemical_formula_sum") chemical_formula_sum = data;
+                else if (label == "_cell_measurement_temperature") cellTemperature = data; // 261227Cl 追加 (2 行)
+                else if (label == "_diffrn_ambient_temperature") ambientTemperature = data;
                 else if (label == "_chemical_formula_structural") chemical_formula_structural = data;
                 // else if (label == "_space_group_symop_operation_xyz") operations.Add(data); // 261219Cl 変更前
                 // else if (label == "_symmetry_equiv_pos_as_xyz") operations.Add(data); // 261219Cl 変更前
@@ -1841,6 +1844,13 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var symmetryNote = found == tempAtom.Length || sgnum == 1 ? null : sgnum == 0
             ? "ReciPro: this CIF file has no readable space-group symbol or symmetry operations. Only the listed atoms were placed."
             : $"ReciPro: {found} of the {tempAtom.Length} symmetry operations of the space group were found in this CIF file; the others were taken from the space-group symbol. Please check the number of atoms.";
+
+        // 261227Cl 追加: 測定温度も Note に書く (作者の指示。COD の CIF の約 9 割にある)。格子の欄を使い、無ければ回折の欄。1 K を超えて違えば、どちらが正しいか決められないので両方書く
+        var temperatures = new[] { (Name: "Cell", Text: cellTemperature), (Name: "Diffraction data", Text: ambientTemperature) }
+            .Select(t => (t.Name, t.Text, Value: Regex.Match(t.Text, @"^([0-9]+(?:\.[0-9]*)?)(?:\([0-9.]+\))?$") is { Success: true } m ? double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0))
+            .Where(t => t.Value > 0).ToArray(); // 数だけのもの (100(2) など)。? や単位つきの文は書かない
+        if (temperatures.Length == 2 && Math.Abs(temperatures[0].Value - temperatures[1].Value) <= 1) temperatures = temperatures[..1];
+        var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray();
         #endregion
 
         #endregion
@@ -2024,7 +2034,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         {
             CellTexts = [a, b, c, alpha, beta, gamma],
             sym = (short)sgnum,
-            note = symmetryNote, // 261226Cl 追加
+            note = notes.Length == 0 ? null : string.Join("\r\n", notes), // 261226Cl 追加 // 261227Cl 変更: 測定温度も
             name = name,
             atoms = atoms,
             auth = authors.ToString().TrimEnd([' ', ',']).Replace(".", ""),
