@@ -22,6 +22,23 @@ using V3 = OpenTK.Mathematics.Vector3d;
 
 namespace Crystallography;
 
+/// <summary>261219Cl 追加: CIF を読んだときに利用者へ知らせる事柄。<see cref="ConvertCrystalData.ConvertToCrystal"/> などに渡すと埋まる (対話的な読み込みの通知に使う)。
+/// 読み込み 1 回ごとに新しく作る (前の読み込みの結果を消さない)</summary>
+public sealed class CifReadReport
+{
+    /// <summary>元素を決められずに読まなかった原子の席のラベル</summary>
+    public List<string> SkippedSites { get; } = [];
+
+    /// <summary>格子と原子の席を持つデータブロックの数 (データブロックが 2 つ以上のときだけ数える)。2 以上なら最初の 1 つだけを読んだ</summary>
+    public int StructureBlocks { get; set; }
+
+    /// <summary>読んだデータブロックの名前 (data_ の後ろ)。StructureBlocks を数えたときだけ</summary>
+    public string BlockName { get; set; } = "";
+
+    /// <summary>空間群 (の設定) を決められなかったので読まなかった</summary>
+    public bool SpaceGroupNotFound { get; set; }
+}
+
 //public class ConvertCrystalData // 261111Cl 変更前
 public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] のため partial (このクラスの宣言はこのファイルだけ)
 {
@@ -366,7 +383,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
     }
 
-    public static Crystal? ConvertToCrystal(string fileName)
+    // public static Crystal? ConvertToCrystal(string fileName) // 261219Cl 変更前
+    /// <param name="report">261219Cl 追加: CIF のとき、利用者に知らせる事柄 (複数の構造・読まなかった席・空間群を決められない) を入れる。null なら集めない</param>
+    public static Crystal? ConvertToCrystal(string fileName, CifReadReport? report = null)
     {
         try
         {
@@ -379,7 +398,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             }
             else if (fileName.EndsWith("cif", StringComparison.OrdinalIgnoreCase))
             {
-                var c = ConvertFromCIF(fileName);
+                // var c = ConvertFromCIF(fileName); // 261219Cl 変更前
+                var c = ConvertFromCIF(fileName, report); // 261219Cl 変更
                 return c?.ToCrystal();
             }
             else
@@ -1145,18 +1165,69 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     static readonly FrozenSet<string> ignoreWords2 = ["_shelx_hkl_", "_shelx_fab_", "_shelx_res_"];//語尾に fileかchecksumがつく
 
     static readonly FrozenSet<string> ignoreWords3 = ["_refln", "_geom", "_platon", "_diffrn_refln"];
-    private static Crystal2? ConvertFromCIF(string fileName)
+    // private static Crystal2? ConvertFromCIF(string fileName) // 261219Cl 変更前
+    private static Crystal2? ConvertFromCIF(string fileName, CifReadReport? report = null) // 261219Cl 変更: report を追加
     {
         //260805Cl 変更: 本文をテキスト版 ConvertFromCifText へ抽出 (ReciPro マクロ Crystal.LoadCifText 用)。処理内容は不変
         using var reader = new StreamReader(fileName);
-        return ConvertFromCifText(reader.ReadToEnd());
+        // return ConvertFromCifText(reader.ReadToEnd()); // 261219Cl 変更前
+        return ConvertFromCifText(reader.ReadToEnd(), report: report); // 261219Cl 変更
+    }
+
+    /// <summary>261219Cl 追加: CIF にデータブロックが 2 つ以上あるとき、格子と原子の席を持つ最初のブロック (構造のブロック) の文章だけを返す。
+    /// 以前はファイル全体を 1 つとして読み、空間群の名前・対称操作・異方性の温度因子をすべてのブロックから集めたので、後ろのブロック
+    /// (論文の補足資料の別の温度・別の相) の値が混ざりえた。また、ブロックの境の data_ の行が直前のループの値として読まれ、そのループが捨てられていた
+    /// (codex2 261219 a2 §3)。書誌だけのブロック (補足資料の data_global など) も読まない (codex2 261219 a3 §2。前に足すと、その複数行の文字列の中の
+    /// 行が空間群として読まれ、別の文献の物質名・著者も混ざった。別のブロックの書誌を失う方が、構造が混ざるより良い)。
+    /// ブロックの区切りは Crystallography.Mcp の InputImport.SplitBlocks と同じ規則 (行頭の ';' で囲まれた文字列の中は見ない。data_ は大文字小文字・行頭の空白を問わない)。
+    /// データブロックが 1 つ以下なら、元の文章をそのまま返す (従来どおり)。2 つ以上あって構造のブロックが無ければ null
+    /// (格子だけのブロックと原子だけのブロックを合わせて 1 つの結晶にしない。codex2 261219 a3 §3)</summary>
+    // private static string SelectStructureBlock(string cifText, CifReadReport? report) // 261219Cl 変更前
+    private static string? SelectStructureBlock(string cifText, CifReadReport? report) // 261219Cl 変更: 構造のブロックが無ければ null
+    {
+        var blocks = new List<(string DataLine, StringBuilder Body, HashSet<string> Tags)>();
+        var inText = false;
+        foreach (var line in cifText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            if (line.StartsWith(';')) inText = !inText;
+            else if (!inText)
+            {
+                var s = line.TrimStart();
+                if (s.StartsWith("data_", StringComparison.OrdinalIgnoreCase))
+                {
+                    blocks.Add((s.TrimEnd(), new StringBuilder(), new HashSet<string>(StringComparer.Ordinal)));
+                    continue;
+                }
+                if (s.StartsWith('_') && blocks.Count > 0)
+                    blocks[^1].Tags.Add(s.Split([' ', '\t'], 2)[0].ToLowerInvariant());
+            }
+            if (blocks.Count > 0) blocks[^1].Body.Append(line).Append('\n');
+        }
+        if (blocks.Count < 2) return cifText;
+        var structures = blocks.Where(b => b.Tags.Contains("_cell_length_a") && b.Tags.Contains("_atom_site_fract_x")).ToList();
+        // if (structures.Count == 0) return cifText; // 261219Cl 変更前
+        if (structures.Count == 0) return null; // 261219Cl 変更 (codex2 a3 §3)
+        var chosen = structures[0];
+        if (report != null) (report.StructureBlocks, report.BlockName) = (structures.Count, chosen.DataLine[5..].Trim());
+        // var sb = new StringBuilder(chosen.DataLine).Append('\n'); // 261219Cl 変更前 (4 行): 書誌だけのブロックを前に足していた
+        // foreach (var b in blocks.Where(b => !b.Tags.Any(t => t.StartsWith("_cell_", Ord) || t.StartsWith("_symmetry_", Ord) || t.StartsWith("_space_group", Ord) || t.StartsWith("_atom_site", Ord))))
+        //     sb.Append(b.Body);
+        // return sb.Append(chosen.Body).ToString();
+        return $"{chosen.DataLine}\n{chosen.Body}"; // 261219Cl 変更 (codex2 a3 §2)
     }
 
     /// <summary>260805Cl 追加: CIF ファイルの内容 (テキストそのもの) から Crystal2 を生成する。ReciPro マクロ Crystal.LoadCifText 用の入口。</summary>
     // public static Crystal2 ConvertFromCifText(string cifText) // 261211Cl 変更前
     /// <param name="skippedSites">261211Cl 追加: 元素を決められずに落とした席のラベルを入れる (null なら集めない)。MCP の import_input が、席の脱落を黙って通さないために使う</param>
-    public static Crystal2? ConvertFromCifText(string cifText, List<string>? skippedSites = null)
+    // public static Crystal2? ConvertFromCifText(string cifText, List<string>? skippedSites = null) // 261219Cl 変更前
+    /// <param name="report">261219Cl 追加: 利用者に知らせる事柄 (複数の構造・読まなかった席・空間群を決められない) を入れる。null なら集めない。
+    /// skippedSites が null なら、読まなかった席は report.SkippedSites に入れる</param>
+    public static Crystal2? ConvertFromCifText(string cifText, List<string>? skippedSites = null, CifReadReport? report = null)
     {
+        skippedSites ??= report?.SkippedSites; // 261219Cl 追加
+        // cifText = SelectStructureBlock(cifText, report); // 261219Cl 追加: データブロックが複数なら、最初の構造のブロックだけを読む // 261219Cl 変更前
+        if (SelectStructureBlock(cifText, report) is not { } selected) return null; // 261219Cl 変更: データブロックが複数なら最初の構造のブロックだけを読む。構造のブロックが無ければ読まない
+        cifText = selected;
         string[] str;
         {
             var strTemp = cifText;
@@ -1203,11 +1274,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             {
                 from = start; // 261111Cl 追加
                 //if (str[start] == "loop_") // 261111Cl 変更前 (この中の str[…] を lines[…] に、RemoveRange を lines.RemoveRange にした)
-                if (lines[start] == "loop_")
+                // 261219Cl 変更 (この中の 3 か所): 行頭・行末の空白を許す。SHELXL-97 などの CIF は全ての行に空白が付く ("loop_ "、" _geom_bond_…") ので、
+                //   以前は loop_ の行と見分けられずにタグの行だけを消し、ラベルの無い loop_ が残って ConvertFromCIF が 0 で割り、ファイル全体が開けなかった
+                //   (American Mineralogist の補足資料。codex2 261219 の議論の後の確認で判明)
+                // if (lines[start] == "loop_") // 261219Cl 変更前
+                if (lines[start].Trim() == "loop_")
                 {
                     var end = start + 1;
                     //while (str[end].StartsWith(word, Ord)) // 261111Cl 変更前
-                    while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).StartsWith(word, Ord)) // 261111Cl 変更: 末尾を越えたときの例外も旧 (配列) と同じ型にする
+                    // while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).StartsWith(word, Ord)) // 261111Cl 変更: 末尾を越えたときの例外も旧 (配列) と同じ型にする // 261219Cl 変更前
+                    while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).TrimStart().StartsWith(word, Ord)) // 261219Cl 変更
                         end++;
 
                     //for (; end < str.Length; end++) // 261111Cl 変更前 (4 行)
@@ -1215,7 +1291,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     //        break;
                     //RemoveRange(ref str, start, end - start);
                     for (; end < lines.Count; end++)
-                        if (lines[end] == "loop_" || lines[end].StartsWith("_", Ord) || lines[end].StartsWith("#", Ord))
+                        // if (lines[end] == "loop_" || lines[end].StartsWith("_", Ord) || lines[end].StartsWith("#", Ord)) // 261219Cl 変更前
+                        if (lines[end].Trim() == "loop_" || lines[end].TrimStart().StartsWith('_') || lines[end].StartsWith('#')) // 261219Cl 変更 (注釈は従来どおり 1 桁目の # だけ)
                             break;
                     lines.RemoveRange(start, end - start);
                 }
@@ -1260,14 +1337,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         //return ConvertFromCIF(str); // 261111Cl 変更前
         // return ConvertFromCIF([.. lines]); // 261111Cl 変更 // 261211Cl 変更前
-        return ConvertFromCIF([.. lines], skippedSites); // 261211Cl 変更
+        // return ConvertFromCIF([.. lines], skippedSites); // 261211Cl 変更 // 261219Cl 変更前
+        return ConvertFromCIF([.. lines], skippedSites, report); // 261219Cl 変更
     }
 
     /// <summary>CIFファイルを読み込む</summary>
     /// <param name="str"></param>
     /// <returns></returns>
     // private static Crystal2 ConvertFromCIF(string[] str) // 261211Cl 変更前
-    private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null) // 261211Cl 変更: skippedSites を追加
+    // private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null) // 261211Cl 変更: skippedSites を追加 // 261219Cl 変更前
+    private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null, CifReadReport? report = null) // 261219Cl 変更: report を追加
     {
         //まず ;と; で囲まれている複数にわたる行を一行にする
         //var str = new List<string>();
@@ -1399,6 +1478,13 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 }
             }
 
+            if (str[n].Contains("\"\""))// 261219Cl 追加: "" (空の値) も '' と同じく空白 1 字の値にする (以前は値が消え、タグだけの行として次の行を値にした。codex2 261219 a3 §5)
+            {
+                var temp = str[n][str[n].IndexOf('"')..];
+                Replace(ref temp, "\"\"", "薔");
+                str[n] = $"{str[n][..str[n].IndexOf('"')]}{temp}";
+            }
+
             if (str[n].Contains('"'))//\"が含まれていたら
             {
                 while (str[n].Contains('"'))
@@ -1476,7 +1562,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     n++;
                 }
                 n--;
-                if (tempLoopDatas.Count % tempLoopLabels.Count == 0)
+                // if (tempLoopDatas.Count % tempLoopLabels.Count == 0) // 261219Cl 変更前
+                if (tempLoopLabels.Count > 0 && tempLoopDatas.Count % tempLoopLabels.Count == 0) // 261219Cl 変更: ラベルの無い loop_ は読まない (以前は 0 で割り、ファイル全体が開けなかった)
                 {
                     for (int i = 0; i < tempLoopDatas.Count / tempLoopLabels.Count; i++)
                     {
@@ -1490,6 +1577,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
         //ここまででCIF_Groupクラスのリストが完成
 
+        // 261219Cl 追加: 対称操作のタグがあったか。表の値の数が列の数で割り切れずに表ごと捨てたとき (行末の注釈など) も true (codex2 261219 a3 §1)
+        var operationTagSeen = str.Any(s => s.StartsWith("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase)
+            || s.StartsWith("_symmetry_equiv_pos_as_xyz", StringComparison.OrdinalIgnoreCase));
+
         //格子定数は、CIFファイル中に何回も記載されている場合があるため、リストにする。
         List<(int index, string value)> aList = [], bList = [], cList = [], alphaList = [], betaList = [], gammaList = [];
 
@@ -1499,6 +1590,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         List<string> spaceGroupNameHM = [], spaceGroupNameHall = [];
         string chemical_formula_sum = "", chemical_formula_structural = "";
         var symmetry_Int_Tables_number = -1;
+        var spaceGroupItNumber = -1; // 261219Cl 追加: _space_group_IT_number (空間群の名前が無く、対称操作で設定を決めるときの照合だけに使う)
         var author = new List<string>();
         var operations = new List<string>();
 
@@ -1529,13 +1621,21 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 else if (label == "_journal_page_last") pageLast = data;
                 else if (label == "_journal_issue") issue = data;
                 //ここから対称性
-                else if (label.Contains("_space_group_name_H-M")) spaceGroupNameHM.Add(data);
-                else if (label.Contains("_space_group_name_Hall")) spaceGroupNameHall.Add(data);
-                else if (label.Contains("_Int_Tables_number")) int.TryParse(data, out symmetry_Int_Tables_number);
+                // 261219Cl 変更 (空間群の名前・番号・対称操作の 6 か所): 大文字小文字を問わない。以前は _SPACE_GROUP_SYMOP_OPERATION_XYZ などを読まず、
+                //   名前が ? のとき操作の表が無いものとして番号の最初の設定に救済され、原点を誤った (Fd-3m 原点 2 の 8 原子が 16 原子。codex2 261219 a3 §1)
+                // else if (label.Contains("_space_group_name_H-M")) spaceGroupNameHM.Add(data); // 261219Cl 変更前
+                // else if (label.Contains("_space_group_name_Hall")) spaceGroupNameHall.Add(data); // 261219Cl 変更前
+                // else if (label.Contains("_Int_Tables_number")) int.TryParse(data, out symmetry_Int_Tables_number); // 261219Cl 変更前
+                else if (label.Contains("_space_group_name_H-M", StringComparison.OrdinalIgnoreCase)) spaceGroupNameHM.Add(data);
+                else if (label.Contains("_space_group_name_Hall", StringComparison.OrdinalIgnoreCase)) spaceGroupNameHall.Add(data);
+                else if (label.Contains("_Int_Tables_number", StringComparison.OrdinalIgnoreCase)) int.TryParse(data, out symmetry_Int_Tables_number);
+                else if (label.Equals("_space_group_IT_number", StringComparison.OrdinalIgnoreCase)) int.TryParse(data, out spaceGroupItNumber); // 261219Cl 追加
                 else if (label == "_chemical_formula_sum") chemical_formula_sum = data;
                 else if (label == "_chemical_formula_structural") chemical_formula_structural = data;
-                else if (label == "_space_group_symop_operation_xyz") operations.Add(data);
-                else if (label == "_symmetry_equiv_pos_as_xyz") operations.Add(data);
+                // else if (label == "_space_group_symop_operation_xyz") operations.Add(data); // 261219Cl 変更前
+                // else if (label == "_symmetry_equiv_pos_as_xyz") operations.Add(data); // 261219Cl 変更前
+                else if (label.Equals("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data);
+                else if (label.Equals("_symmetry_equiv_pos_as_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data);
             }
 
         if (aList.Count == 0 || bList.Count == 0 || cList.Count == 0 || alphaList.Count == 0 || betaList.Count == 0 || gammaList.Count == 0) return null;
@@ -1577,7 +1677,22 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         #region 空間群を調べる部分
         //空間群を検索
         int sgnum = 0;
-        if (spaceGroupNameHM.Count == 0 && spaceGroupNameHall.Count == 0)
+        // 261219Cl 追加: 空間群の名前 (H-M・Hall) が無いか ?・.・空で、対称操作の並びがあるときは、操作の集合そのものから設定を決める (codex2 261219 a2 §4)。
+        //   以前は、名前のタグが無いと series 0 (Unknown、恒等操作だけ) のまま非対称単位の原子だけを置き (Fd-3m の 792 原子が 14 原子)、
+        //   名前が ? だと、番号があればその最初の設定を採り (原点の選択を誤りうる)、番号も無ければ開けなかった (SHELXL-97 が書いた CIF)
+        static bool named(string s) => !string.IsNullOrWhiteSpace(s) && s.Trim() is not ("?" or ".");
+        // if (operations.Count > 0 && !spaceGroupNameHM.Any(named) && !spaceGroupNameHall.Any(named)) // 261219Cl 変更前 (2 行)
+        //     sgnum = SearchSGseriesNumberFromOperations(operations, symmetry_Int_Tables_number is >= 1 and <= 230 ? symmetry_Int_Tables_number : spaceGroupItNumber);
+        // 261219Cl 変更 (codex2 261219 a3 §1・§4): 操作のタグがあれば、表を読めずに操作が 0 個でも番号や series 0 に救済しない (誤った原点・非対称単位だけで読まない)。
+        //   新旧の番号 (_symmetry_Int_Tables_number・_space_group_IT_number) は、1〜230 のものを両方とも照合する (食い違えば読まない)
+        var fromOperations = operationTagSeen && !spaceGroupNameHM.Any(named) && !spaceGroupNameHall.Any(named);
+        if (fromOperations)
+        {
+            var numbers = new[] { symmetry_Int_Tables_number, spaceGroupItNumber }.Where(n => n is >= 1 and <= 230).Distinct().ToArray();
+            sgnum = operations.Count == 0 || numbers.Length > 1 ? -1 : SearchSGseriesNumberFromOperations(operations, numbers.Length == 1 ? numbers[0] : -1);
+        }
+        // if (spaceGroupNameHM.Count == 0 && spaceGroupNameHall.Count == 0) // 261219Cl 変更前
+        else if (spaceGroupNameHM.Count == 0 && spaceGroupNameHall.Count == 0) // 261219Cl 変更: 名前も対称操作も無いときは従来どおり (series 0)
             sgnum = 0;
         else
         {
@@ -1595,7 +1710,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
 
         if (sgnum == -1)
+        {
+            if (report != null) report.SpaceGroupNotFound = true; // 261219Cl 追加
             return null;
+        }
 
         #region 対象操作がCIFファイル中に記載されている場合は、本当に現在の空間群でよいかどうかをチェック
 
@@ -1603,7 +1721,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var p = new V3(0.111, 0.234, 0.457);//適当な一般位置
         var tempAtom = WyckoffPosition.GetEquivalentAtomsPosition((p.X, p.Y, p.Z), sgnum).Atom;
 
-        if (operations.Count != 0 && operations.Count == tempAtom.Length)
+        // if (operations.Count != 0 && operations.Count == tempAtom.Length) // 261219Cl 変更前
+        if (!fromOperations && operations.Count != 0 && operations.Count == tempAtom.Length) // 261219Cl 変更: 操作の集合から設定を決めたときは、原点も合っている (確かめ直さない。codex2 a3 §7)
         {
             var th = 0.0000001;
             // 260427Cl DynamicExpresso へ置換。"x, y+1/2, z" のような対称操作 3 成分文字列を、カンマで分割して各成分を個別に Func<double,double,double,double> へコンパイルする。
@@ -1921,6 +2040,63 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 HMfullCompact[i] = syms[i].SpaceGroupHMfullStr.Replace(" ", "");
             }
         }
+    }
+
+    /// <summary>261219Cl 追加: CIF の対称操作の並び (中心化の併進も含む完全な集合。CIF の辞書の決まり) と、操作の集合 (回転 R と、格子併進を除いた併進 t) が
+    /// 一致する設定を、ITA の 530 の設定 (series 1〜530) から探す。空間群の名前 (H-M・Hall) が無いときに使う (codex2 261219 a2 §4)。
+    /// 一致する設定が無い・操作を読めない・同じ操作が重なる・番号 (spaceGroupNumber が 1〜230 のとき) と食い違うときは -1。
+    /// 原点の移動・中心化の補い・531 以降 (ReciPro 独自の中心化した三斜晶) は扱わない (中心化を省いた並びは、別の群と区別できないことがある。例 I222 の 4 操作 = P222)。
+    /// 530 の設定で操作の集合が同じなのは 322/324・326/328・330/332 (Ccce・Aeaa・Bbeb の原点 1) だけで、最初の設定を採る</summary>
+    private static int SearchSGseriesNumberFromOperations(List<string> operations, int spaceGroupNumber)
+    {
+        // 操作 (x,y,z) → R x + t を、原点と基底ベクトルの像から (R, t) に分け、R は整数、t は 1/24 の倍数 (格子併進を除いて 0〜23) の文字列のキーにする。
+        // R が整数でない・t が 1/24 の倍数から 1e-3 より離れているなら null (小数の併進 "x+0.3333" は読むが、任意の値を丸めて合わせない)
+        static string? key(Func<double, double, double, (double X, double Y, double Z)> f)
+        {
+            var o = f(0, 0, 0);
+            var images = new[] { f(1, 0, 0), f(0, 1, 0), f(0, 0, 1) };
+            var sb = new StringBuilder();
+            foreach (var axis in new Func<(double X, double Y, double Z), double>[] { p => p.X, p => p.Y, p => p.Z })
+            {
+                foreach (var image in images)
+                {
+                    var r = axis(image) - axis(o);
+                    // if (Math.Abs(r - Math.Round(r)) > 1e-6) return null; // 261219Cl 変更前 (同じ日の修正。NaN を通していた)
+                    if (!double.IsFinite(r) || Math.Abs(r - Math.Round(r)) > 1e-6) return null;
+                    sb.Append((int)Math.Round(r)).Append(',');
+                }
+                // var t = axis(o) * 24; // 261219Cl 変更前 (3 行、同じ日の修正)
+                // if (Math.Abs(t - Math.Round(t)) > 0.024) return null;
+                // sb.Append(((int)Math.Round(t) % 24 + 24) % 24).Append(';');
+                // 格子併進 (整数) を先に除いてから 1/24 に量子化する (大きな併進で int を越えない)。1e-9 は ±1e-3 の境を丸め誤差で非対称にしないため (codex2 a3 §7)
+                var t = (axis(o) - Math.Floor(axis(o))) * 24;
+                if (!double.IsFinite(t) || Math.Abs(t - Math.Round(t)) > 0.024 + 1e-9) return null;
+                sb.Append((int)Math.Round(t) % 24).Append(';');
+            }
+            return sb.ToString();
+        }
+
+        var cif = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var op in operations)
+            {
+                var c = op.ToLowerInvariant().Replace(" ", "").Split(',');
+                if (c.Length != 3 || !c.All(s => s.Length > 0 && s.All("xyz0123456789+-/.".Contains)))
+                    return -1;
+                if (key(AffineGen.Parse(c[0], c[1], c[2], allowDecimal: true).Apply) is not { } k || !cif.Add(k))
+                    return -1; // 読めない、または同じ操作が重なる
+            }
+        }
+        catch (Exception e) when (e is FormatException or OverflowException) { return -1; }
+
+        for (int i = 1; i <= 530; i++)
+        {
+            var generators = SymmetryStatic.WyckoffPositions[i][0].PositionGenerator; // 一般位置 (中心化の併進を含む)
+            if (generators.Length == cif.Count && generators.All(g => key(g.Apply) is { } k && cif.Contains(k)))
+                return spaceGroupNumber is >= 1 and <= 230 && SymmetryStatic.Symmetries[i].SpaceGroupNumber != spaceGroupNumber ? -1 : i;
+        }
+        return -1;
     }
 
     //private static int SearchSGseriesNumberForCIF(string SgNameHM, string SgNameHall, int SpaceGroupNumber, bool isRhomboShape, bool isAlpha90, bool isBeta90, bool isGamma90) // 261105Cl 変更前
