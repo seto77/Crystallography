@@ -1593,6 +1593,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var spaceGroupItNumber = -1; // 261219Cl 追加: _space_group_IT_number (空間群の名前が無く、対称操作で設定を決めるときの照合だけに使う)
         var author = new List<string>();
         var operations = new List<string>();
+        var operationLabel = ""; // 261226Cl 追加: 対称操作を読んだ表の名前
 
         for (int i = 0; i < CIF.Count; i++)
             for (int j = 0; j < CIF[i].Count; j++)
@@ -1634,8 +1635,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 else if (label == "_chemical_formula_structural") chemical_formula_structural = data;
                 // else if (label == "_space_group_symop_operation_xyz") operations.Add(data); // 261219Cl 変更前
                 // else if (label == "_symmetry_equiv_pos_as_xyz") operations.Add(data); // 261219Cl 変更前
-                else if (label.Equals("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data);
-                else if (label.Equals("_symmetry_equiv_pos_as_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data);
+                // else if (label.Equals("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data); // 261226Cl 変更前 (2 行)
+                // else if (label.Equals("_symmetry_equiv_pos_as_xyz", StringComparison.OrdinalIgnoreCase)) operations.Add(data);
+                else if (label.Equals("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase) || label.Equals("_symmetry_equiv_pos_as_xyz", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 261226Cl 変更: 新旧の名前の表が両方あるときは、先にある表だけを使う (COD 2010088 は、後ろの表にだけ誤植がある)。値の無い行 (?) は飛ばす
+                    if (data is "?" or "." || operations.Count != 0 && label != operationLabel) continue;
+                    operations.Add(data);
+                    operationLabel = label;
+                }
             }
 
         if (aList.Count == 0 || bList.Count == 0 || cList.Count == 0 || alphaList.Count == 0 || betaList.Count == 0 || gammaList.Count == 0) return null;
@@ -1721,10 +1729,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var p = new V3(0.111, 0.234, 0.457);//適当な一般位置
         var tempAtom = WyckoffPosition.GetEquivalentAtomsPosition((p.X, p.Y, p.Z), sgnum).Atom;
 
+        // 261226Cl 変更: 操作の列に、表に無い操作が 1 つでもあれば読まない (null)。以前は、数が違う・合う原点が無いときも黙って表の操作で展開し、別の構造になっていた
+        //   (COD 2108841)。同じ操作が 2 回以上あってもよい。
+        //   操作の列が無い・足りない・読めないときは、確かめられないだけなので以前と同じく読み、Note に書く
+        var found = fromOperations ? tempAtom.Length : 0; // 261226Cl 追加: 表の操作のうち、CIF にもあると確かめた数
         // if (operations.Count != 0 && operations.Count == tempAtom.Length) // 261219Cl 変更前
-        if (!fromOperations && operations.Count != 0 && operations.Count == tempAtom.Length) // 261219Cl 変更: 操作の集合から設定を決めたときは、原点も合っている (確かめ直さない。codex2 a3 §7)
+        // if (!fromOperations && operations.Count != 0 && operations.Count == tempAtom.Length) // 261219Cl 変更: 操作の集合から設定を決めたときは、原点も合っている (確かめ直さない。codex2 a3 §7) // 261226Cl 変更前
+        if (!fromOperations && operations.Count != 0)
         {
-            var th = 0.0000001;
+            //var th = 0.0000001; // 261226Cl 変更前
+            var th = 0.0012; // 261226Cl 変更: 1/3 と 2/3 を 0.333・0.666 と書いた操作も合わせる (3 成分ともずれると 0.00115。p の像は、違う操作どうしでは 0.0026 以上離れている)
             // 260427Cl DynamicExpresso へ置換。"x, y+1/2, z" のような対称操作 3 成分文字列を、カンマで分割して各成分を個別に Func<double,double,double,double> へコンパイルする。
             // var prms = new[] { "x", "y", "z" }.Select(s => Expression.Parameter(typeof(double), s)).ToArray();
             //var interpreter = new Interpreter(); // 261111Cl 変更前 (DynamicExpresso)
@@ -1776,14 +1790,19 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 }
             }
 
-            var funcs = operations.Select(s => func(s)).ToArray();
-            if (funcs.All(f => f != null))
+            //var funcs = operations.Select(s => func(s)).ToArray(); // 261226Cl 変更前 (2 行)
+            //if (funcs.All(f => f != null))
+            var funcs = operations.Select(s => func(s)).Where(f => f != null).ToArray(); // 261226Cl 変更: 読めた操作だけで確かめる
+            if (funcs.Length != 0)
             {
-                var shiftCandidates = new[] { 0, 0.125, 0.25, -0.125, -0.25 };
+                //var shiftCandidates = new[] { 0, 0.125, 0.25, -0.125, -0.25 }; // 261226Cl 変更前
+                // 261226Cl 変更: 三方・六方で、原点が 1/3 ずれた CIF も合わせる (COD の石英・ベルリナイトなどが、原子の数の違う別の構造として読まれていた)
+                var shiftCandidates = new[] { 0, 0.125, 0.25, -0.125, -0.25, 1.0 / 3, -1.0 / 3 };
 
-                var temp = tempAtom.Select(a => norm(new V3(a.X, a.Y, a.Z))).ToList();
-                temp.Sort((o1, o2) => Math.Abs(o1.X - o2.X) > th ? o1.X.CompareTo(o2.X) : (Math.Abs(o1.Y - o2.Y) > th ? o1.Y.CompareTo(o2.Y) : o1.Z.CompareTo(o2.Z)));
-                var source = temp.Select((pos, i) => (pos, i)).ToList();
+                //var temp = tempAtom.Select(a => norm(new V3(a.X, a.Y, a.Z))).ToList(); // 261226Cl 変更前 (3 行)
+                //temp.Sort((o1, o2) => Math.Abs(o1.X - o2.X) > th ? o1.X.CompareTo(o2.X) : (Math.Abs(o1.Y - o2.Y) > th ? o1.Y.CompareTo(o2.Y) : o1.Z.CompareTo(o2.Z)));
+                //var source = temp.Select((pos, i) => (pos, i)).ToList();
+                var source = tempAtom.Select(a => norm(new V3(a.X, a.Y, a.Z))).ToList(); // 261226Cl 変更: 並べ替えず、操作ごとに同じ像を探す
 
                 var match = false;
                 foreach (var sX in shiftCandidates)
@@ -1793,16 +1812,29 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                             {
                                 // var target = funcs.Select(f => f(p.X + sX, p.Y + sY, p.Z + sZ)).Select(r => norm(new V3(r.X - sX, r.Y - sY, r.Z - sY))).ToList(); // 260427Ch 旧: Z 成分から sY を引いていた
                                 var target = funcs.Select(f => f!(p.X + sX, p.Y + sY, p.Z + sZ)).Select(r => norm(new V3(r.X - sX, r.Y - sY, r.Z - sZ))).ToList(); // (260427Ch)
-                                target.Sort((o1, o2) => Math.Abs(o1.X - o2.X) > th ? o1.X.CompareTo(o2.X) : (Math.Abs(o1.Y - o2.Y) > th ? o1.Y.CompareTo(o2.Y) : o1.Z.CompareTo(o2.Z)));
-                                if (source.All(o => (o.pos - target[o.i]).Length < th))
+                                //target.Sort((o1, o2) => Math.Abs(o1.X - o2.X) > th ? o1.X.CompareTo(o2.X) : (Math.Abs(o1.Y - o2.Y) > th ? o1.Y.CompareTo(o2.Y) : o1.Z.CompareTo(o2.Z))); // 261226Cl 変更前 (2 行)
+                                //if (source.All(o => (o.pos - target[o.i]).Length < th))
+                                var hits = target.Select(r => source.FindIndex(o => (o - r).Length < th)).ToHashSet(); // 261226Cl 変更: 表の何番目の操作か (無ければ -1)
+                                if (!hits.Contains(-1))
                                 {
                                     match = true;
-                                    shift = new V3(sX, sY, sZ);
+                                    found = hits.Count; // 261226Cl 追加
+                                    //shift = new V3(sX, sY, sZ); // 261226Cl 変更前
+                                    shift = new V3(-sX, -sY, -sZ); // 261226Cl 変更: 上で合わせたのは 表の操作(p) = CIF の操作(p + s) − s なので、表の座標 = CIF の座標 − s (1/4 のずれでは逆でも同じ結晶になることが多く、気づかなかった)
                                 }
 
                             }
+                if (!match) // 261226Cl 追加
+                {
+                    if (report != null) report.SpaceGroupNotFound = true;
+                    return null;
+                }
             }
         }
+        // 261226Cl 追加: 確かめられなかったことを Note に書く (結晶の画面の Note の欄に出る)。P1 (sgnum = 1) は確かめるまでもない
+        var symmetryNote = found == tempAtom.Length || sgnum == 1 ? null : sgnum == 0
+            ? "ReciPro: this CIF file has no readable space-group symbol or symmetry operations. Only the listed atoms were placed."
+            : $"ReciPro: {found} of the {tempAtom.Length} symmetry operations of the space group were found in this CIF file; the others were taken from the space-group symbol. Please check the number of atoms.";
         #endregion
 
         #endregion
@@ -1986,6 +2018,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         {
             CellTexts = [a, b, c, alpha, beta, gamma],
             sym = (short)sgnum,
+            note = symmetryNote, // 261226Cl 追加
             name = name,
             atoms = atoms,
             auth = authors.ToString().TrimEnd([' ', ',']).Replace(".", ""),
@@ -2568,7 +2601,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         e *= Math.Abs(factor);
         if (factor == 1 && !m.Groups[3].Success) // 261105Cl 追加: 平行移動だけなら元の桁で書く (0.336 + 0.25 を 0.5860000000000001 にしない)
         {
-            var outDecimals = Math.Max(decimals, offset == 0 ? 0 : 3); // 原点の移動は 1/8 刻みなので小数 3 桁あれば表せる ("0" + 0.25 を "0" にしない)
+            //var outDecimals = Math.Max(decimals, offset == 0 ? 0 : 3); // 原点の移動は 1/8 刻みなので小数 3 桁あれば表せる ("0" + 0.25 を "0" にしない) // 261226Cl 変更前
+            var outDecimals = Math.Max(decimals, offset == 0 ? 0 : offset * 8 % 1 == 0 ? 3 : 6); // 261226Cl 変更: 1/3 の移動は小数で表しきれないので 6 桁まで書く (8 桁以上にすると、丸めた座標を特殊位置へ戻す処理が効かない)
             var suText = su.Success ? "(" + long.Parse(su.Value, ci) * (long)Math.Pow(10, outDecimals - decimals) + ")" : "";
             return v.ToString("F" + outDecimals, ci) + suText;
         }
