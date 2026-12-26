@@ -48,7 +48,7 @@ internal sealed unsafe partial class StemMeanWaves
             for (int b = 0; b < batches; b += Together)
             {
                 int some = Math.Min(Together, batches - b); Step(grid + b * plane, keep ? waves + b * size : null, some, l, c.Phase[l], np, c.Lines, c.LineRow, patches[l], c.Row, c.Column, [], b * w, r, work);
-                for (int j = 0; j < here.Length; j++) if (Tables[here[j].Type].Waves is { Length: > 0 } list) Collect((Vector<float>*)work.Coefficient.P, patches[l].Offset[j], patches[l].Offset[^1], list, functions[here[j].Type], parts[j].AsSpan(b * w * list.Length, Math.Min(some * w, r - b * w) * list.Length));
+                for (int j = 0; j < here.Length; j++) if (Tables[here[j].Type].Waves is { Length: > 0 } list) Collect((Vector<float>*)work.Coefficient.P, patches[l].Offset[j], patches[l].Offset[^1], list, readers[here[j].Type].Functions, parts[j].AsSpan(b * w * list.Length, Math.Min(some * w, r - b * w) * list.Length));
             }
             local(s, l, parts); if (keep) level(s);
         }

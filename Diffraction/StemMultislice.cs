@@ -19,8 +19,13 @@ internal sealed record StemMultisliceOptions
     public double MergeSpan { get; init; } = 0.03;
     /// <summary>261225Cl 追加 (作者の決定 12-25: 表面はビームに垂直とみなし、表面が切れる高さは平均する): 並進で重なる原子の列を平均した像にするか。
     /// 層に平行な格子面はビームに垂直とは限らないので、そのままでは、並進で重なる列どうしで、表面から最初の原子までの深さが変わり、明るさも変わる (エジリン輝石 [011]、5 nm の HAADF で、平均の 83〜107 %)。どの列が明るいかは、選んだ面によって入れ替わる。
-    /// 平均した像は面によらない (傾き 3〜14° の 3 つの面で、最大の明るさの 0.8 % 以内)</summary>
+    /// 平均した像は面によらない (傾き 3〜14° の 3 つの面で、最大の明るさの 0.8 % 以内)。261226Cl: 1 周期の中の、表面の高さの平均は <see cref="EntrySpacing"/></summary>
     public bool AverageColumns { get; init; } = true;
+    /// <summary>261226Cl 追加: 表面の高さを平均するときの、入口の間隔 (ビームに沿って、nm。<see cref="StemStack.Entries"/>)。0 なら、入口はいちばん広いすき間の下の層だけ。乱数を使うときと、<see cref="AverageColumns"/> が偽のときは使わない。
+    /// 層ごとに全部の入口を解いた像との、画素の差は、0.25 nm でおよそ 1 % 以内 (0.35 nm では 2 %、ときに 4 %。入口が 1 つだけでは、3〜10 nm の試料で 1〜12 %)</summary>
+    public double EntrySpacing { get; init; } = 0.25;
+    /// <summary>261226Cl 追加: らせん・映進で移り合う入口の分を、解かずに、像を写して求めるか (<see cref="StemStack.Turns"/>)。偽は答え合わせ用</summary>
+    public bool CopyEntries { get; init; } = true;
     /// <summary>入射の方向を飛び飛びに解いて補間するときの間隔 (<see cref="StemLensNodes"/>、nm⁻¹)。0 なら補間しない。負なら条件から決める</summary>
     public double NodeSpacing { get; init; } = -1;
     /// <summary>方向の刻みを、プローブの広がりに合わせて、指定より細かくするか</summary>
@@ -57,6 +62,8 @@ internal sealed class StemMultislice
     public readonly StemExitWaves? Exit; public readonly string ExitDetail = ""; public readonly int Directions, Solved; public readonly double ExitSeconds, MeanSeconds; readonly int zero; // Index の中の (0, 0) の番号
     /// <summary>261225Cl 追加: 解いた方向の間を補間したかと、解いた方向の間隔 (rad)</summary>
     public readonly bool Interpolated; public readonly double SolvedStep;
+    /// <summary>261226Cl 追加: 表面の高さを平均するために解いた入口の数と、そのそれぞれから、らせん・映進の対称で写した入口の数</summary>
+    public readonly (int Solved, int Turns) Entries;
 
     /// <param name="rings">検出器の環 (sin θ / λ、nm⁻¹)</param>
     /// <param name="exits">厚さごとの、出口の位置と混ぜる重み (<see cref="StemStack.Exits"/>)</param>
@@ -69,18 +76,22 @@ internal sealed class StemMultislice
     {
         how ??= new(); bool random = how.FrozenPhonons; settings = settings with { Sampled = random };
         if (rings.Any(r => stack.Tilt + Math.Asin(Math.Min(r.Outer / stack.K, 1)) > Math.PI / 2 - 0.05)) throw new InvalidOperationException("The detector reaches directions almost parallel to the layers of atoms. Use a smaller outer angle.");
-        if (threads <= 0) threads = Environment.ProcessorCount; int nd = rings.Length, ns = nd + (channels?.Length ?? 0), nt = exits.Length, nf = defocuses.Length, layers = stack.Layers.Length, top = exits.Max(e => e.Max(x => x.Layers)), done = 0;
+        if (threads <= 0) threads = Environment.ProcessorCount; int nd = rings.Length, ns = nd + (channels?.Length ?? 0), nt = exits.Length, nf = defocuses.Length, layers = stack.Layers.Length, done = 0;
+        // 261226Cl 追加: 表面の高さの平均。入口の層ごとに、入射側の波を解いて足す (散らされた電子が出口へ届く割合の表は、どの入口でも同じものを使う)
+        bool spread = !random && how.AverageColumns && how.EntrySpacing > 0; var entries = spread ? stack.Entries(how.EntrySpacing, how.CopyEntries) : [(Layer: 0, Weight: 1.0)]; bool copied = spread && how.CopyEntries; double[] deep = [.. exits.Select(e => e.Sum(x => x.Weight * stack.Thickness(x.Layers)))];
+        (int Layers, double Weight)[][][] ways = entries.Length == 1 ? [exits] : [.. entries.Select(s => deep.Select(t => stack.Exits(t, s.Layer).Select(x => (x.Layers, x.Weight * s.Weight)).ToArray()).ToArray())]; // [入口][厚さ]
+        int top = ways.Zip(entries, (e, s) => e.Max(x => x.Max(y => y.Layers)) - s.Layer).Max(); var ends = ways.SelectMany((e, i) => e.SelectMany(x => x.Select(y => (y.Layers, Entry: entries[i].Layer)))).Where(x => x.Layers > x.Entry).Distinct().ToArray(); Entries = (entries.Length, copied ? stack.Turns.Length : 1);
         Stack = stack; Grid = grid; Symmetry = symmetry = [.. symmetry.Where(g => g.Fits(grid.M1, grid.M2))]; var clock = System.Diagnostics.Stopwatch.StartNew();
         if (rings.Any(r => r.Outer > 0.7 * settings.Band && r.Inner > 0.5 * r.Outer)) settings = settings with { RadialDensity = 2.7 };
         var stop = new CancellationTokenSource(); using var watch = cancelled == null ? null : new System.Threading.Timer(_ => { if (cancelled()) stop.Cancel(); }, null, 50, 50); // 並列の計算の途中でも止まるようにする
         var options = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = stop.Token }; var bessel = StemSiteTable.Bessel(settings, stack.Types, options); Tables = new StemSiteTable[stack.Types.Length];
         for (int t = 0; t < Tables.Length; t++) { Stop(); Tables[t] = new(stack.Types[t], voltage, settings, bessel, options, symmetry.Min(g => g.Types[t]) is var n && n < t ? Tables[n] : null); } // 対称操作で移り合う種類は、同じ基底を使う
-        var mean = new StemMeanWaves(stack, Tables, settings, options, channels); Scatters = Tables.Any(t => t.Count > 0); void Stop() { if (cancelled?.Invoke() == true) throw new OperationCanceledException(); }
+        var mean = new StemMeanWaves(stack, Tables, settings, options, channels, bessel); Scatters = Tables.Any(t => t.Count > 0); void Stop() { if (cancelled?.Invoke() == true) throw new OperationCanceledException(); }
         // メモリが足りなければ、ここで断る (3. の入射側の波の分。出口側の波の分は、その計算の始めで調べる)
         int h1 = (int)(2 * (grid.Aperture + grid.Cell.Radius) * Math.Sqrt(stack.A1.X * stack.A1.X + stack.A1.Y * stack.A1.Y)) + 1, k1 = (int)(2 * (grid.Aperture + grid.Cell.Radius) * Math.Sqrt(stack.A2.X * stack.A2.X + stack.A2.Y * stack.A2.Y)) + 1, wide = 2 * k1 + 1, all = checked((2 * h1 + 1) * wide);
         int largest = grid.Groups.Max(g => g.Length); var (group, thread) = mean.Bytes(largest, nt, nd, nf); double sums = 32.0 * ns * nt * nf * all;
         { double edges = grid.Groups.Max(g => (double)g.Count(n => grid.Weight[n] < grid.Full * (1 - 1e-9))); group += 4 * edges * (edges + 1) * rings.Sum(r => 4 * Math.PI * grid.Cell.Radius * stack.Area * (r.Inner + r.Outer)); } // 縁の補正の表 (縁の方向の組 × 検出器の縁にかかる波)
-        double Rows(int n) => Enumerable.Range(0, n).Sum(l => stack.Layers[l % layers].Sites.Sum(s => 4.0 * Tables[s.Type].Waves.Length * Tables[s.Type].Waves.Length)); double stay = !Scatters ? 0 : (random ? Rows(top) : 0) + ns * exits.SelectMany(e => e).Where(e => e.Layers > 0).GroupBy(e => (e.Layers - 1) % layers).Sum(g => Rows(g.Max(e => e.Layers))); // 目安の密度行列と、出口側の表 W
+        double Rows(int n) => Enumerable.Range(0, n).Sum(l => stack.Layers[l % layers].Sites.Sum(s => 4.0 * Tables[s.Type].Waves.Length * Tables[s.Type].Waves.Length)); double stay = !Scatters ? 0 : (random ? Rows(top) : 0) + ns * ends.GroupBy(e => (e.Layers - 1) % layers).Sum(g => Rows(g.Max(e => e.Layers - e.Entry))); // 目安の密度行列と、出口側の表 W
         Workers(1, sums + group + stay, thread, how.FreeMemory);
 
         // 1. 誤差の見積もりのための、目安の入射の波 (ビームに近い方向を含む組から、収束の円の中心から縁までに散らばった、多くても 8 方向) の密度行列
@@ -101,7 +112,7 @@ internal sealed class StemMultislice
             var need = exits.SelectMany(e => e.Where(x => x.Layers > 0).Select(x => (x.Layers, Runs: Runs(e, x.Layers)))).GroupBy(x => x.Layers).Select(g => (g.Key, g.Max(x => x.Runs))).ToArray();
             Exit = new(stack, Tables, settings, rings, need, seed, threads, cancelled, symmetry, x => report?.Invoke(share * x), channels, guide);
         }
-        else if (Scatters && top > 0) { Exit = new(stack, Tables, settings, ns, [.. exits.SelectMany(e => e.Where(x => x.Layers > 0).Select(x => x.Layers)).Distinct()]); ExitDetail = StemLadder.Fill(Exit, voltage, rings, channels ?? [], how, options, x => report?.Invoke(share * x)); } // 261225Cl 追加
+        else if (Scatters && top > 0) { Exit = new(stack, Tables, settings, ns, ends); ExitDetail = StemLadder.Fill(Exit, voltage, rings, channels ?? [], how, options, x => report?.Invoke(share * x)); } // 261225Cl 追加
         ExitSeconds = clock.Elapsed.TotalSeconds; clock.Restart();
 
         // 3. 入射側の波。対称操作で移り合う入射の方向の組は、代表だけを解く。大きい組から 1 つずつ配る
@@ -119,16 +130,16 @@ internal sealed class StemMultislice
         // 重みを作る手間が、減る波の計算の手間を超えるなら、細かい格子のまま解く (行列の計算は、波の計算の 2 倍ほど速い)
         double split = nodes == null ? 0 : Math.Min(0.8 * stack.K / (nodes.Spacing * Math.Max(stack.Thickness(top), 1e-3)), 25); bool lows = split > 0 && rings.Any(r => r.Inner < split + NodeSlope / 2); // 弾性の波のうち、振幅を補間する範囲 (nm⁻¹): 出口の波の広がり (2 つの向きの波のずれ λ·G·t の半分) が、補間の核に収まる範囲
         // 261225Cl 変更: 低角の波の振幅を補間する手間 (方向の数の 3 乗の分解と、波ごとの重ね合わせ) も数える
-        if (nodes != null) { double each = 60.0 * top * mean.N1 * mean.N2 / symmetry.Length, n = nodes.Grid.Points.Length, reach = split + NodeSlope / 2 + 2 * grid.Aperture, low1 = lows ? n * n * n / 3 + 2 * Math.PI * reach * reach * stack.Area * exits.Sum(e => e.Length) * n * (n + grid.Points.Length / symmetry.Length) : 0; if (how.NodeSpacing < 0 && (0.5 * (nodes.Work + low1) + each * nodes.Grid.Points.Length > each * grid.Points.Length || nodes.Bytes > 0.5 * Free(how.FreeMemory))) nodes = null; else nodes.Solve(options); }
+        if (nodes != null) { double each = 60.0 * top * mean.N1 * mean.N2 / symmetry.Length * entries.Length, n = nodes.Grid.Points.Length, reach = split + NodeSlope / 2 + 2 * grid.Aperture, low1 = lows ? n * n * n / 3 + 2 * Math.PI * reach * reach * stack.Area * ways.Sum(e => e.Sum(x => x.Length)) * n * (n + grid.Points.Length / symmetry.Length) : 0; if (how.NodeSpacing < 0 && (0.5 * (nodes.Work + low1) + each * nodes.Grid.Points.Length > each * grid.Points.Length || nodes.Bytes > 0.5 * Free(how.FreeMemory))) nodes = null; else nodes.Solve(options); }
         var points = nodes?.Grid ?? grid; Directions = points.Points.Length; Interpolated = nodes != null; SolvedStep = points.Step;
-        var low = nodes != null && lows ? new StemLowWaves(stack, points, nodes!.Reach, split, NodeSlope, [.. exits.SelectMany(e => e.Select(x => x.Layers))], options, grid.Aperture + grid.Cell.Radius) : null;
+        StemLowWaves[]? low = nodes != null && lows ? [.. entries.Select((s, i) => new StemLowWaves(stack, points, nodes!.Reach, split, NodeSlope, [.. ways[i].SelectMany(e => e.Select(x => x.Layers))], options, grid.Aperture + grid.Cell.Radius, s.Layer, entries.Length))] : null;
         Complex[][][][] Empty() => [.. Enumerable.Range(0, ns).Select(_ => Enumerable.Range(0, nt).Select(_ => Enumerable.Range(0, nf).Select(_ => new Complex[all]).ToArray()).ToArray())]; var (elastic, diffuse) = (Empty(), Empty()); Transmitted = new double[nt];
-        int solvedGroups = 0; Sum(points, nodes, false); Solved = solvedGroups; if (low != null) { low.Complete(symmetry, options); Sum(grid, null, true); }
-        void Sum(StemIncidentGrid points, StemLensNodes? nodes, bool filled) { var solve = points.Representatives(symmetry).OrderByDescending(x => points.Groups[x.Group].Length).ToArray(); if (!filled) solvedGroups = solve.Length; var (outer, inner) = Workers(threads, solve.Length, sums, group, thread, how.FreeMemory);
+        int solvedGroups = 0; Sum(points, nodes, false); Solved = solvedGroups; if (low != null) { foreach (var x in low) x.Complete(symmetry, options); Sum(grid, null, true); }
+        void Sum(StemIncidentGrid points, StemLensNodes? nodes, bool filled) { var solve = points.Representatives(symmetry).SelectMany(x => entries.Select((_, i) => (x.Group, x.Count, Entry: i))).OrderByDescending(x => points.Groups[x.Group].Length).ToArray(); if (!filled) solvedGroups = solve.Length / entries.Length; var (outer, inner) = Workers(threads, solve.Length, sums, group, thread, how.FreeMemory);
         Parallel.ForEach(Partitioner.Create(solve, EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = outer }, x =>
         {
             if (cancelled?.Invoke() == true) return;
-            var g = mean.Run(points, points.Groups[x.Group], exits, rings, filled ? null : Exit, null, x.Count, inner, cancelled, filled ? low : null, filled ? null : low); int r = g.Members.Length;
+            var g = mean.Run(points, points.Groups[x.Group], ways[x.Entry], rings, filled ? null : Exit, null, x.Count, inner, cancelled, filled ? low![x.Entry] : null, filled ? null : low?[x.Entry], entries[x.Entry].Layer); int r = g.Members.Length;
             var at = new int[r * r]; var factor = new Complex[nf][]; (double X, double Y)[] k = [.. g.Members.Select(n => stack.Transverse(points.Q[n]))];
             for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) { var (pa, pb) = (points.Points[g.Members[a]], points.Points[g.Members[b]]); int dh = (pa.I - pb.I) / points.M1, dk = (pa.J - pb.J) / points.M2; at[b * r + a] = Math.Abs(dh) > h1 || Math.Abs(dk) > k1 || !stack.Common(dh, dk) /* 261225Cl 追加 */ ? -1 : (dh + h1) * wide + dk + k1; }
             for (int f = 0; f < nf; f++) { factor[f] = new Complex[r * r]; for (int b = 0; b < r; b++) for (int a = 0; a < r; a++) if (at[b * r + a] >= 0) factor[f][b * r + a] = nodes != null ? nodes[f, g.Members[a], g.Members[b]] : lens?.Invoke(k[b], k[a], defocuses[f]) ?? 1; }
@@ -138,18 +149,22 @@ internal sealed class StemMultislice
         }); }
         Stop();
 
-        // 4. 代表の組の分を対称操作で写して平均する: F(SQ) = Σ_操作 F(Q) e^{−2πi SQ·t} / (操作の数)
+        // 4. 代表の組の分を対称操作で写して平均する: F(SQ) = Σ_操作 F(Q) e^{−2πi SQ·t} / (操作の数)。261226Cl 変更: その後に、らせん・映進で移り合う入口の分も、同じように写して平均する
         int origin = h1 * wide + k1; int[] used = [.. Enumerable.Range(0, all).Where(p => p == origin || elastic.Concat(diffuse).Any(x => x.Any(y => y.Any(z => z[p] != Complex.Zero))))]; (int H, int K) At(int p) => (p / wide - h1, p % wide - k1);
-        var moved = symmetry.Select(g => used.Select(p => { var (h, k) = At(p); var (hh, kk) = g.Wave(h, k); double x = hh * stack.B1.X + kk * stack.B2.X, y = hh * stack.B1.Y + kk * stack.B2.Y; return (To: (hh + h1) * wide + kk + k1, Phase: Complex.FromPolarCoordinates(1.0 / symmetry.Length, -2 * Math.PI * (x * g.X + y * g.Y))); }).ToArray()).ToArray();
-        int[] kept = [.. moved.SelectMany(m => m.Select(x => x.To)).Distinct().Order()]; var place = new int[all]; for (int i = 0; i < kept.Length; i++) place[kept[i]] = i;
-        Complex[] Spread(Complex[] f) { var s = new Complex[kept.Length]; foreach (var m in moved) for (int i = 0; i < used.Length; i++) s[place[m[i].To]] += f[used[i]] * m[i].Phase; return s; }
-        Index = [.. kept.Select(At)]; zero = place[origin]; Q = [.. Index.Select(x => (x.H * stack.B1.X + x.K * stack.B2.X, x.H * stack.B1.Y + x.K * stack.B2.Y))];
+        (int[] Kept, Func<Complex[], Complex[]> Move) Moved(StemStack.Operation[] operations, int[] from)
+        {
+            var moved = operations.Select(g => from.Select(p => { var (h, k) = At(p); var (hh, kk) = g.Wave(h, k); double x = hh * stack.B1.X + kk * stack.B2.X, y = hh * stack.B1.Y + kk * stack.B2.Y; return (To: (hh + h1) * wide + kk + k1, Phase: Complex.FromPolarCoordinates(1.0 / operations.Length, -2 * Math.PI * (x * g.X + y * g.Y))); }).ToArray()).ToArray();
+            int[] kept = [.. moved.SelectMany(m => m.Select(x => x.To)).Distinct().Order()]; var place = new int[all]; for (int i = 0; i < kept.Length; i++) place[kept[i]] = i;
+            return (kept, f => { var s = new Complex[kept.Length]; foreach (var m in moved) for (int i = 0; i < from.Length; i++) s[place[m[i].To]] += f[i] * m[i].Phase; return s; });
+        }
+        var own = Moved(symmetry, used); var turned = Moved(copied ? stack.Turns : symmetry[..1], own.Kept); int[] kept = turned.Kept; Complex[] Spread(Complex[] f) => turned.Move(own.Move([.. used.Select(p => f[p])]));
+        Index = [.. kept.Select(At)]; zero = Array.IndexOf(kept, origin); Q = [.. Index.Select(x => (x.H * stack.B1.X + x.K * stack.B2.X, x.H * stack.B1.Y + x.K * stack.B2.Y))];
         Elastic = [.. elastic.Select(x => x.Select(y => y.Select(Spread).ToArray()).ToArray())]; Diffuse = [.. diffuse.Select(x => x.Select(y => y.Select(Spread).ToArray()).ToArray())];
 
         // 5. 乱数による誤差: 目安の入射の波に対する強度 Σ_回 z の、回ごとの z のばらつきから、相対的な誤差を求める。z は回どうしで独立で、さかのぼる深さの同じ回は同じ分布に従うので、分散 = Σ_深さ (回数 × z の分散)
         Error = [.. Enumerable.Range(0, ns).Select(d => exits.Select((exit, t) =>
         {
-            double sum = 0, variance = 0;
+            if (!random) return 0; double sum = 0, variance = 0;
             foreach (var g in exit.Where(e => Exit != null && e.Layers > 0).GroupBy(e => (e.Layers - 1) % layers))
             {
                 var x = Exit!.Surfaces[g.Key]!; var v = g.Select(e => (e.Weight, Trial: x.Trial[d][Array.FindIndex(x.Exits, y => y.Layers == e.Layers)])).ToArray();
@@ -158,7 +173,7 @@ internal sealed class StemMultislice
                     double[] z = [.. same.Select(run => v.Sum(e => e.Weight * e.Trial[run]))]; double m = z.Average(); sum += m * z.Length; variance += z.Sum(y => (y - m) * (y - m)) * z.Length / (z.Length - 1.0); // 1 回だけの組があれば 0/0 = NaN (見積もれない)
                 }
             }
-            double value = Math.Abs(Mean(Diffuse[d][t][0])); return value == 0 || !random ? 0 : sum != 0 ? Math.Sqrt(variance) / Math.Abs(sum) * value : double.NaN;
+            double value = Math.Abs(Mean(Diffuse[d][t][0])); return value == 0 ? 0 : sum != 0 ? Math.Sqrt(variance) / Math.Abs(sum) * value : double.NaN;
         }).ToArray())];
         MeanSeconds = first + clock.Elapsed.TotalSeconds; foreach (var x in Exit?.Surfaces ?? []) if (x != null) Array.Clear(x.W); // 大きいので、使い終わったら放す
     }

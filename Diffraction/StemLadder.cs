@@ -303,7 +303,7 @@ internal static unsafe partial class StemLadder
         // 薄いか散乱の弱い結晶では、帯域の外の弾性散乱を殻ごとに数えても差が小さいので、下限を下げ、帯域の外に置いてよい割合を増やす。
         // 環の外縁が帯域の端の近くにあるときは、外縁の 1.1 倍まで広げる。端の近くの弾性散乱は、平面波の見積もりでは合わず、その誤差がそのまま環の出入りになる (Pt 300 kV 60 nm の 80–160 mrad で、80 nm⁻¹ で切ると −1.6 %、90 で −0.3 %)。幅の狭い環は、外縁の 1.3 倍まで (StemSiteSettings.For の余白の規則と同じ理由)。
         // 厚いほど、帯域の外との出入りが積もるので、paths が 1 から 2 になる間に、帯域を全部使うところまで広げる (W 200 kV 60 nm の 200–250 mrad で −2.8 → −1.7 %。帯域を 1.6 倍にした値との比)
-        double lowest = 60 + 20 * Math.Clamp((paths - 0.4) / 0.3, 0, 1), outside = 0.1 * Math.Clamp(0.5 / paths, 1, 2);
+        double lowest = 60 + 20 * Math.Clamp((paths - 0.4) / 0.3, 0, 1), outside = 0.1 * Math.Clamp(0.5 / paths, 1, 2); // 261226Cl: 下限を 50 nm⁻¹ にしても、手間は 15〜20 % しか減らず、Si [110] の 80–250 mrad が 0.4 % 少なくなるので、60 のまま
         double reach = rings.Where(r => r.Inner > 0).Select(r =>
         {
             double cut = Math.Max(lowest, 1 / Math.Sqrt(1 / (r.Outer * r.Outer) + outside * (1 / (r.Inner * r.Inner) - 1 / (r.Outer * r.Outer)))); if (r.Outer < 1.2 * cut) cut = Math.Max(cut, 1.1 * r.Outer);
@@ -313,7 +313,7 @@ internal static unsafe partial class StemLadder
 
         // 近い原子面は 1 枚にまとめる。まとめた面の中では、波の伝播と 2 回目の散乱を無視するので、原子が強く散乱するほど、まとめる距離を短くする (HgTe [111] は面の間が 0.093 nm で、まとめると 20–60 mrad が 1.2 % 多くなる)。
         // 0.25 nm まで広げると、K・Cl の面が重なる Sylvite [111] で −0.7 %、大きな単位胞で画素 2 %
-        var (stack, joined) = fine.Merge(how.Merge >= 0 ? how.Merge : 0.15 * Math.Min(1, free / 150)); int L = stack.Layers.Length;
+        var (stack, joined) = fine.Merge(how.Merge >= 0 ? how.Merge : 0.15 * Math.Min(1, free / 150), Enumerable.Range(0, exit.Surfaces.Length).Where(n => exit.Surfaces[n] != null).Select(n => n + 1)); int L = stack.Layers.Length;
 
         double rough = 1 - 0.4 * Math.Min(disorder / 0.1, 1); // 「どの原子がいるか」の乱れ (混晶・空席) による散漫散乱は、熱散漫散乱より低い角まで広がるので、乱れの割合が大きいほど基底を細かくする
         // 細い環 (外縁 < 内縁の 1.5 倍) は、広い環の中では打ち消し合う、環の縁をまたぐ出入りがそのまま残るので、源の関数と読み取りの基底を細かくする (W 200 kV 20 nm の 70–80 mrad で −1.0 → −0.2 %、MoS2 80 kV 40 nm の 60–70 mrad で +1.9 → +0.2 %。環 1 つだけの計算なら、手間は 1.2〜2 倍)
@@ -338,31 +338,9 @@ internal static unsafe partial class StemLadder
         var wideSet = set with { WaveBand = band, WaveSpread = 25, BasisTolerance = reading, Balanced = false }; var bessel = StemSiteTable.Bessel(wideSet, stack.Types, options); var ops = how.Symmetric ? stack.Symmetry() : stack.Symmetry()[..1];
 
         #region 電離の確率
-        // 内殻ごとの、電離の確率の分布の Fourier 変換 × 積分の重み (nm²)
-        const int panels = 48; double cut0 = set.Oversampling / 2 * set.Band; var unit = new GaussLegendreRule(0, 1, 8); double[] uq = [.. Enumerable.Range(0, panels).SelectMany(i => unit.Abscissas.Select(u => (i + u) / panels * cut0))];
-        double[][] shapes = [.. channels.Select(data =>
-        {
-            var shape = new double[uq.Length]; data.Shape.Evaluate([.. uq.Select(u => u / 2)], shape);
-            for (int k = 0; k < uq.Length; k++) shape[k] *= data.TotalCrossSectionNm2 * TwoPi * uq[k] * unit.Weights[k % 8] / panels * cut0 * (uq[k] > 0.7 * cut0 ? Math.Pow(Math.Cos(Math.PI / 2 * (uq[k] / cut0 - 0.7) / 0.3), 2) : 1); return shape;
-        })];
+        double cut0 = set.Oversampling / 2 * set.Band;
         StemStack.Occupant[] Ionized(int t, IonizationData data) => [.. stack.Types[t].Where(o => o.Z == data.Target.Z && (o.Part != StemStack.Part.Static || !(o.Variance.Max > 0)))]; // 分けた席では、原子の自分の位置を中心とする席で数える
-        // 電離の確率の分布の、角の成分 e^{ikφ} (k ≥ 0) [k][動径]: 熱振動の楕円の向きとつぶれ具合 (偶数の k だけ)、振動の無い分かれた席では、原子のずれの向きで決まる
-        Complex[][] Density(int t, int c, double[] r, int orders)
-        {
-            var p = Enumerable.Range(0, orders).Select(_ => new Complex[r.Length]).ToArray();
-            foreach (var o in Ionized(t, channels[c]))
-            {
-                double middle = (o.Uxx + o.Uyy) / 2, d = Math.Sqrt((o.Uxx - o.Uyy) * (o.Uxx - o.Uyy) / 4 + o.Uxy * o.Uxy), turn = Math.Atan2(o.Uxy, (o.Uxx - o.Uyy) / 2), off = Math.Sqrt(o.X * o.X + o.Y * o.Y), toward = Math.Atan2(o.Y, o.X); bool aside = off > 1e-4; if (aside || d < 1e-9) d = 0;
-                double[][] scaled = d > 0 ? [.. uq.Select(q => ScaledBesselI(2 * Math.PI * Math.PI * q * q * d, (orders - 1) / 2))] : []; // e^{−2π²q²·middle} I_n(z) = e^{−2π²q²(middle − d)} · e^{−z}I_n(z)、z = 2π²q²d (つぶれた楕円では I_n(z) があふれるので、e^{−z} を掛けた値で扱う)
-                for (int m = 0; m < orders; m++)
-                {
-                    if (m > 0 && !aside && (d == 0 || (m & 1) != 0)) continue; Complex e = Complex.FromPolarCoordinates(1, aside ? -m * toward : -m / 2 * turn);
-                    double[] g = [.. uq.Select((q, k) => shapes[c][k] * o.Fraction * Math.Exp(-2 * Math.PI * Math.PI * (middle - d) * q * q) * (aside ? bessel[m, TwoPi * q * off] : d > 0 ? scaled[k][m / 2] : 1))];
-                    for (int i = 0; i < r.Length; i++) { double sum = 0; for (int k = 0; k < g.Length; k++) sum += g[k] * bessel[m, TwoPi * uq[k] * r[i]]; p[m][i] += e * sum; }
-                }
-            }
-            return p;
-        }
+        Complex[][] Density(int t, int c, double[] r, int orders) => StemStack.Density(Ionized(t, channels[c]), channels[c], cut0, r, orders, bessel, 0.7); // 261226Cl 変更: 中身を StemStack へ移した
         // 電離を読み取る席の、確率の分布 (読み取りの基底を選ぶのに使う)
         var aim = stack.Types.Select((_, t) =>
         {

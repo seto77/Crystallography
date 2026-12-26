@@ -236,7 +236,7 @@ internal static unsafe partial class StemLadder
         }
     }
     /// <summary>エルミート行列の (i, j) 成分とその共役を、[行 4 つの組][列][実部 4, 虚部 4] に入れる</summary>
-    static void Put(float[] to, int size, int i, int j, float re, float im) { int x = i / 4 * 8 * size + 8 * j + i % 4, y = j / 4 * 8 * size + 8 * i + j % 4; to[x] = to[y] = re; to[x + 4] = im; if (i != j) to[y + 4] = -im; }
+    internal static void Put(float[] to, int size, int i, int j, float re, float im) { int x = i / 4 * 8 * size + 8 * j + i % 4, y = j / 4 * 8 * size + 8 * i + j % 4; to[x] = to[y] = re; to[x + 4] = im; if (i != j) to[y + 4] = -im; }
     static (float Re, float Im) Get(float[] from, int size, int i, int j) { int x = i / 4 * 8 * size + 8 * j + i % 4; return (from[x], from[x + 4]); }
 
     /// <summary>入射の波の基底ごとの、よく出る大きさ (StemSiteTable の基底の特異値)</summary>
@@ -308,15 +308,16 @@ internal static unsafe partial class StemLadder
 
     // ───── 単精度の積和 ─────
 
-    /// <summary>conj(X)ᵀ Y を re・im [b · 詰めた n + a] に足す (結果がエルミートのとき用: a の束 ≥ b の束の分だけ)。X・Y は [束][行][実部 w, 虚部 w]</summary>
+    /// <summary>conj(X)ᵀ Y を re・im [b · 詰めた n + a] に足す (結果がエルミートのとき用: a の束 ≥ b の束の分だけ)。X・Y は [束][行][実部 w, 虚部 w]。
+    /// 261226Cl 追加: stride = 1 つの束の長さ (0 なら、行の数だけ)。b が first 〜 last − 1 の分だけを足すこともできる (first は w の倍数で、Y はその束から始まる。last が 0 なら n まで)</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    static void Rank(float* X, float* Y, int rows, int n, float* re, float* im)
+    internal static void Rank(float* X, float* Y, int rows, int n, float* re, float* im, long strideX = 0, long strideY = 0, int first = 0, int last = 0)
     {
-        int nb = (n + w - 1) / w, pad = nb * w; const int block = 256; long size = 2L * rows * w;
+        int nb = (n + w - 1) / w, pad = nb * w; const int block = 256; if (strideX == 0) strideX = 2L * rows * w; if (strideY == 0) strideY = 2L * rows * w; if (last == 0) last = n;
         for (int r0 = 0; r0 < rows; r0 += block)
         {
             int count = Math.Min(block, rows - r0);
-            for (int b = 0; b < n; b += 4) { float* y = Y + b / w * size + 2L * r0 * w + b % w; for (int a = b / w; a < nb; a++) Four((VF*)(X + a * size + 2L * r0 * w), y, count, re + (long)b * pad + a * w, im + (long)b * pad + a * w, pad); }
+            for (int b = first; b < last; b += 4) { float* y = Y + (b - first) / w * strideY + 2L * r0 * w + b % w; for (int a = b / w; a < nb; a++) Four((VF*)(X + a * strideX + 2L * r0 * w), y, count, re + (long)b * pad + a * w, im + (long)b * pad + a * w, pad); }
         }
     }
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -335,7 +336,7 @@ internal static unsafe partial class StemLadder
     }
     /// <summary>Y = W X。W は [行 4 つの組][列][実部 4, 虚部 4]、X・Y は [束][行][実部 w, 虚部 w] (行は 4 の倍数に詰めてある。stride = 1 つの束の長さ)</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    static void Apply(float* W, int rows, int size, float* X, float* Y, long stride, int batches)
+    internal static void Apply(float* W, int rows, int size, float* X, float* Y, long stride, int batches)
     {
         for (int b = 0; b < batches; b++)
         {

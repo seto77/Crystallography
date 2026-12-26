@@ -39,7 +39,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
         stack ??= how.Stack(c, rot, kv); var symmetry = stack.Symmetry(); if (!symmetric) symmetry = symmetry[..1];
         var step = StemIncidentGrid.ForStep(stack, K(alpha), lambda / width, symmetry); var grid = new StemIncidentGrid(stack, K(alpha), step.M1, step.M2) { AmplitudeWeights = amplitude };
         return new(stack, kv, StemSiteSettings.For(stack, kv, rings.Max(r => K(r.Out)), K(alpha), exits == null ? thickness.Max() : stack.Thickness(exits.Max())), grid, symmetry, [.. rings.Select(r => (K(r.In), K(r.Out)))],
-            exits == null ? [.. thickness.Select(stack.Exits)] : [.. exits.Select(n => new[] { (n, 1.0) })], [defocus], (p, q, f) => Complex.FromPolarCoordinates(1, -Math.PI * lambda * (p.X * p.X + p.Y * p.Y - q.X * q.X - q.Y * q.Y) * f), runs, seed, threads, channels: channels, how: how);
+            exits == null ? [.. thickness.Select(t => stack.Exits(t))] : [.. exits.Select(n => new[] { (n, 1.0) })], [defocus], (p, q, f) => Complex.FromPolarCoordinates(1, -Math.PI * lambda * (p.X * p.X + p.Y * p.Y - q.X * q.X - q.Y * q.Y) * f), runs, seed, threads, channels: channels, how: how);
     }
     internal static double Total(StemMultislice s, int signal, int thickness) => s.Mean(s.Elastic[signal][thickness][0]) + s.Mean(s.Diffuse[signal][thickness][0]);
 
@@ -232,6 +232,22 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
     /// <summary>SrTiO₃ の原点を (0.13, 0.21, 0) だけずらして、空間群を P 1 と書いたもの</summary>
     private static Crystal Shifted => Cubic("P 1", 3.905, "Sr 0.13 0.21 0 1 0.5|Ti 0.63 0.71 0.5 1 0.5|O 0.63 0.71 0 1 0.5|O 0.63 0.21 0.5 1 0.5|O 0.13 0.71 0.5 1 0.5");
 
+    /// <summary>261226Cl 追加: らせん・映進 (層を 1 周期の n 分の 1 ずつずらして重ねる操作)。操作で移した層の原子は、移った先の層の原子と重なる。どの層にも別の種類の層がある結晶と、わずかに対称を崩した結晶には無い。表面の高さの平均は、その 1 つ分の範囲だけから、重みの和が 1 になるように選ぶ</summary>
+    [Fact] public void Turns_MoveTheLayersAlongTheBeam()
+    {
+        var quartz = Make("P 32 2 1", [4.9134, 4.9134, 5.4052, 90, 90, 120], "Si 0.4697 0 0 1 0.5|O 0.4133 0.2672 0.1188 1 1"); var rutile = Make("P 42/m n m", [4.594, 4.594, 2.959], "Ti 0 0 0 1 0.4|O 0.305 0.305 0 1 0.5"); var forsterite = Make("P b n m", [4.7535, 10.1943, 5.9807], "Mg 0 0 0 1 0.4|Mg 0.9915 0.2774 0.25 1 0.4|Si 0.4262 0.094 0.25 1 0.3|O 0.7657 0.0913 0.25 1 0.4|O 0.2215 0.4474 0.25 1 0.4|O 0.2777 0.1628 0.0331 1 0.4");
+        foreach (var (c, zone, tilt, expected) in new[] { (quartz, (0, 0, 1), 0.0, 3), (quartz, (0, 0, 1), 0.02, 1), (rutile, (0, 0, 1), 0, 2), (Cubic("F d -3 m", 5.431, "Si 0 0 0 1 0.5"), (0, 0, 1), 0, 2), (forsterite, (0, 0, 1), 0, 2), (Cubic("P m -3 m", 3.905, STO), (0, 0, 1), 0, 1), (Cubic("F m -3 m", 4.078, "Au 0 0 0 1 0.6"), (0, 0, 1), 0, 1) })
+        {
+            var s = StemStack.Create(c, Zone(c, zone, tilt), 200); var turns = s.Turns; int m = s.Layers.Length, up = m / turns.Length; output.WriteLine($"{c.Symmetry.SpaceGroupHMStr} {zone} tilt {tilt}: {m} layers, {turns.Length} turns"); Assert.Equal(expected, turns.Length); Assert.Equal((1, 0, 0, 1, 0.0, 0.0), (turns[0].A, turns[0].B, turns[0].C, turns[0].D, turns[0].X, turns[0].Y));
+            for (int i = 0; i < turns.Length; i++) for (int l = 0; l < m; l++) foreach (var (h, k) in new[] { (1, 0), (0, 1), (2, 1), (1, 3), (-2, 2) }) // 層ごとの構造因子で確かめる
+                    {
+                        Complex F(int l, (int H, int K) g, (double X, double Y) from) { double qx = g.H * s.B1.X + g.K * s.B2.X, qy = g.H * s.B1.Y + g.K * s.B2.Y; return s.Layers[l % m].Sites.Aggregate(Complex.Zero, (sum, x) => sum + s.Types[x.Type].Sum(o => o.Fraction * o.Z) * Complex.FromPolarCoordinates(1, -2 * Math.PI * (qx * (x.X + l / m * s.Shift.X - from.X) + qy * (x.Y + l / m * s.Shift.Y - from.Y)))); }
+                        var g = turns[i]; var moved = g.Wave(h, k); Assert.True((F(l, (h, k), (0, 0)) - F(l + i * up, moved, (g.X, g.Y))).Magnitude < 1e-2 * s.Layers[l].Sites.Sum(x => s.Types[x.Type].Sum(o => o.Fraction * o.Z)), $"turn {i}, layer {l}, ({h} {k})"); // F(h) = F'(S h) (原点を操作の並進 t へ移した値)
+                    }
+            foreach (double spacing in new[] { 1e-3, 0.1, 0.25, 10 }) { var e = s.Entries(spacing); Assert.Equal(1, e.Sum(x => x.Weight), 1e-12); Assert.Equal(0, e[0].Layer); Assert.All(e, x => Assert.InRange(x.Layer, 0, up - 1)); Assert.Equal(e.Length, e.DistinctBy(x => x.Layer).Count()); if (spacing < 0.01) Assert.Equal(up, e.Length); if (spacing > 1) Assert.Single(e); }
+        }
+    }
+
     /// <summary>対称操作で組の数を減らしても、弾性の像は変わらず、熱散漫の像は統計誤差の範囲で同じ。原点が対称の中心に無い結晶 (並進の位相が効く)、4 回軸だけの結晶 (回す向きが効く)、らせん軸と映進面のある結晶 (試料の対称ではないので使わない) も</summary>
     [Fact] public void Symmetry_DoesNotChangeTheImage()
     {
@@ -258,7 +274,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
             for (int d = 0; d < 2; d++)
             {
                 double[] p = x.Values(x.Elastic[d][0][0], at), q = y.Values(y.Elastic[d][0][0], moved), r = x.Values(x.Diffuse[d][0][0], at), t = y.Values(y.Diffuse[d][0][0], moved); output.WriteLine($"signal {d}: elastic " + string.Join(" ", p.Zip(q, (u, v) => (v / u - 1).ToString("e1", IC))) + "; diffuse " + string.Join(" ", r.Zip(t, (u, v) => (v / u - 1).ToString("p1", IC))));
-                Assert.All(p.Zip(q), v => Assert.Equal(v.First, v.Second, 4e-3 * x.Mean(x.Elastic[d][0][0]))); Assert.All(r.Zip(t), v => Assert.InRange(v.Second / v.First, 0.92, 1.08));
+                Assert.All(p.Zip(q), v => Assert.Equal(v.First, v.Second, 8e-3 * x.Mean(x.Elastic[d][0][0]))); /* 261226Cl 4e-3 → 8e-3: 入射側の帯域の下限を 60 → 40 nm⁻¹ にしたので、帯域の端の近くの弱い弾性散乱が、格子の折り返しの分だけ余計に変わる (この環の弾性の分は、散漫散乱の分よりずっと小さい) */ Assert.All(r.Zip(t), v => Assert.InRange(v.Second / v.First, 0.92, 1.08));
             }
         }
     }
@@ -266,7 +282,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
     /// <summary>261225Cl 追加: 並進で重なる列を平均した像 (<see cref="StemMultisliceOptions.AverageColumns"/>) は、層に平行な面の選び方によらない。平均しなければ、列の明るさは面によって変わる (この試験に意味があることの確認)</summary>
     [Fact] public void AveragedColumns_DoNotDependOnThePlane()
     {
-        var c = Cubic("F m -3 m", 4.078, "Au 0 0 0 1 0.6"); var rot = Zone(c, (1, 2, 5)); var how = new StemMultisliceOptions { NodeSpacing = 0, FineStep = false }; (double Mean, double[] Image)[] Run((int, int, int)? plane, bool average)
+        var c = Cubic("F m -3 m", 4.078, "Au 0 0 0 1 0.6"); var rot = Zone(c, (1, 2, 5)); var how = new StemMultisliceOptions { NodeSpacing = 0, FineStep = false, EntrySpacing = 0 }; (double Mean, double[] Image)[] Run((int, int, int)? plane, bool average)
         {
             var stack = StemStack.Create(c, rot, 200, how.MergeSpan, plane, average: average); output.WriteLine($"{stack.Plane} tilt {stack.Tilt * 1e3:f0} mrad, column {stack.Column}"); Assert.Equal(average, stack.Column.N > 1);
             var s = Solve(c, rot, 200, 15, [(0, 12), (60, 200)], [4], 0.8, how: how, stack: stack); var at = from i in Enumerable.Range(0, 12) from j in Enumerable.Range(0, 12) select (0.05 * i, 0.05 * j); // 0.6 nm 四方 (列 3 本ぶんより広い)
@@ -350,6 +366,17 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>261226Cl 追加: ビームが晶帯軸から傾いても、入射の波の帯域の縁が、高次ラウエ帯の環 (半径 √(2Kn/c + off²)、中心のずれ off = K sin 傾き) の途中に来ない。途中で切ると、10 mrad 傾けた MgO の 80–250 mrad が 3.6 % ずれた</summary>
+    [Fact] public void WaveBand_DoesNotCutTheLaueRings()
+    {
+        foreach (var c in new[] { Cubic("F m -3 m", 4.212, "Mg 0 0 0 1 0.3|O 0.5 0.5 0.5 1 0.3"), Cubic("P m -3 m", 3.905, STO) })
+            foreach (var tilt in new[] { 0, 0.002, 0.005, 0.01, 0.015 })
+            {
+                var s = StemStack.Create(c, Zone(c, (0, 0, 1), tilt), 200, average: true); double wave = StemSiteSettings.For(s, 200, s.K * Math.Sin(0.25), s.K * Math.Sin(0.02), 20, s.K * Math.Sin(0.08)).WaveBand, off = s.K * Math.Sin(tilt);
+                double[] apart = [.. Enumerable.Range(1, 9).Select(n => Math.Abs(Math.Sqrt(2 * s.K * n / c.C + off * off) - wave))]; output.WriteLine($"{c.Symmetry.SpaceGroupHMStr} tilt {tilt * 1e3} mrad: {wave:f1} nm⁻¹, {apart.Min():f1} from the nearest ring (width ±{off:f1})");
+                Assert.InRange(wave, 40, 75); Assert.True(apart.Min() > off, $"{tilt}: {wave} {apart.Min()} {off}");
+            }
+    }
     /// <summary>晶帯軸からごくわずかに傾けても、結果は跳ばない (方法も格子面も切り替わらない)</summary>
     [Fact] public void SmallTilt_IsContinuous()
     {
@@ -402,11 +429,20 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
             var s = StemStack.Create(c, Zone(c, zone), 200); Assert.Equal([(0, 1.0)], s.Exits(0)); int m = s.Layers.Length; double period = s.Thickness(m), widest = 0; var used = new HashSet<int>(); double Count(int z, int n) => Enumerable.Range(0, n).Sum(i => s.Layers[i % m].Sites.Sum(x => s.Types[x.Type].Sum(o => o.Z == z ? o.Fraction : 0)));
             for (double t = 0.05; t < 7; t += 0.17)
             {
-                var e = s.Exits(t); Assert.InRange(e.Length, 1, 2); Assert.Equal(1, e.Sum(x => x.Weight), 1e-12); Assert.Equal(t, e.Sum(x => x.Weight * s.Thickness(x.Layers)), 1e-9); if (e.Length == 2) widest = Math.Max(widest, s.Thickness(e[1].Layers) - s.Thickness(e[0].Layers));
+                var e = s.Exits(t); Assert.InRange(e.Length, 1, 2); Assert.Equal(1, e.Sum(x => x.Weight), 1e-12); Assert.Equal(t, e.Sum(x => x.Weight * s.Thickness(x.Layers)), 1e-9); foreach (int entry in Enumerable.Range(1, m - 1)) { var f = s.Exits(t, entry); Assert.Equal(1, f.Sum(x => x.Weight), 1e-12); Assert.Equal(t, f.Sum(x => x.Weight * (s.Thickness(x.Layers) - s.Thickness(entry))), 1e-9); if (parts > 0) foreach (int z in c.Atoms.Select(a => a.AtomicNumber).Distinct()) Assert.All(f, x => Assert.Equal((s.Thickness(x.Layers) - s.Thickness(entry)) / period, (Count(z, x.Layers) - Count(z, entry)) / Count(z, m), 0.01 * (s.Thickness(x.Layers) - s.Thickness(entry)) / period + 1e-12)); } /* 261226Cl 追加: 途中の層を入口にしても同じ */ if (e.Length == 2) widest = Math.Max(widest, s.Thickness(e[1].Layers) - s.Thickness(e[0].Layers));
                 foreach (var x in e) { used.Add(x.Layers % m); if (parts > 0) foreach (int z in c.Atoms.Select(a => a.AtomicNumber).Distinct()) Assert.Equal(s.Thickness(x.Layers) / period, Count(z, x.Layers) / Count(z, m), 0.01 * s.Thickness(x.Layers) / period + 1e-12); }
             }
             output.WriteLine($"{c.Symmetry.SpaceGroupHMStr} {zone}: period {period:f3} nm, {m} layers, cuts after {string.Join(" ", used.Order())}, widest {widest:f3} nm"); if (parts > 0) { Assert.Equal(parts, used.Count); Assert.Equal(period / parts, widest, 0.02); } else Assert.InRange(widest, 0.7, 2.2);
         }
+    }
+
+    /// <summary>261226Cl 追加: 1 つの元素の一部だけが分かれた席にいる結晶でも、席を 2 つに分けた積み重ね (<see cref="StemStack.Separate"/>) の出口は、分ける前と同じ (分けた席の原子を二重に数えない)。
+    /// 層をまとめる (<see cref="StemStack.Merge"/>) ときは、途中の層を入口とする試料の出口も、まとめた層の境目になる</summary>
+    [Fact] public void Exits_AreKeptBySeparatedSitesAndMergedLayers()
+    {
+        var c = Make("P 1", [4, 4, 6], "Pb 0.02 0 0.05 0.5 0.5|Pb -0.02 0 0.05 0.5 0.5|O 0.5 0.5 0.21 1 0.5|Ti 0 0.5 0.36 1 0.5|Pb 0.5 0 0.52 1 0.5|O 0.5 0.5 0.7 1 0.5|Ti 0.5 0 0.85 1 0.5"); var s = StemStack.Create(c, Zone(c, (0, 0, 1)), 200); var apart = s.Separate(); int m = s.Layers.Length; Assert.Contains(apart.Layers, l => l.Sites.Any(x => x.Parent >= 0));
+        for (int entry = 0; entry < m; entry++) for (double t = 0.05; t < 2; t += 0.13) Assert.Equal(s.Exits(t, entry), apart.Exits(t, entry));
+        int[] exits = [2, m + 4]; foreach (var (how, separated) in new[] { (exits, true), (null, false) }) { var (merged, place) = apart.Merge(10, how); Assert.Equal(separated ? 3 : 1, merged.Layers.Length); if (separated) Assert.All(exits, n => Assert.NotEqual(place[n % m - 1].Layer, place[n % m].Layer)); Assert.Equal(apart.Layers.Sum(l => l.Sites.Length), merged.Layers.Sum(l => l.Sites.Length)); }
     }
 
     /// <summary>2 つの出口を混ぜた厚さの結果は、それぞれの出口の結果の重みつきの和。浅いほうの出口にも、深いほうの分と合わせて同じ回数が当たる</summary>

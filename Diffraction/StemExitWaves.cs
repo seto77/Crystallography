@@ -225,11 +225,11 @@ internal sealed unsafe class StemExitWaves
 
     /// <summary>261225Cl 追加: 値の入っていない表 W だけを用意する (<see cref="StemLadder"/> が、乱数を使わずに埋める)</summary>
     /// <param name="signals">検出器の環と電離の殻の数</param>
-    /// <param name="exits">出口の位置 (通り抜けた層の数)</param>
-    public StemExitWaves(StemStack stack, StemSiteTable[] tables, StemSiteSettings settings, int signals, int[] exits)
+    /// <param name="exits">出口の位置と、その試料の入口の層 (261226Cl 入口を追加。表の深さは、出口から入口まで)</param>
+    public StemExitWaves(StemStack stack, StemSiteTable[] tables, StemSiteSettings settings, int signals, (int Layers, int Entry)[] exits)
     {
         (Stack, Tables, Settings, samplers, batches, fft) = (stack, tables, settings, [.. tables.Select(t => new Sampler(t))], [], null!); int layers = stack.Layers.Length; Surfaces = new Surface?[layers];
-        foreach (var g in exits.GroupBy(n => (n - 1) % layers)) Surfaces[g.Key] = new([.. g.Select(n => (n, 1))], signals, s => [.. stack.Layers[(((g.Key - s) % layers) + layers) % layers].Sites.Select(x => new float[tables[x.Type].Waves.Length * tables[x.Type].Waves.Length])]);
+        foreach (var g in exits.GroupBy(x => (x.Layers - 1) % layers)) Surfaces[g.Key] = new([.. g.Select(x => (x.Layers - x.Entry, 1)).Distinct()], signals, s => [.. stack.Layers[(((g.Key - s) % layers) + layers) % layers].Sites.Select(x => new float[tables[x.Type].Waves.Length * tables[x.Type].Waves.Length])]);
     }
 
     /// <summary>層 layer の席ごとの、詰めたエルミート行列 (W か、入射の波の密度行列) を、対称操作で平均する。

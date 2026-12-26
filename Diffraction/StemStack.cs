@@ -101,9 +101,9 @@ internal sealed unsafe class StemStack
     int[] cuts = [];
     /// <summary>切れ目: そこまでの原子の数が、どの元素でも厚さに比例する (手前の側も残りの側も、組成が化学式から 1 % 以内になる) 位置。1 周期ごとのほか、らせん・映進のある結晶では、その途中にもある。
     /// 任意の層で切ると、薄い試料の組成と EDX の比が化学式からずれる。間が 3 nm を超えるときだけは、強度の厚さによる振動を補間で失わないように、途中の約 2 nm ごとの層でも切る</summary>
-    int[] Cuts()
+    int[] Cuts(int entry = 0) // 261226Cl entry (入口の層。位置は入口から数える) を追加
     {
-        int m = Layers.Length; double Count(int z, int n) => Layers.Take(n).Sum(l => l.Sites.Sum(s => Types[s.Type].Sum(o => o.Z == z ? o.Fraction : 0))); int[] elements = [.. Types.SelectMany(t => t).Select(o => o.Z).Distinct()];
+        int m = Layers.Length; double Thickness(int n) => this.Thickness(entry + n) - this.Thickness(entry); double Count(int z, int n) => Enumerable.Range(entry, n).Sum(l => Layers[l % m].Sites.Where(s => s.Parent < 0).Sum(s => Types[s.Type].Sum(o => o.Z == z ? o.Fraction : 0))); int[] elements = [.. Types.SelectMany(t => t).Select(o => o.Z).Distinct()];
         int[] whole = [.. Enumerable.Range(0, m + 1).Where(n => Thickness(n) / Thickness(m) is var f && (n == 0 || n == m || elements.All(z => Math.Abs(Count(z, n) / Count(z, m) - f) < 0.01 * Math.Min(f, 1 - f))))];
         return [.. whole.Zip(whole.Skip(1)).SelectMany(x =>
         {
@@ -112,20 +112,31 @@ internal sealed unsafe class StemStack
         }).Distinct(), m];
     }
     /// <summary>ビームに沿った厚さ (nm) の試料を、前後の切れ目 (<see cref="Cuts"/>) を出口とする 2 つの試料の強度の、厚さが合うような混ぜ合わせで表す (表面に段のある試料の、面積での平均にあたる)</summary>
-    public (int Layers, double Weight)[] Exits(double thickness)
+    /// <param name="entry">入口の層 (261226Cl 追加)。出口の位置は、層 0 から数える</param>
+    public (int Layers, double Weight)[] Exits(double thickness, int entry = 0)
     {
-        if (!(thickness > 0)) return [(0, 1)];
-        int m = Layers.Length; double period = Thickness(m); int whole = (int)(thickness / period + 1e-9); double rest = Math.Max(thickness - whole * period, 0);
-        int k = Math.Min(Array.FindLastIndex(cuts, n => Thickness(n) <= rest), cuts.Length - 2); double z0 = Thickness(cuts[k]), f = (rest - z0) / (Thickness(cuts[k + 1]) - z0); whole *= m;
+        if (!(thickness > 0)) return [(entry, 1)];
+        double Thickness(int n) => this.Thickness(entry + n) - this.Thickness(entry); int[] cuts = entry == 0 ? this.cuts : Cuts(entry); int m = Layers.Length; double period = Thickness(m); int whole = (int)(thickness / period + 1e-9); double rest = Math.Max(thickness - whole * period, 0);
+        int k = Math.Min(Array.FindLastIndex(cuts, n => Thickness(n) <= rest), cuts.Length - 2); double z0 = Thickness(cuts[k]), f = (rest - z0) / (Thickness(cuts[k + 1]) - z0); whole = whole * m + entry;
         return f < 1e-6 ? [(whole + cuts[k], 1)] : f > 1 - 1e-6 ? [(whole + cuts[k + 1], 1)] : [(whole + cuts[k], 1 - f), (whole + cuts[k + 1], f)];
     }
 
-    /// <summary>261224Cl 続いた層を、高さの幅が span (nm) 以内のかたまりごとに 1 つにまとめた積み重ね (散らされた電子を出口まで運ぶ側で使う) と、もとの層ごとの、まとめた後の層と、席の番号の始まり。
-    /// 試料の切れ目 (<see cref="Cuts"/>) は、どれもかたまりの境目になる。らせん・映進で移り合う所は、同じ形にまとまる</summary>
-    public (StemStack Stack, (int Layer, int First)[] Place) Merge(double span)
+    /// <summary>261226Cl 追加: 試料の表面の高さを、1 周期の中で一様に動かした平均を表す、入口の層と重み。表面の高さを spacing (nm、ビームに沿って) ほどの間隔で選び、その下の最初の層を入口とする。
+    /// 層が 1 周期に何枚もあると、像は、どの層から始まるかで変わる (石英 [001] の HAADF は、5 nm で画素の 7 %、20 nm で 2 %。1 つの入口だけでは、らせん軸の対称も崩れる)。平均した像は、層に平行な面の選び方にもよらない (0.2〜0.6 %)。
+    /// らせん・映進で移り合う入口の分は、像を対称操作で写せば得られるので (<see cref="Turns"/>)、入口は、その 1 つ分の範囲だけから選ぶ。copies が偽なら、写して得られる入口も並べる</summary>
+    public (int Layer, double Weight)[] Entries(double spacing, bool copies = true)
     {
-        var place = new (int, int)[Layers.Length]; var layers = new List<Layer>(); var charge = new List<Complex[][]>();
-        foreach (var (from, to) in cuts.Zip(cuts.Skip(1)))
+        int up = Layers.Length / Turns.Length; double part = Period / nb / Turns.Length; int count = Math.Max((int)Math.Round(part / spacing), 1); // 層 n の深さ = 層 0 からの高さの差 / nb。範囲の最後の層より下の表面では、その次 (層 up) が入口になり、それは層 0 を写したもの
+        var own = Enumerable.Range(0, count).Select(i => Enumerable.Range(0, up).FirstOrDefault(n => (Layers[n].Height - Layers[0].Height) / nb >= i * part / count - 1e-6)).GroupBy(n => n).Select(g => (g.Key, g.Count() / (double)count)).ToArray();
+        return copies ? own : [.. from i in Enumerable.Range(0, Turns.Length) from x in own select (x.Key + i * up, x.Item2 / Turns.Length)];
+    }
+
+    /// <summary>261224Cl 続いた層を、高さの幅が span (nm) 以内のかたまりごとに 1 つにまとめた積み重ね (散らされた電子を出口まで運ぶ側で使う) と、もとの層ごとの、まとめた後の層と、席の番号の始まり。
+    /// 試料の切れ目 (<see cref="Cuts"/>) と、渡した出口の位置 (層の数。261226Cl 追加。入口が層 0 でない試料の出口は、層 0 から数えた切れ目とは限らない) は、どれもかたまりの境目になる。らせん・映進で移り合う所は、出口の位置で分かれなければ、同じ形にまとまる</summary>
+    public (StemStack Stack, (int Layer, int First)[] Place) Merge(double span, IEnumerable<int>? exits = null)
+    {
+        var place = new (int, int)[Layers.Length]; var layers = new List<Layer>(); var charge = new List<Complex[][]>(); int[] edges = [.. cuts.Concat((exits ?? []).Select(n => n % Layers.Length)).Distinct().Order()]; // 261226Cl 変更前: cuts
+        foreach (var (from, to) in edges.Zip(edges.Skip(1)))
             for (int n = from, end; n < to; n = end)
             {
                 end = n + 1; while (end < to && Layers[end].Height - Layers[n].Height <= span + 1e-9) end++; int count = 0; for (int l = n; l < end; l++) { place[l] = (layers.Count, count); count += Layers[l].Sites.Length; }
@@ -206,8 +217,8 @@ internal sealed unsafe class StemStack
         }
         static double Length(Vector3DBase v) => Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
 
-        // 1. 格子面を選ぶ: 単位胞の面積 (∝ |G|) が小さく、法線がビーム (−z) に近いもの。|h| ≤ |G||a| なので、見つかった面の手間から、調べる指数の範囲が決まる
-        (int H, int K, int L) best = default; long[]? n = null; double cost = double.PositiveInfinity;
+        // 1. 格子面を選ぶ: 単位胞の面積 (∝ |G|) が小さく、法線がビーム (−z) に近いもの。|h| ≤ |G||a| で、手間 ≥ |G| なので、見つかった面の手間から、調べる指数の範囲が決まる
+        (int H, int K, int L) best = default; long[]? n = null; double cost = double.PositiveInfinity, volume = Math.Abs(real.Determinant()) / translations.Length; // volume = 基本単位胞の体積 (nm³)。|G| × volume = 面内の単位胞の面積
         if (plane is { } given) { (best, n) = (given, Primitive(given.H, given.K, given.L)); if (n == null || !((mat * given).Z < -0.1 * Length(mat * given))) throw new ArgumentException("The layers cannot be parallel to this lattice plane."); }
         else
             for (int m = 2; ; m *= 2)
@@ -217,10 +228,11 @@ internal sealed unsafe class StemStack
                 for (int h = -hs; h <= hs; h++) for (int k = -ks; k <= ks; k++) for (int l = -ls; l <= ls; l++)
                         {
                             var g = mat * (h, k, l); double length = Length(g); if (!(-g.Z > 0.8 * length)) continue; // 約 37° 以内
-                            // 261225Cl 変更: 等しい列を平均するようになり (Column)、傾いた面でも像がほぼ変わらないので、傾きの罰を弱め、面積の小さい面 (計算が速い) を選びやすくした。電子線に沿った面の間隔 1/|g.Z| が大きいほど、
-                            // 列を切る高さが粗く、薄い試料で差が出るので、罰を強める。係数と指数は、計算時間と像の差の実測で決めた
-                            //double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * (1 + tilt * tilt / 0.04);
-                            double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * Math.Pow(1 + tilt * tilt / 0.12 * (1 + 10 / (g.Z * g.Z)), 2.0 / 3);
+                            // 等しい列 (Column) と、表面の高さ (Entries) を平均した像は、面を替えてもほぼ変わらないので (傾き 35° までの面で 0.2〜0.6 %)、計算の速い、面積の小さい面を選ぶ。面積が 0.3 nm² より小さくなっても、速さはあまり変わらない。
+                            // 傾いた面では、同じ層の中の原子の高さがそろわず、層が細かく分かれるので、傾きにも罰をかける (261226Cl 変更。頑火輝石 [110]・[211]、パイロープ [210] では、同じ日のほかの高速化と合わせて、20 nm の HAADF が 3〜6 倍速くなった)
+                            //double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * (1 + tilt * tilt / 0.04); // 261225Cl 変更前
+                            //double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = length * Math.Pow(1 + tilt * tilt / 0.12 * (1 + 10 / (g.Z * g.Z)), 2.0 / 3); // 261226Cl 変更前
+                            double tilt = Math.Atan2(Math.Sqrt(g.X * g.X + g.Y * g.Y), -g.Z), c = (length + 0.3 / volume) * (1 + tilt * tilt / 0.2);
                             if (c < cost * (1 - 1e-9) && Primitive(h, k, l) is { } p) (best, n, cost) = ((h, k, l), p, c);
                         }
                 if (cost * axes.Max() < m + 1) break;
@@ -390,7 +402,8 @@ internal sealed unsafe class StemStack
 
     /// <summary>ビームの向きも、どの層も変えない対称操作 1 つ: 位置 R を S·R + t へ移すと、どの層もそれ自身に重なる。
     /// S A₁ = a A₁ + c A₂、S A₂ = b A₁ + d A₂ (整数)、t は nm。向き θ は、回転なら θ + Angle へ、鏡映なら Angle − θ へ移る。Map[層][席] = 移った先の席、Types[種類] = 移った先の種類
-    /// <para>らせん・映進は、層を別の層へ移すので使わない。無限に厚い結晶の対称で、決まった層から始まる試料の対称ではない (使うと、入射の方向ごとに違う層から始まる試料の結果を混ぜることになる)</para></summary>
+    /// <para>らせん・映進は、層を別の層へ移すので使わない。無限に厚い結晶の対称で、決まった層から始まる試料の対称ではない (使うと、入射の方向ごとに違う層から始まる試料の結果を混ぜることになる)。
+    /// 261226Cl: 入口の層を変えた試料の像を互いに写すためにだけ使う (<see cref="Turns"/>。Map は、移った先の層の中の席)</para></summary>
     internal sealed record Operation(int A, int B, int C, int D, double X, double Y, bool Mirror, double Angle, int[][] Map, int[] Types)
     {
         int Det => A * D - B * C;
@@ -403,7 +416,25 @@ internal sealed unsafe class StemStack
 
     /// <summary>積み重ねをそれ自身に重ねる対称操作 (最初は恒等)。伝播の位相と検出器は法線の傾きの向きにも依るので、傾いたビームでは、その向きを変えない鏡映だけが残る。
     /// 席と種類は 1 対 1 に移ること、操作の集まりが群になる (2 つ続けて行ったものも含まれる) ことを確かめ、群にならなければ恒等だけを返す</summary>
-    public Operation[] Symmetry()
+    public Operation[] Symmetry() // 261226Cl 変更: 操作を探す所を Find に分けた
+    {
+        var result = Find(0); return result.All(g => result.All(h => result.Exists(k => g.Follows(h, k)))) ? [.. result] : [result[0]];
+    }
+
+    Operation[]? turns;
+    /// <summary>261226Cl 追加: 1 周期を等分した枚数だけ層をずらして重ねる対称操作 (らせん・映進)。最初は恒等で、k 番めは k/(操作の数) 周期のずれ。層 l から始まる試料の像を操作で移すと、ずれた先の層から始まる試料の像になる。無ければ恒等だけ</summary>
+    public Operation[] Turns
+    {
+        get
+        {
+            if (turns != null) return turns; int m = Layers.Length;
+            for (int up = 1; up < m; up++) if (m % up == 0 && Enumerable.Range(1, m / up - 1).Select(k => Find(k * up).FirstOrDefault()).ToArray() is var found && found.All(g => g != null)) return turns = [Find(0)[0], .. found.Select(g => g!)];
+            return turns = [Find(0)[0]];
+        }
+    }
+
+    /// <summary>層 l を層 l + up に重ねる操作。up = 0 では、最初は恒等</summary>
+    List<Operation> Find(int up)
     {
         double area = Area, g11 = A1.X * A1.X + A1.Y * A1.Y, g22 = A2.X * A2.X + A2.Y * A2.Y, g12 = A1.X * A2.X + A1.Y * A2.Y;
         bool Whole(double x, double y) // (x, y) が周期の並進か
@@ -411,23 +442,25 @@ internal sealed unsafe class StemStack
             double u = (x * A2.Y - y * A2.X) / area, v = (A1.X * y - A1.Y * x) / area; u -= Math.Round(u); v -= Math.Round(v); x = u * A1.X + v * A2.X; y = u * A1.Y + v * A2.Y; return x * x + y * y < Same * Same;
         }
         static bool OneToOne(int[] map) => !map.Contains(-1) && map.Distinct().Count() == map.Length;
+        int count = Layers.Length; double Above(int l) => Layers[l % count].Height + l / count * Period; if (Enumerable.Range(0, count).Any(l => Math.Abs(Above(l + up) - Above(up) - Above(l) + Above(0)) > Same || Layers[l].Sites.Length != Layers[(l + up) % count].Sites.Length)) return [];
+        Site[] To(int l) => l + up < count ? Layers[l + up].Sites : [.. Layers[l + up - count].Sites.Select(s => s with { X = s.X + Shift.X, Y = s.Y + Shift.Y })]; // 重なる先の席
         var identity = new Operation(1, 0, 0, 1, 0, 0, false, 0, [.. Layers.Select(l => Enumerable.Range(0, l.Sites.Length).ToArray())], [.. Enumerable.Range(0, Types.Length)]);
-        var result = new List<Operation> { identity }; var pivot = Layers.SelectMany((l, i) => l.Sites.GroupBy(s => s.Type).Select(g => (Layer: i, Sites: g.ToArray()))).MinBy(x => x.Sites.Length); var from = pivot.Sites[0];
+        var result = up == 0 ? new List<Operation> { identity } : []; var pivot = Layers.SelectMany((l, i) => l.Sites.GroupBy(s => s.Type).Select(g => (Layer: i, Sites: g.ToArray()))).MinBy(x => x.Sites.Length); var from = pivot.Sites[0];
         foreach (var (a, b, c, d) in Enumerable.Range(0, 81).Select(i => (i % 3 - 1, i / 3 % 3 - 1, i / 9 % 3 - 1, i / 27 - 1))) // 簡約した基底なので、等長の操作の成分は −1〜1
         {
-            if ((a, b, c, d) == (1, 0, 0, 1) || a * d - b * c is not (1 or -1) || Math.Abs(a * a * g11 + 2 * a * c * g12 + c * c * g22 - g11) + Math.Abs(b * b * g11 + 2 * b * d * g12 + d * d * g22 - g22) + Math.Abs(a * b * g11 + (a * d + b * c) * g12 + c * d * g22 - g12) > 1e-7 * (g11 + g22)) continue;
+            if (up == 0 && (a, b, c, d) == (1, 0, 0, 1) || a * d - b * c is not (1 or -1) || Math.Abs(a * a * g11 + 2 * a * c * g12 + c * c * g22 - g11) + Math.Abs(b * b * g11 + 2 * b * d * g12 + d * d * g22 - g22) + Math.Abs(a * b * g11 + (a * d + b * c) * g12 + c * d * g22 - g12) > 1e-7 * (g11 + g22)) continue;
             // S の行列 = (移った A₁・A₂) × (A₁・A₂ の逆)
             double x1 = a * A1.X + c * A2.X, y1 = a * A1.Y + c * A2.Y, x2 = b * A1.X + d * A2.X, y2 = b * A1.Y + d * A2.Y, xx = x1 * B1.X + x2 * B2.X, xy = x1 * B1.Y + x2 * B2.Y, yx = y1 * B1.X + y2 * B2.X, yy = y1 * B1.Y + y2 * B2.Y;
             if (Math.Abs(xx * nx + xy * ny - nx) + Math.Abs(yx * nx + yy * ny - ny) > 1e-7 || !Whole(xx * Shift.X + xy * Shift.Y - Shift.X, yx * Shift.X + yy * Shift.Y - Shift.Y)) continue;
             int[] types = [.. Types.Select(t => Array.FindIndex(Types, u => Overlap(t, u, xx, xy, yx, yy, Same)))]; if (!OneToOne(types)) continue;
-            foreach (var to in Layers[pivot.Layer].Sites.Where(s => s.Type == types[from.Type]))
+            foreach (var to in To(pivot.Layer).Where(s => s.Type == types[from.Type]))
             {
                 double tx = to.X - xx * from.X - xy * from.Y, ty = to.Y - yx * from.X - yy * from.Y;
-                int[][] map = [.. Layers.Select(l => { var used = new bool[l.Sites.Length]; return l.Sites.Select(s => { int j = Enumerable.Range(0, l.Sites.Length).FirstOrDefault(j => !used[j] && l.Sites[j] is var q && q.Type == types[s.Type] && Whole(xx * s.X + xy * s.Y + tx - q.X, yx * s.X + yy * s.Y + ty - q.Y), -1); if (j >= 0) used[j] = true; return j; }).ToArray(); })];
+                int[][] map = [.. Layers.Select((l, n) => { var goal = To(n); var used = new bool[goal.Length]; return l.Sites.Select(s => { int j = Enumerable.Range(0, goal.Length).FirstOrDefault(j => !used[j] && goal[j] is var q && q.Type == types[s.Type] && Whole(xx * s.X + xy * s.Y + tx - q.X, yx * s.X + yy * s.Y + ty - q.Y), -1); if (j >= 0) used[j] = true; return j; }).ToArray(); })];
                 if (map.All(OneToOne)) { result.Add(new(a, b, c, d, tx, ty, a * d - b * c < 0, Math.Atan2(yx, xx), map, types)); break; } // S が同じ操作は 1 つだけ (2 つあれば、その差は、単位胞より短い並進になる)
             }
         }
-        return result.All(g => result.All(h => result.Exists(k => g.Follows(h, k)))) ? [.. result] : [identity];
+        return result;
     }
 
     /// <summary>層 l の、イオンと中性原子の散乱因子の差 (熱振動で平均したもの) が作る位相の Fourier 係数 [h][k + kMax] (h ≥ 0。(−h, −k) の分も含めて 2 倍してある)。
@@ -501,6 +534,26 @@ internal sealed unsafe class StemStack
             }
         Fft2(r, n1, n2, true, options);
         return r;
+    }
+
+    /// <summary>席 1 つの、電離の確率の分布 (<see cref="Ionization"/> の、席 1 つの分。席の中心から r での値) の、角の成分 e^{ikφ} (k = 0 〜 orders − 1) [k][動径]: 熱振動の楕円の向きとつぶれ具合 (偶数の k だけ)、原子が席の中心から外れているときは、ずれの向きで決まる。
+    /// cut と flat は <see cref="Ionization"/> と同じ (261226Cl StemLadder から移し、入射側でも使う)</summary>
+    internal static Complex[][] Density(IEnumerable<Occupant> atoms, IonizationData data, double cut, double[] r, int orders, BesselTable bessel, double flat = 1)
+    {
+        const int panels = 48; var unit = new MathNet.Numerics.Integration.GaussLegendreRule(0, 1, 8); double[] q = [.. Enumerable.Range(0, panels).SelectMany(i => unit.Abscissas.Select(u => (i + u) / panels * cut))], shape = new double[q.Length]; data.Shape.Evaluate([.. q.Select(u => u / 2)], shape);
+        for (int k = 0; k < q.Length; k++) shape[k] *= data.TotalCrossSectionNm2 * 2 * Math.PI * q[k] * unit.Weights[k % 8] / panels * cut * (q[k] > flat * cut ? Math.Pow(Math.Cos(Math.PI / 2 * (q[k] / cut - flat) / (1 - flat)), 2) : 1); var p = Enumerable.Range(0, orders).Select(_ => new Complex[r.Length]).ToArray();
+        foreach (var o in atoms)
+        {
+            double middle = (o.Uxx + o.Uyy) / 2, d = Math.Sqrt((o.Uxx - o.Uyy) * (o.Uxx - o.Uyy) / 4 + o.Uxy * o.Uxy), turn = Math.Atan2(o.Uxy, (o.Uxx - o.Uyy) / 2), off = Math.Sqrt(o.X * o.X + o.Y * o.Y), toward = Math.Atan2(o.Y, o.X); bool aside = off > 1e-4; if (aside || d < 1e-9) d = 0;
+            double[][] scaled = d > 0 ? [.. q.Select(x => StemLadder.ScaledBesselI(2 * Math.PI * Math.PI * x * x * d, (orders - 1) / 2))] : []; // e^{−2π²q²·middle} I_n(z) = e^{−2π²q²(middle − d)} · e^{−z}I_n(z)、z = 2π²q²d (つぶれた楕円では I_n(z) があふれるので、e^{−z} を掛けた値で扱う)
+            for (int m = 0; m < orders; m++)
+            {
+                if (m > 0 && !aside && (d == 0 || (m & 1) != 0)) continue; Complex e = Complex.FromPolarCoordinates(1, aside ? -m * toward : -m / 2 * turn);
+                double[] g = [.. q.Select((x, k) => shape[k] * o.Fraction * Math.Exp(-2 * Math.PI * Math.PI * (middle - d) * x * x) * (aside ? bessel[m, 2 * Math.PI * x * off] : d > 0 ? scaled[k][m / 2] : 1))];
+                for (int i = 0; i < r.Length; i++) { double sum = 0; for (int k = 0; k < g.Length; k++) sum += g[k] * bessel[m, 2 * Math.PI * q[k] * r[i]]; p[m][i] += e * sum; }
+            }
+        }
+        return p;
     }
 
     /// <summary>層 l を通る電子が、通った位置で data の殻を電離する確率 (熱振動で平均したもの)。単位胞の n1 × n2 の格子の点での値 [i·n2 + j]。面積で積分すると、占有率 × 断面積の和になる。対象の元素が無い層では null。

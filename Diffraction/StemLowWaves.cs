@@ -19,14 +19,16 @@ internal sealed unsafe class StemLowWaves
     /// <param name="nodes">節点の格子</param>
     /// <param name="reach">補間の核の半径 (nm)</param>
     /// <param name="exits">出口の位置 (通り抜けた層の数)</param>
+    /// <param name="entry">入口の層 (261226Cl 追加)</param>
+    /// <param name="copies">入口ごとに、いくつ作るか (メモリが足りるかの見積もりに使う。261226Cl 追加)</param>
     /// <param name="farthest">補間する方向の、収束の円の中心からの距離の上限 (nm⁻¹)</param>
-    public StemLowWaves(StemStack stack, StemIncidentGrid nodes, double reach, double split, double slope, int[] exits, ParallelOptions options, double farthest = 0)
+    public StemLowWaves(StemStack stack, StemIncidentGrid nodes, double reach, double split, double slope, int[] exits, ParallelOptions options, double farthest = 0, int entry = 0, int copies = 1)
     {
         (this.stack, this.nodes, Split, Slope, n) = (stack, nodes, split, slope, nodes.Points.Length); double Length((double X, double Y) b) => Math.Sqrt(b.X * b.X + b.Y * b.Y); double most = split + slope / 2; Band = most + Length(stack.Center(most)) + 1e-6;
         double limit = Band + nodes.Aperture + Length(stack.Center(nodes.Aperture)) + nodes.Cell.Radius; h1 = (int)(limit * Length(stack.A1)) + 1; k1 = (int)(limit * Length(stack.A2)) + 1; wide = 2 * k1 + 1; place = new int[(2 * h1 + 1) * wide]; Array.Fill(place, -1); var found = new List<int>();
         for (int h = -h1; h <= h1; h++) for (int k = -k1; k <= k1; k++) if (Length((h * stack.B1.X + k * stack.B2.X, h * stack.B1.Y + k * stack.B2.Y)) <= limit) { int at = (h + h1) * wide + k + k1; place[at] = found.Count; found.Add(at); }
-        list = [.. found]; filled = new bool[n]; int layers = stack.Layers.Length; foreach (int e in exits.Distinct().Order()) { double z = 0; for (int l = 0; l < e; l++) z += stack.Gap[l % layers]; level[e] = (level.Count, z, e / layers); }
-        StemMultislice.Workers(1, 0, 16.0 * list.Length * n * level.Count + 8.0 * n * n); re = [.. level.Select(_ => new double[(long)list.Length * n])]; im = [.. level.Select(_ => new double[(long)list.Length * n])]; double widest = nodes.Q.Max(q => Length((q.X - stack.Center(nodes.Aperture).X, q.Y - stack.Center(nodes.Aperture).Y))); kernel = new(reach, widest + Math.Max(widest, farthest) + 1e-6, options);
+        list = [.. found]; filled = new bool[n]; int layers = stack.Layers.Length; foreach (int e in exits.Distinct().Order()) { double z = 0; for (int l = entry; l < e; l++) z += stack.Gap[l % layers]; level[e] = (level.Count, z, e / layers); }
+        StemMultislice.Workers(1, 0, 16.0 * list.Length * n * level.Count * copies + 8.0 * n * n); re = [.. level.Select(_ => new double[(long)list.Length * n])]; im = [.. level.Select(_ => new double[(long)list.Length * n])]; double widest = nodes.Q.Max(q => Length((q.X - stack.Center(nodes.Aperture).X, q.Y - stack.Center(nodes.Aperture).Y))); kernel = new(reach, widest + Math.Max(widest, farthest) + 1e-6, options);
     }
     double Kernel(double x, double y) => kernel[Math.Sqrt(x * x + y * y)];
     /// <summary>波 q のうち、この部分に入れる割合 (残りは節点の対で足す)</summary>

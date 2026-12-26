@@ -46,16 +46,23 @@ internal sealed record StemSiteSettings
     //public static StemSiteSettings For(StemStack stack, double voltage, double outer, double aperture, double thickness) // 261225Cl 変更前
     public static StemSiteSettings For(StemStack stack, double voltage, double outer, double aperture, double thickness, double inner = 0)
     {
+        // ビームに沿った結晶の周期 (nm)。見つからなければ 0 (4 nm より長いとみなす)
+        double repeat = 0; for (int n = 1; n <= 40 && repeat == 0; n++) { double x = n * stack.Shift.X, y = n * stack.Shift.Y, a = x * stack.B1.X + y * stack.B1.Y, b = x * stack.B2.X + y * stack.B2.Y; a -= Math.Round(a); b -= Math.Round(b); if (Math.Pow(a * stack.A1.X + b * stack.A2.X, 2) + Math.Pow(a * stack.A1.Y + b * stack.A2.Y, 2) < 1e-6) repeat = stack.Thickness(n * stack.Layers.Length); }
+        // 261226Cl 追加: ビームが晶帯軸から少し (50 mrad まで) 傾いていても、高次ラウエ帯の環は残り、中心が off だけずれる。上の周期だけを見ていたので、傾くと環の途中で切っていた (下限 40 nm⁻¹ では、10 mrad 傾けた MgO の 80–250 mrad で +3.6 %)
+        double off = 0; if (stack.Axis.Length > 0 && (repeat == 0 || stack.Axis.Length < 0.5 * repeat)) (repeat, off) = (stack.Axis.Length, stack.K * Math.Sin(stack.Axis.Angle));
+        // 入射側の波の帯域の下限 (nm⁻¹)。収束の円の外側には、20 nm⁻¹ を足した分も残す。261226Cl: 60 → 40。ただし、環の位置が分かり、基本単位胞が 0.05 nm³ より大きいときだけ (画素の差は、SrTiO3 を 5〜60 mrad、石英・スピネル・ジルコン・かんらん石を 10 mrad 傾けて、最大 0.13 %)。
+        // 環の位置が分からないと 0.4 %、単位胞が小さいと逆格子点がまばらで、失う分の足し戻し (原子ごとの和) が合わず 1 % (60 mrad 傾けた MgO) になるので、60 のまま (差は 0.1 % 以下)
+        double low = repeat > 0 && stack.Area * stack.Thickness(stack.Layers.Length) > 0.05 ? 40 : 60;
         double Reach(double radius) { var c = stack.Center(radius); return radius + Math.Sqrt(c.X * c.X + c.Y * c.Y); } // 傾いた面の上では、円の中心がずれる
         double gamma = 1 + UniversalConstants.e0 * voltage * 1E3 / UniversalConstants.m0 / UniversalConstants.c2, tail = gamma / stack.K * 4 * AtomStatic.MottBetheMonopoleCoefficient, square = stack.Layers.Sum(l => l.Sites.Where(s => s.Parent < 0).Sum(s => stack.Types[s.Type].Sum(o => o.Fraction * o.Z * o.Z)));
-        double lost = Math.Sqrt(Math.PI * tail * tail * square / stack.Area * thickness / stack.Thickness(stack.Layers.Length) / 0.04), inside = Reach(aperture) + 40;
+        double lost = Math.Sqrt(Math.PI * tail * tail * square / stack.Area * thickness / stack.Thickness(stack.Layers.Length) / 0.04), inside = Reach(aperture) + low - 20; // 261226Cl 変更前: inside = Reach(aperture) + 40
         // 検出器の外縁の外へ出た電子も、もう一度散乱されて環へ戻る。外縁のすぐ外で波を切ると、その分だけ外の環が少なくなる (余白 1.15 倍の Au の 200–250 mrad で、10・20・40 nm が −0.7・−1.4・−3.4 %、80–250 mrad で −0.1・−0.2・−0.8 %)。戻る分は、外へ出る割合 (lost / 外縁)² とともに増えるので、余白もそれに合わせる (Au 20・40 nm で 1.28・1.41 倍、STO 20 nm で 1.16 倍) (261225Cl)
         double margin = 1.15 + 0.2 * Math.Min(Math.Pow(lost / Reach(outer), 2), 2); // 261225Cl: 1.15 → margin
         margin += Narrow(inner, outer, 3, 2.5) * Math.Max(0, 1.5 - margin); // 幅の狭い環では、広い環なら環の中で打ち消し合う、外縁をまたぐ出入りがそのまま残る (BST 300 kV の 160–170 mrad で +2.5 → +0.5 %、SrTiO3 1000 kV 60 nm の 70–80 mrad で −2.3 → −0.6 %) (261225Cl)
         double band = Math.Min(Math.Max(Math.Max(Math.Max(margin * Reach(outer), Reach(outer) + Reach(aperture)), inside), Math.Max(70, lost)), Reach(stack.K)), u = stack.Types.SelectMany(t => t).Select(o => Math.Sqrt(o.Variance.Min)).DefaultIfEmpty(0).Min();
         //return new() { Aperture = Reach(aperture), Band = band, WaveBand = u > 0 ? Math.Clamp(WaveFactor / u, Math.Min(band, Math.Max(60, inside)), band) : band }; // 加速電圧が低いと、band (≤ 1/λ + 円の中心のずれ) が 60 nm⁻¹ より狭い (261225Cl 変更前)
         // 上の規則は、いちばん振動の小さい原子に合わせるので、軽い原子が 1 つでも小さく振動すると、結晶全体の計算が重くなる。帯域を狭めて失うのは、帯域の外へ直接出る弾性散乱だけなので、その強度 (原子ごとの和。2 回の弾性散乱で届く分は、弱まり方が半分の指数で、厚さ ÷ 平均自由行程に比例) が、環に入る散漫散乱の WaveLoss 倍に収まる所まで狭める (261225Cl)
-        double full = u > 0 ? Math.Clamp(WaveFactor / u, Math.Min(band, Math.Max(60, inside)), band) : band, narrowest = Math.Min(full, Math.Max(60, inside)), wave = full;
+        double full = u > 0 ? Math.Clamp(WaveFactor / u, Math.Min(band, Math.Max(low, inside)), band) : band, narrowest = Math.Min(full, Math.Max(low, inside)), wave = full;
         if (narrowest < full)
         {
             const double dq = 0.5; int count = (int)(Math.Max(band, Reach(outer)) / dq); double[] once = new double[count], twice = new double[count], random = new double[count]; double all = 0, scale = gamma / stack.K; // 散乱因子 (nm) → 振幅 (nm²)
@@ -66,12 +73,10 @@ internal sealed record StemSiteSettings
                     double area = 2 * Math.PI * q * dq * type.Count(); once[i] += area * mean * mean; twice[i] += area * half * half; random[i] += area * Math.Max(total - mean * mean, 0); all += area * mean * mean;
                 }
             double paths = all / stack.Area * thickness / stack.Thickness(stack.Layers.Length), sum = 0; int first = (int)(Reach(inner) / dq), last = Math.Min((int)(Reach(outer) / dq), count); for (int i = first; i < last; i++) sum += random[i];
-            // ビームに沿った結晶の周期 (nm)。見つからなければ 0 (4 nm より長いとみなす)
-            double repeat = 0; for (int n = 1; n <= 40 && repeat == 0; n++) { double x = n * stack.Shift.X, y = n * stack.Shift.Y, a = x * stack.B1.X + y * stack.B1.Y, b = x * stack.B2.X + y * stack.B2.Y; a -= Math.Round(a); b -= Math.Round(b); if (Math.Pow(a * stack.A1.X + b * stack.A2.X, 2) + Math.Pow(a * stack.A1.Y + b * stack.A2.Y, 2) < 1e-6) repeat = stack.Thickness(n * stack.Layers.Length); }
             // 失う分は、出口側で原子ごとの和として足し戻す (Ladder の tail)。合わないのは、その後の散乱と、高次ラウエ帯の環の干渉の分だけなので、散乱の弱い結晶では許す割合を増やす
             double allowed = WaveLoss + WaveTail * Math.Min(1, Math.Pow(0.3 / paths, 2)) * (repeat > 0 ? Math.Min(1, repeat * repeat) : 1) /* 周期が短いと、環ごとの強さのばらつきが平均されない */, lose = 0; int at = (int)(full / dq) /* 環の外縁 (last) から数えると、外縁の外へ出て戻る波を黙って切る。熱振動が 0 の結晶で最大 −4 % (PbTe) (261225Cl) */; while (at > first && at * dq > narrowest && (lose += once[at - 1] + paths * twice[at - 1]) <= allowed * sum) at--; wave = at == (int)(full / dq) ? full : Math.Clamp(at * dq, narrowest, full);
             // ビームに沿った結晶の周期 P が短いと、高次ラウエ帯の環 (q² = 2K n / P) の間隔が広く、環のすぐ内側で切ると、原子ごとの和では補えない (MgO 200 kV [001] の 61.4 nm⁻¹ の環を 60 で切ると −5 %)。環と環の中間 (n + 1/2) まで広げる (261225Cl)
-            if (repeat > 0) wave = Math.Min(Math.Sqrt((Math.Ceiling(repeat * wave * wave / (2 * stack.K) - 0.5 - 1e-6) + 0.5) * 2 * stack.K / repeat), full);
+            if (repeat > 0) wave = Math.Min(Math.Sqrt((Math.Ceiling(repeat * Math.Max(wave * wave - off * off, 0) / (2 * stack.K) - 0.5 - 1e-6) + 0.5) * 2 * stack.K / repeat + off * off), full); // 261226Cl off を追加
         }
         return new() { Aperture = Reach(aperture), Band = band, WaveBand = wave }; // 加速電圧が低いと、band (≤ 1/λ + 円の中心のずれ) が 60 nm⁻¹ より狭い
     }
@@ -244,38 +249,44 @@ internal sealed class StemSiteTable
 
         if (Count == 0 && target == null) { Waves = []; return; }
         if (alike != null) { (Waves, Local, LocalRadius) = (alike.Waves, alike.Local, alike.LocalRadius); return; }
+        (Waves, Strongest, LocalRadius, Local) = Functions(settings, bessel, Radius, R, WR, Size, options); // 261226Cl 変更: 下の関数に切り出した (電離の確率でも使う)
+    }
+
+    /// <summary>入射の波を、大きさ size (r の関数) の重みで表す基底 (動径の節点 r・重み wr での値) と、そのいちばん大きい固有値、格子の点の和のための動径の関数 (<see cref="Local"/>) とその半径 (261226Cl コンストラクターから切り出した)</summary>
+    internal static (Basis[] Waves, double Strongest, double LocalRadius, double[][] Local) Functions(StemSiteSettings settings, BesselTable bessel, double radius, double[] r0, double[] wr, double[] size, ParallelOptions options)
+    {
+        int nr = r0.Length; double strongest = 0;
         // 入射の波の基底: 横の波数 p の重みが、収束の円の中では 1、外では 1/(1 + ((p − 半径)/広がり)²) の平面波の集まり (円の外は、原子に散らされた分) を、δτ の大きさの重みで表す。特異値がいちばん大きいもの (m = 0) の BasisTolerance 倍を超える関数をすべて使う
-        double pin = settings.WaveBand, rim = Math.Min(settings.Aperture, pin); int whole = Math.Max(6, (int)Math.Ceiling(pin * Radius)), within = rim > 0 ? Math.Max(1, (int)Math.Ceiling(whole * rim / pin)) : 0, beyond = rim < pin ? Math.Max(1, (int)Math.Ceiling(whole * (1 - rim / pin))) : 0; // 円の縁で区間を切る
+        double pin = settings.WaveBand, rim = Math.Min(settings.Aperture, pin); int whole = Math.Max(6, (int)Math.Ceiling(pin * radius)), within = rim > 0 ? Math.Max(1, (int)Math.Ceiling(whole * rim / pin)) : 0, beyond = rim < pin ? Math.Max(1, (int)Math.Ceiling(whole * (1 - rim / pin))) : 0; // 円の縁で区間を切る
         var nodes = Enumerable.Range(0, within + beyond).SelectMany(e => { var rule = e < within ? new GaussLegendreRule(rim * e / within, rim * (e + 1) / within, 10) : new GaussLegendreRule(rim + (pin - rim) * (e - within) / beyond, rim + (pin - rim) * (e - within + 1) / beyond, 10); return rule.Abscissas.Zip(rule.Weights, (x, w) => (P: x, W: w * x / Math.Pow(1 + Math.Pow(Math.Max(x - rim, 0) / settings.WaveSpread, 2), 2), Inside: e < within)); }).ToArray();
         double lift = settings.Balanced && within > 0 ? Math.Max(1, nodes.Where(x => !x.Inside).Sum(x => x.W) / nodes.Where(x => x.Inside).Sum(x => x.W)) : 1; double[] p = [.. nodes.Select(x => x.P)], wp = [.. nodes.Select(x => x.Inside ? lift * x.W : x.W)];
         var waves = new List<Basis>(); double limit = 0;
         for (int m = 0; ; m++)
         {
             if (m >= bessel.Order) throw new InvalidOperationException("The incident waves around an atom need too many functions.");
-            var J = new double[nr, p.Length]; for (int i = 0; i < nr; i++) for (int k = 0; k < p.Length; k++) J[i, k] = bessel[m, 2 * Math.PI * p[k] * R[i]] * Size[i] * Math.Sqrt(WR[i] * wp[k]);
+            var J = new double[nr, p.Length]; for (int i = 0; i < nr; i++) for (int k = 0; k < p.Length; k++) J[i, k] = bessel[m, 2 * Math.PI * p[k] * r0[i]] * size[i] * Math.Sqrt(wr[i] * wp[k]);
             var A = MathNet.Numerics.LinearAlgebra.Matrix<double>.Build.DenseOfArray(J); var evd = (A * A.Transpose()).Evd(MathNet.Numerics.LinearAlgebra.Symmetricity.Symmetric); // 固有値は小さい順
-            if (m == 0) { Strongest = evd.EigenValues[nr - 1].Real; limit = Math.Clamp(settings.BasisFloor, Strongest * settings.BasisTolerance * settings.BasisTolerance, Math.Max(0.1, settings.BasisTolerance * settings.BasisTolerance) * Strongest); } double[][] found = [.. Enumerable.Range(0, nr).Select(k => nr - 1 - k).TakeWhile(k => evd.EigenValues[k].Real > limit).Select(k => Enumerable.Range(0, nr).Select(i => evd.EigenVectors[i, k] / Math.Sqrt(WR[i])).ToArray())];
+            if (m == 0) { strongest = evd.EigenValues[nr - 1].Real; limit = Math.Clamp(settings.BasisFloor, strongest * settings.BasisTolerance * settings.BasisTolerance, Math.Max(0.1, settings.BasisTolerance * settings.BasisTolerance) * strongest); } double[][] found = [.. Enumerable.Range(0, nr).Select(k => nr - 1 - k).TakeWhile(k => evd.EigenValues[k].Real > limit).Select(k => Enumerable.Range(0, nr).Select(i => evd.EigenVectors[i, k] / Math.Sqrt(wr[i])).ToArray())];
             if (found.Length == 0) break; if (m > 0) waves.AddRange(found.Select(b => new Basis(-m, b))); waves.AddRange(found.Select(b => new Basis(m, b)));
         }
-        Waves = [.. waves];
 
         // 格子の点の和のための動径の関数。半径は、その外の δτ の大きさの積分が、全体の 1e-4 になる所
-        int inside = nr; double rest = 1e-4 * Size.Select((x, i) => x * WR[i]).Sum(); while (inside > 1 && (rest -= Size[inside - 1] * WR[inside - 1]) > 0) inside--; double reach = LocalRadius = inside < nr ? (R[inside - 1] + R[inside]) / 2 : Radius, cut = settings.Oversampling / 2 * settings.WaveBand, beta = Math.Min(2 * Math.PI * reach * (cut - settings.WaveBand), 8);
+        int inside = nr; double rest = 1e-4 * size.Select((x, i) => x * wr[i]).Sum(); while (inside > 1 && (rest -= size[inside - 1] * wr[inside - 1]) > 0) inside--; double reach = inside < nr ? (r0[inside - 1] + r0[inside]) / 2 : radius, cut = settings.Oversampling / 2 * settings.WaveBand, beta = Math.Min(2 * Math.PI * reach * (cut - settings.WaveBand), 8);
         double Window(double r) { double x = beta * beta * (1 - r * r / (reach * reach)) / 4, sum = 1, term = 1; for (int k = 1; term > 1e-16 * sum; k++) { term *= x / ((double)k * k); sum += term; } return sum; } // I₀(β√(1 − r²/半径²))。大きさは打ち消し合う
         // 波数の積分 (0 〜 cut) は閉じた式: ∫ k J_m(ak) J_m(bk) dk = K / (a² − b²) · [a J_{m+1}(aK) J_m(bK) − b J_m(aK) J_{m+1}(bK)]、a = b では K²/2 · [J_m² − J_{m−1} J_{m+1}] (261224Cl)
-        Basis[] list = [.. Waves.Where(x => x.M >= 0)]; var made = list.Select(_ => new double[(int)(reach / LocalStep) + 4]).ToArray(); int length = made[0].Length, last = Math.Min(length, (int)Math.Ceiling(reach / LocalStep)); double[] wide = [.. Enumerable.Range(0, last).Select(i => Window(i * LocalStep))]; double k0 = 2 * Math.PI * cut;
+        Basis[] list = [.. waves.Where(x => x.M >= 0)]; var made = list.Select(_ => new double[(int)(reach / LocalStep) + 4]).ToArray(); int length = made[0].Length, last = Math.Min(length, (int)Math.Ceiling(reach / LocalStep)); double[] wide = [.. Enumerable.Range(0, last).Select(i => Window(i * LocalStep))]; double k0 = 2 * Math.PI * cut;
         Parallel.ForEach(list.Select((x, f) => (x.M, x.B, F: f)).GroupBy(x => x.M), options, group =>
         {
-            int m = group.Key; double[] Jm = new double[inside], Jn = new double[inside]; for (int i = 0; i < inside; i++) (Jm[i], Jn[i]) = (bessel[m, k0 * R[i]], bessel[m + 1, k0 * R[i]]);
-            var mine = group.Select(x => (To: made[x.F], C: Enumerable.Range(0, inside).Select(i => x.B[i] * Size[i] * WR[i] / Window(R[i]) * cut).ToArray())).ToArray(); var kernel = new double[inside];
+            int m = group.Key; double[] Jm = new double[inside], Jn = new double[inside]; for (int i = 0; i < inside; i++) (Jm[i], Jn[i]) = (bessel[m, k0 * r0[i]], bessel[m + 1, k0 * r0[i]]);
+            var mine = group.Select(x => (To: made[x.F], C: Enumerable.Range(0, inside).Select(i => x.B[i] * size[i] * wr[i] / Window(r0[i]) * cut).ToArray())).ToArray(); var kernel = new double[inside];
             for (int n = 0; n < last; n++)
             {
                 double r = n * LocalStep, am = bessel[m, k0 * r], an = bessel[m + 1, k0 * r];
-                for (int i = 0; i < inside; i++) { double t = R[i], d = r - t; if (Math.Abs(d) * k0 < 1e-3) { double x = k0 * (r + t) / 2, u = bessel[m, x]; kernel[i] = k0 / 2 * (u * u - bessel[m - 1, x] * bessel[m + 1, x]); } else kernel[i] = (r * an * Jm[i] - t * am * Jn[i]) / (d * (r + t)); }
+                for (int i = 0; i < inside; i++) { double t = r0[i], d = r - t; if (Math.Abs(d) * k0 < 1e-3) { double x = k0 * (r + t) / 2, u = bessel[m, x]; kernel[i] = k0 / 2 * (u * u - bessel[m - 1, x] * bessel[m + 1, x]); } else kernel[i] = (r * an * Jm[i] - t * am * Jn[i]) / (d * (r + t)); }
                 foreach (var (to, c) in mine) { double sum = 0; for (int i = 0; i < inside; i++) sum += c[i] * kernel[i]; to[n] = sum * wide[n]; }
             }
         });
-        int next = 0; Local = [.. Waves.Select(x => x.M < 0 ? [] : made[next++])];
+        int next = 0; return ([.. waves], strongest, reach, [.. waves.Select(x => x.M < 0 ? Array.Empty<double>() : made[next++])]);
     }
 
     /// <summary>原子 1 つの投影ポテンシャルが波に与える位相 v(r) (rad、r は nm)</summary>
