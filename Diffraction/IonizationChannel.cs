@@ -1871,8 +1871,12 @@ public sealed class IonizationTableShape : INormalizedIonizationShape
                 //260810Cl: formatVersion ≥ 4。表の内側は表の値、外側は **0 ± ε**。
                 //⚠ 外挿はしない — 旧 tail は上界でも近似でもなく、高 l では符号を外していた。
                 //  s_cert は行 (= この E0) の運動学的保証上限で、16 Å⁻¹ とは限らない
-                if (sA <= _sCert)
-                    values[k] = Pchip.Evaluate(_sGrid, _grid, _deriv, sA);
+                //261227Cl: 上限ちょうどの s は、nm⁻¹ から直すときの丸めで上限をわずかに超えることがある (143.5 × 0.1 = 14.350000000000001 > 14.35)。
+                //  GridAt と同じ 1e-9 の幅を許し、補間の位置は表の端で止める (Temari r15 の指摘。40 keV 未満の 765 行で 0 を返していた)
+                //if (sA <= _sCert) //261227Cl 変更前
+                //    values[k] = Pchip.Evaluate(_sGrid, _grid, _deriv, sA); //261227Cl 変更前
+                if (sA <= _sCert + 1e-9)
+                    values[k] = Pchip.Evaluate(_sGrid, _grid, _deriv, Math.Min(sA, _sGrid[^1]));
                 else
                 {
                     values[k] = 0.0;
