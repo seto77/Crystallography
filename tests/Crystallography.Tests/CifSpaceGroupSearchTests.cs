@@ -330,9 +330,13 @@ public class CifSpaceGroupSearchTests
     /// 大文字のタグは読む (以前は読まずに同じく 525)。名前のタグが無いときも series 0 (非対称単位だけ) にしない</summary>
     [Theory]
     [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_space_group_symop_operation_xyz", "", 526)]
-    [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_space_group_symop_operation_xyz", " #end", -1)]
+    // [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_space_group_symop_operation_xyz", " #end", -1)] // 261227Cl 変更前: 行末の注釈を読み飛ばすようになり、表を読めるようになった
+    [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_space_group_symop_operation_xyz", " #end", 526)]
+    [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_space_group_symop_operation_xyz", " x", -1)] // 261227Cl 追加: 値が余って表を読めない
     [InlineData("_symmetry_space_group_name_H-M ?\n_symmetry_Int_Tables_number 227\n", "_SPACE_GROUP_SYMOP_OPERATION_XYZ", "", 526)]
-    [InlineData("", "_space_group_symop_operation_xyz", " #end", -1)]
+    // [InlineData("", "_space_group_symop_operation_xyz", " #end", -1)] // 261227Cl 変更前: 行末の注釈を読み飛ばすようになり、表を読めるようになった
+    [InlineData("", "_space_group_symop_operation_xyz", " #end", 526)]
+    [InlineData("", "_space_group_symop_operation_xyz", " x", -1)] // 261227Cl 追加: 値が余って表を読めない
     public void OperationTableNotRead_IsNotRescuedByNumber(string lines, string tag, string tail, int expected)
     {
         var ops = CifOps(526);

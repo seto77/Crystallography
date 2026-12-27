@@ -1235,14 +1235,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             Replace(ref strTemp, "\r\n", "\n");
             Replace(ref strTemp, "\r", "\n");
 
-            EscapeString(ref strTemp);
+            //EscapeString(ref strTemp); // 261227Cl 変更前: DecodeValue で、語に分けた後に戻す ("The &quot;A&quot; phase" の囲みが途中で終わらないように)
+            Replace(ref strTemp, "&nbsp;", " "); // 261227Cl 追加: 空白は語の区切りなので、ここで戻す
 
             foreach (var word in ignoreWords1 )
             {
                 if (strTemp.Contains(word + "\n;"))
                 {
                     int start = strTemp.IndexOf(word + "\n;");
-                    int end = strTemp.IndexOf("\n;", start + word.Length + 3);
+                    //int end = strTemp.IndexOf("\n;", start + word.Length + 3); // 261227Cl 変更前: 中身が空の値 (; の次の行がすぐ ;) の閉じを見落とし、後ろの ; の値までの項目を全部消していた
+                    int end = strTemp.IndexOf("\n;", start + word.Length + 2); // 261227Cl 変更
                     if (end > start && end + 3 < strTemp.Length)
                         strTemp = string.Concat(strTemp[..start], strTemp[(end + 3)..]);
                 }
@@ -1253,7 +1255,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         // 261111Cl 変更: 行の削除は List<string> の RemoveRange (その場で詰める) で行う。旧は消すたびに配列全体を作り直していた (O(N²))。
         // 探す条件・消す範囲・順序は旧と同じ。最後に配列へ戻す
-        var lines = new List<string>(str); // 261111Cl 追加
+        //var lines = new List<string>(str); // 261111Cl 追加 // 261227Cl 変更前
+        var lines = JoinValues(str); // 261227Cl 変更: 注釈を除き、囲まれた値を 1 つの語にする処理を、ConvertFromCIF からここへ移した
         foreach (var word in ignoreWords2)
         {
             int start = -1, end = -1;
@@ -1284,7 +1287,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     var end = start + 1;
                     //while (str[end].StartsWith(word, Ord)) // 261111Cl 変更前
                     // while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).StartsWith(word, Ord)) // 261111Cl 変更: 末尾を越えたときの例外も旧 (配列) と同じ型にする // 261219Cl 変更前
-                    while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).TrimStart().StartsWith(word, Ord)) // 261219Cl 変更
+                    //while ((end < lines.Count ? lines[end] : throw new IndexOutOfRangeException()).TrimStart().StartsWith(word, Ord)) // 261219Cl 変更 // 261227Cl 変更前
+                    while (end < lines.Count && lines[end].TrimStart().StartsWith(word, Ord)) // 261227Cl 変更: 値の無い表で終わる CIF も読む (例外にしない)
                         end++;
 
                     //for (; end < str.Length; end++) // 261111Cl 変更前 (4 行)
@@ -1322,13 +1326,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     //RemoveRange(ref str, tag, last - tag + 1);
                     while (next < lines.Count && lines[next].TrimStart().StartsWith('#'))
                         next++;
-                    if (next < lines.Count && lines[next].StartsWith(';'))
-                    {
-                        last = next + 1;
-                        while (last < lines.Count - 1 && !lines[last].StartsWith(';'))
-                            last++;
-                    }
-                    else if (next < lines.Count && lines[tag].Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length == 1
+                    //if (next < lines.Count && lines[next].StartsWith(';'))
+                    //{
+                    //    last = next + 1;
+                    //    while (last < lines.Count - 1 && !lines[last].StartsWith(';'))
+                    //        last++;
+                    //} // 261227Cl 変更前: 複数行の値は、JoinValues で 1 行になっている
+                    //else if (next < lines.Count &&
+                    if (next < lines.Count && lines[tag].Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length == 1
                         && !lines[next].TrimStart().StartsWith('_') && !lines[next].TrimStart().StartsWith("loop_", Ord) && !lines[next].StartsWith("data_", Ord))
                         last = next; // タグだけの行で、値が次の (コメントでない) 行にあるとき
                     lines.RemoveRange(tag, last - tag + 1);
@@ -1342,6 +1347,138 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         return ConvertFromCIF([.. lines], skippedSites, report); // 261219Cl 変更
     }
 
+    /// <summary>261227Cl 追加: CIF の囲まれた値の先頭に付ける印。囲まれた値は、_ や loop_ や # で始まっていても、項目名や注釈ではない</summary>
+    private const char ValueMark = '\u0001';
+
+    /// <summary>261227Cl 追加: 囲まれた値を、空白を含まない 1 つの語にする (空白は薔に置き換える。空の値は空白 1 字)。戻すのは DecodeValue。
+    /// 値の全体がもう一度囲まれているとき ('"P 41"' や、CIF 2.0 の三重の引用符) は、それも外す ('"A", "B"' のように、中に別の囲みがあるときは外さない)</summary>
+    private static string EncodeValue(string value)
+    {
+        while (value.Length > 1 && value[0] is '\'' or '"' && ClosingQuote(value, 0) == value.Length - 1 && !value[..^1].Contains($" {value[0]}"))
+            value = value[1..^1].Trim();
+        return ValueMark + (value == "" ? "薔" : value.Replace(' ', '薔').Replace('\t', '薔'));
+    }
+
+    /// <summary>261227Cl 追加: Windows-1252 の 0x80〜0x9F の字 (無いものは空白)</summary>
+    private const string Windows1252 = "€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ";
+
+    /// <summary>261227Cl 追加: EncodeValue で直した語を元の文字に戻す。HTML の文字参照 (&amp;quot; や &amp;#x2212; など) もここで戻す (先に戻すと、囲みの記号と区別できない)</summary>
+    private static string DecodeValue(string word)
+    {
+        word = word.Replace("薔", " ").Replace($"{ValueMark}", "");
+        if (word.Contains('&'))
+        {
+            EscapeString(ref word);
+            // 番号の文字参照は、COD の題名・著者の約 5 % にある。0x80〜0x9F は、HTML の決まりどおり Windows-1252 の字とみなす (COD 9015468 の NaM&#x0092; は NaM’)
+            word = string.Concat(System.Net.WebUtility.HtmlDecode(word).Select(c => c is >= '\u0080' and <= '\u009F' ? Windows1252[c - 0x80] : c)
+                .Select(c => char.IsControl(c) || c == '\u00A0' ? ' ' : c)).Trim();
+        }
+        return word;
+    }
+
+    /// <summary>261227Cl 追加: start の位置の記号 (' か ") で始まる囲みの終わりの位置。CIF の決まりでは、後ろに空白か行末が来る同じ記号 (無ければ -1)</summary>
+    private static int ClosingQuote(string line, int start)
+    {
+        for (int i = start + 1; i < line.Length; i++)
+            if (line[i] == line[start] && (i + 1 == line.Length || line[i + 1] is ' ' or '\t'))
+                return i;
+        return -1;
+    }
+
+    /// <summary>261227Cl 追加: CIF の 1 行の中の、' か " で囲まれた値を 1 つの語にし、語の頭の # から後ろの注釈を捨てる。
+    /// 囲みは語の頭の記号だけで始まる (C18'・H1" などのラベルや、'V\'azquez-L\'opez, E.' の中の ' は囲みではない)。
+    /// 決まりどおりの終わりが無いときは、次の同じ記号までを値とする</summary>
+    private static string JoinQuotedWords(string line)
+    {
+        if (line.AsSpan().IndexOfAny('\'', '"', '#') < 0) return line;
+        var sb = new StringBuilder(line.Length);
+        for (int i = 0; i < line.Length; i++)
+        {
+            if (i == 0 || line[i - 1] is ' ' or '\t')
+            {
+                if (line[i] == '#') break;
+                if (line[i] is '\'' or '"')
+                {
+                    var end = ClosingQuote(line, i);
+                    if (end < 0) end = line.IndexOf(line[i], i + 1);
+                    if (end > 0)
+                    {
+                        sb.Append(EncodeValue(line[(i + 1)..end]));
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+            sb.Append(line[i]);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>261227Cl 追加: CIF の行から注釈を除き、囲まれた値 (; と ; の間の複数行、' '、" ") を 1 つの語にする。
+    /// 不要な項目を消す処理や表を読む処理より先に行うので、値の中の _ や loop_ で始まる行を項目と取り違えない
+    /// (COD 7037876 は、吸収補正の説明に貼られた _platon_squeeze_details のために、原子の表が全部捨てられていた)。
+    /// ; の書き損じ (閉じ忘れ・余分な ;) があっても、格子や原子の表を文章に含めない</summary>
+    private static List<string> JoinValues(string[] str)
+    {
+        static bool isTag(string s) => s.StartsWith('_') || s.StartsWith("loop_", Ord);
+        // n 行目から後ろで最初の、注釈でも空白でもない行 (無ければ null)
+        string? find(int n)
+        {
+            for (; n < str.Length; n++)
+                if (str[n].TrimStart() is { Length: > 0 } s && s[0] != '#') return str[n];
+            return null;
+        }
+
+        var lines = new List<string>(str.Length);
+        int columns = -1, values = 0; // 表の列の数 (表の外では -1) と、読んだ値の数
+        var alone = false; // 直前が、値のまだ無い項目 1 語だけの行 (表の外)
+        void add(string line)
+        {
+            lines.Add(line);
+            var s = line.TrimStart();
+            var words = s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            if (s.StartsWith("loop_", Ord)) (columns, values, alone) = (0, 0, false);
+            else if (s.StartsWith('_') && columns >= 0 && values == 0) (columns, values) = (columns + 1, words - 1);
+            else if (s.StartsWith('_') || s.StartsWith("data_", Ord)) (columns, alone) = (-1, s[0] == '_' && words == 1);
+            else if (columns >= 0) values += words;
+            else alone = false;
+        }
+
+        for (int n = 0; n < str.Length; n++)
+        {
+            if (str[n].StartsWith('#')) continue;
+            if (!str[n].StartsWith(';'))
+            {
+                var line = JoinQuotedWords(str[n]);
+                if (!string.IsNullOrWhiteSpace(line)) add(line);
+                continue;
+            }
+
+            // 値は ; のすぐ後ろから始まる (以前は、; と同じ行に書かれた題名や物質名の 1 行目を捨てていた。COD 9013510 など)。;\ は、行を折り返す印
+            var first = str[n][1..].Trim() is var head && head == "\\" ? "" : head;
+            var end = Array.FindIndex(str, n + 1, s => s.StartsWith(';')); // 閉じの ;
+            // 閉じの ; の後に、項目・loop_・ファイルの終わりでないものが来るか。表の外では起きないので、そのときは ; の書き損じがある
+            var broken = end > 0 && (JoinQuotedWords(str[end][1..]).Trim() is { Length: > 0 } rest ? rest : find(end + 1)?.TrimStart()) is { } after && !isTag(after) && !after.StartsWith("data_", Ord);
+            // 値の要る所 (項目 1 語の後か、表の行の途中) でなければ、余分な ; かもしれない。閉じが無いときと、次に項目が続くときは、その行を捨てる
+            if (!alone && !(columns > 0 && values % columns != 0)
+                && (end < 0 || str[n].Trim() == ";" && isTag(find(n + 1) ?? "") && (columns < 0 || broken))) continue;
+            // 閉じ忘れなら (見つけた ; は次の値の始まり)、最初の項目の手前で終える
+            var tag = Array.FindIndex(str, n + 1, (end < 0 ? str.Length : end) - n - 1, isTag);
+            if (end < 0 || broken && columns < 0 && tag > 0) end = tag > 0 ? tag : str.Length;
+
+            var text = new StringBuilder(first);
+            foreach (var s in str[(n + 1)..end])
+            {
+                if (text.Length > 1 && text[^1] == '\\' && text[^2] != '\\') text.Length--; // 行末の \ は、次の行へ空白なしで続く印
+                else text.Append(' ');
+                text.Append(s.TrimEnd());
+            }
+            add(EncodeValue(text.ToString().Trim()));
+            n = end < str.Length && str[end].StartsWith(';') ? end : end - 1;
+        }
+        return lines;
+    }
+
     /// <summary>CIFファイルを読み込む</summary>
     /// <param name="str"></param>
     /// <returns></returns>
@@ -1351,9 +1488,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     {
         //まず ;と; で囲まれている複数にわたる行を一行にする
         //var str = new List<string>();
-        var note = "";
-        if (str[0].StartsWith("data", Ord))
-            note = str[0];
+        //var note = ""; // 261227Cl 変更前 (3 行): 使っていなかった
+        //if (str[0].StartsWith("data", Ord))
+        //    note = str[0];
+        if (str.Length == 0) return null; // 261227Cl 追加
         //for (int n = 0; n < str.Length; n++) // 261105Cl 変更前 (5 行)
         //{
         //    //全てのコメントを削除
@@ -1363,7 +1501,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         // 261105Cl 変更: 全てのコメントを削除 (最後の行も)。以前は n < str.Length - 1 の条件で最後の行のコメントだけ残り、
         // 前処理で末尾の _geom のループが除かれたあと最後に残る「# 10. MOLECULAR GEOMETRY」のような区切り (CCDC の CIF に多い) が、
         // 直前のループ (_atom_site_aniso) のデータとして読まれ、異方性の温度因子が全部捨てられていた (tools/EbsdCheck/testdata/koseki_cif/818186_OAc.cif)
-        str = [.. str.Where(s => !s.StartsWith('#'))];
+        //str = [.. str.Where(s => !s.StartsWith('#'))]; // 261227Cl 変更前: JoinValues へ移した
         #region 261111Cl 変更前: ; で囲まれた複数行を 1 行にするたびに RemoveRange で配列全体を作り直していた
         //for (int n = 0; n < str.Length; n++)
         //{
@@ -1392,43 +1530,45 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //    }
         //}
         #endregion
-        // 261111Cl 変更: 1 パスで新しい List に書き出す。まとめた行の中身 (n+1〜m 行目) は読み飛ばす (旧の RemoveRange(n + 1, m - n) と同じ行)。
-        // 旧で消した行はどれも処理済みの行なので、後ろの行から見た「次の行」「次の ;」は同じ
-        {
-            var merged = new List<string>(str.Length);
-            for (int n = 0; n < str.Length; n++)
-            {
-                if (str[n].StartsWith(";", Ord))//;で始まる行を見つけたら
-                {
-                    //次の;の位置を見つけて mに格納
-                    int m = n + 1;
-                    for (; m < str.Length; m++)
-                        if (str[m].StartsWith(';'))
-                            break;
-                    //直後の行が「loop_」の場合や「_」で始まる場合は、;を一文字だけ消す
-                    if (n + 1 < str.Length && (str[n + 1].StartsWith("loop_", Ord) || str[n + 1].StartsWith("_", Ord)))
-                        merged.Add("");
-                    //次の;が見つからない場合も、;を一文字だけ消す
-                    else if (m == str.Length)
-                        merged.Add("");
-                    else
-                    {
-                        var temp = new StringBuilder();
-                        //次に;が出てくるところまですすめてまとめて一行にする
-                        for (int i = n + 1; i < m; i++)
-                            temp.Append(str[i] + " ");
-                        merged.Add($"'{temp.ToString().Trim().TrimEnd()}'");
-                        n = m;
-                    }
-                }
-                else
-                    merged.Add(str[n]);
-            }
-            str = [.. merged];
-        }
+        #region 261227Cl 変更前: ; で囲まれた複数行を 1 行にする処理。JoinValues へ移した
+        //// 261111Cl 変更: 1 パスで新しい List に書き出す。まとめた行の中身 (n+1〜m 行目) は読み飛ばす (旧の RemoveRange(n + 1, m - n) と同じ行)。
+        //// 旧で消した行はどれも処理済みの行なので、後ろの行から見た「次の行」「次の ;」は同じ
+        //{
+        //    var merged = new List<string>(str.Length);
+        //    for (int n = 0; n < str.Length; n++)
+        //    {
+        //        if (str[n].StartsWith(";", Ord))//;で始まる行を見つけたら
+        //        {
+        //            //次の;の位置を見つけて mに格納
+        //            int m = n + 1;
+        //            for (; m < str.Length; m++)
+        //                if (str[m].StartsWith(';'))
+        //                    break;
+        //            //直後の行が「loop_」の場合や「_」で始まる場合は、;を一文字だけ消す
+        //            if (n + 1 < str.Length && (str[n + 1].StartsWith("loop_", Ord) || str[n + 1].StartsWith("_", Ord)))
+        //                merged.Add("");
+        //            //次の;が見つからない場合も、;を一文字だけ消す
+        //            else if (m == str.Length)
+        //                merged.Add("");
+        //            else
+        //            {
+        //                var temp = new StringBuilder();
+        //                //次に;が出てくるところまですすめてまとめて一行にする
+        //                for (int i = n + 1; i < m; i++)
+        //                    temp.Append(str[i] + " ");
+        //                merged.Add($"'{temp.ToString().Trim().TrimEnd()}'");
+        //                n = m;
+        //            }
+        //        }
+        //        else
+        //            merged.Add(str[n]);
+        //    }
+        //    str = [.. merged];
+        //}
+        #endregion
 
-        if (str[^1]=="")
-            str[^1] = "#End of data";
+        //if (str[^1]=="")
+        //    str[^1] = "#End of data"; // 261227Cl 変更前: 空の行は JoinValues が除くので、起きない
 
         //for (int n = 0; n <str.Length; n++) // 261111Cl 変更前 (7 行): 空行を 1 行消すたびに配列全体を作り直していた
         //{
@@ -1451,61 +1591,62 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             str = [.. kept];
         }
 
-        //次に'あるいは"で囲まれている文字列中の空白を偶然出てこないような文字列に変換する
-        for (int n = 0; n < str.Length; n++)
-        {
-            if (str[n].Contains("''"))//''という文字列が含まれていたら
-            {
-                //var temp = str[n][str[n].IndexOf("'")..]; // 261111Cl 変更前
-                var temp = str[n][str[n].IndexOf('\'')..]; // 261111Cl 変更: 文字で探す (Ordinal。旧の文字列版は現在のカルチャで比べていた)
-                Replace(ref temp, "''", "薔");
-                //str[n] = $"{str[n][..str[n].IndexOf("'")]}{temp}"; // 261111Cl 変更前
-                str[n] = $"{str[n][..str[n].IndexOf('\'')]}{temp}"; // 261111Cl 変更
-            }
+        // 261227Cl 変更前: 引用は最初に出てきた同じ記号で閉じていた ('V\'azquez-L\'opez, E.' が途中で切れ、C1" などのラベルで列がずれた)。JoinValues に置き換え
+        ////次に'あるいは"で囲まれている文字列中の空白を偶然出てこないような文字列に変換する
+        //for (int n = 0; n < str.Length; n++)
+        //{
+        //    if (str[n].Contains("''"))//''という文字列が含まれていたら
+        //    {
+        //        //var temp = str[n][str[n].IndexOf("'")..]; // 261111Cl 変更前
+        //        var temp = str[n][str[n].IndexOf('\'')..]; // 261111Cl 変更: 文字で探す (Ordinal。旧の文字列版は現在のカルチャで比べていた)
+        //        Replace(ref temp, "''", "薔");
+        //        //str[n] = $"{str[n][..str[n].IndexOf("'")]}{temp}"; // 261111Cl 変更前
+        //        str[n] = $"{str[n][..str[n].IndexOf('\'')]}{temp}"; // 261111Cl 変更
+        //    }
 
-            if (str[n].Contains('\''))//'が含まれていたら
-            {
-                while (str[n].Contains('\''))
-                {
-                    var firstIndex = str[n].IndexOf('\'');
-                    // 261226Cl 追加: 語の途中の ' (H18'a・C18' などのラベル) は、引用の始まりではない。以前は次の ' までを 1 つの値にして列がずれ、原子の表が全部捨てられていた (COD 2003718 など)
-                    while (firstIndex > 0 && str[n][firstIndex - 1] != ' ')
-                        firstIndex = str[n].IndexOf('\'', firstIndex + 1);
-                    if (firstIndex < 0)
-                        break;
-                    var next = str[n].IndexOf('\'', firstIndex + 1);
-                    if (next == -1)
-                        break;
-                    var substring = str[n].Substring(firstIndex, next - firstIndex + 1);
-                    Replace(ref substring, " ", "薔");
-                    Replace(ref substring, "'", "");
+        //    if (str[n].Contains('\''))//'が含まれていたら
+        //    {
+        //        while (str[n].Contains('\''))
+        //        {
+        //            var firstIndex = str[n].IndexOf('\'');
+        //            // 261226Cl 追加: 語の途中の ' (H18'a・C18' などのラベル) は、引用の始まりではない。以前は次の ' までを 1 つの値にして列がずれ、原子の表が全部捨てられていた (COD 2003718 など)
+        //            while (firstIndex > 0 && str[n][firstIndex - 1] != ' ')
+        //                firstIndex = str[n].IndexOf('\'', firstIndex + 1);
+        //            if (firstIndex < 0)
+        //                break;
+        //            var next = str[n].IndexOf('\'', firstIndex + 1);
+        //            if (next == -1)
+        //                break;
+        //            var substring = str[n].Substring(firstIndex, next - firstIndex + 1);
+        //            Replace(ref substring, " ", "薔");
+        //            Replace(ref substring, "'", "");
 
-                    str[n] = $"{str[n][..firstIndex]}{substring}{str[n][(next + 1)..]}";
-                }
-            }
+        //            str[n] = $"{str[n][..firstIndex]}{substring}{str[n][(next + 1)..]}";
+        //        }
+        //    }
 
-            if (str[n].Contains("\"\""))// 261219Cl 追加: "" (空の値) も '' と同じく空白 1 字の値にする (以前は値が消え、タグだけの行として次の行を値にした。codex2 261219 a3 §5)
-            {
-                var temp = str[n][str[n].IndexOf('"')..];
-                Replace(ref temp, "\"\"", "薔");
-                str[n] = $"{str[n][..str[n].IndexOf('"')]}{temp}";
-            }
+        //    if (str[n].Contains("\"\""))// 261219Cl 追加: "" (空の値) も '' と同じく空白 1 字の値にする (以前は値が消え、タグだけの行として次の行を値にした。codex2 261219 a3 §5)
+        //    {
+        //        var temp = str[n][str[n].IndexOf('"')..];
+        //        Replace(ref temp, "\"\"", "薔");
+        //        str[n] = $"{str[n][..str[n].IndexOf('"')]}{temp}";
+        //    }
 
-            if (str[n].Contains('"'))//\"が含まれていたら
-            {
-                while (str[n].Contains('"'))
-                {
-                    var firstIndex = str[n].IndexOf('"');
-                    var next = str[n].IndexOf('"', firstIndex + 1);
-                    if (next == -1)
-                        break;
-                    var substring = str[n].Substring(firstIndex, next - firstIndex + 1);
-                    Replace(ref substring, " ", "薔");
-                    Replace(ref substring, "\"", "");
-                    str[n] = $"{str[n][..firstIndex]}{substring}{str[n][(next + 1)..]}";
-                }
-            }
-        }
+        //    if (str[n].Contains('"'))//\"が含まれていたら
+        //    {
+        //        while (str[n].Contains('"'))
+        //        {
+        //            var firstIndex = str[n].IndexOf('"');
+        //            var next = str[n].IndexOf('"', firstIndex + 1);
+        //            if (next == -1)
+        //                break;
+        //            var substring = str[n].Substring(firstIndex, next - firstIndex + 1);
+        //            Replace(ref substring, " ", "薔");
+        //            Replace(ref substring, "\"", "");
+        //            str[n] = $"{str[n][..firstIndex]}{substring}{str[n][(next + 1)..]}";
+        //        }
+        //    }
+        //}
 
         //次にloop_に続く行が　"label  data"だった時に対応
         //for (int n = 0; n < str.Length - 1; n++) // 261111Cl 変更前 (9 行)
@@ -1543,12 +1684,19 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     tempData = temp[1];
                 else if (temp.Length == 1)
                 {
-                    n++;
-                    tempData = str[n];
+                    //n++; // 261227Cl 変更前 (2 行)
+                    //tempData = str[n];
+                    // 261227Cl 変更: 値の無い項目は空とし、次の項目や loop_ を値にしない (以前は格子や原子の表が消えた)。囲まれた値には印が付くので、_ で始まる値とは区別できる
+                    tempData = n + 1 < str.Length && !str[n + 1].StartsWith('_') && !str[n + 1].StartsWith("loop_", Ord) ? str[++n] : "";
                 }
                 else
-                    tempData = "";
-                CIF.Add(new List<(string Label, string Data)>([(tempLabel, tempData.Replace("薔", " "))]));
+                    //tempData = ""; // 261227Cl 変更前
+                    // 261227Cl 変更: 題名・物質名・雑誌名・空間群の記号は、語が余っても捨てずにつなぐ (囲みの無い題名、"The "red" phase" など、決まりに合わない書き方)。
+                    // 囲みの無い P 21/n を捨てると、番号 14 の最初の設定 (P 21/c) で黙って読んでしまう。空間群は、記号の字だけのときに限る ("P b n m (62)" や、引用符が片方だけの 'P 21/n などは従来どおり捨て、対称操作か番号で決める)
+                    tempData = tempLabel.StartsWith("_publ_", Ord) || tempLabel.StartsWith("_chemical_", Ord) || tempLabel.StartsWith("_journal_", Ord)
+                        || tempLabel.Contains("_space_group_name_", StringComparison.OrdinalIgnoreCase) && temp[1..].All(w => w.All("PABCIFRHabcdemnuvwxyz0123456789-/:*=".Contains)) ? string.Join(' ', temp[1..]) : "";
+                //CIF.Add(new List<(string Label, string Data)>([(tempLabel, tempData.Replace("薔", " "))])); // 261227Cl 変更前
+                CIF.Add(new List<(string Label, string Data)>([(tempLabel, DecodeValue(tempData))])); // 261227Cl 変更
             }
             else if (str[n].Trim().StartsWith("loop_", Ord))
             {//ループのとき
@@ -1575,7 +1723,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                     {
                         var cif_Group = new List<(string Label, string Data)>();
                         for (int j = 0; j < tempLoopLabels.Count; j++)
-                            cif_Group.Add((tempLoopLabels[j], tempLoopDatas[i * tempLoopLabels.Count + j].Replace("薔", " ")));
+                            //cif_Group.Add((tempLoopLabels[j], tempLoopDatas[i * tempLoopLabels.Count + j].Replace("薔", " "))); // 261227Cl 変更前
+                            cif_Group.Add((tempLoopLabels[j], DecodeValue(tempLoopDatas[i * tempLoopLabels.Count + j]))); // 261227Cl 変更
                         CIF.Add(cif_Group);
                     }
                 }
@@ -1608,7 +1757,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 var label = CIF[i][j].Label;
                 var data = CIF[i][j].Data;
 
-                if (label.StartsWith("_chemical_name", Ord)) name += data + " ";
+                //if (label.StartsWith("_chemical_name", Ord)) name += data + " "; // 261227Cl 変更前
+                // 261227Cl 変更: 値の無い欄 (? と .) は名前に入れない。以前は「? 」が名前になり、下の化学式への置き換えも効かなかった (SHELXL が書いた CIF など、COD の約 2 割)
+                if (label.StartsWith("_chemical_name", Ord) && data.Trim() is not ("" or "?" or ".")) name += data + " ";
 
                 //ここから格子定数
                 if (label == "_cell_length_a") aList.Add((i, data));
@@ -1658,7 +1809,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         if (aList.Count == 0 || bList.Count == 0 || cList.Count == 0 || alphaList.Count == 0 || betaList.Count == 0 || gammaList.Count == 0) return null;
 
         if (name.Length == 0 || name == "?" || name == "? ?" || name.Trim().Length == 0)
-            name = chemical_formula_sum;
+            //name = chemical_formula_sum; // 261227Cl 変更前
+            name = chemical_formula_sum.Trim() is "" or "?" or "." && str[0].StartsWith("data_", Ord) ? str[0][5..] : chemical_formula_sum; // 261227Cl 変更: 化学式も無ければ、データブロックの名前
 
         //"_atom_site_label"というラベルを含むCIF番号をリストする。 (最初の連続した番号のみを使う)
         //さらに、格子定数Listの中で、どれが正しい値なのかを判別する
@@ -1850,7 +2002,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             .Select(t => (t.Name, t.Text, Value: Regex.Match(t.Text, @"^([0-9]+(?:\.[0-9]*)?)(?:\([0-9.]+\))?$") is { Success: true } m ? double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0))
             .Where(t => t.Value > 0).ToArray(); // 数だけのもの (100(2) など)。? や単位つきの文は書かない
         if (temperatures.Length == 2 && Math.Abs(temperatures[0].Value - temperatures[1].Value) <= 1) temperatures = temperatures[..1];
-        var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray();
+        // 261227Cl 追加: 原子の表があるのに読めなかったとき (表が空か、値の数が列の数で割り切れない) は、原子の無い結晶を黙って作らない
+        var atomNote = atomCIF.Count == 0 && str.Any(s => s == "_atom_site_label" || s.StartsWith("_atom_site_label ", Ord))
+            ? "ReciPro: no atoms were read, because the table of atoms is empty or the number of its values does not fit the number of columns." : null;
+        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
+        var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更
         #endregion
 
         #endregion
@@ -2768,6 +2924,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         sb.AppendLine("_atom_site_occupancy");
         sb.AppendLine("_atom_site_U_iso_or_equiv");
 
+        // 261227Cl 追加: 空白を含む名前や、CIF で別の意味になる字 (# は注釈、_ は項目など) で始まる名前は、囲んで書く。囲まないと、読み直したときに原子が消える
+        static string quote(string? s) => s is { Length: > 0 } && !s.Any(char.IsWhiteSpace) && !"#_;'\"$[]".Contains(s[0]) ? s : s?.Contains('"') == true ? $"'{s}'" : $"\"{s}\"";
+
         foreach (var a in crystal.Atoms)
         {
             //var u = double.IsNaN(a.Dsf.Uiso) ? 0 : a.Dsf.Uiso * 100; // 261105Cl 変更前
@@ -2776,7 +2935,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             var uRaw = a.Dsf.UseIso ? a.Dsf.Uiso : a.Dsf.BisoEffective / (8 * Math.PI * Math.PI);
             var u = double.IsNaN(uRaw) ? 0 : uRaw * 100;
             //sb.AppendLine($" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更前
-            sb.AppendLine(ci, $" {a.Label} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更: InvariantCulture
+            sb.AppendLine(ci, $" {quote(a.Label)} {AtomStatic.AtomicName(a.AtomicNumber)} {a.X:f6} {a.Y:f6} {a.Z:f6} {a.Occ:f6} {u:f6}"); // 261105Cl 変更: InvariantCulture
         }
 
 
@@ -2799,7 +2958,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 var u31 = double.IsNaN(a.Dsf.U31) ? 0 : a.Dsf.U31 * 100;
                 var u12 = double.IsNaN(a.Dsf.U12) ? 0 : a.Dsf.U12 * 100;
                 //sb.AppendLine($" {a.Label} {u11:f6} {u22:f6} {u33:f6} {u23:f6} {u31:f6} {u12:f6}"); // 261105Cl 変更前
-                sb.AppendLine(ci, $" {a.Label} {u11:f6} {u22:f6} {u33:f6} {u23:f6} {u31:f6} {u12:f6}"); // 261105Cl 変更: InvariantCulture
+                sb.AppendLine(ci, $" {quote(a.Label)} {u11:f6} {u22:f6} {u33:f6} {u23:f6} {u31:f6} {u12:f6}"); // 261105Cl 変更: InvariantCulture
             }
         }
         #endregion
