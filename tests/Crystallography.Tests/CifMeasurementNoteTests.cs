@@ -86,6 +86,9 @@ public class CifMeasurementNoteTests
         const string Loop = "loop_\n_diffrn_radiation_type\n_diffrn_radiation_wavelength\n";
         Assert.Equal("R = 0.0282.", Note(Loop + "'Cu K\\a radiation for powder diffraction' 1.54056\n'Mo K\\a radiation for single crystal' 0.71073\n_refine_ls_R_factor_obs 0.0282"));
         Assert.Equal("Radiation: Cu Kα, 1.54056 Å.", Note(Loop + "CuK\\a 1.54056\nCuK\\a 1.54439"));
+        Assert.Equal("Radiation: Cu Kα1, 1.54056 Å.", Note(Loop + "CuK\\a~1~ 1.54056\nCuK\\a~2~ 1.54439")); // 粉末の CIF に多い書き方
+        Assert.Equal("Radiation: Cu Kα, 1.541837 Å.", Note(Loop + "CuK\\a 1.541837\nCuK\\a1 1.540598\nCuK\\a2 1.544426"));
+        Assert.Equal("Radiation: Kα1, 1.5405 Å.", Note(Loop + "K\\a~1~ 1.5405\nK\\a~2~ 1.5443"));
         Assert.Equal("Radiation: synchrotron.", Note(Loop + "synchrotron 0.95\nsynchrotron 1.2\n"));
     }
 

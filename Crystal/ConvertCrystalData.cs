@@ -1399,8 +1399,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         List<string> how = [];
         isPowder |= text("_cod_struct_determination_method").Equals("powder diffraction", StringComparison.OrdinalIgnoreCase);
         if (isPowder) how.Add("Powder diffraction.");
-        // 種類か線源が 2 通りあれば、いくつかの測定を並べた CIF で、どれでこの構造を決めたかが分からない
-        if (!new[] { "_diffrn_radiation_type", "_diffrn_radiation_probe" }.Any(tag => measured.TryGetValue(tag, out var all) && all.Count > 1)
+        // 種類か線源が 2 通りあれば、いくつかの測定を並べた CIF で、どれでこの構造を決めたかが分からない。Cu Kα1 と Cu Kα2 が並ぶのは、1 つの線源
+        if (!new[] { "_diffrn_radiation_type", "_diffrn_radiation_probe" }.Any(tag => measured.TryGetValue(tag, out var all) && all.Select(v => v.Trim('1', '2', '~', ' ')).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
             && RadiationNote(text("_diffrn_radiation_type"), text("_diffrn_radiation_probe").ToLowerInvariant(), text("_diffrn_radiation_wavelength"), measured.GetValueOrDefault("_diffrn_radiation_wavelength")) is { } radiation)
             how.Add($"Radiation: {radiation}.");
         (string Name, string Tag)[] factors = isPowder ? [("Rwp", "_pd_proc_ls_prof_wR_factor")] : [("R", "_refine_ls_R_factor_gt"), ("R", "_refine_ls_R_factor_obs"), ("R (all reflections)", "_refine_ls_R_factor_all")];
