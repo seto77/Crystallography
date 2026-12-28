@@ -1359,6 +1359,65 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         return ValueMark + (value == "" ? "薔" : value.Replace(' ', '薔').Replace('\t', '薔'));
     }
 
+    #region 測定についての項目 (261228Cl 追加)
+    /// <summary>261228Cl 追加: Note に書く、測定についての CIF の項目</summary>
+    private static readonly HashSet<string> MeasurementTags = new([
+        "_cell_measurement_pressure", "_diffrn_ambient_pressure", "_diffrn_radiation_probe", "_diffrn_radiation_type", "_diffrn_radiation_wavelength",
+        "_cod_struct_determination_method", "_refine_ls_R_factor_gt", "_refine_ls_R_factor_obs", "_refine_ls_R_factor_all", "_pd_proc_ls_prof_wR_factor"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>261228Cl 追加: 粉末回折の項目。_pd_block_id や _pd_phase_name は、単結晶の CIF にもあるので、入れない</summary>
+    [GeneratedRegex("^_pd_(?:meas_|proc_|calc_method$)", RegexOptions.IgnoreCase)]
+    private static partial Regex PowderTag();
+
+    /// <summary>261228Cl 追加: 特性 X 線の書き方 (MoK\a、Mo-K\a、Mo_K\a、MoK\=\a、MoKalpha、Cu K-alpha、Cu K\a~1~ など)</summary>
+    [GeneratedRegex(@"^([a-z]{2})[\s_-]*k[\s_~'?=\\-]*(?:α|alpha|a)[\s_~]*([12]?)[\s~]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex CharacteristicLine();
+
+    /// <summary>261228Cl 追加: 数だけの値 (0.71073、1.0660(1)、2.6e+05(5)、1.33(5)E6)。圧力だけは、単位まで書いた 3.70(5)GPa も</summary>
+    [GeneratedRegex(@"^([0-9]*\.?[0-9]+\.?)(e[-+]?[0-9]{1,2})?(?:\([0-9.]+\))?(e[-+]?[0-9]{1,2})?(GPa)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlainNumber();
+
+    /// <summary>261228Cl 追加: 測定した圧力・理論計算・粉末・線源と波長・R 因子を、Note の文にする (作者の指示)。決まりどおりの値だけを書き、読み方の分からない値は書かない。
+    /// 圧力は、決まりでは kPa。10 MPa (0.01 GPa) 以上のときだけ、GPa で書く (常圧と、GPa のつもりで書いた「2.98」は書かない)。R は 1 以下のときだけ (1 を超えるものは、% か別の量かが分からない)</summary>
+    private static IEnumerable<string> MeasurementNotes(Dictionary<string, string> measured, bool isPowder)
+    {
+        string text(string tag) => measured.GetValueOrDefault(tag, "") is var s && s.StartsWith('.') ? "0" + s : s; // .039 → 0.039
+        decimal number(string tag, bool isPressure = false) => PlainNumber().Match(isPressure ? text(tag).Replace(" ", "") : text(tag)) is { Success: true } m && (isPressure || !m.Groups[4].Success)
+            && decimal.TryParse(m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? isPressure && !m.Groups[4].Success ? value / 1_000_000 : value : 0; // 圧力は GPa で返す (「1 100 000」のように、桁を空白で区切ったものもある)
+
+        // 圧力。温度と同じく、格子の欄を使い、無ければ回折の欄。1 % を超えて違えば両方
+        var pressures = new[] { (Name: "Cell", GPa: number("_cell_measurement_pressure", true)), (Name: "Diffraction data", GPa: number("_diffrn_ambient_pressure", true)) }.Where(p => p.GPa is >= 0.01m and < 1000).ToArray();
+        if (pressures.Length == 2 && Math.Abs(pressures[0].GPa - pressures[1].GPa) <= pressures[0].GPa / 100) pressures = pressures[..1];
+        foreach (var (at, gpa) in pressures) yield return FormattableString.Invariant($"{at} measured at {gpa:0.######} GPa.");
+
+        var method = text("_cod_struct_determination_method").ToLowerInvariant();
+        if (method == "theoretical") // 線源の欄は、書式のひな形の Mo Kα などが残っていることがあるので、書かない
+        {
+            yield return "Theoretical structure (not measured).";
+            yield break;
+        }
+        List<string> how = [];
+        isPowder |= method == "powder diffraction";
+        if (isPowder) how.Add("Powder diffraction.");
+
+        var (type, probe) = (text("_diffrn_radiation_type"), text("_diffrn_radiation_probe").ToLowerInvariant());
+        type = CharacteristicLine().Match(type) is { Success: true } line
+            ? $"{char.ToUpperInvariant(type[0])}{char.ToLowerInvariant(type[1])} Kα{line.Groups[2].Value}"
+            : type.Replace(@"\alpha", "α").Replace(@"\beta", "β").Replace(@"\a", "α").Replace(@"\b", "β").Replace("~", "").Replace("\r", "").Replace('\n', ' ').Trim(' ', '.');
+        if (type.Length > 60) type = type[..60].TrimEnd() + "…";
+        if (type.ToLowerInvariant() is var plain && plain is "synchrotron" or "neutron" or "neutrons" or "electron" or "electrons") type = plain;
+        if (probe is "x-ray" or "x-rays") probe = "X-ray";
+        var source = type == "" ? probe : probe is "neutron" or "electron" && !type.Contains(probe, StringComparison.OrdinalIgnoreCase) ? $"{probe} ({type})" : type;
+        var wavelength = number("_diffrn_radiation_wavelength") is > 0 and < 20 ? $"{text("_diffrn_radiation_wavelength")} Å" : "";
+        if (source.Length + wavelength.Length > 0) how.Add($"Radiation: {string.Join(", ", new[] { source, wavelength }.Where(s => s != ""))}.");
+
+        (string Name, string Tag)[] factors = isPowder ? [("Rwp", "_pd_proc_ls_prof_wR_factor")] : [("R", "_refine_ls_R_factor_gt"), ("R", "_refine_ls_R_factor_obs"), ("R (all reflections)", "_refine_ls_R_factor_all")];
+        if (Array.Find(factors, f => number(f.Tag) is > 0 and <= 1) is { Tag: not null } factor) how.Add($"{factor.Name} = {text(factor.Tag)}.");
+        if (how.Count > 0) yield return string.Join(' ', how);
+    }
+    #endregion
+
     /// <summary>261227Cl 追加: Windows-1252 の 0x80〜0x9F の字 (無いものは空白)</summary>
     private const string Windows1252 = "€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ";
 
@@ -1750,6 +1809,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var operations = new List<string>();
         string cellTemperature = "", ambientTemperature = ""; // 261227Cl 追加: 格子・回折を測った温度 (K)
         var operationLabel = ""; // 261226Cl 追加: 対称操作を読んだ表の名前
+        var measured = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // 261228Cl 追加: 測定についての項目 (MeasurementTags) の、初めの値
+        var isPowder = false; // 261228Cl 追加: 粉末回折の測定か解析の項目に、値があるか
 
         for (int i = 0; i < CIF.Count; i++)
             for (int j = 0; j < CIF[i].Count; j++)
@@ -1760,6 +1821,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 //if (label.StartsWith("_chemical_name", Ord)) name += data + " "; // 261227Cl 変更前
                 // 261227Cl 変更: 値の無い欄 (? と .) は名前に入れない。以前は「? 」が名前になり、下の化学式への置き換えも効かなかった (SHELXL が書いた CIF など、COD の約 2 割)
                 if (label.StartsWith("_chemical_name", Ord) && data.Trim() is not ("" or "?" or ".")) name += data + " ";
+                // 261228Cl 追加 (2 行)
+                if (MeasurementTags.Contains(label) && data.Trim() is not ("" or "?" or ".")) measured.TryAdd(label, data.Trim());
+                if (!isPowder && label.StartsWith("_pd_", StringComparison.OrdinalIgnoreCase) && data.Trim() is not ("" or "?" or ".")) isPowder = PowderTag().IsMatch(label);
 
                 //ここから格子定数
                 if (label == "_cell_length_a") aList.Add((i, data));
@@ -2006,7 +2070,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var atomNote = atomCIF.Count == 0 && str.Any(s => s == "_atom_site_label" || s.StartsWith("_atom_site_label ", Ord))
             ? "ReciPro: no atoms were read, because the table of atoms is empty or the number of its values does not fit the number of columns." : null;
         //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
-        var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更
+        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更 // 261228Cl 変更前
+        var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Concat(MeasurementNotes(measured, isPowder)).Where(s => s != null).ToArray(); // 261228Cl 変更
         #endregion
 
         #endregion
