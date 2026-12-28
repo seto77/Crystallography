@@ -1369,8 +1369,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     [GeneratedRegex("^_pd_(?:meas_|proc_|calc_method$)", RegexOptions.IgnoreCase)]
     private static partial Regex PowderTag();
 
-    /// <summary>261228Cl 追加: 特性 X 線の書き方 (MoK\a、Mo-K\a、Mo_K\a、MoK\=\a、MoKalpha、Cu K-alpha、Cu K\a~1~ など)。文の一部のこともある (X-ray Cu K\a mean)</summary>
-    [GeneratedRegex(@"(?<![a-z])([a-z]{2})[\s_-]*k[\s_~'?=\\-]*(?:α|alpha|a)(?![a-z])[\s_~]*([12]?)[\s~]*", RegexOptions.IgnoreCase)]
+    /// <summary>261228Cl 追加: 特性 X 線の書き方 (MoK\a、Mo-K\a、Mo_K\a、MoK\=\a、MoKalpha、Cu K-alpha、Cu K\a~1~、Cu K/a など)。文の一部のこともある (X-ray Cu K\a mean)</summary>
+    [GeneratedRegex(@"(?<![a-z])([a-z]{2})[\s_/-]*k[\s_~'?=\\/-]*(?:α|alpha|a)(?![a-z])[\s_~]*([12]?)[\s~]*", RegexOptions.IgnoreCase)]
     private static partial Regex CharacteristicLine();
 
     /// <summary>261228Cl 追加: 数だけの値 (0.71073、1.0660(1)、2.6e+05(5)、1.33(5)E6)。圧力だけは、単位まで書いた 3.70(5)GPa も</summary>
@@ -1409,7 +1409,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
     /// <summary>261228Cl 追加: 線源と波長 (「Mo Kα, 0.71073 Å」)。無いときと、書いてあることが食い違うときは null。
-    /// 食い違うもの: X 線・中性子・電子線のうちの 2 つを指す (neutron と MoK\a)、Kα の波長が元素と合わない (MoK\a と 1.5418)、中性子なのに Mo や Cu の Kα の波長 (ひな形の値)、電子線の波長が長すぎるか、加速電圧と合わない</summary>
+    /// 食い違うもの: X 線・中性子・電子線のうちの 2 つを指す (neutron と MoK\a)、2 つの元素の Kα、Kα の波長が元素と合わない (MoK\a と 1.5418)、中性子なのに Mo や Cu の Kα の波長 (ひな形の値)、電子線の波長が長すぎるか、加速電圧と合わない</summary>
     private static string? RadiationNote(string type, string probe, string wavelength, List<string>? wavelengths)
     {
         var length = MeasuredNumber(wavelength) is > 0 and < 20 and var value ? value : 0;
@@ -1420,12 +1420,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         bool says(string word) => type.Contains(word, StringComparison.OrdinalIgnoreCase) || probe.Contains(word);
         var (isXray, isNeutron, isElectron) = (z > 0 || says("x-ray") || says("xray") || says("synchrotron"), says("neutron"), says("electron"));
         if (isXray && isNeutron || isNeutron && isElectron || isElectron && isXray) return null;
+        if (CharacteristicLine().Matches(type).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) return null; // 「MoK\a (CCD), CuK\a (Pbar)」
+        if (!isElectron && Regex.IsMatch(type, @"[0-9]\s*k?eV", RegexOptions.IgnoreCase)) return null; // 「16,039 eV」。書いてある波長と合わないものがある
         if (length > 0 && z > 0 && !((double)length >= AtomStatic.CharacteristicXrayWavelength(z, XrayLine.Ka1) * 0.995 && (double)length <= AtomStatic.CharacteristicXrayWavelength(z, XrayLine.Ka2) * 1.005)) return null;
         if (isNeutron && length is 0.71073m or 1.5418m or 1.54178m or 1.54184m) return null;
         if (isElectron && length > 0 && (length > 0.1m || Regex.Match(type, @"([0-9]+)\s*ke?V", RegexOptions.IgnoreCase) is { Success: true } kV && Math.Abs((double)length / (UniversalConstants.Convert.EnergyToElectronWaveLength(double.Parse(kV.Groups[1].Value)) * 10) - 1) > 0.03)) return null;
 
         type = line.Success && line.Length == type.Length ? $"{char.ToUpperInvariant(type[0])}{char.ToLowerInvariant(type[1])} Kα{line.Groups[2].Value}"
-            : type.Replace(@"\alpha", "α").Replace(@"\beta", "β").Replace(@"\a", "α").Replace(@"\b", "β").Replace("~", "").Replace("\r", "").Replace('\n', ' ').Trim(' ', '.');
+            : !type.Any(char.IsLetter) ? "" // 「4」「-」
+            : type.Replace("~~", ",").Replace(@"\alpha", "α").Replace(@"\beta", "β").Replace(@"\a", "α").Replace(@"\b", "β").Replace("~", "").Replace("\r", "").Replace('\n', ' ').Trim(' ', '.');
         if (type.Length > 60) type = type[..60].TrimEnd() + "…";
         if (type.ToLowerInvariant() is var plain && plain is "synchrotron" or "neutron" or "neutrons" or "electron" or "electrons") type = plain;
         if (probe is "x-ray" or "x-rays") probe = "X-ray";

@@ -39,6 +39,10 @@ public class CifMeasurementNoteTests
     [InlineData("_diffrn_radiation_type 'Cu K-alpha'", "?", "Radiation: Cu Kα.")]
     [InlineData(@"_diffrn_radiation_type 'Cu K\b'", "1.3922", "Radiation: Cu Kβ, 1.3922 Å.")]
     [InlineData(@"_diffrn_radiation_type 'Cu K\a~1,2~ radiation.'", "?", "Radiation: Cu Kα1,2 radiation.")]
+    [InlineData(@"_diffrn_radiation_type 'Cu K\a~1~~2~'", "1.5418", "Radiation: Cu Kα1,2, 1.5418 Å.")]
+    [InlineData("_diffrn_radiation_type 'Cu K/a~1~'", "1.5406", "Radiation: Cu Kα1, 1.5406 Å.")]
+    [InlineData(@"_diffrn_radiation_type 'CuK\a1 1.54056 CuK\a2 1.54439'", "1.54056", "Radiation: CuKα1 1.54056 CuKα2 1.54439, 1.54056 Å.")]
+    [InlineData("_diffrn_radiation_type 4", "0.71073", "Radiation: 0.71073 Å.")]
     [InlineData("_diffrn_radiation_type Synchrotron", "0.6525(1)", "Radiation: synchrotron, 0.6525(1) Å.")]
     [InlineData("_diffrn_radiation_probe neutron\n_diffrn_radiation_type Neutron", "1.594", "Radiation: neutron, 1.594 Å.")]
     [InlineData("_diffrn_radiation_probe neutron", "0.5-5.0", "Radiation: neutron.")]
@@ -64,6 +68,9 @@ public class CifMeasurementNoteTests
     [InlineData("_diffrn_radiation_type MoK\\a", "0.68890")] // 4001710
     [InlineData("_diffrn_radiation_type 'Electron 200kV'", "0.0197")] // 1517963
     [InlineData("_diffrn_radiation_type electron", "0.69910(10)")] // 2101053
+    [InlineData("_diffrn_radiation_type 'Cu K/a~1~'", "1.5046")] // 7223912
+    [InlineData("_diffrn_radiation_type '16,039 eV'", "0.75100")] // 4304338
+    [InlineData("_diffrn_radiation_type 'MoK\\a (CCD), CuK\\a (Pbar)'", "0.71073")] // 2103255
     public void ARadiationThatContradictsItselfIsNotWritten(string items, string wavelength)
         => Assert.Equal("R = 0.03.", Note($"{items}\n_diffrn_radiation_wavelength {wavelength}\n_refine_ls_R_factor_gt 0.03"));
 
