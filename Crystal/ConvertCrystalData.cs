@@ -1363,7 +1363,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     /// <summary>261228Cl 追加: Note に書く、測定についての CIF の項目</summary>
     private static readonly HashSet<string> MeasurementTags = new([
         "_cell_measurement_pressure", "_diffrn_ambient_pressure", "_diffrn_radiation_probe", "_diffrn_radiation_type", "_diffrn_radiation_wavelength",
-        "_cod_struct_determination_method", "_refine_ls_R_factor_gt", "_refine_ls_R_factor_obs", "_refine_ls_R_factor_all", "_pd_proc_ls_prof_wR_factor"], StringComparer.OrdinalIgnoreCase);
+        "_cod_struct_determination_method", "_cod_data_source_block", "_refine_ls_R_factor_gt", "_refine_ls_R_factor_obs", "_refine_ls_R_factor_all", "_pd_proc_ls_prof_wR_factor"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>261228Cl 追加: 粉末回折の項目。_pd_block_id や _pd_phase_name は、単結晶の CIF にもあるので、入れない</summary>
     [GeneratedRegex("^_pd_(?:meas_|proc_|calc_method$)", RegexOptions.IgnoreCase)]
@@ -1393,6 +1393,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         // 圧力。温度と同じく、格子の欄を使い、無ければ回折の欄。1 % を超えて違えば両方
         var pressures = new[] { (Name: "Cell", Tag: "_cell_measurement_pressure"), (Name: "Diffraction data", Tag: "_diffrn_ambient_pressure") }.Select(p => (p.Name, GPa: MeasuredNumber(text(p.Tag), true))).Where(p => p.GPa is >= 0.01m and < 1000).ToArray();
+        // 元のブロック名に「1.18GPa」と書いてあれば、それと合うものだけ (欄の桁か単位の間違い。COD 2021878 は 11800000、1520201 は 14.4 GPa を 14400)
+        var named = Regex.Matches(text("_cod_data_source_block"), @"([0-9]+\.[0-9]+)[\s_-]*GPa", RegexOptions.IgnoreCase).Select(m => MeasuredNumber(m.Groups[1].Value)).ToArray();
+        if (named.Length > 0) pressures = Array.FindAll(pressures, p => named.Any(n => Math.Abs(p.GPa - n) <= Math.Max(p.GPa, n) * 0.15m + 0.02m));
         if (pressures.Length == 2 && Math.Abs(pressures[0].GPa - pressures[1].GPa) <= pressures[0].GPa / 100) pressures = pressures[..1];
         foreach (var (at, gpa) in pressures) yield return FormattableString.Invariant($"{at} measured at {gpa:0.######} GPa.");
 

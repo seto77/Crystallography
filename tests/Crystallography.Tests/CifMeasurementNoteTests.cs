@@ -29,6 +29,16 @@ public class CifMeasurementNoteTests
     public void ThePressureIsWrittenInGPa(string cell, string ambient, string expected)
         => Assert.Equal(expected, Note($"_cell_measurement_pressure {cell}" + (ambient is null ? "" : $"\n_diffrn_ambient_pressure {ambient}")));
 
+    /// <summary>元のブロック名に書いてある圧力と桁の違うものは、欄の間違い</summary>
+    [Theory]
+    [InlineData("1.18GPa", "11800000", "")] // 2021878
+    [InlineData("14.4GPa", "14400", "")] // 1520201
+    [InlineData("acpa_2.10GPa", "2100000", "Cell measured at 2.1 GPa.")]
+    [InlineData("glu4_1.36_GPa", "1400000", "Cell measured at 1.4 GPa.")]
+    [InlineData("CuI_11_125GPa", "1250000", "Cell measured at 1.25 GPa.")] // 小数点の無いものは、読み方が決まらないので比べない
+    public void APressureThatDisagreesWithTheNameOfTheDataBlockIsLeftOut(string block, string cell, string expected)
+        => Assert.Equal(expected, Note($"_cod_data_source_block {block}\n_cell_measurement_pressure {cell}"));
+
     [Theory]
     [InlineData(@"_diffrn_radiation_type MoK\a", "0.71073", "Radiation: Mo Kα, 0.71073 Å.")]
     [InlineData(@"_diffrn_radiation_type 'MO K\a'", "0.71073", "Radiation: Mo Kα, 0.71073 Å.")]
