@@ -1373,6 +1373,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     [GeneratedRegex(@"(?<![a-z])([a-z]{2})[\s_/-]*k[\s_~'?=\\/-]*(?:α|alpha|a)(?![a-z])[\s_~]*([12]?)[\s~]*", RegexOptions.IgnoreCase)]
     private static partial Regex CharacteristicLine();
 
+    /// <summary>261228Cl 追加: 元素の書いていない Kα (K\a~1~)。放射光の CIF にもあるので、線源の名前としては採らない (波長だけを書く)</summary>
+    [GeneratedRegex(@"^[\W_]*k[\W_]*(?:α|alpha|a)[\W_]*[12]?[\W_]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex LineWithoutElement();
+
     /// <summary>261228Cl 追加: 数だけの値 (0.71073、1.0660(1)、2.6e+05(5)、1.33(5)E6)。圧力だけは、単位まで書いた 3.70(5)GPa も</summary>
     [GeneratedRegex(@"^([0-9]*\.?[0-9]+\.?)(e[-+]?[0-9]{1,2})?(?:\([0-9.]+\))?(e[-+]?[0-9]{1,2})?(GPa)?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlainNumber();
@@ -1403,8 +1407,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         isPowder |= text("_cod_struct_determination_method").Equals("powder diffraction", StringComparison.OrdinalIgnoreCase);
         if (isPowder) how.Add("Powder diffraction.");
         // 種類か線源が 2 通りあれば、いくつかの測定を並べた CIF で、どれでこの構造を決めたかが分からない。Cu Kα1 と Cu Kα2 が並ぶのは、1 つの線源
-        if (!new[] { "_diffrn_radiation_type", "_diffrn_radiation_probe" }.Any(tag => measured.TryGetValue(tag, out var all) && all.Select(v => v.Trim('1', '2', '~', ' ')).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            && RadiationNote(text("_diffrn_radiation_type"), text("_diffrn_radiation_probe").ToLowerInvariant(), text("_diffrn_radiation_wavelength"), measured.GetValueOrDefault("_diffrn_radiation_wavelength")) is { } radiation)
+        var types = measured.GetValueOrDefault("_diffrn_radiation_type", []).FindAll(t => !LineWithoutElement().IsMatch(t));
+        if (types.Select(t => CharacteristicLine().Match(t) is { Success: true } line && line.Length == t.Length ? line.Groups[1].Value : t).Distinct(StringComparer.OrdinalIgnoreCase).Count() <= 1
+            && measured.GetValueOrDefault("_diffrn_radiation_probe", []).Distinct(StringComparer.OrdinalIgnoreCase).Count() <= 1
+            && RadiationNote(types.FirstOrDefault(""), text("_diffrn_radiation_probe").ToLowerInvariant(), text("_diffrn_radiation_wavelength"), measured.GetValueOrDefault("_diffrn_radiation_wavelength")) is { } radiation)
             how.Add($"Radiation: {radiation}.");
         (string Name, string Tag)[] factors = isPowder ? [("Rwp", "_pd_proc_ls_prof_wR_factor")] : [("R", "_refine_ls_R_factor_gt"), ("R", "_refine_ls_R_factor_obs"), ("R (all reflections)", "_refine_ls_R_factor_all")];
         if (Array.Find(factors, f => MeasuredNumber(text(f.Tag)) is > 0 and <= 1) is { Tag: not null } factor) how.Add($"{factor.Name} = {text(factor.Tag)}.");
