@@ -22,6 +22,9 @@ public class CifMeasurementNoteTests
     [InlineData("0.98GPa", "980000", "Cell measured at 0.98 GPa.")]
     [InlineData("'8.5 kbar'", "'1 Atm'", "")]
     [InlineData("4300000000", "", "")] // Pa で書いたもの
+    [InlineData("101325", "100000", "")] // 常圧を Pa で書いたものかもしれない (COD 4003861・1573899)
+    [InlineData("1.00e5(5)", "101300", "")]
+    [InlineData("'0.10 GPa'", "110000", "Cell measured at 0.1 GPa.\r\nDiffraction data measured at 0.11 GPa.")]
     [InlineData("0", "-5000000", "")]
     public void ThePressureIsWrittenInGPa(string cell, string ambient, string expected)
         => Assert.Equal(expected, Note($"_cell_measurement_pressure {cell}" + (ambient is null ? "" : $"\n_diffrn_ambient_pressure {ambient}")));
@@ -44,6 +47,52 @@ public class CifMeasurementNoteTests
     [InlineData(@"_diffrn_radiation_probe x-ray\n_diffrn_radiation_type 'Molybdenum K\a'", "0.71073", @"Radiation: Molybdenum Kα, 0.71073 Å.")]
     [InlineData("", "0.71073", "Radiation: 0.71073 Å.")]
     public void TheRadiationIsWritten(string items, string wavelength, string expected) => Assert.Equal(expected, Note($"{items.Replace(@"\n", "\n")}\n_diffrn_radiation_wavelength {wavelength}"));
+
+    /// <summary>食い違うものは、線源も波長も書かない (codex2 の 27 回目。番号は COD の実例)</summary>
+    [Theory]
+    [InlineData("_diffrn_radiation_probe neutron\n_diffrn_radiation_type MoK\\a", "0.71073")] // 4335680
+    [InlineData("_diffrn_radiation_probe neutron\n_diffrn_radiation_type X-ray", "1.0408")] // 2310786
+    [InlineData("_diffrn_radiation_probe x-ray\n_diffrn_radiation_type neutrons", "0.42")] // 4510053
+    [InlineData("_diffrn_radiation_probe x-rays-and-neutrons\n_diffrn_radiation_type 'Mo K\\a'", "0.71073")] // 4088548
+    [InlineData("_diffrn_radiation_probe neutron", "0.71073")]
+    [InlineData("_diffrn_radiation_type MoK\\a", "1.54178")] // 1505399
+    [InlineData("_diffrn_radiation_type CuK\\a", "0.71073")] // 1507745
+    [InlineData("_diffrn_radiation_type Mo", "1.5418")]
+    [InlineData("_diffrn_radiation_type 'Molybdenum K\\a'", "1.5418")]
+    [InlineData("_diffrn_radiation_type 'X-ray Cu K\\a mean'", "0.7107")]
+    [InlineData("_diffrn_radiation_type MoK\\a", "0.071073")] // 2000409
+    [InlineData("_diffrn_radiation_type MoK\\a", "0.68890")] // 4001710
+    [InlineData("_diffrn_radiation_type 'Electron 200kV'", "0.0197")] // 1517963
+    [InlineData("_diffrn_radiation_type electron", "0.69910(10)")] // 2101053
+    public void ARadiationThatContradictsItselfIsNotWritten(string items, string wavelength)
+        => Assert.Equal("R = 0.03.", Note($"{items}\n_diffrn_radiation_wavelength {wavelength}\n_refine_ls_R_factor_gt 0.03"));
+
+    /// <summary>食い違わないもの</summary>
+    [Theory]
+    [InlineData("Mo", "0.7107", "Radiation: Mo, 0.7107 Å.")]
+    [InlineData("'Cu K\\a~1~'", "1.5406", "Radiation: Cu Kα1, 1.5406 Å.")]
+    [InlineData("'Mo K\\a'", "0.71", "Radiation: Mo Kα, 0.71 Å.")]
+    [InlineData("'W K\\a'", "0.2106", "Radiation: W Kα, 0.2106 Å.")]
+    [InlineData("'electrons 200 keV'", "0.0251", "Radiation: electrons 200 keV, 0.0251 Å.")]
+    [InlineData("'300 KeV electrons'", "0.01969", "Radiation: 300 KeV electrons, 0.01969 Å.")]
+    [InlineData("'neutron, in Karlsruhe'", "1.5403", "Radiation: neutron, in Karlsruhe, 1.5403 Å.")]
+    [InlineData("synchrotron", "0.71073", "Radiation: synchrotron, 0.71073 Å.")]
+    public void ARadiationThatFitsItsWavelengthIsWritten(string type, string wavelength, string expected) => Assert.Equal(expected, Note($"_diffrn_radiation_type {type}\n_diffrn_radiation_wavelength {wavelength}"));
+
+    /// <summary>粉末と単結晶の 2 つの測定を並べた CIF (COD 2001701) は、どちらの線源でこの構造を決めたかが分からない。離れた波長が並ぶときは、波長だけを書かない</summary>
+    [Fact]
+    public void SeveralMeasurementsAreNotMixed()
+    {
+        const string Loop = "loop_\n_diffrn_radiation_type\n_diffrn_radiation_wavelength\n";
+        Assert.Equal("R = 0.0282.", Note(Loop + "'Cu K\\a radiation for powder diffraction' 1.54056\n'Mo K\\a radiation for single crystal' 0.71073\n_refine_ls_R_factor_obs 0.0282"));
+        Assert.Equal("Radiation: Cu Kα, 1.54056 Å.", Note(Loop + "CuK\\a 1.54056\nCuK\\a 1.54439"));
+        Assert.Equal("Radiation: synchrotron.", Note(Loop + "synchrotron 0.95\nsynchrotron 1.2\n"));
+    }
+
+    /// <summary>理論計算の構造では、格子の欄に温度や圧力があっても、測定したとは書かない (COD 9002822)</summary>
+    [Fact]
+    public void ACalculatedStructureIsNotMeasured() => Assert.Equal("Theoretical structure (not measured).",
+        Note("_cell_measurement_temperature 0\n_diffrn_ambient_temperature 293\n_diffrn_ambient_pressure 5.7e+06\n_cod_struct_determination_method theoretical"));
 
     /// <summary>波長の表があるときは、初めのもの</summary>
     [Fact]
