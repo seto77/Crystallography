@@ -83,7 +83,6 @@ public static class ImageProcess
     /// <param name="width">画像の幅</param>
     /// <param name="hwhm">ピクセル単位でのフィルムにじみ半値半幅</param>
     /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU</param>
-    /// <returns></returns>
     //static public double[] GaussianBlurFast(double[] pixels, int width, double hwhm) // 261210Cl 旧シグネチャ
     static public double[] GaussianBlurFast(double[] pixels, int width, double hwhm, int thread = 0)
     {
@@ -110,7 +109,6 @@ public static class ImageProcess
     /// <param name="width">画像の幅</param>
     /// <param name="radius">ピクセル単位でのフィルムにじみ半値半幅　</param>
     /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU (STEM は RunSTEM の thread を渡す)</param>
-    /// <returns></returns>
     //static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results) // 261210Cl 旧シグネチャ
     static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results, int thread = 0)
     {
@@ -267,10 +265,6 @@ public static class ImageProcess
     #endregion
 
     /// <summary>周囲のピクセルと比べて、標準偏差 × threshold以上外れたピクセルは、周囲のピクセルの平均強度にする。</summary>
-    /// <param name="pixels"></param>
-    /// <param name="width"></param>
-    /// <param name="threshold"></param>
-    /// <returns></returns>
     unsafe static public double[] DustAndScratches(double[] pixels, int width, double radius, double threshold)
     {
         var results = new double[pixels.Length];
@@ -364,11 +358,6 @@ public static class ImageProcess
     private static readonly Lock lockObj = new Lock();
 
     /// <summary>画像中から、スポットを検出する。戻り値はList<Vector3DBase>. X, Y: スポットのピクセル上の位置,  Int: 強度</summary>
-    /// <param name="pixels"></param>
-    /// <param name="width"></param>
-    /// <param name="distanceOfNearestSpots"></param>
-    /// <param name="candidateNum"></param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(pixels))]
     static public List<(double X, double Y, double Int)>? FindSpots(double[]? pixels, int width, double distanceOfNearestSpots = 5, int candidateNum = 500, IEnumerable<(double X, double Y)>? activeSpots = null)
@@ -435,9 +424,6 @@ public static class ImageProcess
     }
 
     /// <summary>画像を微分する</summary>
-    /// <param name="pixels"></param>
-    /// <param name="width"></param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static public double[] Deviate(double[] pixels, int width)
     {
@@ -481,12 +467,6 @@ public static class ImageProcess
 
     /// <summary>画像中からラインプロファイルを取得する</summary>
     /// <param name="pixels">なるべくParallelQuery<(double X, double Y, double Z)>の方がよい</param>
-    /// <param name="imageWidth"></param>
-    /// <param name="start"></param>
-    /// <param name="end"></param>
-    /// <param name="width"></param>
-    /// <param name="resolution"></param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static public PointD[] GetLineProfile(IEnumerable<(double X, double Y, double Z)> pixels, PointD start, PointD end, double width, double resolution)
     {

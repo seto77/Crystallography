@@ -66,8 +66,6 @@ public static partial class ImageIO
     private static readonly char[] separator = ['='];
 
     /// <summary>拡張子を渡して、その拡張子が読み込み可能かどうかを返す。</summary>
-    /// <param name="_ext"></param>
-    /// <returns></returns>
     public static bool IsReadable(string _ext)
     {
         var ext = _ext.StartsWith('.') ? _ext[1..] : _ext;
@@ -196,8 +194,6 @@ public static partial class ImageIO
     /// <summary>
     /// Rigaku 2D-PXD d*TREK extended IMG
     /// </summary>
-    /// <param name="fileName"></param>
-    /// <returns></returns>
     public static bool IsRigakuPXD(string fileName)
     {
         using var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));
@@ -233,8 +229,6 @@ public static partial class ImageIO
     #endregion
 
     /// <summary>指定された file を読み込み、読み込んだ内容はRing.***に保存される。失敗したときは false を返す。flagはノーマライズするかどうか。</summary>
-    /// <param name="str"></param>
-    /// <returns></returns>
     public static bool ReadImage(string str, bool? flag = null)
     {
         str = str.TrimEnd('\n');

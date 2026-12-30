@@ -175,8 +175,6 @@ namespace Crystallography
         }
 
         /// <summary>原子番号Zの元素を含むかどうか。含んでいたらそのindexを、含んでいなかったら-1を返す</summary>
-        /// <param name="z"></param>
-        /// <returns></returns>
         public int Contain(int z)
         {
             for (int i = 0; i < Elements!.Count; i++)
@@ -202,9 +200,6 @@ namespace Crystallography
             new Molecule("PO4", -3)}; // 260718Cl: リン酸イオン PO4³⁻ は -3 (SO4 -2 からのコピペで -2 になっていた)
 
         /// <summary>二つのMoleculeを結合した分子式(文字列)を返す</summary>
-        /// <param name="m1"></param>
-        /// <param name="m2"></param>
-        /// <returns></returns>
         public static string CombineCationAndAnion(Molecule m1, Molecule m2)
         {
             // 261217Cl 追加 (N2-47・N2-109): 組成式の無い分子 (原子番号 0 に後から価数を入れたもの) とは組み合わせない (以前は Count で ArgumentNullException。
@@ -245,8 +240,6 @@ namespace Crystallography
         }
 
         /// <summary>文字列を分解して、化学組成を返す。戻り値は、Dictionary<Key, Value> で、Keyには原子番号、Valueにはモル比</summary>
-        /// <param name="compound"></param>
-        /// <returns></returns>
         public static Dictionary<int, double> GetFormula(string str)
         {
             var formula = new Dictionary<int, double>();
@@ -374,8 +367,6 @@ namespace Crystallography
         }
 
         /// <summary>Moleculeを追加する. weightモードではないときは、molarモード. molarモードのときは全てのMoleculeのweight値を再計算する.</summary>
-        /// <param name="e"></param>
-        /// <param name="WeightMode"></param>
         public void AddMolecule(Molecule e, bool calcZAFParameters = true, bool calcIdealAndApparentIntensity = true)
         {
             Molecules.Add(e);
@@ -414,7 +405,6 @@ namespace Crystallography
         }
 
         /// <summary>index位置のMoleculeを削除. indexが不正の時は何もしない</summary>
-        /// <param name="index"></param>
         public void RemoveMoleculeAt(int index)
         {
             if (index < Molecules.Count && index >= 0)
@@ -608,11 +598,6 @@ namespace Crystallography
     public static class ZAFCorrection
     {
         /// <summary>連続X線による蛍光励起補正</summary>
-        /// <param name="elements"></param>
-        /// <param name="index"></param>
-        /// <param name="E0"></param>
-        /// <param name="TakeoffAngle"></param>
-        /// <returns></returns>
         public static double ChontinuousFluorescenceFactor(Element[] elements, int index, double E0, double TakeoffAngle)
         {
             int zA = elements[index].Z;
@@ -655,11 +640,6 @@ namespace Crystallography
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int zB, double EcA), double[]> betaArray = new();
 
         /// <summary>特性X線による蛍光励起補正</summary>
-        /// <param name="elements"></param>
-        /// <param name="index"></param>
-        /// <param name="E0"></param>
-        /// <param name="takeoff"></param>
-        /// <returns></returns>
         public static double CharacteristicFluorescenceFactor(Element[] elements, int index, double E0, double takeoff)
         {
             //まず、被励起X線 A[] と励起X線 B[] の組み合わせを選択
@@ -745,10 +725,6 @@ namespace Crystallography
         }
 
         /// <summary>阻止能</summary>
-        /// <param name="elements"></param>
-        /// <param name="index"></param>
-        /// <param name="incidentEnergy"></param>
-        /// <returns></returns>
         public static double StoppingFactor(Element[] elements, int index, double incidentEnergy)
         {
             int z = elements[index].Z;
@@ -763,10 +739,6 @@ namespace Crystallography
         }
 
         /// <summary>後方散乱係数</summary>
-        /// <param name="elements"></param>
-        /// <param name="index"></param>
-        /// <param name="incidentEnergy"></param>
-        /// <returns></returns>
         public static double BackscatteredFactor(Element[] elements, int index, double incidentEnergy)
         {
             int z = elements[index].Z;
@@ -781,11 +753,6 @@ namespace Crystallography
         }
 
         /// <summary>吸収係数</summary>
-        /// <param name="elements"></param>
-        /// <param name="index"></param>
-        /// <param name="incidentEnergy"></param>
-        /// <param name="theta"></param>
-        /// <returns></returns>
         public static double AbsorptionCorrectionFunction(Element[] elements, int index, double incidentEnergy, double theta)
         {
             int z = elements[index].Z;

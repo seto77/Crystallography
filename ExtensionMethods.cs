@@ -23,8 +23,6 @@ namespace Crystallography;
 public static class MathnetEx
 {
     /// <summary>拡張メソッド. 逆行列に変換する。逆行列の計算に失敗した場合は、nullを返す。</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     public static Matrix<double>? TryInverse(this Matrix<double> mat)
     {
         //if (mat.Determinant() == 0)
@@ -52,8 +50,6 @@ public static class MathnetEx
     }
 
     /// <summary>拡張メソッド. 逆行列に変換する。逆行列の計算に失敗した場合は、nullを返す。</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     public static Matrix? TryInverse(this Matrix mat)
     {
         //if (mat.Determinant() == 0)
@@ -81,9 +77,6 @@ public static class MathnetEx
     }
 
     /// <summary>拡張メソッド. 逆行列に変換する。成功した場合はtrueを返す。</summary>
-    /// <param name="mat"></param>
-    /// <param name="matInv"></param>
-    /// <returns></returns>
     public static bool TryInverse(this Matrix<double> mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix<double>? matInv)
     {
         matInv = mat.TryInverse();
@@ -91,9 +84,6 @@ public static class MathnetEx
     }
 
     /// <summary>拡張メソッド. 逆行列に変換する。成功した場合はtrueを返す。</summary>
-    /// <param name="mat"></param>
-    /// <param name="matInv"></param>
-    /// <returns></returns>
     public static bool TryInverse(this Matrix<double> mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix? matInv)
     {
         matInv = (Matrix?)mat.TryInverse();
@@ -102,9 +92,6 @@ public static class MathnetEx
     }
 
     /// <summary>拡張メソッド. 逆行列に変換する。成功した場合はtrueを返す。</summary>
-    /// <param name="mat"></param>
-    /// <param name="matInv"></param>
-    /// <returns></returns>
     public static bool TryInverse(this Matrix mat, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Matrix? matInv)
     {
         matInv = mat.TryInverse();
@@ -193,29 +180,20 @@ public static class StringEx
     public static System.Globalization.CultureInfo InvCul = System.Globalization.CultureInfo.InvariantCulture;
 
     /// <summary>拡張メソッド.  指定したseparatorで文字を区切り、文字の配列を返す.</summary>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static string[] Split(this string s, string separator, bool removeEmptyEntries = true)
         => s.Split([separator], removeEmptyEntries ? StringSplitOptions.RemoveEmptyEntries : StringSplitOptions.None);
 
     /// <summary>拡張メソッド.  指定したseparatorで文字を区切り、文字の配列を返す.</summary>
-    /// <param name="s"></param>
-    /// <param name="separator"></param>
-    /// <param name="removeEmptyEntries"></param>
-    /// <returns></returns>
     public static string[] Split(this string s, char separator, bool removeEmptyEntries = true)
          => s.Split([separator], removeEmptyEntries ? StringSplitOptions.RemoveEmptyEntries : StringSplitOptions.None);
 
 
     /// <summary>拡張メソッド.  スペースかカンマで文字を区切り、文字の配列を返す.</summary>
-    /// <returns></returns>
     public static string[] Split(this string s, bool removeEmptyEntries = true)
         => s.Split([" ", ","], removeEmptyEntries ? StringSplitOptions.RemoveEmptyEntries : StringSplitOptions.None);
 
 
     /// <summary>拡張メソッド. ConvertToDoubleを拡張メソッドとして呼び出す. 実数と、分数に対応. 変換できない場合はNaNを返す</summary>
-    /// <param name="s"></param>
-    /// <returns></returns>
     public static double ToDouble(this string s)
     {
 
@@ -235,8 +213,6 @@ public static class StringEx
     }
 
     /// <summary>拡張メソッド.  ConvertToInt32を拡張メソッドとして呼び出す. 変換できない場合は例外発生</summary>
-    /// <param name="s"></param>
-    /// <returns></returns>
     public static int ToInt(this string s) => Convert.ToInt32(s);
 
 
@@ -250,13 +226,9 @@ public static class DoubleEx
     const double deg = 57.295779513082320876798154814105;
 
     /// <summary>拡張メソッド. 数値をRadianに変換.</summary>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static double ToRadians(in this double d) => d * rad;
 
     /// <summary>拡張メソッド. 数値をRadianに変換.</summary>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static double ToDegrees(in this double d) => d * deg;
 
     // 261111Cl: SimdLinq を外したので内側の e.Max() は標準 LINQ (NaN を無視し、全部 NaN のときだけ NaN)。Max は書き換え不要
@@ -299,8 +271,6 @@ public static class MemoryPackEx
 {
 
     /// <summary>静的メソッド　MemoryPackでシリアライズしてbyte[]配列を返す</summary>
-    /// <param name="val"></param>
-    /// <returns></returns>
     public static byte[] Serialize<T>(T val, System.IO.Compression.CompressionLevel level= System.IO.Compression.CompressionLevel.Optimal, int window =22 )
     {
         using var compressor = new BrotliCompressor(level, window);
@@ -309,8 +279,6 @@ public static class MemoryPackEx
     }
 
     /// <summary>静的メソッド　MemoryPackでシリアライズしてbyte[]配列を返す  先頭に1バイトのヘッダーを付加する</summary>
-    /// <param name="val"></param>
-    /// <returns></returns>
     public static byte[] Serialize<T>(byte header, T val, System.IO.Compression.CompressionLevel level = System.IO.Compression.CompressionLevel.Optimal, int window = 22)
     {
         using var compressor = new BrotliCompressor(level, window);
@@ -325,8 +293,6 @@ public static class MemoryPackEx
     }
 
     /// <summary>MemoryPackでシリアライズされた byte[] 配列からTを返す. 不適切な入力値だった場合は default(T)) 返し。</summary>
-    /// <param name="bytes"></param>
-    /// <returns></returns>
     public static T? Deserialize<T>(byte[] bytes)
     {
         try
@@ -410,13 +376,6 @@ public static class GraphicsAlpha
     }
 
     /// <summary>拡張メソッド</summary>
-    /// <param name="graphics"></param>
-    /// <param name="s"></param>
-    /// <param name="font"></param>
-    /// <param name="color"></param>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="resetTransform"></param>
     public static void DrawString(this Graphics graphics, string s, Font font, Color color, double x, double y, bool resetTransform = false)
     {
         //var transform = graphics.Transform;// (260715Ch) 旧: getter が返す Matrix の所有権を解放しない
@@ -439,8 +398,6 @@ public static class GraphicsAlpha
     public static void DrawString(this Graphics graphics, string s, Font font, Color color, PointD pt, bool resetTransform = false)
         => DrawString(graphics, s, font, color, pt.X, pt.Y, resetTransform);
 
-    /// <summary></summary>
-    /// <param name="graphics"></param>
     /// <param name="text">描画する文字列</param>
     /// <param name="font">描画に使用するフォント</param>
     /// <param name="color">描画色</param>

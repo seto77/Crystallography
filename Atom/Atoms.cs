@@ -174,7 +174,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
 
     /// <summary>ワイコフポジションだけ指定して、原子位置は実態のないコンストラクタ</summary>
-    /// <param name="wyk"></param>
     public Atoms(WyckoffPosition wyk, string label, int atomicNumber, int subXray, int subElectron, double[]? isotope,
          double occ, DiffuseScatteringFactor dsf)
     {
@@ -207,15 +206,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     }
 
     /// <summary>基本コンストラクタ</summary>
-    /// <param name="label"></param>
-    /// <param name="atomicNumber"></param>
-    /// <param name="subXray"></param>
-    /// <param name="subElectron"></param>
-    /// <param name="isotope"></param>
-    /// <param name="symmetrySeriesNumber"></param>
-    /// <param name="pos"></param>
-    /// <param name="occ"></param>
-    /// <param name="dsf"></param>
     public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
         Vector3DBase pos, double occ, DiffuseScatteringFactor dsf)
     {
@@ -247,17 +237,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     }
 
     /// <summary>基本コンストラクタ + エラー</summary>
-    /// <param name="label"></param>
-    /// <param name="atomicNumber"></param>
-    /// <param name="subXray"></param>
-    /// <param name="subElectron"></param>
-    /// <param name="isotope"></param>
-    /// <param name="symmetrySeriesNumber"></param>
-    /// <param name="pos"></param>
-    /// <param name="pos_err"></param>
-    /// <param name="occ"></param>
-    /// <param name="occ_err"></param>
-    /// <param name="dsf"></param>
     public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
        Vector3DBase pos, Vector3DBase pos_err, double occ, double occ_err, DiffuseScatteringFactor dsf)
         : this(label, atomicNumber, subXray, subElectron, isotope, symmetrySeriesNumber, pos, occ, dsf)
@@ -270,19 +249,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     }
 
     /// <summary>基本コンストラクタ + エラー + Material</summary>
-    /// <param name="label"></param>
-    /// <param name="atomicNumber"></param>
-    /// <param name="subXray"></param>
-    /// <param name="subElectron"></param>
-    /// <param name="isotope"></param>
-    /// <param name="symmetrySeriesNumber"></param>
-    /// <param name="pos"></param>
-    /// <param name="pos_err"></param>
-    /// <param name="occ"></param>
-    /// <param name="occ_err"></param>
-    /// <param name="dsf"></param>
-    /// <param name="mat"></param>
-    /// <param name="radius"></param>
     public Atoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, int symmetrySeriesNumber,
        Vector3DBase pos, Vector3DBase pos_err, double occ, double occ_err,
         DiffuseScatteringFactor dsf, Material mat, float radius, bool glEnabled = true, bool showLabel = false)
@@ -302,7 +268,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     #region ResetSymmetry  対称性をリセットして、等価な原子位置や、ワイコフ位置などを再設定する。
     /// <summary>対称性をリセットして、等価な原子位置や、ワイコフ位置などを再設定する。</summary>
-    /// <param name="symmetrySeriesNumber"></param>
     public void ResetSymmetry(int symmetrySeriesNumber)
     {
         SymmetrySeriesNumber = symmetrySeriesNumber;
@@ -365,13 +330,11 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     #region 原子位置の乱数変化、微小変化      テストコード
     /// <summary>多重度を保ったまま、原子位置を乱数的的に変化させる。ワイコフ位置も多重度をもとにきまる</summary>
-    /// <param name="r"></param>
     public static void RandomizeKeepintMultiplicity(Random r)
     {
     }
 
     /// <summary>ワイコフ位置を保ったまま、原子位置を乱数的に変化させる</summary>
-    /// <param name="seed"></param>
     public void RandomizeKeepingWykoff(Random r)
     {
         var wyk = SymmetryStatic.WyckoffPositions[SymmetrySeriesNumber][WyckoffNumber];
@@ -404,7 +367,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     #region 電子線、X線、中性子の、原子散乱因子の計算 
     /// <summary>電子線の原子散乱因子を計算 s2の単位はnm^-2</summary>
     /// <param name="S2">S2: (sin(theta)/ramda)^2, unit is nm^-2</param>
-    /// <returns></returns>
     // public double GetAtomicScatteringFactorForElectron(double s2)
     //     => AtomStatic.ElectronScatteringPeng[AtomicNumber][SubNumberElectron].Factor(s2) * Occ; // 261128Cl 変更前
     // 261128Cl 変更 (作者の決定 11-28): 中性原子 (SubNumberElectron = 0) は BetheMethod.ElasticFactorTable の表 (既定 Kirkland)。イオンは Peng のまま
@@ -415,7 +377,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     /// <summary>X線の原子散乱因子を計算 s2の単位はnm^-2</summary>
     /// <param name="s2"> unit is nm^-2</param>
-    /// <returns></returns>
     public double GetAtomicScatteringFactorForXray(double s2)
         => AtomStatic.XrayScatteringWK[AtomicNumber][SubNumberXray].Factor(s2) * Occ;
 
@@ -705,13 +666,6 @@ public class DiffuseScatteringFactor
     }
 
     /// <summary>コンストラクタ. B##は無次元, 他はnm^2. Cellの 単位は nm & radians.</summary>
-    /// <param name="t"></param>
-    /// <param name="useIso"></param>
-    /// <param name="iso"></param>
-    /// <param name="iso_err"></param>
-    /// <param name="aniso"></param>
-    /// <param name="aniso_err"></param>
-    /// <param name="cell"></param>
     public DiffuseScatteringFactor(Type t, bool useIso, double iso, double iso_err, double[] aniso, double[] aniso_err,
         (double A, double B, double C, double Alpha, double Beta, double Gamma) cell)
     {

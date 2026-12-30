@@ -484,10 +484,6 @@ public static partial class NativeWrapper
 
     #region 行列×行列
     /// <summary>Eigenライブラリーを利用して、非対称複素行列の乗算を求める</summary>
-    /// <param name="dim"></param>
-    /// <param name="matrix1"></param>
-    /// <param name="matrix2"></param>
-    /// <param name="result"></param>
     unsafe static public void MultiplyMxM(int dim, Complex[] matrix1, Complex[] matrix2, ref Complex[] result)
     {
         fixed (Complex* mtx1 = matrix1)
@@ -705,10 +701,6 @@ public static partial class NativeWrapper
 
     #region Eigenライブラリーを利用して、非対称複素行列の要素ごとの掛算(アダマール積)を求める
     /// <summary>Eigenライブラリーを利用して、非対称複素行列の乗算を求める.</summary>
-    /// <param name="dim"></param>
-    /// <param name="matrix1"></param>
-    /// <param name="matrix2"></param>
-    /// <param name="result"></param>
     unsafe static public void PointwiseMultiply(int dim, Complex[] matrix1, Complex[] matrix2, ref Complex[] result)
     {
         fixed (Complex* mtx1 = matrix1)
@@ -720,10 +712,6 @@ public static partial class NativeWrapper
 
     #region Eigenライブラリーを利用して、非対称複素行列の乗算を求める
     /// <summary>Eigenライブラリーを利用して、非対称複素行列の乗算を求める. matrix1の形状は崩れるかもしれない</summary>
-    /// <param name="dim"></param>
-    /// <param name="matrix1"></param>
-    /// <param name="matrix2"></param>
-    /// <param name="result"></param>
     unsafe static public void AdjointAndMultiply(int dim, Complex[] matrix1, Complex[] matrix2, ref Complex[] result)
     {
         fixed (Complex* mtx1 = matrix1)
@@ -748,8 +736,6 @@ public static partial class NativeWrapper
 
     #region 逆行列
     /// <summary>Eigenライブラリーを利用して、非対称複素行列の逆行列を求める</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     static unsafe public Complex[] Inverse(int dim, Complex[] mat)
     {
         var values = GC.AllocateUninitializedArray<Complex>(dim * dim);//new Complex[dim* dim];
@@ -760,8 +746,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>Eigenライブラリーを利用して、非対称複素行列の逆行列を求める</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     static unsafe public Complex[]? Inverse(Complex[] mat) //260317Cl 戻り値をnullable化
     {
         var dim = (int)Math.Sqrt(mat.Length);
@@ -769,8 +753,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>Eigenライブラリーを利用して、実数行列の逆行列を求める</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     static unsafe public double[] Inverse(int dim, double[] mat)
     {
         var values = GC.AllocateUninitializedArray<double>(dim * dim);//new Complex[dim* dim];
@@ -781,8 +763,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>Eigenライブラリーを利用して、実数行列の逆行列を求める</summary>
-    /// <param name="mat"></param>
-    /// <returns></returns>
     static unsafe public double[]? Inverse(double[] mat) //260317Cl 戻り値をnullable化
     {
         var dim = (int)Math.Sqrt(mat.Length);
@@ -864,12 +844,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>STEM用の特殊関数。透過係数を求める。</summary>
-    /// <param name="dim"></param>
-    /// <param name="thickness"></param>
-    /// <param name="kg_z"></param>
-    /// <param name="val"></param>
-    /// <param name="vec"></param>
-    /// <param name="result"></param>
     unsafe static public void GenerateTC1(in int dim, in double thickness, double* _kg_z, Complex* _val, Complex* _vec, Complex* _tc_k)
     {
         if (Enabled)
@@ -903,11 +877,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>横ベクトル×正方行列×縦ベクトルの掛算. STEMの非弾性散乱を求めるときに使用</summary>
-    /// <param name="dim"></param>
-    /// <param name="rowVec"></param>
-    /// <param name="sqMtx"></param>
-    /// <param name="colVec"></param>
-    /// <returns></returns>
     unsafe static public Complex RowVec_SqMat_ColVec(in int dim, Complex[] rowVec, Complex[] sqMtx, Complex[] colVec)
     {
         var result = new Complex();
@@ -917,11 +886,6 @@ public static partial class NativeWrapper
         return result;
     }
     /// <summary>横ベクトル×正方行列×縦ベクトルの掛算. STEMの非弾性散乱を求めるときに使用</summary>
-    /// <param name="dim"></param>
-    /// <param name="rowVec"></param>
-    /// <param name="sqMtx"></param>
-    /// <param name="colVec"></param>
-    /// <returns></returns>
     unsafe static public Complex RowVec_SqMat_ColVec(in int dim, Complex* _rowVec, Complex* _sqMtx, Complex* _colVec)
     {
         var result = new Complex();
@@ -947,20 +911,10 @@ public static partial class NativeWrapper
 
     #region CBED
     /// <summary>Eigenライブラリーを利用して固有値解を求めて、CBEDの解を求める</summary>
-    /// <param name="potential"></param>
-    /// <param name="psi0"></param>
-    /// <param name="thickness"></param>
-    /// <param name="coeff"></param>
-    /// <returns></returns>
     unsafe static public Complex[] CBEDSolver_Eigen(Complex[] potential, Complex[] psi0, double[] thickness)
     => CBEDSolver(potential, psi0, thickness, true);
 
     /// <summary>Eigenライブラリーを利用してMatrix exponentialを解いて、CBEDの解を求める.</summary>
-    /// <param name="potential"></param>
-    /// <param name="psi0"></param>
-    /// <param name="thickness"></param>
-    /// <param name="coeff"></param>
-    /// <returns></returns>
     unsafe static public Complex[] CBEDSolver_MatExp(Complex[] potential, Complex[] psi0, double[] thickness)
         => CBEDSolver(potential, psi0, thickness, false);
 
@@ -1014,12 +968,6 @@ public static partial class NativeWrapper
     }
 
     /// <summary>STEM用ソルバー</summary>
-    /// <param name="potential"></param>
-    /// <param name="psi0"></param>
-    /// <param name="thickness"></param>
-    /// <param name="coeff"></param>
-    /// <param name="eigen"></param>
-    /// <returns></returns>
     unsafe static public (Complex[] Values, Complex[] Vectors, Complex[] Alphas, Complex[] Tg)
         CBEDSolver2(Complex[] potential, Complex[] psi0, double[] thickness)
     {

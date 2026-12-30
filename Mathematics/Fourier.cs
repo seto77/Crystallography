@@ -22,10 +22,6 @@ public class FFTW
     readonly double coeff;
 
     /// <summary>Initializes FFTW and all arrays. n: Logical size of the transform</summary>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <param name="direction"></param>
-    /// <param name="values"></param>
     public FFTW(int width, int height, fftw_direction direction)
     {
         //fftw.fftw_init_threads();
@@ -88,9 +84,6 @@ public static class Fourier
     //private static readonly int MaxCooleyTukeyTable = 13; // 261111Cl コメントアウト (自前 FFT の表とともに廃止)
 
     /// <summary>複素数valuesのmodulus(長さ)を得る</summary>
-    /// <param name="values"></param>
-    /// <param name="normarize"></param>
-    /// <returns></returns>
     public static double[][][] GetModulus(Complex[][][] values, bool normarize)
     {
         double[][][] rawModulus = new double[values.Length][][];
@@ -123,9 +116,6 @@ public static class Fourier
     }
 
     /// <summary>複素数valuesのmodulus(長さ)を得る</summary>
-    /// <param name="values"></param>
-    /// <param name="normarize"></param>
-    /// <returns></returns>
     public static double[][] GetModulus(Complex[][] values, bool normarize)
     {
         double[][] rawModulus = new double[values.Length][];
@@ -152,9 +142,6 @@ public static class Fourier
     }
 
     /// <summary>2次元FFT</summary>
-    /// <param name="values"></param>
-    /// <param name="wide"></param>
-    /// <returns></returns>
     public static Complex[][]? FFT(byte[][] values)
     {
         Complex[][] src = new Complex[values.Length][];
@@ -168,9 +155,6 @@ public static class Fourier
     }
 
     /// <summary>2次元FFT</summary>
-    /// <param name="values"></param>
-    /// <param name="wide"></param>
-    /// <returns></returns>
     public static Complex[][]? FFT(double[][] values)
     {
         Complex[][] src = new Complex[values.Length][];
@@ -189,9 +173,6 @@ public static class Fourier
     }
 
     /// <summary>2次元FFT</summary>
-    /// <param name="src"></param>
-    /// <param name="direction"></param>
-    /// <returns></returns>
     public static Complex[][]? FFT(Complex[][]? src, double[][]? filter, FourierDirectionEnum direction)
     {
         if (src == null || src.Length == 0 || src[0] == null || src[0].Length == 0) return null;
@@ -314,9 +295,6 @@ public static class Fourier
     #endregion 261111Cl 変更前
 
     /// <summary>一次元FFT</summary>
-    /// <param name="src"></param>
-    /// <param name="direction"></param>
-    /// <returns></returns>
     public static Complex[] FFT(Complex[] src, FourierDirectionEnum direction)
     {
         #region 261111Cl 変更前

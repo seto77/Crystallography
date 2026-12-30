@@ -149,10 +149,6 @@ public class Tiff
     }
 
     /// <summary>TIFFデータを書き込む. SampeleFormatが1のときは整数(byte, ushort, uint)、3の時はfloat, 1と3以外: 全て整数の場合は整数, そうでなければfloatに変換</summary>
-    /// <typeparam name="T"></typeparam>
-    /// <param name="srcData"></param>
-    /// <param name="imageWidth"></param>
-    /// <param name="filename"></param>
     /// <param name="sampleFormat">1のときは整数(byte, ushort, uint)、3の時はfloat, 1と3以外: 全て整数の場合は整数, そうでなければfloatに変換</param>
     public static void Writer(string filename, double[][] srcData, int sampleFormat, int imageWidth, IFD[][]? additionalIFD = null)
     {

@@ -871,8 +871,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
 
     #region seriesNumber <=> コンボボックス番号
     /// <summary>seriesNumberを与えられたとき、その空間群が属する、結晶系・点群・空間群のコンボボックス上の順番をかえす</summary>
-    /// <param name="seriesNumber"></param>
-    /// <returns></returns>
     public static (int CrystalSystem, int PointGroup, int SpaceGroup) GetSystemAndGroupFromSeriesNumber(int seriesNumber)
     {
         for (int i = 0; i < BelongingNumberOfSymmetry.Length; i++)
@@ -955,7 +953,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     /// <summary>対称性 sym に従って(hkl)と等価な結晶面を生成する</summary>
     /// <param name="addInversionCenter"> 対称心を加えるか。デフォルトはfalse. </param>
     /// <param name="sort"> Trueの場合は先頭が基底の指数になるように並び替えを行う </param>
-    /// <returns></returns>
     public static (int H, int K, int L)[] GenerateEquivalentPlanes((int H, int K, int L) index, Symmetry sym, bool addInversionCenter = false, bool sort = true)
     {
         if (index == (0, 0, 0)) return [(0, 0, 0)];
@@ -1914,10 +1911,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     }
 
     /// <summary>二つの面(index1), (index2)が等価かどうかを判定する</summary>
-    /// <param name="index1"></param>
-    /// <param name="index2"></param>
-    /// <param name="sym"></param>
-    /// <returns></returns>
     public static bool CheckEquivalentPlanes((int H, int K, int L) index1, (int H, int K, int L) index2, Symmetry sym)
         => GenerateEquivalentPlanes(index1, sym, false).Contains(index2);
 
@@ -1926,18 +1919,13 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     #region 軸の等価性についてのメソッド 
 
     /// <summary>軸指数が基底であるかどうか判定する。</summary>
-    /// <param name="index"></param>
-    /// <param name="sym"></param>
     /// <param name="addInversion">対称心を付与するか。デフォルトはfalse。</param>
-    /// <returns></returns>
     public static bool IsRootAxis((int U, int V, int W) index, Symmetry sym, out (int U, int V, int W)[] indices, bool addInversion = false)
         => index == (indices = GenerateEquivalentAxes(index, sym, addInversion, true))[0];
 
     /// <summary>対称性に従って[uvw]と等価な結晶軸を生成する</summary>
-    /// <param name="sym"></param>
     /// <param name="addInversionCenter">対称心を付与するか。デフォルトはfalse。</param>
     /// <param name="sort"> Trueの場合は先頭が基底の指数になるように並び替えを行う </param>
-    /// <returns></returns>
     public static (int U, int V, int W)[] GenerateEquivalentAxes((int U, int V, int W) index, Symmetry sym, bool addInversionCenter = false, bool sort = true)
     {
         if (index == (0, 0, 0)) return [(0, 0, 0)];
@@ -2772,8 +2760,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     }
 
     /// <summary>二つの軸[u1,v1,w1]と[u2,v2,w2]が等価な軸であるかどうかを判定</summary>
-    /// <param name="sym"></param>
-    /// <returns></returns>
     public static bool CheckEquivalentAxes(int u1, int v1, int w1, int u2, int v2, int w2, Symmetry sym)
         => GenerateEquivalentAxes((u1, v1, w1), sym, false).Contains((u2, v2, w2));
 

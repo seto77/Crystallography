@@ -131,10 +131,6 @@ public partial class Profile : ICloneable
 
     #region GetErr 指定されたxの値に対するerrを返す
     /// <summary>指定されたxの値に対するerrを返す</summary>
-    /// <param name="x"></param>
-    /// <param name="pointNum"></param>
-    /// <param name="order"></param>
-    /// <returns></returns>
     public double GetErr(double x)
     {
         //if (Err.Count != Pt.Count)
@@ -162,10 +158,6 @@ public partial class Profile : ICloneable
 
     #region  GetValue 指定されたxの値に対してorder次関数で補間した値を返す
     /// <summary>指定されたxの値に対してorder次関数で補間した値を返す</summary>
-    /// <param name="x"></param>
-    /// <param name="pointNum"></param>
-    /// <param name="order"></param>
-    /// <returns></returns>
     public double GetValue(double x, int pointNum, int order, bool eachside = false)
     {
         if (pointNum == 2 && order == 1)//探索する点数が2, オーダーが1の時は、高速化のため以下のルーチンで
@@ -288,12 +280,9 @@ public partial class Profile : ICloneable
 
     #region GetValues　指定されたxの値に対してorder次関数で補間した値を返す
     /// <summary>指定されたxの値に対してorder次関数で補間した値を返す</summary>
-    /// <param name="x"></param>
     /// <param name="pointNum">探索する点数</param>
     /// <param name="order">フィッティングする次数</param>
     /// <param name="eachside">両サイドでなるべく均等な点数を採用</param>
-    /// <param name="shareSameFunction"></param>
-    /// <returns></returns>
     public double[] GetValues(double[] x, int pointNum, int order, bool eachside = false, bool shareSameFunction = false)
     {
         if (pointNum < 2) pointNum = 2;
@@ -410,9 +399,6 @@ public partial class Profile : ICloneable
 
     #region SmoothingSavitzkyGolay():  Savitzky and Golay Smoothingの結果を返す
     /// <summary>Savitzky and Golay Smoothingの結果を返す</summary>
-    /// <param name="m"></param>
-    /// <param name="n"></param>
-    /// <returns></returns>
     public Profile SmoothingSavitzkyGolay(int m, int n)
     {
         Profile p = Smoothing.SavitzkyGolay(this, m, n);
@@ -424,8 +410,6 @@ public partial class Profile : ICloneable
 
     #region Differential: n階微分の結果をかえす
     /// <summary>n階微分の結果をかえす</summary>
-    /// <param name="n"></param>
-    /// <returns></returns>
     public Profile Differential(int n)
     {
         Profile p = new Profile();
@@ -454,10 +438,6 @@ public partial class Profile : ICloneable
 
     #region ToGSAS: GSAS形式に変換する
     /// <summary>GSAS形式に変換</summary>
-    /// <param name="name"></param>
-    /// <param name="profile"></param>
-    /// <param name="axis"></param>
-    /// <returns></returns>
     public static string[] ToGSAS(string name, Profile profile, HorizontalAxis axis)
     {
         var sb = new List<string>();
@@ -848,7 +828,6 @@ public partial class DiffractionProfile2 : ICloneable
 
     #region バックグラウンド制御点の追加/削除
     /// <summary>クライアント座標のptを受取り、オリジナル座標に変換して追加する</summary>
-    /// <param name="pt"></param>
     public void AddBgPoints(PointD pt)
     {
         var profile = new Profile(BgPoints);
@@ -1293,11 +1272,6 @@ public partial class DiffractionProfile2 : ICloneable
 
     #region Kalpha2除去
     /// <summary>Ka2を除去する静的メソッド。</summary>
-    /// <param name="profile"></param>
-    /// <param name="alpha1"></param>
-    /// <param name="alpha2"></param>
-    /// <param name="ratio"></param>
-    /// <returns></returns>
     public static Profile RemoveKalpha2(Profile profile, double alpha1, double alpha2, double ratio)
     {
         var targetProfile = new Profile();
@@ -1392,8 +1366,6 @@ public partial class DiffractionProfile2 : ICloneable
     public double[] ConvertSourceX(double[] xs) => convertMeasuredX(xs);
 
     /// <summary>Srcの横軸をDestの横軸に変換する</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     private PointD convertSrcToDest(PointD pt)
     {
         // var pts = HorizontalAxisConverter.Convert([pt.X], SrcProperty, DstProperty); // 261202Cl 変更前
@@ -1502,8 +1474,6 @@ public partial class DiffractionProfile2 : ICloneable
 
     #region X軸の変換 Dest=>Src
     /// <summary>Destの横軸をSrcの横軸に変換する</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public PointD ConvertDestToSrc(PointD pt)
     {
         // var x = HorizontalAxisConverter.Convert([pt.X], DstProperty, SrcProperty)[0]; // 261202Cl 変更前
@@ -1521,8 +1491,6 @@ public partial class DiffractionProfile2 : ICloneable
     }
 
     /// <summary>Destの横軸をSrcの横軸に変換する</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public PointD[] ConvertDestToSrc(PointD[] pt)
     {
         //var dest = new List<PointD>();
@@ -1659,21 +1627,6 @@ public partial record struct HorizontalAxisProperty
     #endregion
 
     /// <summary>基本コンストラクタ</summary>
-    /// <param name="axisMode"></param>
-    /// <param name="waveSource"></param>
-    /// <param name="waveColor"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="xrayElementNumber"></param>
-    /// <param name="xrayLine"></param>
-    /// <param name="electronAccVolatage"></param>
-    /// <param name="energyTakeoffAngle"></param>
-    /// <param name="tofAngle"></param>
-    /// <param name="tofLength"></param>
-    /// <param name="twoThetaUnit"></param>
-    /// <param name="dspacingUnit"></param>
-    /// <param name="waveNumberUnit"></param>
-    /// <param name="energyUnit"></param>
-    /// <param name="tofTimeUnit"></param>
     public HorizontalAxisProperty(HorizontalAxis axisMode, WaveSource waveSource, WaveColor waveColor, double waveLength, int xrayElementNumber, XrayLine xrayLine, double electronAccVolatage,
         double energyTakeoffAngle, double tofAngle, double tofLength, AngleUnitEnum twoThetaUnit, LengthUnitEnum dspacingUnit, LengthUnitEnum waveNumberUnit, EnergyUnitEnum energyUnit, TimeUnitEnum tofTimeUnit)
     {
@@ -1695,9 +1648,6 @@ public partial record struct HorizontalAxisProperty
     }
 
     /// <summary>特性X専用コンストラクタ</summary>
-    /// <param name="xrayElementNumber"></param>
-    /// <param name="xrayLine"></param>
-    /// <param name="twoThetaUnit"></param>
     public HorizontalAxisProperty(int xrayElementNumber, XrayLine xrayLine, AngleUnitEnum twoThetaUnit)
     {
         AxisMode = HorizontalAxis.Angle;
@@ -1709,9 +1659,6 @@ public partial record struct HorizontalAxisProperty
     }
 
     /// <summary>任意の波長の単色線 + 角度分散のコンストラクタ</summary>
-    /// <param name="waveSource"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="twoThetaUnit"></param>
     public HorizontalAxisProperty(WaveSource waveSource, double waveLength, AngleUnitEnum twoThetaUnit)
     {
         WaveSource = waveSource;
@@ -1726,9 +1673,6 @@ public partial record struct HorizontalAxisProperty
 
 
     /// <summary>白色専用コンストラクタ</summary>
-    /// <param name="xrayElementNumber"></param>
-    /// <param name="xrayLine"></param>
-    /// <param name="twoThetaUnit"></param>
     public HorizontalAxisProperty(WaveSource waveSource, double energyTakeoffAngle, EnergyUnitEnum energyUnit)
 
     {
@@ -1869,9 +1813,6 @@ public static class HorizontalAxisConverter
 
 
     /// <summary>全てのxを srcに基づいてd値(nm)に変換</summary>
-    /// <param name="x"></param>
-    /// <param name="src"></param>
-    /// <returns></returns>
     public static double[] ConvertToD(double[] x, HorizontalAxisProperty src)
     {
         var d = Array.Empty<double>();
@@ -1935,15 +1876,9 @@ public static class HorizontalAxisConverter
         return d;
     }
     /// <summary>xを srcに基づいてd値(nm)に変換</summary>
-    /// <param name="x"></param>
-    /// <param name="src"></param>
-    /// <returns></returns>
     public static double ConvertToD(double x, HorizontalAxisProperty src) => ConvertToD([x], src)[0];
 
     /// <summary>全てのd値(nm)をdstに基づいて変換</summary>
-    /// <param name="d"></param>
-    /// <param name="dst"></param>
-    /// <returns></returns>
     public static double[] ConvertFromD(double[] d, HorizontalAxisProperty dst)
     {
         #region 最後にd値(nm単位)を目的の軸に変換
@@ -2003,129 +1938,67 @@ public static class HorizontalAxisConverter
     }
 
     /// <summary>d値(nm)をdstに基づいて変換</summary>
-    /// <param name="d"></param>
-    /// <param name="dst"></param>
-    /// <returns></returns>
     public static double ConvertFromD(double d, HorizontalAxisProperty dst) => ConvertFromD([d], dst)[0];
 
     #region 横軸を変換するメソッド群
 
     /// <summary>d -> Wavenumber  d値(nm)を与えると、波数(2π/nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double DToWaveNumber(double d) => Math.PI * 2 / d;
     /// <summary>d -> Wavenumber  d値(nm)を与えると、波数(2π/nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <returns></returns>
     public static double[] DToWaveNumber(IEnumerable<double> d) => d.Select(e => Math.PI * 2 / e).ToArray();
 
 
     /// <summary>Wavenumber -> d   波数(2π/nm)を与えると、仮想的なd値(nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double WaveNumberToD(double wavenumber) => Math.PI * 2 / wavenumber;
     /// <summary>Wavenumber -> d   波数(2π/nm)を与えると、仮想的なd値(nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] WaveNumberToD(IEnumerable<double> wavenumber) => wavenumber.Select(e => Math.PI * 2 / e).ToArray();
 
 
     /// <summary>TOF -> d   TOF(μs)と取り出し角(radian)、距離(m)を与えると、ブラッグ条件を満たすd値(nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double NeutronTofToD(double TOF, double angle, double length) => UniversalConstants.Convert.NeutronVelocityToWavelength(length / TOF) / Math.Sin(angle / 2) / 2.0;
     /// <summary>TOF -> d   TOF(μs)と取り出し角(radian)、距離(m)を与えると、ブラッグ条件を満たすd値(nm)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] NeutronTofToD(IEnumerable<double> TOF, double angle, double length) => TOF.Select(e => UniversalConstants.Convert.NeutronVelocityToWavelength(length / e) / Math.Sin(angle / 2) / 2.0).ToArray();
 
 
     /// <summary>d -> TOF   d値(nm)と仮想的な取り出し角(radian)、距離(m)を与えると、ブラッグ条件を満たす仮想的なTOF(μs)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double DToTOF(double d, double angle, double length) => length / UniversalConstants.Convert.WavelengthToNeutronVelocity(2.0 * d * Math.Sin(angle / 2));
     /// <summary>d -> TOF   d値(nm)と仮想的な取り出し角(radian)、距離(m)を与えると、ブラッグ条件を満たす仮想的なTOF(μs)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] DToTOF(IEnumerable<double> d, double angle, double length) => d.Select(e => length / UniversalConstants.Convert.WavelengthToNeutronVelocity(2.0 * e * Math.Sin(angle / 2))).ToArray();
 
 
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電磁波のエネルギー(eV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double DToXrayEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WavelengthToXrayEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0));
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電磁波のエネルギー(eV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] DToXrayEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WavelengthToXrayEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0))).ToArray();
 
 
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(keV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double DToElectronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToElectronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0)) * 1000;
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(keV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] DToElectronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WaveLengthToElectronEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0)) * 1000).ToArray();
 
 
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な中性子のエネルギー(eV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double DToNeutronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0));
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な中性子のエネルギー(eV)を返す</summary>
-    /// <param name="d"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] DToNeutronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0))).ToArray();
 
 
     /// <summary>E -> d  電磁波のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double XrayEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToXrayWaveLength(energy) / 2.0 / Math.Sin(takeoffAngle / 2.0);
     /// <summary>E -> d  電磁波のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] XrayEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => UniversalConstants.Convert.EnergyToXrayWaveLength(e) / 2.0 / Math.Sin(takeoffAngle / 2.0)).ToArray();
 
 
     /// <summary>E -> d  電子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double ElectronEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToElectronWaveLength(energy / 1000) / 2.0 / Math.Sin(takeoffAngle / 2.0);
     /// <summary>E -> d  電子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] ElectronEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => UniversalConstants.Convert.EnergyToElectronWaveLength(e / 1000) / 2.0 / Math.Sin(takeoffAngle / 2.0)).ToArray();
 
 
     /// <summary>E -> d  中性子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double NeutronEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToNeutronWaveLength(energy) / 2.0 / Math.Sin(takeoffAngle / 2.0);
     /// <summary>E -> d  中性子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] NeutronEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => UniversalConstants.Convert.EnergyToNeutronWaveLength(e) / 2.0 / Math.Sin(takeoffAngle / 2.0)).ToArray();
 
 
@@ -2133,98 +2006,52 @@ public static class HorizontalAxisConverter
 
 
     /// <summary>E -> 2θ  電磁波のエネルギー(eV)、取り出し角(takeoffAngle)、仮想的な入射線の波長(nm)を与えると仮想的な回折角を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double XrayEnergyToTwoTheta(double energy, double takeoffAngle, double waveLength) => 2 * Math.Asin(waveLength / 2.0 / XrayEnergyToD(energy, takeoffAngle));
     /// <summary>E -> 2θ  電磁波のエネルギー(eV)、取り出し角(takeoffAngle)、仮想的な入射線の波長(nm)を与えると仮想的な回折角を返す</summary>
-    /// <param name="energy"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] XrayEnergyToTwoTheta(IEnumerable<double> energy, double takeoffAngle, double waveLength) => energy.Select(e => 2 * Math.Asin(waveLength / 2.0 / XrayEnergyToD(e, takeoffAngle))).ToArray();
 
 
     /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波波長(nm)をかえす</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double TwoThetaToXrayEnergy(double twoTheta, double waveLength, double takeoffAngle) => DToXrayEnergy(waveLength / 2.0 / Math.Sin(twoTheta / 2.0), takeoffAngle);
     /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波波長(nm)をかえす</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <param name="takeoffAngle"></param>
-    /// <returns></returns>
     public static double[] TwoThetaToXrayEnergy(IEnumerable<double> twoTheta, double waveLength, double takeoffAngle) => twoTheta.Select(e => DToXrayEnergy(waveLength / 2.0 / Math.Sin(e / 2.0), takeoffAngle)).ToArray();
 
     /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double TwoThetaInRadianToD(double twoTheta, double waveLength) => waveLength / Math.Sin(twoTheta / 2.0) / 2.0;
     
     /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double[] TwoThetaInRadianToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 2.0) / 2.0)];
 
     /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double[] TwoThetaInMilliRadianToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 1000 / 2.0) / 2.0)];
 
     /// <summary>2θ(deg) -> d(nm)   ブラッグ角(degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double TwoThetaInDegreeToD(double twoTheta, double waveLength) => waveLength / Math.Sin(twoTheta / 180.0 * Math.PI / 2.0) / 2.0;
     
     /// <summary>2θ(deg) -> d(nm)   ブラッグ角(degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double[] TwoThetaInDegreeToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 180.0 * Math.PI / 2.0) / 2.0)];
 
 
     /// <summary>2θ(deg) -> d(nm)   ブラッグ角(centi-degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
-    /// <param name="twoTheta"></param>
-    /// <param name="waveLength"></param>
-    /// <returns></returns>
     public static double[] TwoThetaInCentiDegreeToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 100.0 / 180.0 * Math.PI / 2.0) / 2.0)];
 
 
     /// <summary>d(nm) -> 2θ(rad) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double DToTwoThetaInRadian(double d, double wavelength) => 2 * Math.Asin(wavelength / 2.0 / d);
 
     /// <summary>d(nm) -> 2θ(rad) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double[] DToTwoThetaInRadian(IEnumerable<double> d, double wavelength) => [.. d.Select(e => 2 * Math.Asin(wavelength / 2.0 / e))];
 
     /// <summary>d(nm) -> 2θ(mrad) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double[] DToTwoThetaInMilliRadian(IEnumerable<double> d, double wavelength) => [.. d.Select(e => 2 * Math.Asin(wavelength / 2.0 / e) * 1000.0)];
 
     /// <summary>d(nm) -> 2θ(deg) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double DToTwoThetaInDegree(double d, double wavelength) => 2 * Math.Asin(wavelength / 2.0 / d) / Math.PI * 180;
     
     /// <summary>d(nm) -> 2θ(deg) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double[] DToTwoThetaInDegree(IEnumerable<double> d, double wavelength) => [.. d.Select(e => 2 * Math.Asin(wavelength / 2.0 / e) / Math.PI * 180)];
 
     /// <summary>d(nm) -> 2θ(centi-deg) 面間隔d(nm)と仮想的な入射線の波長(nm)を与えるとブラッグ条件を満たす仮想的な回折角(2θ)を返す</summary>
-    /// <param name="wavelength"></param>
-    /// <returns></returns>
     public static double[] DToTwoThetaInCentiDegree(IEnumerable<double> d, double wavelength) => [.. d.Select(e => 2 * Math.Asin(wavelength / 2.0 / e) / Math.PI * 180 * 100.0)];
 
 

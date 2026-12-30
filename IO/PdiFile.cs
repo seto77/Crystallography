@@ -273,8 +273,6 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
     }
 
     /// <summary>複数のプロファイルを含むCSV形式(PDI独自形式)</summary>
-    /// <param name="fileName"></param>
-    /// <returns></returns>
     public static DiffractionProfile2[] ReadCSVFile(string fileName)
     {
         var strArray = new List<string>();
@@ -406,9 +404,6 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
 
 
     /// <summary>よく分からないファイルを読み込む</summary>
-    /// <param name="fileName"></param>
-    /// <param name="separater"></param>
-    /// <returns></returns>
     public static DiffractionProfile2? ConvertUnknownFileToProfileData(string fileName, char separater)
     {
         var strArray = new List<string>();

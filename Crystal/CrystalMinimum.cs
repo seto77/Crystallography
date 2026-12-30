@@ -342,12 +342,9 @@ public partial class Crystal2
     }
 
     /// <summary>MemoryPackでシリアライズして byte[] 配列を返す</summary>
-    /// <returns></returns>
     public byte[] Serialize() => Serialize(this);
 
     /// <summary>静的メソッド　MemoryPackでシリアライズしてbyte[]配列を返す</summary>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static byte[] Serialize(Crystal2 c )
     {
         using var compressor = new BrotliCompressor(System.IO.Compression.CompressionLevel.Optimal, 22);
@@ -356,8 +353,6 @@ public partial class Crystal2
     }
 
     /// <summary>MemoryPackでシリアライズされた byte[] 配列からCrystal2を返す. 不適切な入力値だった場合は null 返し。</summary>
-    /// <param name="bytes"></param>
-    /// <returns></returns>
     public static Crystal2? Deserialize(byte[] bytes)
     {
         try
@@ -443,9 +438,6 @@ public partial class Crystal2
         _ => -1,
     };
 
-    /// <summary></summary>
-    /// <param name="s"></param>
-    /// <returns></returns>
     public static byte[] ToBytes(string s)
     {
         s = s.Trim().TrimEnd().Replace('e', 'E');
@@ -541,9 +533,6 @@ public partial class Crystal2
     /// 9.726|5|, 1.234|12|E-6 のような文字列を、ValueとErrorに分解してタプルで返す. 
     /// 例外の場合は(double.NaN,double.NaN). 括弧が存在しない場合、Errorは double.NaN. 
     /// </summary>
-    /// <param name="str"></param>
-    /// <param name="IsHex"></param>
-    /// <returns></returns>
     public static (double Value, double Error) Decompose(string str, bool IsHex = false)
     {
         var expValue = 1.0;
@@ -658,8 +647,6 @@ public partial class Crystal2
     /// 9.726|5|, 1.234|12|E-6 のような文字列を、Valueの部分だけ返す. 
     /// 格子定数を変換するときだけに呼ばれる.
     /// </summary>
-    /// <param name="str"></param>
-    /// <returns></returns>
     public static double DecomposeOnlyValue(string str) => DecomposeOnlyValue(str.AsSpan()); // 261111Cl 変更: 本体は下の span 版へ移した (旧本体はその中にコメントで残す)
 
     /// <summary>261111Cl 追加: DecomposeOnlyValue(string) の span 版。指数の "1E…" も stackalloc で組み立てて読む (値はビット一致)</summary>

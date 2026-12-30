@@ -2812,7 +2812,6 @@ new(4.86738014,0.319974401,4.58872425,
         }
 
         /// <summary>電子線用のコンストラクタ (Eight gaussian)</summary>
-        /// <param name="gaussian"></param>
         public ES(double a1, double a2, double a3, double a4, double a5, double a6, double a7, double a8, double b1, double b2, double b3, double b4, double b5, double b6, double b7, double b8)
         {
             Valence = 0;
@@ -3259,13 +3258,11 @@ new(4.86738014,0.319974401,4.58872425,
        
 
         /// <summary>局所形式の非弾性散乱因子 FlatEwald近似 未完成</summary>
-        /// <param name="kV"></param>
         /// <param name="g"> g ベクトル 単位は nm </param>
         /// <param name="h"> hベクトル 単位はnm</param>
         /// <param name="m"> U ×8×π^2 単位は nm^2 </param>
         /// <param name="inner"> 検出器の内側 単位はラジアン</param>
         /// <param name="outer"> 検出器の外側 単位はラジアン</param>
-        /// <returns></returns>
         public double FactorImaginaryAnnularFlatEwald(double kV, Vector3DBase g, double m, double inner, double outer, int nTheta = 80, int nPhi = 30)
         {
             if (double.IsNaN(m)) return 0;
@@ -3302,14 +3299,12 @@ new(4.86738014,0.319974401,4.58872425,
         /// 260316Cl ヒープ割り当て回避のためベクトル演算をスカラーにインライン展開。
         ///            nTheta/nPhi をデフォルト引数で指定可能に変更。
         /// </summary>
-        /// <param name="kV"></param>
         /// <param name="g"> g ベクトル 単位は nm </param>
         /// <param name="m"> U ×8×π^2 単位は nm^2 </param>
         /// <param name="inner"> 検出器の内側 単位はラジアン</param>
         /// <param name="outer"> 検出器の外側 単位はラジアン</param>
         /// <param name="nTheta"> θ方向の Gauss-Legendre 求積点数 (デフォルト60)</param>
         /// <param name="nPhi"> φ方向の Gauss-Legendre 求積点数 (デフォルト20)</param>
-        /// <returns></returns>
         //260812Cl シグネチャ変更 (useTail 追加)。旧: public double FactorImaginaryAnnular(double kV, Vector3DBase g, double m, double inner, double outer, int nTheta = 60, int nPhi = 20)
         //  false にすると高 s テールを使わず旧来の Gauss だけで積分する。**検証専用** (改修が検出器条件ごとに
         //  どれだけ効くかを、同じ求積・同じ経路で比べるため)。本番は既定の true を使う。
@@ -3360,15 +3355,8 @@ new(4.86738014,0.319974401,4.58872425,
         /// 260316Cl ヒープ割り当て回避のためベクトル演算をスカラーにインライン展開。
         ///            nTheta/nPhi をデフォルト引数で指定可能に変更。
         /// </summary>
-        /// <param name="kV"></param>
-        /// <param name="g"></param>
-        /// <param name="h"></param>
-        /// <param name="m"></param>
-        /// <param name="inner"></param>
-        /// <param name="outer"></param>
         /// <param name="nTheta"> θ方向の Gauss-Legendre 求積点数 (デフォルト60)</param>
         /// <param name="nPhi"> φ方向の Gauss-Legendre 求積点数 (デフォルト20)</param>
-        /// <returns></returns>
         //260812Cl シグネチャ変更 (useTail 追加。意味は局所版と同じ・検証専用)。
         //旧: public double FactorImaginaryAnnular(double kV, Vector3DBase g, Vector3DBase h, double m, double inner, double outer, int nTheta = 60, int nPhi = 20)
         //261118Cl シグネチャ変更 (model 追加)。旧: public double FactorImaginaryAnnular(double kV, Vector3DBase g, Vector3DBase h, double m, double inner, double outer, int nTheta = 60, int nPhi = 20, bool useTail = true)
@@ -3409,13 +3397,6 @@ new(4.86738014,0.319974401,4.58872425,
         }
 
         /// <summary>非局所形式の非弾性散乱因子　近軸近似(ビーム径射角ゼロ) Flat Ewald球近似 遅いので、没?</summary>
-        /// <param name="kV"></param>
-        /// <param name="g"></param>
-        /// <param name="h"></param>
-        /// <param name="m"></param>
-        /// <param name="inner"></param>
-        /// <param name="outer"></param>
-        /// <returns></returns>
         public double FactorImaginaryAnnular2(double kV, Vector3DBase g, Vector3DBase h, double m, double inner, double outer)
         {
             if (double.IsNaN(m)) m = 0;
@@ -3582,8 +3563,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// 261025Cl 訂正: 上の 2 行 (260606Cl) の年代は誤り。旧表の Fe=55.847(3)・Ti=47.88(3)・Sb=121.757(3)・Ir=192.22(3) は 1993 年改訂より前、
     /// Ce=140.115(4) は 1995 年改訂より前の値なので、旧表はおおむね IUPAC 1989/1991 年版に相当する (1995 年版の Fe/Ti/Sb/Ir/Ce とは一致しない)。</para>
     /// </summary>
-    /// <param name="z"></param>
-    /// <returns></returns>
     // 261025Cl 変更: 値を CIAAW の現行の標準原子量 (区間で与えられる元素は慣用値) に更新。旧表はおおむね IUPAC 1989/1991 年版の値 (261026Cl 訂正。上の説明を参照) に不確かさの桁が付いたままだった (例 H 1.00794(7) → 1.007947)。標準原子量の無い放射性元素は変更なし。
     public static double AtomicWeight(int z) => z switch
     {
@@ -3697,8 +3676,6 @@ new(4.86738014,0.319974401,4.58872425,
     };
 
     /// <summary>原子量を返す　引数は原子名</summary>
-    /// <param name="atomicName"></param>
-    /// <returns></returns>
     public static double AtomicWeight(string atomicName)
     {
         return AtomicWeight(AtomicNumber(atomicName));
@@ -3747,8 +3724,6 @@ new(4.86738014,0.319974401,4.58872425,
     }
 
     /// <summary>原子名を与えて、原子番号を返す</summary>
-    /// <param name="atomicName"></param>
-    /// <returns></returns>
     public static int AtomicNumber(string atomicName, bool caseSensitive = true)
     {
         if (!caseSensitive)
@@ -3871,8 +3846,6 @@ new(4.86738014,0.319974401,4.58872425,
     }
 
     /// <summary>原子番号を与えて、原子名を返す</summary>
-    /// <param name="z"></param>
-    /// <returns></returns>
     public static string AtomicName(int z) => z switch
     {
         #region
@@ -3996,16 +3969,10 @@ new(4.86738014,0.319974401,4.58872425,
     //   J. A. Bearden and A. F. Burr (1967), Rev. Mod. Phys. 39, 125-142 (DOI:10.1103/RevModPhys.39.125)。
     //   近代評価: R. D. Deslattes et al. (2003), Rev. Mod. Phys. 75, 35-99 (NIST X-ray Transition Energies DB)。
     /// <summary>原子番号 z, 線種 line を入力すると 特性X線エネルギー (kev) を返す。 対応する原子、線種がない場合はNaNを返す</summary>
-    /// <param name="z"></param>
-    /// <param name="line"></param>
-    /// <returns></returns>
     public static double CharacteristicXrayEnergy(int z, XrayLine line)
         => UniversalConstants.Convert.WavelengthToXrayEnergy(CharacteristicXrayWavelength(z, line) * 0.1) / 1000;
 
     /// <summary>原子番号 z, 線種 line を入力すると X線吸収端エネルギー (kev) を返す。 対応する原子、線種がない場合はNaNを返す</summary>
-    /// <param name="z"></param>
-    /// <param name="line"></param>
-    /// <returns></returns>
     public static double CharacteristicXrayEnergy(int z, Edge line)
     {
         #region
@@ -5727,9 +5694,6 @@ new(4.86738014,0.319974401,4.58872425,
     }
 
     /// <summary>原子番号 z, 線種 line を入力すると 波長 (Å) を返す。 対応する原子、線種がない場合はNaNを返す</summary>
-    /// <param name="z"></param>
-    /// <param name="line"></param>
-    /// <returns></returns>
     // 260606Cl 出典: J. A. Bearden (1967), "X-Ray Wavelengths", Rev. Mod. Phys. 39, 78-124 (DOI:10.1103/RevModPhys.39.78) 系の特性X線波長 (region 先頭コメント参照)
     public static double CharacteristicXrayWavelength(int z, XrayLine line)
     {
@@ -7402,9 +7366,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// 一次文献: C. T. Chantler (1995) J. Phys. Chem. Ref. Data 24, 71-643 (DOI:10.1063/1.555974);
     /// C. T. Chantler (2000) J. Phys. Chem. Ref. Data 29, 597-1056 (DOI:10.1063/1.1321055)。260606Cl 出典追記</para>
     /// </summary>
-    /// <param name="energy"></param>
-    /// <param name="z"></param>
-    /// <returns></returns>
     public static double MassAbsorption(double energy, int z)
     {
         // (260320Ch) 境界チェックを修正し、ConcurrentDictionary 経由でキャッシュを参照する
@@ -7538,8 +7499,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// <para>mode 1: J = 9.76·Z + 58.8·Z^-0.19 (= Z(9.76 + 58.8·Z^-1.19)) — Berger and Seltzer (1964), "Tables of Energy Losses and Ranges of Electrons and Positrons", NASA SP-3012 / NAS-NRC Publ. 1133。260718Cl 指数の誤記を訂正 (コードは元から正)。</para>
     /// <para>その他 (mode 2 等, 既定 else): J = Z[10.04 + 8.25 exp(-Z/11.22)] — Zeller (unpublished), J. Ruste and M. Gantois (1975), J. Phys. D 8, 872-890 経由; PAP モデル J.-L. Pouchou and F. Pichoir (1991), "Quantitative Analysis ... model PAP", in Electron Probe Quantitation, Plenum, pp.31-75 で採用。</para>
     /// </summary>
-    /// <param name="z"></param>
-    /// <returns></returns>
     public static double MeanExcitationEnergy(int z, int mode = 0) => mode switch
     {
         0 => z * (14 * (1 - Math.Exp(-0.1 * z)) + 75.5 / Math.Pow(z, z / 7.5) - z / (z + 100.0)) / 1000,
@@ -7557,7 +7516,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// <param name="ec">臨界励起エネルギー Ec [keV]</param>
     /// <param name="e0">入射エネルギー E0 [keV]</param>
     /// <param name="z">原子番号</param>
-    /// <returns></returns>
     // 260718Cl <param> を実シグネチャ (ec, e0, z) に合わせて修正 (旧: z/line/incidentEnergy)
     public static double StoppingFactor(double ec, double e0, int z)
         => z / AtomicWeight(z) * Math.Log(1.166 * (2 * e0 + ec) / 3 / AtomStatic.MeanExcitationEnergy(z));
@@ -7572,7 +7530,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// <param name="ec">臨界励起エネルギー Ec [keV]</param>
     /// <param name="e0">入射エネルギー E0 [keV]</param>
     /// <param name="z">原子番号</param>
-    /// <returns></returns>
     // 260718Cl <param> を実シグネチャ (ec, e0, z) に合わせて修正 (旧: z/line/incidentEnergy)
     public static double BackScatteredFactor(double ec, double e0, int z)
     {

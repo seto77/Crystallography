@@ -153,11 +153,6 @@ public class Crystallite
     }
 
     /// <summary>結晶の逆格子ベクトルを初期化</summary>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <param name="center"></param>
-    /// <param name="resolution"></param>
-    /// <param name="maskedArea"></param>
     /// <remarks>261217Cl 追記 (N2-94): crystal には BaseCrystal と同じ結晶を渡すこと。後の SetDiffractedPixels・GetSpotPosition は BaseCrystal (粒径・VectorOfG の指数) を使う</remarks>
     public void SetGVector(Crystal crystal, AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true)
     {
@@ -264,7 +259,6 @@ public class Crystallite
     }
 
     /// <summary>各結晶子が受け持つ</summary>
-    /// <param name="detector"></param>
     public void setSpotShapes(AreaDetector detector)
     {
         if (G == null) throw new InvalidOperationException("Call SetGVector before setSpotShapes."); // 261217Cl 追加 (N2-32)
@@ -353,11 +347,6 @@ public class Crystallite
     public static object lockObject = new object();
     private static Random rn = new Random();
 
-    /// <summary></summary>
-    /// <param name="seed"></param>
-    /// <param name="number"></param>
-    /// <param name="directionalDensity"></param>
-    /// <returns></returns>
     public static Matrix3D[] GenerateBiasedOrientation(Matrix3D seed, int number, double directionalDensity)
     {
         Matrix3D[] mat = new Matrix3D[number];
@@ -433,8 +422,6 @@ public class Crystallite
     }
 
     /// <summary>n番目の結晶子に近い方位を計算し、指定された密度で返す</summary>
-    /// <param name="n"></param>
-    /// <returns></returns>
     public void GetBiasedDirection(int n, ref int[] densityIndex, ref double[] densityValue, double range, double ratio)
     {
         if (vec == null || vec[0].Length != SquareDiv)
@@ -497,11 +484,6 @@ public class Crystallite
     }
 
     /// <summary>通し番号n から、面番号planeやxy座標を返す</summary>
-    /// <param name="n"></param>
-    /// <param name="plane"></param>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="rot"></param>
     public void GetIndex(int n, ref int plane, ref int x, ref int y, ref int rot)
     {
         plane = n / (TotalCrystalline / 6); //0~5
@@ -601,11 +583,6 @@ public class Crystallite
     };
 
     /// <summary>あるplane,x,y,rotに属するSubRotations配列を返す。あらかじめsetCrystallineRotation()で初期化しておく必要がある</summary>
-    /// <param name="plane"></param>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="rot"></param>
-    /// <returns></returns>
     private Matrix3D[] getSubRotations(int plane, int x, int y, int rot)
     {
         var m = new Matrix3D[SubDiv * SubDiv * SubDiv];
@@ -617,11 +594,6 @@ public class Crystallite
     }
 
     /// <summary>あるplane,x,y,rotに属するSubRotations配列を返す。あらかじめsetCrystallineRotation()で初期化しておく必要がある</summary>
-    /// <param name="plane"></param>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="rot"></param>
-    /// <returns></returns>
     private Matrix3D[] getSubRotations(int num)
     {
         int plane = num / (TotalCrystalline / 6); //0~5
@@ -845,10 +817,6 @@ public class Crystallite
     }
 
     /// <summary>SpotIDから呼ばれる。</summary>
-    /// <param name="detector"></param>
-    /// <param name="m"></param>
-    /// <param name="calculateOnlySpotPositon"></param>
-    /// <returns></returns>
     public Vector3D[] GetSpotPosition(AreaDetector detector, Matrix3D m, bool calculateOnlySpotPositon = false)
     {
         if (BaseCrystal == null || G == null) throw new InvalidOperationException("Call SetGVector before GetSpotPosition."); // 261217Cl 追加 (N2-32)
@@ -919,9 +887,6 @@ public class Crystallite
     /// 与えられた密度から、回折パターンを計算.
     /// 予め、PixelIndexやPixelIntnsityをSetDiffractedPixels()で設定しておく必要があり。
     /// </summary>
-    /// <param name="detector"></param>
-    /// <param name="density"></param>
-    /// <returns></returns>
     public double[] GetSimulatedPattern(AreaDetector detector, double[]? density = null)
     {
         if (density == null)
@@ -940,9 +905,6 @@ public class Crystallite
     /// 与えられた密度から、回折パターンを計算.
     /// 予め、PixelIndexやPixelIntnsityをSetDiffractedPixels()で設定しておく必要があり。
     /// </summary>
-    /// <param name="detector"></param>
-    /// <param name="density"></param>
-    /// <returns></returns>
     public double[] GetSimulatedPattern(AreaDetector detector, int[] densityIndex, double[] densityValue)
     {
         if (Pixel == null) throw new InvalidOperationException("Call SetDiffractedPixels before GetSimulatedPattern."); // 261217Cl 追加 (N2-32)
@@ -1012,7 +974,6 @@ public static class Powder
     /// <param name="reciprocalVec">イメージ中の各ピクセルが対応する逆空間ベクトル。省略してもよい。</param>
     /// <param name="reciprocalArea">イメージ中の各ピクセルが対応する逆空間面積。省略してもよい。</param>
     /// <param name="gonio">YusaGonioを使用した場合の、設定値。省略してもよい。</param>
-    /// <returns></returns>
     /* public static double[] GetSimulatedPattern
          (Crystal crystal, Crystallite crystallites, bool resetIndex, AreaDetector detector, YusaGonio gonio = null)
      {

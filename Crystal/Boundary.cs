@@ -33,15 +33,6 @@ namespace Crystallography
         { }
 
         /// <summary>Boundクラスを生成. distanceはnm単位であることに注意</summary>
-        /// <param name="enabled"></param>
-        /// <param name="crystal"></param>
-        /// <param name="h"></param>
-        /// <param name="k"></param>
-        /// <param name="l"></param>
-        /// <param name="equivalency"></param>
-        /// <param name="distance"></param>
-        /// <param name="translation"></param>
-        /// <param name="argb"></param>
         public Bound(bool enabled, Crystal crystal, int h, int k, int l, bool equivalency, double distance, double translation, int argb) : this()
         {
             Enabled = enabled;

@@ -466,7 +466,6 @@ namespace Crystallography
 
 
         /// <summary>コンストラクタ 引数のファイル名で初期化</summary>
-        /// <param name="filename"></param>
         public MRC(string filename)
         {
             try

@@ -228,8 +228,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     #region SMAPの出力ファイル(*.out)読込
 
     /// <summary>SMAPのoutファイル読み込み</summary>
-    /// <param name="str"></param>
-    /// <returns></returns>
     public static Crystal[] ConvertFromSMAP(string[] str)
     {
         string wavelength = "";
@@ -335,8 +333,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
     /// <summary>ConvertFromSMAPから呼び出される</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     public static double ZeroToOne(double x)
     {
         if (x < 0)
@@ -445,8 +441,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     private static partial Regex AmcNumberRegex();
 
     /// <summary>amcファイルの読み込み</summary>
-    /// <param name="str"></param>
-    /// <returns></returns>
     public static Crystal2? ConvertFromAmc(string[] str)
     {
         var n = 0;
@@ -1567,8 +1561,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
     /// <summary>CIFファイルを読み込む</summary>
-    /// <param name="str"></param>
-    /// <returns></returns>
     // private static Crystal2 ConvertFromCIF(string[] str) // 261211Cl 変更前
     // private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null) // 261211Cl 変更: skippedSites を追加 // 261219Cl 変更前
     private static Crystal2? ConvertFromCIF(string[] str, List<string>? skippedSites = null, CifReadReport? report = null) // 261219Cl 変更: report を追加

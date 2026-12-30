@@ -89,10 +89,6 @@ public class Marquardt
         private static readonly double[] defaultSteps = Enumerable.Range(-9, 20).Select(n => Pow(10, n)).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
 
         /// <summary>コンストラクタ</summary>
-        /// <param name="formula"></param>
-        /// <param name="parameters"></param>
-        /// <param name="constraints"></param>
-        /// <param name="derivatives"></param>
         public Function(Func<double[], double[], double> formula, double[] parameters, Func<double[], double[]>? constraints = null, Func<double[], double[], double[]>? derivatives = null)
         {
             Formula = formula;
@@ -106,7 +102,6 @@ public class Marquardt
         }
 
         /// <summary>関数形を指定したコンストラクタ</summary>
-        /// <param name="type"></param>
         /// <param name="parameters">
         /// Gaussian1 or Lorenzian1の場合: 0: X0, 1: H, 2: A
         /// Gaussian2 or Lorenzian2の場合: 0: X0, 1: Y0, 2: H, 3: A
@@ -185,8 +180,6 @@ public class Marquardt
         }
 
         /// <summary>偏微分値を得る</summary>
-        /// <param name="x"></param>
-        /// <returns></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double[] GetDerivative(double[] x)
         {
@@ -220,14 +213,10 @@ public class Marquardt
         }
 
         /// <summary>与えられた座標での値を得る</summary>
-        /// <param name="x"></param>
-        /// <returns></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double GetValue(params double[] x) => Formula(x, Prms);
 
         /// <summary>与えられた座標での値を得る</summary>
-        /// <param name="x"></param>
-        /// <returns></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double[] GetValues(params double[][] x)
         {
@@ -241,7 +230,6 @@ public class Marquardt
         }
 
         /// <summary>全パラメータを指定量だけ変化させる. 制約条件も課す。</summary>
-        /// <param name="delta"></param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddPrms(double[] delta)
         {
@@ -415,7 +403,6 @@ public class Marquardt
     /// <param name="x0">xの中心値</param>
     /// <param name="h">半値半幅 </param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Lorenzian(in double x, in double x0, in double h, in double a) => a / (pi * h) / (1 + (x - x0) / h * (x - x0) / h);
 
@@ -428,7 +415,6 @@ public class Marquardt
     /// <param name="y0">yの中心値</param>
     /// <param name="h">半値半幅</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Lorenzian(in double x, in double y, in double x0, in double y0, in double h, in double a)
         // => a / (2 * pi * h * h) / (1 + c * (x - x0) / h * (x - x0) / h + c * (y - y0) / h * (y - y0) / h); // 261126Cl 変更前
@@ -443,7 +429,6 @@ public class Marquardt
     /// <param name="h2">半値半幅2</param>
     /// <param name="t">h1の方向に回転する角度</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Lorenzian(in double x, in double y, in double x0, in double y0, in double h1, in double h2, in double t, in double a)
     {
@@ -461,7 +446,6 @@ public class Marquardt
     /// <param name="x0">xの中心値</param>
     /// <param name="h">半値半幅 </param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Gaussian(in double x, in double x0, in double h, in double a) => a * sqrtln2 / sqrtpi / h * Math.Exp(-ln2 * (x - x0) / h * (x - x0) / h);
 
@@ -472,7 +456,6 @@ public class Marquardt
     /// <param name="y0">yの中心値</param>
     /// <param name="h">半値半幅</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Gaussian(in double x, in double y, in double x0, in double y0, in double h, in double a)
         => a * ln2 / pi / h / h * Exp(-ln2 * ((x - x0) * (x - x0) + (y - y0) * (y - y0)) / h / h);
@@ -486,7 +469,6 @@ public class Marquardt
     /// <param name="h2">半値半幅2</param>
     /// <param name="t">h1の方向に回転する角度</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Gaussian(in double x, in double y, in double x0, in double y0, in double h1, in double h2, in double t, in double a)
     {
@@ -502,7 +484,6 @@ public class Marquardt
     /// <param name="h">半値半幅 </param>
     /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double x, in double x0, in double h, in double eta, in double a)
         => eta * Lorenzian(x, x0, h, a) + (1 - eta) * Gaussian(x, x0, h, a);
@@ -516,7 +497,6 @@ public class Marquardt
     /// <param name="h2">半値半幅2</param>
     /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double x, in double y, in double x0, in double y0, in double h, in double eta, in double a)
         => eta * Lorenzian(x, y, x0, y0, h, a) + (1 - eta) * Gaussian(x, y, x0, y0, h, a);
@@ -531,7 +511,6 @@ public class Marquardt
     /// <param name="t">h1の方向に回転する角度</param>
     /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
     /// <param name="a">積分強度 </param>
-    /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double[] x, in double x0, in double y0, in double hx, in double hy, in double t, in double eta, in double a)
     {

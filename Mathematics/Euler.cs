@@ -433,8 +433,6 @@ public class Euler
     }
 
     /// <summary>回転行列をEuler角(Z-X-Zセッティング)に変換</summary>
-    /// <param name="EulerMatrix"></param>
-    /// <returns></returns>
     public static (double Phi, double Theta, double Psi) FromMatrix(Matrix3D EulerMatrix)
     {
         if (EulerMatrix.E11 > 1) EulerMatrix.E11 = 1; if (EulerMatrix.E11 < -1) EulerMatrix.E11 = -1;
@@ -476,10 +474,6 @@ public class Euler
     }
 
     /// <summary>Euler角(Z-X-Zセッティング)を回転行列に変換</summary>
-    /// <param name="phi"></param>
-    /// <param name="theta"></param>
-    /// <param name="psi"></param>
-    /// <returns></returns>
     public static Matrix3D ToMatrix(double phi, double theta, double psi)
     {
         var (sinPhi,cosPhi) = Math.SinCos(phi);
@@ -502,9 +496,7 @@ public class Euler
     }
 
     /// <summary>rotに最も近い、任意のセッティングのオイラー角に分解する.</summary>
-    /// <param name="targetRotation"></param>
     /// <param name="settings">settings配列の長さは最大で3. V: 回転軸、Angle: 初期(あるいは固定)角度、Variable: Trueで変数、Falseで固定</param>
-    /// <returns></returns>
     public static double[] DecomposeMatrix2(Matrix3D targetRotation, params (Vector3d Vec, double Angle, bool Variable)[] settings)
     {
         if (!settings.Any(s => s.Variable))

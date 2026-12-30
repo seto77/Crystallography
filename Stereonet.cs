@@ -6,8 +6,6 @@ namespace Crystallography;
 public static class Stereonet
 {
     /// <summary>ウルフネット上の点を返す</summary>
-    /// <param name="vec"></param>
-    /// <returns></returns>
     public static PointD ConvertVectorToWulff(Vector3DBase vec)
     {
         if (vec == null) return new PointD(-100, -100);
@@ -16,8 +14,6 @@ public static class Stereonet
     }
 
     /// <summary>シュミット上の点を返す</summary>
-    /// <param name="vec"></param>
-    /// <returns></returns>
     public static PointD ConvertVectorToSchmidt(Vector3DBase vec)
     {
         if (vec == null) return new PointD(-100, -100);

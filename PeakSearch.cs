@@ -931,8 +931,6 @@ public class FittingPeak
     }
 
     /// <summary>二次元データに対してPseudoVoigt関数でフィッティングする</summary>
-    /// <param name="intensity"></param>
-    /// <returns></returns>
     public static PointD FitPeakAsPseudoVoigtByMarcal2D(double[,] intensity)
     {
         int xLength = intensity.GetLength(0);

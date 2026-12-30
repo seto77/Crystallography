@@ -124,11 +124,9 @@ public class Matrix3D : ICloneable
     public double[] ToArrayRight() => [E11, E12, E13, E21, E22, E23, E31, E32, E33];
 
     /// <summary>E11, E12, E13, E21, E22, E23, E31, E32, E33</summary>
-    /// <returns></returns>
     public double[] ToArrayRowMajorOrder() => [E11, E12, E13, E21, E22, E23, E31, E32, E33];
 
     /// <summary>E11, E21, E31, E12, E22, E32, E13, E23, E33</summary>
-    /// <returns></returns>
     public double[] ToArrayColumnMajorOrder() => [E11, E21, E31, E12, E22, E32, E13, E23, E33];
 
     public Matrix3d ToMatrix() => new(E11, E12, E13, E21, E22, E23, m20: E31, E32, E33);
@@ -251,9 +249,6 @@ public class Matrix3D : ICloneable
 
 
     /// <summary>Matrix3Dとタプル(x,y,z)の乗算. (x,y,z)を縦方向のベクトルとして計算する。</summary>
-    /// <param name="m"></param>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static Vector3DBase operator *(Matrix3D m, in (int X, int Y, int Z) v)
         => new(
             Dot3(m.E11, v.X, m.E12, v.Y, m.E13, v.Z),
@@ -358,9 +353,7 @@ public class Matrix3D : ICloneable
     };
 
     /// <summary>行列のランク (0〜3) を返す。tolerance以下の値はゼロとみなす</summary>
-    /// <param name="m"></param>
     /// <param name="tolerance">ゼロ判定の許容誤差。負の値の場合は行列の最大絶対値に基づき自動で設定</param>
-    /// <returns></returns>
     public static int Rank(Matrix3D m, double tolerance = -1) //260502Cl 追加
     {
         if (tolerance < 0)
@@ -399,7 +392,6 @@ public class Matrix3D : ICloneable
 
     /// <summary>行列のランク (0〜3) を返す。tolerance以下の値はゼロとみなす</summary>
     /// <param name="tolerance">ゼロ判定の許容誤差。負の値の場合は行列の最大絶対値に基づき自動で設定</param>
-    /// <returns></returns>
     public int Rank(double tolerance = -1) => Rank(this, tolerance); //260502Cl 追加
 
     public Matrix3D ExchangeX_Y_Z() => ExchangeX_Y_Z(this);
@@ -426,13 +418,11 @@ public class Matrix3D : ICloneable
     /// <summary>ベクトルvの方向の周りに,thetaだけ回転させる行列を生成する</summary>
     /// <param name="v">回転軸</param>
     /// <param name="theta">回転角度</param>
-    /// <returns></returns>
     public static Matrix3D Rot(Vector3DBase v, in double theta) => Rot((v.X, v.Y, v.Z), theta);
 
     /// <summary>ベクトルvの方向の周りに,thetaだけ回転させる行列を生成する</summary>
     /// <param name="v">回転軸</param>
     /// <param name="theta">回転角度</param>
-    /// <returns></returns>
     public static Matrix3D Rot((double X, double Y, double Z) v, in double theta)
     {
         //Vx*Vx*(1-cos) + cos  	    Vx*Vy*(1-cos) - Vz*sin  	Vz*Vx*(1-cos) + Vy*sin
@@ -471,10 +461,6 @@ public class Matrix3D : ICloneable
     public static Matrix3D Rot(Vector3d v, double theta) => Rot(new Vector3DBase(v.X, v.Y, v.Z), theta);
 
     /// <summary>オイラー角(Z-X-Zセッティング)を指定して回転行列を生成する。</summary>
-    /// <param name="phi"></param>
-    /// <param name="theta"></param>
-    /// <param name="psi"></param>
-    /// <returns></returns>
     public static Matrix3D Rot(double phi, double theta, double psi)
     {
         var (sinPhi, cosPhi)= Math.SinCos(phi);
@@ -500,8 +486,6 @@ public class Matrix3D : ICloneable
     }
 
     /// <summary>X軸の回りにtheta回転する行列を生成する</summary>
-    /// <param name="theta"></param>
-    /// <returns></returns>
     public static Matrix3D RotX(double theta)
     {
         var (sin,cos) = Math.SinCos(theta);
@@ -516,8 +500,6 @@ public class Matrix3D : ICloneable
     }
 
     /// <summary>Y軸の回りにtheta回転する行列を生成する</summary>
-    /// <param name="theta"></param>
-    /// <returns></returns>
     public static Matrix3D RotY(double theta)
     {
          var (sin,cos) = Math.SinCos(theta);
@@ -532,8 +514,6 @@ public class Matrix3D : ICloneable
     }
 
     /// <summary>Z軸の回りにtheta回転する行列を生成する</summary>
-    /// <param name="theta"></param>
-    /// <returns></returns>
     public static Matrix3D RotZ(double theta)
     {
          var (sin,cos) = Math.SinCos(theta);
@@ -593,10 +573,6 @@ public class Matrix3D : ICloneable
     }
 
     /// <summary>等面積空間の行列を作成, phi, theta, ksiは0~1の範囲で入力</summary>
-    /// <param name="phi"></param>
-    /// <param name="theta"></param>
-    /// <param name="ksi"></param>
-    /// <returns></returns>
     public static Matrix3D GenerateEquiareaMatrix(in double phi, in double theta, in double ksi)
     {
          var (sinPhi,cosPhi) = Math.SinCos(phi * 2 * Math.PI);
@@ -614,32 +590,23 @@ public class Matrix3D : ICloneable
     }
 
     /// <summary>ゼロ行列かどうかを判定</summary>
-    /// <param name="m"></param>
-    /// <returns></returns>
     public static bool IsZero(Matrix3D m)
         => m.E11 == 0 && m.E12 == 0 && m.E13 == 0 && m.E21 == 0 && m.E22 == 0 && m.E23 == 0 && m.E31 == 0 && m.E32 == 0 && m.E33 == 0;
 
     /// <summary>ゼロ行列かどうかを判定</summary>
-    /// <returns></returns>
     public bool IsZero() => IsZero(this);
 
     /// <summary>単位行列かどうかを判定</summary>
-    /// <param name="m"></param>
-    /// <returns></returns>
     public static bool IsIdentity(Matrix3D m)
     => m.E11 == 1 && m.E12 == 0 && m.E13 == 0 && m.E21 == 0 && m.E22 == 1 && m.E23 == 0 && m.E31 == 0 && m.E32 == 0 && m.E33 == 1;
 
     /// <summary>単位行列かどうかを判定</summary>
-    /// <returns></returns>
     public bool IsIdentity() => IsIdentity(this);
 
     /// <summary>対角成分の和を求める</summary>
-    /// <returns></returns>
     public double SumOfDiagonalCompenent() => SumOfDiagonalCompenent(this);
 
     /// <summary>対角成分の和を求める</summary>
-    /// <param name="m"></param>
-    /// <returns></returns>
     public static double SumOfDiagonalCompenent(Matrix3D m) => m.E11 + m.E22 + m.E33;
 
     /// <summary>ゼロ行列 (定数)</summary>
@@ -711,7 +678,6 @@ public class Vector3DBase : ICloneable
     public float[] ToSingleArray() => [(float)X, (float)Y, (float)Z];
 
     /// <summary>X,Y座標をPointDクラスに映す (Zは破棄)</summary>
-    /// <returns></returns>
     public PointD ToPointD => new(X, Y);
 
     #region 演算子のオーバーロード
@@ -762,11 +728,9 @@ public class Vector3DBase : ICloneable
     #endregion 演算子のオーバーロード
 
     /// <summary>原点からの長さを返す</summary>
-    /// <returns></returns>
     public double Length => Math.Sqrt(Length2);
 
     /// <summary>原点からの長さの二乗を返す</summary>
-    /// <returns></returns>
     public double Length2 => X * X + Y * Y + Z * Z;
 
     /// <summary>X * X + Y * Y</summary>
@@ -812,28 +776,18 @@ public class Vector3DBase : ICloneable
 
 
     /// <summary>2つのベクトルの外積を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static Vector3DBase VectorProduct(Vector3DBase v1, Vector3DBase v2)
         => new(v1.Y * v2.Z - v1.Z * v2.Y, v1.Z * v2.X - v1.X * v2.Z, v1.X * v2.Y - v1.Y * v2.X);
 
 
     /// <summary>2つのベクトルの外積を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static Vector3DBase VectorProduct(in (double X, double Y, double Z) v1, in (double X, double Y, double Z) v2)
         => new(v1.Y * v2.Z - v1.Z * v2.Y, v1.Z * v2.X - v1.X * v2.Z, v1.X * v2.Y - v1.Y * v2.X);
 
     /// <summary>このベクトルとvの外積を返す (this × v)</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public Vector3DBase Cross(Vector3DBase v) => VectorProduct(this, v); //260502Cl 追加
 
     /// <summary>このベクトルとvの外積を返す (this × v)</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public Vector3DBase Cross(in (double X, double Y, double Z) v) //260502Cl 追加
         => new(Y * v.Z - Z * v.Y, Z * v.X - X * v.Z, X * v.Y - Y * v.X);
 
@@ -845,9 +799,6 @@ public class Vector3DBase : ICloneable
     public static double Cross2D(Vector3DBase a, Vector3DBase b) => a.X * b.Y - a.Y * b.X;
 
     /// <summary>2つのベクトル間の角度を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
 
     public static double AngleBetVectors(in Vector3DBase v1, in Vector3DBase v2)
     {
@@ -860,8 +811,6 @@ public class Vector3DBase : ICloneable
     }
 
     /// <summary>平均値を返す</summary>
-    /// <param name="vectors"></param>
-    /// <returns></returns>
     public static Vector3DBase Average(IEnumerable<Vector3DBase> vectors)
     {
         double x = 0, y = 0, z = 0;
@@ -1035,26 +984,18 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>二つのベクトル間の距離を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static double LengthBetVectors(Vector3D v1, Vector3D v2)
     {
         return Math.Sqrt((v1.X - v2.X) * (v1.X - v2.X) + (v1.Y - v2.Y) * (v1.Y - v2.Y) + (v1.Z - v2.Z) * (v1.Z - v2.Z));
     }
 
     /// <summary>二つのベクトル間の距離の2乗を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static double LengthSquareBetVectors(Vector3D v1, Vector3D v2)
     {
         return (v1.X - v2.X) * (v1.X - v2.X) + (v1.Y - v2.Y) * (v1.Y - v2.Y) + (v1.Z - v2.Z) * (v1.Z - v2.Z);
     }
 
     /// <summary>vの方向が同じで長さが1のベクトルを返す</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static Vector3D Normarize(Vector3D v)
     {
         double l = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
@@ -1062,8 +1003,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>3次元ベクトルvのステレオネット上での位置をPointFで返す</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static PointF StereoNetPoint(Vector3D v)
     {
         v = Vector3D.Normarize(v);
@@ -1074,8 +1013,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>ステレオネット上での位置に対応する3次元ベクトルを返す</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public static Vector3D SphereVector(PointF pt)
     {
         float denominator = pt.X * pt.X + pt.Y * pt.Y + 1;
@@ -1083,8 +1020,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>ステレオネット上での位置に対応する3次元ベクトルを返す</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public static Vector3D SphereVector(PointD pt)
     {
         double denominator = pt.X * pt.X + pt.Y * pt.Y + 1;
@@ -1092,9 +1027,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>2つの3次元ベクトル間の角度を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static double AngleBetVectors(Vector3D v1, Vector3D v2)
     {
         double aCos = Vector3D.Normarize(v1) * Vector3D.Normarize(v2);
@@ -1105,9 +1037,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>2つのステレオネット上の点の間の角度を返す</summary>
-    /// <param name="pt1"></param>
-    /// <param name="pt2"></param>
-    /// <returns></returns>
     public static double AngleBetStereoNetPoints(PointF pt1, PointF pt2)
     {
         double aCos = Vector3D.SphereVector(pt1) * Vector3D.SphereVector(pt2);
@@ -1118,9 +1047,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>2つのステレオネット上の点の間の角度を返す</summary>
-    /// <param name="pt1"></param>
-    /// <param name="pt2"></param>
-    /// <returns></returns>
     public static double AngleBetStereoNetPoints(PointD pt1, PointD pt2)
     {
         double aCos = Vector3D.SphereVector(pt1) * Vector3D.SphereVector(pt2);
@@ -1131,20 +1057,13 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>2つのベクトルの外積を返す</summary>
-    /// <param name="v1"></param>
-    /// <param name="v2"></param>
-    /// <returns></returns>
     public static Vector3D VectorProduct(Vector3D v1, Vector3D v2)
         => new(v1.Y * v2.Z - v1.Z * v2.Y, v1.Z * v2.X - v1.X * v2.Z, v1.X * v2.Y - v1.Y * v2.X);
 
     /// <summary>このベクトルとvの外積を返す (this × v)</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public Vector3D Cross(Vector3D v) => VectorProduct(this, v); //260502Cl 追加
 
     /// <summary>座標一ずつを加減算し、0から1の範囲内に収める</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static Vector3D InnerLattice(Vector3D v)
     {
         double x = v.X, y = v.Y, z = v.Z;
@@ -1155,8 +1074,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>座標一ずつを加減算し、0から1の範囲内に収める</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public Vector3D InnerLattice()
     {
         double x = X, y = Y, z = Z;
@@ -1167,8 +1084,6 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     }
 
     /// <summary>座標一ずつを加減算し、0から1の範囲内に収める</summary>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public void InnerLatticeThis()
     {
         if (X >= 1 || X < 0) X -= Math.Floor(X);
@@ -1308,10 +1223,6 @@ public class Quaternion
         return new Quaternion(q1.W - q2.W, q1.X - q2.X, q1.Y - q2.Y, q1.Z - q2.Z);
     }
 
-    /// <summary></summary>
-    /// <param name="q"></param>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static Vector3DBase operator *(Quaternion q, Vector3DBase v)
     {
         double w1 = -q.X * v.X - q.Y * v.Y - q.Z * v.Z;
@@ -1327,79 +1238,60 @@ public class Quaternion
     }
 
     /// <summary>共役四元数 (X,Y,Zの符号を逆転させたもの) を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static Quaternion Conjugate(Quaternion q)
     {
         return new Quaternion(q.W, -q.X, -q.Y, -q.Z);
     }
 
     /// <summary>共役四元数 (X,Y,Zの符号を逆転させたもの) を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public Quaternion Conjugate()
     {
         return Conjugate(this);
     }
 
     /// <summary>逆四元数 (W,X,Y,Zの符号を逆転させたもの) を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static Quaternion Invert(Quaternion q)
     {
         return new Quaternion(-q.W, -q.X, -q.Y, -q.Z);
     }
 
     /// <summary>逆四元数 (X,Y,Zの符号を逆転させたもの) を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public Quaternion Invert()
     {
         return Invert(this);
     }
 
     /// <summary>ノルムの自乗値を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static double NormSquared(Quaternion q)
     {
         return q.W * q.W + q.X * q.X + q.Y * q.Y + q.Z * q.Z;
     }
 
     /// <summary>ノルムの自乗値を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public double NormSqured()
     {
         return NormSquared(this);
     }
 
     /// <summary>ノルム(長さ)を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static double Norm(Quaternion q)
     {
         return Math.Sqrt(q.NormSqured());
     }
 
     /// <summary>ノルム(長さ)を得る</summary>
-    /// <returns></returns>
     public double Norm()
     {
         return Norm(this);
     }
 
     /// <summary>正規化四元数(≒3次元回転)を得る</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static Quaternion Normarize(Quaternion q)
     {
         return q / q.Norm();
     }
 
     /// <summary>対数Quatanion (方向が回転軸で長さがθ/2のベクトル)を得る.</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public static Vector3DBase ToLogQuaternion(Quaternion q)
     {
         Vector3DBase v = new(q.X, q.Y, q.Z);
@@ -1411,8 +1303,6 @@ public class Quaternion
     }
 
     /// <summary>対数Quatanion (方向が回転軸で長さがθ/2のベクトル)を得る.</summary>
-    /// <param name="q"></param>
-    /// <returns></returns>
     public Vector3DBase ToLogQuaternion()
     {
         return ToLogQuaternion(this);

@@ -68,7 +68,6 @@ public struct RectangleD
     public readonly SizeF ToSizeF() => new((float)Width, (float)Height);
 
     /// <summary>四捨五入して整数サイズに変換</summary>
-    /// <returns></returns>
     public readonly Size ToSize() => new((int)(Width + 0.5), (int)(Height + 0.5));
 
 }
@@ -202,7 +201,6 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
     }
 
     /// <summary>Get the string representation</summary>
-    /// <returns></returns>
     public override readonly string ToString() => $"({X}, {Y})"; //260317Cl string.Format → 文字列補間
 
     public override readonly bool Equals(object? obj) => obj is PointD d && Equals(d);

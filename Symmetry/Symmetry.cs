@@ -151,8 +151,6 @@ public readonly struct Symmetry
 
     #region 静的メソッド
     /// <summary>禁制則に抵触する指数を判定するFuncのリストを返す</summary>
-    /// <param name="sym"></param>
-    /// <returns></returns>
     public static List<Func<int, int, int, string?>> SetExtinctionFunc(Symmetry sym)
     {
         #region

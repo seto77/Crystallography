@@ -22,8 +22,6 @@ public class HDF : IDisposable// (260715Ch)
         public string Path;
         public Type DataType;
 
-        /// <param name="dataset"></param>
-        /// <param name="path"></param>
         public H5DatasetAdv(IH5Dataset dataset, string path)
         {
             this.dataset = dataset;
@@ -60,26 +58,14 @@ public class HDF : IDisposable// (260715Ch)
         public IH5DataType Type => dataset.Type;
 
         /// <summary>データ読み込み</summary>
-        /// <typeparam name="T"></typeparam>
-        /// <returns></returns>
         public T Read<T>() => dataset.Read<T>();
 
         /// <summary>データ読み込み (多次元配列の一部を読み込むときに使用)</summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="rank"></param>
-        /// <param name="starts"></param>
-        /// <param name="blocks"></param>
-        /// <returns></returns>
         public T Read<T>(ulong[] starts, ulong[] blocks) => dataset.Read<T>(new PureHDF.Selections.HyperslabSelection(starts.Length, starts, blocks), null, null);
 
         /// <summary>
         /// データ読み込み (多次元配列の一部を読み込むときに使用)
         /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="rank"></param>
-        /// <param name="starts"></param>
-        /// <param name="blocks"></param>
-        /// <returns></returns>
         public T Read<T>(int[] starts, int[] blocks) => Read<T>([.. starts.Select(s => (ulong)s)], [.. blocks.Select(b => (ulong)b)]);
 
 
@@ -153,7 +139,6 @@ public class HDF : IDisposable// (260715Ch)
         }
 
         /// <summary>数値配列(1次元)データを読み込み、double配列に変換して返す</summary>
-        /// <returns></returns>
         public double[]? ReadAsDoubleArray()// 261111Cl 変更: 変換を ToDouble に一本化
         {
             if (DataType == typeof(sbyte))
@@ -181,7 +166,6 @@ public class HDF : IDisposable// (260715Ch)
         }
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
-        /// <returns></returns>
         public double[]? ReadAsDoubleArray(ulong[] starts, ulong[] blocks)// 261111Cl 変更: 変換を ToDouble に一本化
         {
             if (DataType == typeof(sbyte))
@@ -209,16 +193,13 @@ public class HDF : IDisposable// (260715Ch)
         }
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
-        /// <returns></returns>
         public double[]? ReadAsDoubleArray(int[] starts, int[] blocks)
             =>ReadAsDoubleArray([.. starts.Select(s => (ulong)s)], [.. blocks.Select(b => (ulong)b)]);
 
         /// <summary>データ読み込み (文字列専用)</summary>
-        /// <returns></returns>
         public string ReadStr() => dataset.Read<string>();
 
         /// <summary>データ(形式は問わないが、配列はNG)を読み込み文字列として返す</summary>
-        /// <returns></returns>
         public string ReadAsStr()
         {
             if (DataType == typeof(string))
@@ -252,8 +233,6 @@ public class HDF : IDisposable// (260715Ch)
     public List<H5DatasetAdv> Datasets = [];
 
     /// <summary>pathで指定したデータセットを取得する</summary>
-    /// <param name="path"></param>
-    /// <returns></returns>
     public H5DatasetAdv? GetDataset(string path)
     {
         var dataset = Datasets.FirstOrDefault(d => d.Path == path);
@@ -261,7 +240,6 @@ public class HDF : IDisposable// (260715Ch)
     }
 
     /// <summary>HDFクラスのコンストラクタ</summary>
-    /// <param name="filename"></param>
     public HDF(string filename)
     {
         // 全てのデータセットを再帰的に取得するためのローカル関数

@@ -36,11 +36,6 @@
         }
 
         /// <summary>オイラー回転によって変換されるテンソル量を返す</summary>
-        /// <param name="tensor"></param>
-        /// <param name="phi"></param>
-        /// <param name="rho"></param>
-        /// <param name="zi"></param>
-        /// <returns></returns>
         public static Matrix3D CoordinateTransformation(Matrix3D tensor, Matrix3D rot)
         {
             //a[i,j]は変換後の座標系のi番目の軸と、変換前のj番目の軸との内積

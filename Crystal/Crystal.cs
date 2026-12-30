@@ -123,7 +123,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #endregion
 
     #region 結晶面、晶帯軸、逆格子点ベクトル、菊池線ベクトルなど
-    /// <summary></summary>
     [NonSerialized]
     [XmlIgnore]
     public List<Plane> Plane = [];
@@ -820,10 +819,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #region 結晶幾何学関連
 
     /// <summary>(h,k,l)面の面間隔を計算します</summary>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
-    /// <returns></returns>
     public double GetLengthPlane(int h, int k, int l)
     {
         if ((h == 0 && k == 0 && l == 0) || A * B * C == 0 || CellVolumeSquare <= 0) return 0;
@@ -837,13 +832,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>(h1 k1 l1)面と(h2 l2 k2)面のなす角を計算します</summary>
-    /// <param name="h1"></param>
-    /// <param name="k1"></param>
-    /// <param name="l1"></param>
-    /// <param name="h2"></param>
-    /// <param name="k2"></param>
-    /// <param name="l2"></param>
-    /// <returns></returns>
     public double GetAnglePlanes(int h1, int k1, int l1, int h2, int k2, int l2)
     {
         if (A * B * C == 0 || (h1 == 0 && k1 == 0 && l1 == 0) || (h2 == 0 && k2 == 0 && l2 == 0) || (h1 == h2 && k1 == k2 && l1 == l2) || CellVolumeSquare <= 0) return 0;
@@ -853,10 +841,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>軸[pqr]の周期の長さ</summary>
-    /// <param name="u"></param>
-    /// <param name="v"></param>
-    /// <param name="w"></param>
-    /// <returns></returns>
     public double GetLengthAxis(int u, int v, int w)
     {
         if (A * B * C == 0 || (u == 0 && v == 0 && w == 0)) return 0;
@@ -864,13 +848,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>二軸のなす角</summary>
-    /// <param name="u1"></param>
-    /// <param name="v1"></param>
-    /// <param name="w1"></param>
-    /// <param name="u2"></param>
-    /// <param name="v2"></param>
-    /// <param name="w2"></param>
-    /// <returns></returns>
     public double GetAngleAxes(int u1, int v1, int w1, int u2, int v2, int w2)
     {
         if (A * B * C == 0 || (u1 == 0 && v1 == 0 && w1 == 0) || (u2 == 0 && v2 == 0 && w2 == 0) || (u1 == u2 && v1 == v2 && w1 == w2)) return 0;
@@ -880,13 +857,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>面の垂線と軸のなす角</summary>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
-    /// <param name="u"></param>
-    /// <param name="v"></param>
-    /// <param name="w"></param>
-    /// <returns></returns>
     public double GetAnglePlaneAxis(int h, int k, int l, int u, int v, int w)
     {
         if (A * B * C == 0 || (h == 0 && k == 0 && l == 0) || (u == 0 && v == 0 && w == 0)) return 0;
@@ -895,13 +865,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>2面から成る晶帯軸 [uvw] = (h₁k₁l₁) × (h₂k₂l₂) (教科書の向き。261105Cl)。2 本の軸 [u₁v₁w₁], [u₂v₂w₂] を渡すと、両方を含む面 (hkl) = [u₁v₁w₁] × [u₂v₂w₂] を返す。</summary>
-    /// <param name="h1"></param>
-    /// <param name="k1"></param>
-    /// <param name="l1"></param>
-    /// <param name="h2"></param>
-    /// <param name="k2"></param>
-    /// <param name="l2"></param>
-    /// <returns></returns>
     public static string GetZoneAxis(int h1, int k1, int l1, int h2, int k2, int l2)
     {
         int u, v, w, z;
@@ -916,13 +879,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>a,b,c軸ベクトルからhkl面の方向ベクトル計算</summary>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static Vector3D CalcHklVector(int h, int k, int l, Vector3D a, Vector3D b, Vector3D c)
         => new(
             -h * (b.Z * c.Y - b.Y * c.Z) - k * (c.Z * a.Y - c.Y * a.Z) - l * (a.Z * b.Y - a.Y * b.Z),
@@ -931,10 +887,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             );
 
     /// <summary>hkl面の方向ベクトル計算</summary>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
-    /// <returns></returns>
     //public Vector3D CalcHklVector(int h, int k, int l) // 261217Cl 変更前 (式の本体を、軸を確かめるブロックの本体に)
     //    => new(
     public Vector3D CalcHklVector(int h, int k, int l)
@@ -948,10 +900,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>既約かどうか判定</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <returns></returns>
     public static bool CheckIrreducible(int a, int b, int c)
     {
         //for (int n = 2; n <= new[] { Math.Abs(a), Math.Abs(b), Math.Abs(c) }.Max(); n++)
@@ -964,9 +912,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>二組の(hkl)が既約かどうかを判定</summary>
-    /// <param name="index1"></param>
-    /// <param name="index2"></param>
-    /// <returns></returns>
     public static bool CheckIrreducible((int h, int k, int l) index1, (int h, int k, int l) index2)
     {
         if (index1.h == index2.h && index1.k == index2.k && index1.l == index2.l)
@@ -1003,7 +948,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #region 軸ベクトルの計算
 
     /// <summary>引数で指定された指数の軸ベクトルを計算し、VectorOfAxisに格納</summary>
-    /// <param name="indices"></param>
     public void SetVectorOfAxis((int U, int V, int W)[] indices)
     {
         if (A_Axis == null) return;
@@ -1013,9 +957,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>引数で指定されたuMax,vMax,wMaxの範囲で軸ベクトルを計算し、VectorOfAxisに格納</summary>
-    /// <param name="uMax"></param>
-    /// <param name="vMax"></param>
-    /// <param name="wMax"></param>
     public void SetVectorOfAxis(int uMax, int vMax, int wMax, bool IncludeEquivalentAxes = true)
     {
         if (A_Axis == null) return;
@@ -1040,7 +981,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #region 面ベクトルの計算
 
     /// <summary>引数で指定された指数の面ベクトルを計算し、VectorOfPlaneに格納</summary>
-    /// <param name="indices"></param>
     public void SetVectorOfPlane((int h, int k, int l)[] indices, WaveSource waveSource)
     {
         if (A_Star == null) SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (SetPlanes・SetVectorOfG と同じ。以前は NRE)
@@ -1065,9 +1005,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
  
 
     /// <summary>引数で指定されたhMax,kMax,lMaxの範囲で軸ベクトルを計算し、VectorOfAxisに格納</summary>
-    /// <param name="hMax"></param>
-    /// <param name="kMax"></param>
-    /// <param name="lMax"></param>
     public void SetVectorOfPlane(int hMax, int kMax, int lMax, WaveSource waveSource, bool IncludeEquivalentPlanes = true)
     {
         var indices = new HashSet<(int h, int k, int l)>(); 
@@ -1467,10 +1404,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #region 逆格子ベクトルの計算
 
     /// <summary>h, k, l の指数をIntひとつに変換する。(hkl) & h>0 あるいは (0kl) & k > 0 あるいは (00l) & l > 0 の指数しか取り扱わないことに注意</summary>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
-    /// <returns></returns>
     static int composeKey(in int h, in int k, in int l) => ((h > 0) || (h == 0 && k > 0) || (h == 0 && k == 0 && l > 0)) ? ((h + 255) << 20) + ((k + 255) << 10) + l + 255 : -1;
     static (int h, int k, int l) decomposeKey(in int key) => (((key << 2) >> 22) - 255, ((key << 12) >> 22) - 255, ((key << 22) >> 22) - 255);
 
@@ -1478,14 +1411,9 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
 
     /// <summary>dMin以上の逆格子ベクトルを計算し、wavesorceに従って、構造因子を計算</summary>
-    /// <param name="dMin"></param>
-    /// <param name="wavesource"></param>
     public void SetVectorOfG(double dMin, WaveSource wavesource, int maxNum = 25000, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)  => SetVectorOfG(dMin, double.PositiveInfinity, wavesource, maxNum, xrayEnergyKeV, anomalousDispersion);//260606Cl xrayEnergyKeV 追加 / anomalousDispersion 追加(既定ON=正しい物理。false で従来動作)
 
     /// <summary>dMin以上、dMax以下の範囲で逆格子ベクトルを計算し、wavesorceに従って、構造因子を計算</summary>
-    /// <param name="dMin"></param>
-    /// <param name="dMax"></param>
-    /// <param name="wavesource"></param>
     public void SetVectorOfG(double dMin, double dMax, WaveSource wavesource, int maxNum = 25000, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加(X線異常分散用) / anomalousDispersion 追加(既定ON。false で従来=分散なし)
     {
         if (double.IsNaN(dMin)) return;
@@ -1943,7 +1871,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
     /// <summary>ワイコフ位置を保ったまま、原子位置を乱数的に変化させる</summary>
-    /// <param name="seed"></param>
     public void RandomizeAllAtomicPositionKeepingWykoff(Random r)
     {
         for (int i = 0; i < Atoms.Length; i++)
@@ -2011,13 +1938,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     //(h,k,l)の構造散乱因子(熱散漫散乱込み)のF (複素数) を計算する (h, k, lが非整数の場合に対応させたテストコード)
     /// <summary>構造因子を求める s2の単位はnm^-2</summary>
-    /// <param name="wave"></param>
-    /// <param name="atomsArray"></param>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
     /// <param name="s2">単位はnm^-2</param>
-    /// <returns></returns>
     public static Complex GetStructureFactor(WaveSource wave, Atoms[] atomsArray, (double h, double k, double l) index, double s2, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加(X線異常分散用, NaN=分散なし) / anomalousDispersion 追加(既定ON。false で従来動作)
     {
         (double h, double k, double l) = index;
@@ -2088,13 +2009,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return new Complex(realSum, imagSum);
     }
     /// <summary>構造散乱因子(熱散漫散乱込み)のF (複素数) を求める s2の単位はnm^-2</summary>
-    /// <param name="wave"></param>
-    /// <param name="atomsArray"></param>
-    /// <param name="h"></param>
-    /// <param name="k"></param>
-    /// <param name="l"></param>
     /// <param name="s2">単位はnm^-2</param>
-    /// <returns></returns>
     private static Complex GetStructureFactor(WaveSource wave, Atoms[] atomsArray, (int h, int k, int l) index, double s2, Complex[]? neutronFactors = null, double xrayEnergyKeV = double.NaN, (double fp, double fpp)[]? xrayDispFactors = null, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV/xrayDispFactors 追加(X線異常分散用, NaN/null=分散なし。xrayDispFactors は SetVectorOfG が事前計算したループ不変 f'/f'') / anomalousDispersion 追加(既定ON。false で従来動作)
     {
         //260605Cl 実数振幅高速パス(Xray/Electron)＋Neutron散乱因子の事前計算対応で再構成。旧構造は直上の public double 版(未最適化)と同形、変更前は commit 87045348 参照。
@@ -2186,9 +2101,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return new Complex(realSum, imagSum);
     }
     /// <summary>構造散乱因子(熱散漫散乱込み)のF (複素数) を求める s2の単位はnm^-2</summary>
-    /// <param name="index"></param>
-    /// <param name="waveSource"></param>
-    /// <returns></returns>
     public Complex GetStructureFactor(WaveSource waveSource, (int h, int k, int l) index, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加 / anomalousDispersion 追加(既定ON。false で従来動作)
     {
         if (A_Star == null) SetAxis(); // 261217Cl 追加 (N2-42): 軸 (SetAxis で作る) の無い結晶では作る (SetPlanes・SetVectorOfG と同じ。以前は NRE)
@@ -2550,10 +2462,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #region 指定した原子(target)の近辺にある原子を探索し、相対座標、距離、ラベルを返す. (絶対座標でないことに注意)
     /// <summary>指定した原子(target)の近辺にある原子を探索し、相対座標(絶対座標でないことに注意)、距離、ラベルを返す.</summary>
-    /// <param name="target"></param>
     /// <param name="maxLength"> nm 単位</param>
     /// <param name="position">探索の中心 (分率座標)。null なら target の第 1 等価位置 (target.Atom[0])。261105Cl 追加</param>
-    /// <returns></returns>
     //public List<(double X, double Y, double Z, double Distance, string Label)> Search(Atoms target, double maxLength) // 261105Cl 変更前のシグネチャ
     public List<(double X, double Y, double Z, double Distance, string? Label)> Search(Atoms target, double maxLength, Vector3DBase? position = null)
     {

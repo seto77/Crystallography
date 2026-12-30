@@ -11,10 +11,6 @@ namespace Crystallography;
 public static class BitmapConverter
 {
     /// <summary>byte配列を、ビットマップ画像に変換。配列の長さによって、グレースケールか、カラーかを、自動で判別</summary>
-    /// <param name="rgb"></param>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <returns></returns>
     public unsafe static Bitmap FromArrayToBitmap(byte[] rgb, int width, int height)
     {
         if (rgb.Length == width * height * 3)
@@ -134,8 +130,6 @@ public static class BitmapConverter
     //}
 
     /// <summary>32bitビットマップ画像から、BGRAの順で各ピクセルの情報をもつbyte配列を返す。Lengthは width * height * 4 となる。</summary>
-    /// <param name="bmp"></param>
-    /// <returns></returns>
     public static byte[]? ToByteBGRA(Bitmap bmp)
     {
         if (bmp.PixelFormat == PixelFormat.Format32bppArgb || bmp.PixelFormat == PixelFormat.Format32bppPArgb)

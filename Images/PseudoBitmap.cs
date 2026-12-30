@@ -170,47 +170,22 @@ public class PseudoBitmap : IDisposable
     }
 
     /// <summary>List<uint>型がソースデータであるグレー実画像のコンストラクタ</summary>
-    /// <param name="valueGray"></param>
-    /// <param name="bitsPerPixels"></param>
-    /// <param name="width"></param>
-    /// <param name="scaleR"></param>
-    /// <param name="scaleG"></param>
-    /// <param name="scaleB"></param>
-    /// <param name="normarize"></param>
-    /// <param name="realImage"></param>
     public PseudoBitmap(List<uint> valueGray, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
         : this(valueGray.Select(a => (double)a).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     { }
 
     /// <summary>List<uint>型がソースデータであるグレー実画像のコンストラクタ</summary>
-    /// <param name="valueGray"></param>
-    /// <param name="scale"></param>
-    /// <param name="width"></param>
-    /// <param name="scaleR"></param>
-    /// <param name="scaleG"></param>
-    /// <param name="scaleB"></param>
-    /// <param name="realImage"></param>
     public PseudoBitmap(List<uint> valueGray, double scale, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
       : this(valueGray.Select(a => a * scale).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     {
     }
 
     /// <summary>グレーの実画像を描画する.</summary>
-    /// <param name="valueR"></param>
-    /// <param name="valueG"></param>
-    /// <param name="valueB"></param>
-    /// <param name="width"></param>
     public PseudoBitmap(uint[] value, int width, byte[]? scaleR = null, byte[]? scaleG = null, byte[]? scaleB = null, bool realImage = true)
         : this(value.Select(a => (double)a).ToArray(), width, scaleR, scaleG, scaleB, realImage)
     { }
 
     /// <summary>double型がソースデータであるグレー実画像のコンストラクタ</summary>
-    /// <param name="values"></param>
-    /// <param name="width"></param>
-    /// <param name="scaleR"></param>
-    /// <param name="scaleG"></param>
-    /// <param name="scaleB"></param>
-    /// <param name="realImage"></param>
     public PseudoBitmap(double[] values, int width, byte[]? scaleR, byte[]? scaleG, byte[]? scaleB, bool realImage = true)
     {
         if (scaleR == null || scaleG == null || scaleB == null || scaleR.Length != scaleG.Length || scaleG.Length != scaleB.Length || scaleR.Length < 2)
@@ -225,12 +200,6 @@ public class PseudoBitmap : IDisposable
     }
 
     /// <summary>double型がソースデータであるグレー実画像のコンストラクタ</summary>
-    /// <param name="values"></param>
-    /// <param name="width"></param>
-    /// <param name="scaleR"></param>
-    /// <param name="scaleG"></param>
-    /// <param name="scaleB"></param>
-    /// <param name="realImage"></param>
     public PseudoBitmap(double[] values, int width, (byte R, byte G, byte B)[]? scale = null, bool realImage = true)
     {
         constructor(values, width, scale, realImage);
@@ -469,9 +438,6 @@ public class PseudoBitmap : IDisposable
     }
 
     /// <summary>ダスト＆スクラッチを施す。Grayスケールモードの時だけ有効。</summary>
-    /// <param name="radius"></param>
-    /// <param name="threshold"></param>
-    /// <param name="applyToOriginal"></param>
     public void SetDustAndScratches(double radius, double threshold, bool applyToOriginal = true)
     {
         if (IsSrcGray)
@@ -485,8 +451,6 @@ public class PseudoBitmap : IDisposable
 
     /// <summary>ガウシアンBlurを施す。Grayスケールモードの時だけ有効。</summary>
     /// <param name="hwhm">半値半幅</param>
-    /// <param name="mode"></param>
-    /// <param name="applyToOriginal"></param>
     public void SetBlurImage(double hwhm, BlurModeEnum mode, bool applyToOriginal = true)
     {
         if (IsSrcGray)
@@ -569,15 +533,9 @@ public class PseudoBitmap : IDisposable
     }
 
     /// <summary>グレースケールの時のx, y位置の生の強度を返す. グレースケールではなかったら常に0を返す.</summary>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <returns></returns>
     public double GetPixelRawValue(double x, double y) => GetPixelRawValue((int)(x + 0.5), (int)(y + 0.5));
 
     /// <summary>グレースケールの時のx, y位置の生の強度を返す グレースケールではなかったら常に0を返す.</summary>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <returns></returns>
     public double GetPixelRawValue(int x, int y)
     {
         int offset = x + y * Width;
@@ -608,10 +566,6 @@ public class PseudoBitmap : IDisposable
     //public Complex[] GetPixelComplex(double x, double y) => GetPixelComplex((int)Math.Round(x), (int)Math.Round(y));
 
     /// <summary>等倍のイメージを取得する</summary>
-    /// <param name="srcCenter"></param>
-    /// <param name="zoom"></param>
-    /// <param name="destSize"></param>
-    /// <returns></returns>
     public Bitmap? GetImage()
     {
         var bmp = GetImage(new RectangleD(0, 0, Width, Height), new Size(Width, Height));
@@ -619,19 +573,11 @@ public class PseudoBitmap : IDisposable
     }
 
     /// <summary>指定された範囲のイメージを取得する</summary>
-    /// <param name="srcCenter"></param>
-    /// <param name="zoom"></param>
-    /// <param name="destSize"></param>
-    /// <returns></returns>
     public Bitmap? GetImage(PointD srcCenter, double zoom, Size destSize) => srcCenter.IsNaN
         ? null
         : GetImage(GetDrawingArea(srcCenter, zoom, destSize), destSize);
 
     /// <summary>描画範囲を得る</summary>
-    /// <param name="srcCenter"></param>
-    /// <param name="zoom"></param>
-    /// <param name="destSize"></param>
-    /// <returns></returns>
     public static RectangleD GetDrawingArea(PointD srcCenter, double zoom, Size destSize)
         => new(srcCenter.X - destSize.Width / zoom / 2.0, srcCenter.Y - destSize.Height / zoom / 2.0, destSize.Width / zoom, destSize.Height / zoom);
 
@@ -642,9 +588,6 @@ public class PseudoBitmap : IDisposable
     public delegate byte GetValue(double value, byte[] scale);
 
     /// <summary>指定された範囲のイメージを取得する</summary>
-    /// <param name="srcRect"></param>
-    /// <param name="destSize"></param>
-    /// <returns></returns>
     public unsafe Bitmap? GetImage(RectangleD srcRect, Size destSize)
     {
         //if (Height == 0 || Width == 0 || srcRect.Width == 0 || srcRect.Height == 0 || destSize.Width == 0 || destSize.Height == 0) return null; //260731Cl 変更前

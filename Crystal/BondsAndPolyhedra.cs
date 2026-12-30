@@ -136,13 +136,9 @@ public partial class Bonds
     #region static メソッド、コンストラクタ
 
     /// <summary>Vesta標準のボンドを生成. 入力形式は、原子番号の配列</summary>
-    /// <param name="atomicNumbers"></param>
-    /// <returns></returns>
     public static Bonds[] GetVestaBonds(IEnumerable<int> atomicNumbers) => GetVestaBonds(atomicNumbers.Select(n => $"{n}: {AtomStatic.AtomicName(n)}"));
 
     /// <summary>Vesta標準のボンドを生成. 入力形式は、 "26: Fe" のような原子番号と元素記号のセットにした文字列の配列</summary>
-    /// <param name="elementNames"></param>
-    /// <returns></returns>
     public static Bonds[] GetVestaBonds(IEnumerable<string> elementNames)
     {
         // (260320Ch) 元素記号の逆引きを先に作り、Contains / IndexOf の繰り返しを避ける

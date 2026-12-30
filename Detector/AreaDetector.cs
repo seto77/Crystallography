@@ -64,9 +64,6 @@ namespace Crystallography
         //public byte[] PolycrystallineImageArray;
 
         /// <summary>ピクセル位置X,Yが相当する逆空間ベクトルを返す</summary>
-        /// <param name="x"></param>
-        /// <param name="y"></param>
-        /// <returns></returns>
         public Vector3DBase convertClientToReciprocalSpace(double x, double y)
         {
             #region 261111Cl 変更前 (本体は下のタプル版へ移した。計算式は同一)

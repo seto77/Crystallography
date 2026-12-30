@@ -339,9 +339,6 @@ namespace Crystallography
         }
 
         /// <summary>Returns a binomial coefficient of n and k as a double precision number</summary>
-        /// <param name="n"></param>
-        /// <param name="k"></param>
-        /// <returns></returns>
         public static double BinomialCoefficient(int n, int k)
         {
             if (k < 0 || k > n)
@@ -349,9 +346,6 @@ namespace Crystallography
             return Math.Floor(0.5 + Math.Exp(FactorialLn(n) - FactorialLn(k) - FactorialLn(n - k)));
         }
 
-        /// <summary></summary>
-        /// <param name="n"></param>
-        /// <returns></returns>
         public static double FactorialLn(int n)
         {
             // TODO: check
@@ -372,10 +366,6 @@ namespace Crystallography
             }
         }
 
-        /// <summary></summary>
-        /// <param name="z"></param>
-        /// <param name="w"></param>
-        /// <returns></returns>
         public static double Beta(double z, double w)
         {
             return Math.Exp(GammaLn(z) + GammaLn(w) - GammaLn(z + w));

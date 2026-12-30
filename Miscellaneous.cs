@@ -58,8 +58,6 @@ public static class Miscellaneous
 
 
     /// <summary>数字に stとかthみたいな文字を追加した文字列で返す</summary>
-    /// <param name="number"></param>
-    /// <returns></returns>
     public static string Ordinal(this int number)
     {
         var ones = number % 10;
@@ -76,8 +74,6 @@ public static class Miscellaneous
     }
 
     /// <summary>有限の数字かどうかを判定する</summary>
-    /// <param name="d"></param>
-    /// <returns></returns>
     //public static bool IsFiniteNumber(params double[] d)
     //{
     //    foreach (var value in d)
@@ -120,8 +116,6 @@ public static class Miscellaneous
     public static (int Division, int Modulus) DivMod(int n, int m) => Math.DivRem(n, m); // 261111Cl 変更: Math.DivRem (同じ値・同じ例外)
 
     /// <summary>ファイルが使用中かどうかをチェック</summary>
-    /// <param name="path"></param>
-    /// <returns></returns>
     public static bool isFileExistsAndLocked(string path)
     {
        

@@ -10,8 +10,6 @@ namespace Crystallography;
 public class Statistics
 {
     /// <summary>標本の総和を1に規格化します</summary>
-    /// <param name="values"></param>
-    /// <returns></returns>
     public static double[] Normarize(params double[] values)
     {
         #region 261111Cl 変更前 (和を取るためだけにコピー・Sort・Reverse していた。try/catch は values==null のとき catch 内でも NullReferenceException になり意味がなかった)
@@ -44,8 +42,6 @@ public class Statistics
     }
 
     /// <summary>標本標準分散を求めます</summary>
-    /// <param name="values"></param>
-    /// <returns></returns>
     public static double Variance(params double[] values)
     {
         try
@@ -64,9 +60,6 @@ public class Statistics
     }
 
     /// <summary>共分散を求めます</summary>
-    /// <param name="values1"></param>
-    /// <param name="values2"></param>
-    /// <returns></returns>
     public static double Covariance(double[] values1, double[] values2)
     {
         try
@@ -83,17 +76,12 @@ public class Statistics
     }
 
     /// <summary>標本標準偏差を求めます</summary>
-    /// <param name="values"></param>
-    /// <returns></returns>
     public static double Deviation(params double[] values)
     {
         return Math.Sqrt(Variance(values));
     }
 
     /// <summary>二変量の相関係数を求めます</summary>
-    /// <param name="values1"></param>
-    /// <param name="values2"></param>
-    /// <returns></returns>
     public static double Correlation(double[] values1, double[] values2)
     {
         if (values1.Length != values2.Length) return 0;
@@ -126,9 +114,6 @@ public class Statistics
     //}
 
     /// <summary>二変量のx[],y[]の共分散行列の主成分分析から回帰直線を求めます。返す形は x sin(theta) - y cos(theta) = A ただし0 ＜ theta ＜ PI</summary>
-    /// <param name="values1"></param>
-    /// <param name="values2"></param>
-    /// <returns></returns>
     public static void LineFitting(double[] values1, double[] values2, ref double theta, ref double A)
     {
         if (values1 == null || values1.Length == 0 || values2 == null || values2.Length == 0 || values1.Length != values2.Length)
@@ -147,9 +132,6 @@ public class Statistics
     }
 
     /// <summary>二変量のpt[].x, pt.y[]の共分散行列の主成分分析から回帰直線を求めます。返す形は x sin(theta) - y cos(theta) = A ただし0 ＜ theta ＜ PI</summary>
-    /// <param name="values1"></param>
-    /// <param name="values2"></param>
-    /// <returns></returns>
     public static void LineFitting(PointD[] pt, ref double theta, ref double A)
     {
         double[] values1 = new double[pt.Length];
@@ -163,8 +145,6 @@ public class Statistics
     }
 
     /// <summary>Pt[]を受け取ってその重心座標をかえします。</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public static PointD FindCenterPt(PointD[] pt)
     {
         double[] values1 = new double[pt.Length];
@@ -178,8 +158,6 @@ public class Statistics
     }
 
     /// <summary>変量valuesの総和を求めます</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     public static double Sigma(params double[] values)
     {
         double sum = 0;
@@ -191,8 +169,6 @@ public class Statistics
 
 
     /// <summary>変量valuesの二乗和を求めます</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     public static double SigmaSquare(params double[] values)
     {
         double sum = 0;
@@ -202,8 +178,6 @@ public class Statistics
     }
 
     /// <summary>変量valuesの二乗和を求めます</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     public static int SumSquare(params int[] values)
     {
         int sum = 0;
@@ -213,8 +187,6 @@ public class Statistics
     }
 
     /// <summary>変量values1とvalues2の積の和を求めます</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     public static double SigmaProduct(double[] values1, double[] values2)
     {
         if (values1.Length != values2.Length) return 0;
@@ -274,9 +246,7 @@ public class Statistics
     //}
 
     /// <summary>数値配列を受け取って頻度分布を返す</summary>
-    /// <param name="values"></param>
     /// <param name="division">指定した分割数になるように、データを丸める (0の時は丸めなし)</param>
-    /// <returns></returns>
     public static SortedList<double, int>? GetFrequency(double[]? values, int divisions = 1000)
     {
         if (values == null || values.Length == 0) return null;
@@ -368,11 +338,9 @@ public class Statistics
     public static class Combination
     {
         /// <summary>n 個から m個の組み合わせを求める(重複あり/なし)</summary>
-        /// <typeparam name="T"></typeparam>
         /// <param name="items">items は、配列、Listなどが受け取れる</param>
         /// <param name="m">m は、選び取る数</param>
         /// <param name="withRedandant">デフォルト: withRedandant = false 重複を許さない</param>
-        /// <returns></returns>
         public static IEnumerable<T[]> GetElements<T>(IEnumerable<T> items, int m, bool withRedandant = false)
         {
             if (m <= 0)

@@ -19,9 +19,6 @@ public static class Geometry
     //}
 
     /// <summary>楕円をとおる5点以上の点pt[]が与えられたとき最小2乗法から中心位置を返す関数</summary>
-    /// <param name="pt"></param>
-    /// <param name="focus1"></param>
-    /// <param name="focus2"></param>
     public static PointD GetEllipseCenter(PointD[] pt)
     {
         //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1 という a,b,c,d,eの5つのパラメータを最小２乗法から求める
@@ -49,8 +46,6 @@ public static class Geometry
     }
 
     /// <summary>与えられたPointD[]にもっとも近い楕円の方程式 a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 の a,b,c,d,eの5つのパラメータを返す</summary>
-    /// <param name="point"></param>
-    /// <returns></returns>
     public static double[]? GetParameterOfCurveOfSecondaryDegree(PointD[] point)
     {
         //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 という a,b,c,d,eの5つのパラメータを最小２乗法から求める
@@ -89,14 +84,6 @@ public static class Geometry
     }
 
     /// <summary>半径Rの円がカメラ長FD, 傾きphi と　tau　のときどのような矩形(offset, width, height, cos, sin)になるかを返す</summary>
-    /// <param name="center"></param>
-    /// <param name="radius"></param>
-    /// <param name="FilmDistance"></param>
-    /// <param name="pixelSize"></param>
-    /// <param name="phi"></param>
-    /// <param name="tau"></param>
-    /// <param name="rect"></param>
-    /// <param name="Rot"></param>
     public static (PointD OffSet, double Width, double Height, double Cos, double Sin) GetEllipseRectangleAndRot(double R, double FD, double phi, double tau)
     {
         PointD OffSet;
@@ -150,15 +137,6 @@ public static class Geometry
     }
 
     /// <summary>楕円の中心群とそれらの半径から、真の中心のオフセット位置(offset)と傾き(tau, phi)とそれらの誤差を返す</summary>
-    /// <param name="EllipseCenter"></param>
-    /// <param name="Radius"></param>
-    /// <param name="CameraLength"></param>
-    /// <param name="offset"></param>
-    /// <param name="offsetDev"></param>
-    /// <param name="tau"></param>
-    /// <param name="tauDev"></param>
-    /// <param name="phi"></param>
-    /// <param name="phiDev"></param>
     /// <param name="ksiRadians">261125Cl 追加: 検出器の軸の直交からのずれ ξ (ラジアン)。戻り値の u = X − Y·tanξ に使う (offsetDev には影響しない)</param>
     /// <returns>261125Cl 追加 (IPAnalyzer の依頼): 2 つのリングの組ごとに求めたオフセットから u = X − Y·tanξ (mm) を作り、その標本標準偏差を返す。
     /// 画素単位の中心 X の誤差は s(u)/PixSizeX で、X と Y の相関も入る (σX/PixX − σY·tanξ/PixY のような標準偏差の引き算は誤り)。
@@ -220,13 +198,6 @@ public static class Geometry
     }
 
     /// <summary>楕円の中心群とそれらの半径から、真の中心のオフセット位置(offset)と傾き(tau, phi)を返す</summary>
-    /// <param name="CenterPt"></param>
-    /// <param name="Peaks"></param>
-    /// <param name="PixelSize"></param>
-    /// <param name="CameraLength"></param>
-    /// <param name="offset"></param>
-    /// <param name="tau"></param>
-    /// <param name="phi"></param>
     public static void GetTiltAndOffset(PointD[] EllipseCenter, double[] Radius, double CameraLength, ref PointD offset,
            ref double tau, ref double phi)
     {
@@ -433,14 +404,6 @@ public static class Geometry
     }
 
     /// <summary>楕円の方程式から、その楕円群をもっとも真円に近づけるパラメータ(PixX, PixY, Ksi)を求める</summary>
-    /// <param name="ellipse"></param>
-    /// <param name="PixX"></param>
-    /// <param name="PixY"></param>
-    /// <param name="Ksi"></param>
-    /// <param name="PixXDev"></param>
-    /// <param name="PixYDev"></param>
-    /// <param name="KsiDev"></param>
-    /// <param name="distortion"></param>
     /// <returns>261217Cl 追加: 当てはめに使える楕円が 1 つも無く、値を変えなかったときは false。使える楕円が 1 つだけなら、値は求めるが偏差 (標本の偏差) は NaN</returns>
     //public static void GetPixelShape(EllipseParameter[] ellipse, ref double PixX, ref double PixY, ref double Ksi, ref double PixXDev, ref double PixYDev, ref double KsiDev, bool distortion) // 261217Cl 変更前
     public static bool GetPixelShape(EllipseParameter[] ellipse, ref double PixX, ref double PixY, ref double Ksi, ref double PixXDev, ref double PixYDev, ref double KsiDev, bool distortion)
@@ -525,18 +488,12 @@ public static class Geometry
     /// 点pが、与えられた点(右回りか左回り)ptsで作られる多角形の内部に存在するかどうかを判定する。
     /// https://www.nttpc.co.jp/technology/number_algorithm.html Winding Number Algorithmの変形を参考にした。
     /// </summary>
-    /// <param name="pts"></param>
-    /// <param name="p"></param>
-    /// <returns></returns>
     public static bool InsidePolygonalArea(List<PointD> pts, in PointD p) => InsidePolygonalArea(CollectionsMarshal.AsSpan(pts), in p);
 
     /// <summary>
     /// 点pが、与えられた点(右回りか左回り)ptsで作られる多角形の内部に存在するかどうかを判定する。
     /// https://www.nttpc.co.jp/technology/number_algorithm.html Winding Number Algorithmの変形を参考にした。
     /// </summary>
-    /// <param name="pts"></param>
-    /// <param name="p"></param>
-    /// <returns></returns>
     public static bool InsidePolygonalArea(Span<PointD> pts, in PointD p)
     {
         if (pts.Length < 3) return false;
@@ -583,8 +540,6 @@ public static class Geometry
 
 
     /// <summary>与えられた点(右回りか左回り)で囲まれる面積を返す</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     //public static double GetPolygonalArea(PointD[] pt) => GetPolygonalArea(pt.Select(p => (p.X, p.Y)).ToArray());
     public static double GetPolygonalArea(PointD[] pt) => GetPolygonalArea((ReadOnlySpan<PointD>)pt); // 260718Cl: タプル配列への変換割り当てを除去し PointD を直接読む Span 版へ委譲 (Ring の画素ループ等の hot path)
 
@@ -601,8 +556,6 @@ public static class Geometry
     }
 
     /// <summary>与えられた点(右回りか左回り)で囲まれる面積を返す</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     public static double GetPolygonalArea((double X, double Y)[] pt)
     {
         if (pt == null || pt.Length < 3) return 0;
@@ -621,8 +574,6 @@ public static class Geometry
     }
 
     /// <summary>与えられた点pt(右回りか左回り)で構成される多角形と、ある直線(ax+by>c)で囲まれる多角形を返す  (ax+by＜c)の時は全ての係数の符号を逆転</summary>
-    /// <param name="pt"></param>
-    /// <returns></returns>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(pt))]
     public static (double X, double Y)[]? GetPolygonDividedByLine((double X, double Y)[]? pt, double a, double b, double c)
     {
@@ -679,12 +630,6 @@ public static class Geometry
     }
 
     /// <summary>2次元において、直線 a x + b y = c　が 点pt1とpt2を結ぶ直線と交わる交点を返す</summary>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <returns></returns>
     private static (double X, double Y) getCrossPoint((double X, double Y, bool Flag) p1, (double X, double Y, bool Flag) p2, double a, double b, double c)
     {
         //次の2つの方程式を満たすx, yを求めればよい
@@ -704,35 +649,14 @@ public static class Geometry
     }
 
     /// <summary>3次元平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点pt1とpt2を結ぶ直線と交わる交点を返す. 平面方程式がa x + b y + c z + d = 0 ではないことに注意</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <param name="d"></param>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <returns></returns>
     public static Vector3DBase GetCrossPoint(in double a, in double b, in double c, in double d, Vector3D p1, Vector3D p2)
         => GetCrossPoint(a, b, c, d, new Vector3D(p1.X, p1.Y, p1.Z), new Vector3DBase(p2.X, p2.Y, p2.Z));
 
     /// <summary>3次元平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点pt1とpt2を結ぶ直線と交わる交点を返す. 平面方程式がa x + b y + c z + d = 0 ではないことに注意</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <param name="d"></param>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <returns></returns>
     public static Vector3DBase GetCrossPoint(in double a, in double b, in double c, in double d, Vector3DBase p1, Vector3DBase p2) 
         => GetCrossPoint(a, b, c, d, p1.ToOpenTK(), p2.ToOpenTK()).ToVector3DBase();
 
     /// <summary>3次元平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点pt1とpt2を結ぶ直線と交わる交点を返す. 平面方程式がa x + b y + c z + d = 0 ではないことに注意</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <param name="d"></param>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <returns></returns>
     public static V3d GetCrossPoint(in double a, in double b, in double c, in double d, in V3d p1, in V3d p2)
     {
         //次の3つの方程式を満たすx, y, z を求めればよい (2020/02/04修正)
@@ -763,13 +687,6 @@ public static class Geometry
     // <summary>
     /// 3次元において、平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点(0,0,0)とptを結ぶ直線と交わる交点を返す.  平面方程式がa x + b y + c z + d = 0 ではないことに注意
     /// </summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <param name="d"></param>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <returns></returns>
     public static Vector3DBase GetCrossPoint(in double a, in double b, in double c, in double d, Vector3DBase p)
     {
         //次の3つの方程式を満たすx, y, z を求めればよい (2020/02/04修正)
@@ -786,9 +703,6 @@ public static class Geometry
     }
 
     /// <summary>sourcePointsで指定されたラインプロファイルを、areaで指定された範囲内で切り取る。</summary>
-    /// <param name="sourcePoints"></param>
-    /// <param name="area"></param>
-    /// <returns></returns>
     public static PointD[][] GetPointsWithinRectangle(IEnumerable<PointD> sourcePoints, RectangleD area)
     {
         #region 261111Cl 変更前
@@ -912,10 +826,6 @@ public static class Geometry
     }
 
     /// <summary>GetPointsWithinRectangle()が呼び出す</summary>
-    /// <param name="p1"></param>
-    /// <param name="p2"></param>
-    /// <param name="rect"></param>
-    /// <returns></returns>
     private static PointD[]? getCrossPoint(PointD p1, PointD p2, RectangleD rect)
     {
         //方程式は y= a x + b
@@ -1003,27 +913,17 @@ public static class Geometry
     }
 
     /// <summary>3次元において、平面 a x + b y + c z + d = 0 (法線ベクトル(a,b,c))と、点(x, y, z)との距離(絶対値)を返す</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <param name="d"></param>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="z"></param>
-    /// <returns></returns>
     public static double GetLengthFromPlane(double a, double b, double c, double d, double x, double y, double z) 
         => Math.Abs(a * x + b * y + c * z + d) / Math.Sqrt(a * a + b * b + c * c);
 
     #region 点集合から最小二乗法による平面パラメータdouble[]{a,b,c,d} (但し、平面方程式 a x + b y + c z + d = 0) を返す. 
 
     /// <summary>点集合から最小二乗法による平面パラメータdouble[]{a,b,c,d} (但し、平面方程式 a x + b y + c z + d = 0) を返す</summary>
-    /// <param name="points"></param>
     /// <returns>double[]{a,b,c,d} (但し、平面方程式 a x + b y + c z + d = 0)</returns>
     // public static (double A, double B, double C, double D) GetPlaneEquationFromPoints(IEnumerable<V3d> points) => GetPlaneEquationFromPoints(points.AsValueEnumerable()); // 261111Cl 変更前 (ZLinq)
     public static (double A, double B, double C, double D) GetPlaneEquationFromPoints(IEnumerable<V3d> points) => GetPlaneEquationFromPoints((ReadOnlySpan<V3d>)(points as V3d[] ?? [.. points])); // 261111Cl 変更: ZLinq を外したので、一度だけ配列にして span 版へ (旧も points を 3 回列挙していた)
 
     /// <summary>点集合から最小二乗法による平面パラメータdouble[]{a,b,c,d} (但し、平面方程式 a x + b y + c z + d = 0) を返す</summary>
-    /// <param name="points"></param>
     /// <returns>double[]{a,b,c,d} (但し、平面方程式 a x + b y + c z + d = 0)</returns>
     // public static (double A, double B, double C, double D) GetPlaneEquationFromPoints(ValueEnumerable<ZLinq.Linq.FromEnumerable<V3d>,V3d> points) // 261111Cl 変更前 (ZLinq の型が公開シグネチャに出ていた)
     public static (double A, double B, double C, double D) GetPlaneEquationFromPoints(ReadOnlySpan<V3d> points) // 261111Cl 変更: ZLinq を外したので ReadOnlySpan<V3d> に (和の順序は旧と同じ)
@@ -1059,8 +959,6 @@ public static class Geometry
 
 
     /// <summary>与えられた平面(double[4],  a x + b y + c z + d >= 0 )の集合で、空間が閉じるかどうかを判定</summary>
-    /// <param name="prms"></param>
-    /// <returns></returns>
     public static bool Enclosed(double[][] bounds)
     {
         if (bounds.Length < 4) return false;
@@ -1084,7 +982,6 @@ public static class Geometry
     /// <summary>境界面によって切り取られた多角形の頂点座標を求める.</summary>
     /// <param name="p">切り取られる面 (double[4],  a x + b y + c z + d = 0) </param>
     /// <param name="bounds">境界面 (double[4],  a x + b y + c z + d >= 0 ) </param>
-    /// <returns></returns>
     public static double[][]? GetClippedPolygon(double[] p, double[][] bounds)
     {
         if (bounds.Length == 0) return null;
@@ -1166,15 +1063,9 @@ public static class Geometry
     /// <summary>境界面によって切り取られた多角形の頂点座標を求める.</summary>
     /// <param name="i">切り取られる面のインデックス</param>
     /// <param name="bounds">境界面 (ただしiは除く) (double[4],  a x + b y + c z + d >= 0 ) </param>
-    /// <returns></returns>
     public static double[][]? GetClippedPolygon(int i, double[][] bounds) => GetClippedPolygon(bounds[i], bounds);
 
     /// <summary>ベクトルa1 => ベクトルb1 かつ ベクトルa2 => ベクトルb2に写すような回転行列を求める. a1,a2,b1,b2の長さは1でなくても構わない（関数中で規格化する）</summary>
-    /// <param name="a1"></param>
-    /// <param name="a2"></param>
-    /// <param name="b1"></param>
-    /// <param name="b2"></param>
-    /// <returns></returns>
     public static Matrix3D GetRotation(Vector3DBase a1, Vector3DBase a2, Vector3DBase b1, Vector3DBase b2)
     {
         //まず規格化
@@ -1201,8 +1092,6 @@ public static class Geometry
     /// <param name="l">断面のパラメータ. 断面はZ=Lで定義される. </param>
     /// <param name="upperLeft">矩形平面の左上座標</param>
     /// <param name="lowerRight">矩形平面の右下座標</param>
-    /// <param name="bothCone"></param>
-    /// <returns></returns>
     public static List<List<PointD>> ConicSection(in double alpha, in double phi, in double tau, in double l, in PointD upperLeft, in PointD lowerRight, bool bothCone = false)
     {
         var (sinPhi,cosPhi)= Math.SinCos(phi);

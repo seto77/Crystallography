@@ -53,8 +53,6 @@ namespace Crystallography
         }
 
         /// <summary>距離の近いものをつなげていって並び替え</summary>
-        /// <param name="pt"></param>
-        /// <returns></returns>
         public List<PointD> sort(List<PointD> pt)
         {
             //並び替え
@@ -106,10 +104,6 @@ namespace Crystallography
         }
 
         /// <summary>最後の三点（pt1, pt2, pt3)から端点(pt0)を計算する</summary>
-        /// <param name="pt1"></param>
-        /// <param name="pt2"></param>
-        /// <param name="pt3"></param>
-        /// <returns></returns>
         public static PointD EdgePoint(PointD pt1, PointD pt2, PointD pt3)
         {
             double X = pt1.X - pt2.X;

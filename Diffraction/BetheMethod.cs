@@ -935,8 +935,6 @@ public partial class BetheMethod
         else if (Volatile.Read(ref cbedActive) != 0) Volatile.Write(ref cbedCancelPending, 1);
     }
 
-    /// <summary></summary>
-    /// <param name="maxNumOfBloch"></param>
     /// <param name="voltage">加速電圧(kV)</param>
     /// <param name="rotation">基準となる方位</param>
     /// <param name="thickness">厚みの配列</param>
@@ -1046,8 +1044,6 @@ public partial class BetheMethod
     }
 
     /// <summary>CBED計算</summary>
-    /// <param name="sender"></param>
-    /// <param name="e"></param>
     private unsafe void cbed_DoWork(object? sender, DoWorkEventArgs e)
     {
         // var (LACBED, solver, thread) = ((bool, Solver, int))e.Argument; // 261118Cl 変更前
@@ -2142,8 +2138,6 @@ public partial class BetheMethod
     /// β と S の計算は行列積として定式化でき (B = P·C·diag(α), S = B†·diag(σ)·B ← 260922Cl 訂正: 正しくは S = Bᵀ·diag(σ)·conj(B))、
     /// ネイティブの Eigen ライブラリの BLAS ルーチンで高速に実行される。
     /// </summary>
-    /// <param name="sender"></param>
-    /// <param name="e"></param>
     //private void ebsd_DoWork(object sender, DoWorkEventArgs e)
     //{
     //    //UseNonLocalAbsorption=true;
@@ -3698,11 +3692,6 @@ public partial class BetheMethod
     #region 平行ビーム電子回折
 
     /// <summary>平行ビームの電子回折計算</summary>
-    /// <param name="maxNumOfBloch"></param>
-    /// <param name="voltage"></param>
-    /// <param name="rotation"></param>
-    /// <param name="thickness"></param>
-    /// <returns></returns>
     public Beam[] GetDifractedBeamAmpriltudes(int maxNumOfBloch, double voltage, Matrix3D rotation, double thickness) =>
         GetDiffractedBeams(CaptureDiffractionSettings(maxNumOfBloch, voltage, rotation), rotation, thickness); // 261201Cl 変更: 条件の読み取りと本体を分けた
 
@@ -3844,13 +3833,6 @@ public partial class BetheMethod
     private (List<Beam> First, List<Beam> Owner, int[][] Slot) pedUnion;
 
     /// <summary>PEDの計算</summary>
-    /// <param name="maxNumOfBloch"></param>
-    /// <param name="voltage"></param>
-    /// <param name="baseRotation"></param>
-    /// <param name="thickness"></param>
-    /// <param name="semiangle"></param>
-    /// <param name="step"></param>
-    /// <returns></returns>
     public Beam[] GetPrecessionElectronDiffraction(int maxNumOfBloch, double voltage, Matrix3D baseRotation, double thickness, double semiangle, int step)
     {
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
@@ -7187,10 +7169,8 @@ public partial class BetheMethod
     /// <summary>261212Cl 追加 (束 S1.4): <see cref="ResultHRTEM"/> を計算した条件と、実際に使ったもの (まだ計算していなければ null)</summary>
     public RunInfo? HrtemRunInfo { get; private set; }
 
-    /// <summary></summary>
     /// <param name="BlochNum">ブロッホ波の数</param>
     /// <param name="AccVol">加速電圧(kv)</param>
-    /// <param name="rot"></param>
     /// <param name="aperture">対物絞りの半頂角 (mrad), シフト</param>
     /// <param name="size">イメージのサイズ</param>
     /// <param name="res">イメージの解像度 (nm/pix)</param>
@@ -7200,7 +7180,6 @@ public partial class BetheMethod
     /// <param name="thicknesses">配列で与える. 単位はnm</param>
     /// <param name="defocusses">配列で与える. 単位はnm</param>
     /// <param name="quasiMode">trueの時はQuasi-coherent mode, falseの時はTransmission cross coefficient</param>
-    /// <param name="native"></param>
     // public void GetHRTEMImage(int BlochNum, double AccVol, Matrix3D rot, (double R, double X, double Y) aperture, Size size, double res, double cs, double beta, double delta, double[] thicknesses, double[] defocusses,
     //                                bool quasiMode = true, bool native = true) // 261211Cl 変更前
     /// <param name="maxThreads">261211Cl 追加: 画素の並列の本数の上限 (0 = 制限なし)。MCP の仕事が上限を守るため (Parallel.For は呼び出し元のスケジューラーの上限に従わない)</param>
@@ -7410,12 +7389,6 @@ public partial class BetheMethod
     /// ポテンシャルUを求める。h, inner, outerを省略した場合は、通常のポテンシャルを計算する。
     /// hのみを省略すると局所形式の非弾性ポテンシャル、全て省略しない場合は非局所形式のポテンシャルを計算。
     /// </summary>
-    /// <param name="kV"></param>
-    /// <param name="g"></param>
-    /// <param name="h"></param>
-    /// <param name="inner"></param>
-    /// <param name="outer"></param>
-    /// <returns></returns>
     // 260316Cl nTheta, nPhi 引数を追加 (後方散乱用に求積点数を削減するため)
     // 260316Cl以前のシグネチャ:
     // public (Complex Real, Complex Imag) getU(in double kV, in Beam g, in Beam h = null, double inner = double.NaN, double outer = double.NaN)
@@ -7588,14 +7561,9 @@ public partial class BetheMethod
     }
 
     /// <summary>局所ポテンシャル形式で計算</summary>
-    /// <param name="g"></param>
-    /// <param name="h"></param>
-    /// <returns></returns>
     public (Complex Real, Complex Imag) getU(Beam g) => getU(AccVoltage, g);
 
     /// <summary>g=0 のuの値を得る</summary>
-    /// <param name="voltage"></param>
-    /// <returns></returns>
     // public (Complex Real, Complex Imag) getU(double voltage) => getU(voltage, new Beam((0, 0, 0), new Vector3DBase(0, 0, 0))); // 261118Cl 変更前
     // 261118Cl 変更 (codex2 第 2 回の単位 2): uDictionary の鍵には電圧が入らないので、キャッシュから読むと前の計算の電圧の U0 を返しうる。
     //   RunAlchemi は読む前に Clear していなかったので、同じ BetheMethod で先に別の電圧の SAED を計算すると U0 が 14 % 違い、
@@ -7830,8 +7798,6 @@ public partial class BetheMethod
 
     #region ポテンシャルのマトリックス
     /// <summary>ポテンシャルマトリックスを求める. k0の単位はnm^-1.</summary>
-    /// <param name="b"></param>
-    /// <returns></returns>
     private Complex[] getPotentialMatrix(Beam[] b)
     {
         var potentialMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);//A行列確保
@@ -7894,8 +7860,6 @@ public partial class BetheMethod
 
     #region 固有値問題対象のマトリックス
     /// <summary>固有値問題マトリックスを求める. k0の単位はnm^-1. パフォーマンス上の理由から、一次元配列にしている。</summary>
-    /// <param name="b"></param>
-    /// <returns></returns>
     private Complex[] getEigenMatrix(Beam[] b, Complex[]? potentialMatrix = null)
     {
         var eigenMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);//A行列確保
@@ -7903,10 +7867,6 @@ public partial class BetheMethod
         return eigenMatrix;
     }
     /// <summary>固有値問題マトリックスを求める. k0の単位はnm^-1. パフォーマンス上の理由から、一次元配列にしている。メモリ節約したい場合はeigenMatrixをShared.Rentして渡すこと。</summary>
-    /// <param name="dim"></param>
-    /// <param name="b"></param>
-    /// <param name="eigenMatrix"></param>
-    /// <param name="potentialMatrix"></param>
     private void getEigenMatrix(int dim, Beam[] b, ref Complex[] eigenMatrix, Complex[]? potentialMatrix = null)
     {
         bool isNull = potentialMatrix is null || potentialMatrix.Length != dim * dim;
@@ -8270,7 +8230,6 @@ public partial class BetheMethod
     /// <param name="baseRotation">結晶方位</param>
     /// <param name="vecK0">ビーム方位</param>
     /// <param name="maxNumOfBloch">指定しない場合は MaxNumOfBloch を使用 </param>
-    /// <returns></returns>
     public Beam[] Find_gVectors(Matrix3D baseRotation, Vector3DBase vecK0, int maxNumOfBloch = -1)
         => Find_gVectors(baseRotation, vecK0, Surface, maxNumOfBloch); // (260321Ch) 旧来の固定表面経路は wrapper として残す
 
@@ -8742,9 +8701,6 @@ public partial class BetheMethod
     #region P, Q のリセットやゲット
 
     /// <summary>引数のBeamsとrotationをもとに、PとQだけセットして返す。ほかのパラメータは放置.</summary>
-    /// <param name="baseRotation"></param>
-    /// <param name="k0"></param>
-    /// <returns></returns>
     public Beam[] reset_gVectors(Beam[] beams, Matrix3D baseRotation, Vector3DBase vecK0)
     {
         var newBeams = GC.AllocateUninitializedArray<Beam>(beams.Length);
@@ -8807,10 +8763,6 @@ public partial class BetheMethod
 
     #region K0ベクトルを求める
     /// <summary>K0ベクトルを求める。K0ベクトルは、XY方向を保存したままZ方向のみ変化する。</summary>
-    /// <param name="beamRotation"></param>
-    /// <param name="kvac"></param>
-    /// <param name="u0"></param>
-    /// <returns></returns>
     public Vector3DBase getVecK0(double kvac, double u0, Vector3DBase? beamDirection = null)
         => getVecK0(kvac, u0, beamDirection, GetEbsdSurfaceNormal(beamDirection)); // (260321Ch) local-surface mode に追従する
 

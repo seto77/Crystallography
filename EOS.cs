@@ -181,7 +181,6 @@ public class EOS
     /// <param name="v0">Standard volume (nm^3)</param>
     /// <param name="v">Target volume (nm^3)</param>
     /// <param name="t">Target temperature</param>
-    /// <returns></returns>
     public static double MieGruneisen(double z, double n, double theta0, double gamma0, double q, double t0, double v0, double t, double v)
     {
         double V = v * 6.0221367 / z;// * 1E23 * 1E-30;// m^3の単位にするために本当は1E-7を掛ける
@@ -211,7 +210,6 @@ public class EOS
     /// <param name="t">Target temperature</param>
     /// <param name="a">Yokoo et al などで使われている変化球</param>
     /// <param name="b">Yokoo et al などで使われている変化球</param>
-    /// <returns></returns>
     public static double MieGruneisen(double z, double n, double theta0, double gamma0, double q, double t0, double v0, double t, double v, double a, double b)
     {
         double V = v * 6.0221367 / z / 10000;
@@ -248,19 +246,10 @@ public class EOS
     }
 
     /// <summary>3次のBirch-Murnaghan</summary>
-    /// <param name="k0"></param>
-    /// <param name="k_prime"></param>
-    /// <param name="v0"></param>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static double BirchMurnaghan3rd(double k0, double k_prime, double v0, double v)
         => BirchMurnaghan3rd(k0, k_prime, v0 / v);
 
     /// <summary>3次のBirch-Murnaghan</summary>
-    /// <param name="k0"></param>
-    /// <param name="k_prime"></param>
-    /// <param name="V0perV"></param>
-    /// <returns></returns>
     public static double BirchMurnaghan3rd(double k0, double k_prime, double V0perV) =>
         1.5 * k0 * (Math.Pow(V0perV, 7.0 / 3) - Math.Pow(V0perV, 5.0 / 3)) * (1 - 0.75 * (4 - k_prime) * (Math.Pow(V0perV, 2.0 / 3) - 1));
 
@@ -314,8 +303,6 @@ public class EOS
 
 
     /// <summary>∫z^3/(e^z-1)dz 0～xの積分を求める関数</summary>
-    /// <param name="x"></param>
-    /// <returns></returns>
     private static double integ(double x)
     {
         if (double.IsNaN(x)) return double.NaN;
@@ -409,9 +396,6 @@ public class EOS
 
 
     /// <summary>Au (Fratanduono et al., 2021) Thermal pressureなし</summary>
-    /// <param name="v0"></param>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static double Au_Fratanduono_Vinet(double v0, double v)
     {
         double k0 = 170.09; //= KT0
@@ -422,9 +406,6 @@ public class EOS
     }
 
     /// <summary>Pt (Fratanduono et al., 2021) Thermal pressureなし</summary>
-    /// <param name="v0"></param>
-    /// <param name="v"></param>
-    /// <returns></returns>
     public static double Pt_Fratanduono_Vinet(double v0, double v)
     {
         double k0 = 259.7; //= KT0
@@ -520,11 +501,6 @@ public class EOS
     }
 
     /// <summary>Pt(Matsui2009)の状態方程式</summary>
-    /// <param name="T"></param>
-    /// <param name="T0"></param>
-    /// <param name="a"></param>
-    /// <param name="a0"></param>
-    /// <returns></returns>
     public static double Pt_Matsui(double T, double T0, double a, double a0)
     {
         double K0T = 273;

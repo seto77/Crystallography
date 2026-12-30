@@ -761,12 +761,6 @@ public static class Ring
 
     #region 画像の回転・反転
     /// <summary>画像を、反転、回転させる. rotateは0: 無回転、1:90度回転, 2: 180度回転、 3: 270度回転</summary>
-    /// <param name="src"></param>
-    /// <param name="width"></param>
-    /// <param name="flipV"></param>
-    /// <param name="flipH"></param>
-    /// <param name="rotate"></param>
-    /// <returns></returns>
     public static double[] FlipAndRotate(double[] src, int width, bool flipV, bool flipH, int rotate)
     {
         int height = src.Length / width;
@@ -915,9 +909,6 @@ public static class Ring
     /// スポットや閾値超のピクセルをマスクする関数
     /// このメソッドの前に適切にIsInsideAreaが設定されている必要がある。
     /// </summary>
-    /// <param name="OmitSpots"></param>
-    /// <param name="OmitTheresholdMin"></param>
-    /// <param name="OmitTheresholdMax"></param>
     public static void SetMask(bool OmitSpots, bool OmitTheresholdMin, bool OmitTheresholdMax)
     {
        
@@ -1409,9 +1400,6 @@ public static class Ring
         #endregion 積分角度範囲を除去するとき
     }
     /// <summary>ピクセル座標(detX, detY)を実空間座標(X,Y,Z)に変換する。事前にピクセルサイズや、SetTiltParameterが設定されている必要がある。</summary>
-    /// <param name="detX"></param>
-    /// <param name="detY"></param>
-    /// <returns></returns>
     /// <param name="ip">261130Cl 追加: 使う条件。null なら IP と、SetTiltParameter で設定済みの係数。指定したときは静的な状態を読み書きせず、その条件だけで計算する</param>
     //public static (double X, double Y, double Z) ConvertCoordinateFromDetectorToRealSpace(double detX, double detY) // 261130Cl 変更前
     public static (double X, double Y, double Z) ConvertCoordinateFromDetectorToRealSpace(double detX, double detY, IntegralProperty? ip = null)
@@ -1518,7 +1506,6 @@ public static class Ring
 
     #region CircumferentialBlur 円周方向ににじませた画像を作成
     /// <summary>円周方向ににじませた画像を作成(完全に歪んでいない正方形ピクセルを仮定)</summary>
-    /// <param name="angle"></param>
     public static void CircumferentialBlur(double theta)
     {
         double[] pixels = new double[Intensity.Length]; //260712Cl new double[] はゼロ初期化済みのため冗長な初期化ループを削除
@@ -1588,11 +1575,6 @@ public static class Ring
 
     #region GetCorrectedImageArray 傾き補正やピクセル補正を除去して正確なイメージを作り出す
     /// <summary>傾き補正やピクセル補正を除去して正確なイメージを作り出すメソッド</summary>
-    /// <param name="iP"></param>
-    /// <param name="newPixelSize"></param>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <returns></returns>
     public static double[] GetCorrectedImageArray(IntegralProperty iP, double resolution, Size size, PointD center)
     {
         double[] pixels = new double[size.Height * size.Width]; //260712Cl new double[] はゼロ初期化済みのため冗長な初期化ループを削除
@@ -1686,11 +1668,6 @@ public static class Ring
 
 
     /// <summary>傾き補正やピクセル補正を除去して切り開き画像を作り出すメソッド</summary>
-    /// <param name="iP"></param>
-    /// <param name="sweepDivision"></param>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <returns></returns>
     //public static double[] GetUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta) // 261130Cl 変更前
     /// <param name="valid">261130Cl 追加: 使う画素 (GetValidPixelsInRegion など)。null なら IsValid</param>
     public static double[] GetUnrolledImageArray(IntegralProperty iP, int chiDivision, double startTheta, double endTheta, double stepTheta, bool[]? valid = null)
@@ -1899,11 +1876,6 @@ public static class Ring
 
     #region お蔵入り GetUnrolledImageArrayThread
     /// <summary>傾き補正やピクセル補正を除去して切り開き画像を作り出すメソッドのスレッド</summary>
-    /// <param name="iP"></param>
-    /// <param name="sweepDivision"></param>
-    /// <param name="width"></param>
-    /// <param name="height"></param>
-    /// <returns></returns>
     private static double[] GetUnrolledImageArrayThread(IntegralProperty iP, int width, int height, int startH, int endH, double sectorStep, double startTheta, double endTheta, double stepTheta)
     {
         double[] pixels = new double[height * width];
@@ -2405,8 +2377,6 @@ public static class Ring
     #endregion
 
     /// <summary>2theta-intensity histogram</summary>
-    /// <param name="iP"></param>
-    /// <returns></returns>
     private static Profile GetConcenrticProfile(IntegralProperty iP)
     {
         //var thread = Environment.ProcessorCount; // 261111Cl 変更前 (スレッド数での固定分割をやめた)
@@ -2833,12 +2803,6 @@ public static class Ring
 
     #region GetProfile　Gandlfi用
     /// <summary>ガンドルフィーカメラ用の計算 (261130Cl: 使われていない。GetProfileThreadWithTiltCorrectionNew に置き換えた)</summary>
-    /// <param name="xMin"></param>
-    /// <param name="xMax"></param>
-    /// <param name="yMin"></param>
-    /// <param name="yMax"></param>
-    /// <param name="profile"></param>
-    /// <param name="pixels"></param>
     private static void GetProfileGandlfi(int xMin, int xMax, int yMin, int yMax, ref double[] profile, ref double[] pixels)
     {
         double centerX = IP!.CenterX, centerY = IP.CenterY;
@@ -3118,8 +3082,6 @@ public static class Ring
     /// <summary>TiltCorrectionの時にのみ呼ばれる</summary>
     /// <remarks>261217Cl 追記 (N2-98): <see cref="SetFindTiltParameter"/> の直後に、同じ幾何で呼ぶこと。間に幾何 (中心・刻みなど) の値・画像・マスク (SetMask) を
     /// 変えると、参照の検査は通っても準備の配列と食い違う (IPAnalyzer の FormFindParameter は準備と取得を続けて呼ぶ)</remarks>
-    /// <param name="iP"></param>
-    /// <returns></returns>
     public static Profile GetProfileForFindTiltCorrection(IntegralProperty iP)
     {
         // 261217Cl 追加 (N2-45): SetFindTiltParameter が最後まで準備していないとき (呼んでいない・EndLength が NaN で途中で返した) は、
@@ -3174,12 +3136,6 @@ public static class Ring
     private delegate void GetProfileThreadDelegateWithTiltCorrection(int xMin, int xMax, int yMin, int yMax, ref double[] profile, ref double[] pixels);
 
     /// <summary>2theta-intensity histgram (旧バージョン)</summary>
-    /// <param name="xMin"></param>
-    /// <param name="xMax"></param>
-    /// <param name="yMin"></param>
-    /// <param name="yMax"></param>
-    /// <param name="profile"></param>
-    /// <param name="pixels"></param>
     public static void GetProfileThreadWithTiltCorrection(int xMin, int xMax, int yMin, int yMax, ref double[] profile, ref double[] pixels)
     {
         int i, j, k, width, kStart;
@@ -3504,10 +3460,6 @@ public static class Ring
     #region GetProfile新バージョン
     /// <summary>2theta-intensity histgram (新バージョン)。
     /// 扇形 k は、ChiDirection を 0、ChiRotation を正の向きとする χ = k * 360° / chiDivision を中心とする (261130Cl)</summary>
-    /// <param name="xMin"></param>
-    /// <param name="xMax"></param>
-    /// <param name="yMin"></param>
-    /// <param name="yMax"></param>
     /// <param name="profile">profile[sector][2theta] </param>
     /// <param name="pixels">pixels[sector][2theta]</param>
     /// <param name="valid">261130Cl 追加: 使う画素。null なら IsValid</param>
@@ -3967,10 +3919,7 @@ public static class Ring
     }
 
     /// <summary>ポリゴンの面積を求める</summary>
-    /// <param name="n"></param>
-    /// <param name="pt"></param>
     /// <param name="ox">261204Cl 追加: X の原点をずらす量。原点から遠い小さな多角形の桁落ちを抑える (面積は ox によらない。既定の 0 なら以前とビット一致)</param>
-    /// <returns></returns>
     //private static double getArea(int n, Span<(double X, double Y)> pt) // 261204Cl 変更前
     private static double getArea(int n, ReadOnlySpan<(double X, double Y)> pt, double ox = 0)
     {

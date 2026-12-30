@@ -5,10 +5,6 @@ namespace Crystallography;
 static public class Algebra
 {
     /// <summary>3つの整数が与えられたとき、それが既約かどうかを判定し、既約であれば1、そうでないときは最大公約数(2以上の整数)を返す。</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <returns></returns>
     static public int Irreducible(int h, int k, int l)
     {
         ////絶対値を小さい順に並び変え
@@ -30,10 +26,6 @@ static public class Algebra
     }
 
     /// <summary>3つの整数が与えられたとき、それが既約かどうかを判定し、既約であれば1、そうでないときは最大公約数(2以上の整数)を返す。</summary>
-    /// <param name="a"></param>
-    /// <param name="b"></param>
-    /// <param name="c"></param>
-    /// <returns></returns>
     static public int Irreducible((int h, int k, int l) index) => Irreducible(index.h, index.k, index.l);
 
 }

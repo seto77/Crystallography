@@ -87,10 +87,6 @@ public readonly struct WyckoffPosition
 
     #region メソッド
     /// <summary>与えられたx,y,zで、このワイコフ位置を再生</summary>
-    /// <param name="x"></param>
-    /// <param name="y"></param>
-    /// <param name="z"></param>
-    /// <returns></returns>
     public readonly Vector3D[] GeneratePositions(in double x, in double y, in double z)
     {
         // 261220Ch: 同じ軌道の分類を ADP の席対称操作にも使う。出力座標は丸めない。
@@ -118,8 +114,6 @@ public readonly struct WyckoffPosition
         return [.. pos];
     }
     /// <summary>与えられたposがこのWykoffPositionかどうかを判定する</summary>
-    /// <param name="pos"></param>
-    /// <returns></returns>
     public readonly bool CheckPosition(double x, double y, double z)
     {
         // (260320Ch) Any のラムダ割り当てを避ける
@@ -300,9 +294,6 @@ public readonly struct WyckoffPosition
 
     #region static メソッド
     /// <summary>引数の空間群による対称操作で映る原子位置(pos)の等価な原子位置をクラスAtomsでかえす</summary>
-    /// <param name="Pos"></param>
-    /// <param name="SymmetrySeriesNumber"></param>
-    /// <returns></returns>
     public static Atoms GetEquivalentAtomsPosition(in (double X, double Y, double Z) Pos, in int SymmetrySeriesNumber)
     {
         if (double.IsNaN(Pos.X) || double.IsNaN(Pos.Y) || double.IsNaN(Pos.Z))
