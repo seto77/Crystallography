@@ -71,8 +71,13 @@ namespace Crystallography
 
         public void Rot(double angle)
         {
-            P1 = new PointF((float)(Math.Cos(angle) * P1.X + Math.Sin(angle) * P1.Y), (float)(Math.Sin(angle) * P1.X + Math.Cos(angle) * P1.Y));
-            P2 = new PointF((float)(Math.Cos(angle) * P2.X + Math.Sin(angle) * P2.Y), (float)(Math.Sin(angle) * P2.X + Math.Cos(angle) * P2.Y));
+            // 261231Cl 変更前 (2 行): Sin の符号が抜けていて、回転になっていなかった
+            //P1 = new PointF((float)(Math.Cos(angle) * P1.X + Math.Sin(angle) * P1.Y), (float)(Math.Sin(angle) * P1.X + Math.Cos(angle) * P1.Y));
+            //P2 = new PointF((float)(Math.Cos(angle) * P2.X + Math.Sin(angle) * P2.Y), (float)(Math.Sin(angle) * P2.X + Math.Cos(angle) * P2.Y));
+            // 261231Cl 変更 (3 行)
+            var (sin, cos) = Math.SinCos(angle);
+            P1 = new PointF((float)(cos * P1.X - sin * P1.Y), (float)(sin * P1.X + cos * P1.Y));
+            P2 = new PointF((float)(cos * P2.X - sin * P2.Y), (float)(sin * P2.X + cos * P2.Y));
         }
     }
 }

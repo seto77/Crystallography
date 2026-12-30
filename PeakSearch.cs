@@ -884,7 +884,8 @@ public class FittingPeak
             for (int i = 0; i < length; i++)
             {
                 Signal += prms[0].GetValue(pt[i].X, false);
-                BackGround += prms[0].B1 + prms[0].B2 * (prms[0].X - pt[i].X);
+                //BackGround += prms[0].B1 + prms[0].B2 * (prms[0].X - pt[i].X); // 261231Cl 変更前: 傾きの符号が逆だった
+                BackGround += prms[0].B1 + prms[0].B2 * (pt[i].X - prms[0].X); // 261231Cl 変更
             }
             //if (double.IsNaN(Signal / (BackGround + Signal)) || double.IsInfinity(Signal / (BackGround + Signal)) || (Signal / (BackGround + Signal)) < RemoveBadSN) // 261230Cl 変更前
             var signalRatio = Signal / (BackGround + Signal); // 261230Cl 変更

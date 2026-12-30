@@ -62,7 +62,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
     #region 文字列操作の高速化を狙った関数群
 
-    static bool Is90(string s) => s == "90" || s == "90.0" || s == "90.00" || s == "90.000" || s == "90.0000";
+    //static bool Is90(string s) => s == "90" || s == "90.0" || s == "90.00" || s == "90.000" || s == "90.0000"; // 261231Cl 変更前
+    /// <summary>261231Cl 変更: 桁数 ("90.000000") と不確かさ ("90.0(1)") によらず、数値として 90 かどうか</summary>
+    static bool Is90(string s) => double.TryParse(s.AsSpan(0, s.IndexOf('(') is var p and >= 0 ? p : s.Length),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v == 90;
 
     static void Replace(ref string str, string oldValue, string newValue)
     {
@@ -2576,7 +2579,9 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //    IsOrigineChoice2 = true;
         //}
         // 261230Cl 変更: 最後が S1・Z1・:S1・:1 なら OriginChoice1、S2・Z2・:S2・:2・O2 なら OriginChoice2 (この順に、当たるたびに外す)
-        foreach (var (suffix, isChoice2) in new[] { ("S1", false), ("Z1", false), (":S1", false), (":1", false), ("S2", true), ("Z2", true), (":S2", true), (":2", true), ("O2", true) })
+        //foreach (var (suffix, isChoice2) in new[] { ("S1", false), ("Z1", false), (":S1", false), (":1", false), ("S2", true), ("Z2", true), (":S2", true), (":2", true), ("O2", true) }) // 261231Cl 変更前
+        // 261231Cl 変更: ":S1"・":S2" を "S1"・"S2" より先に外す (後だと ':' が残り、どの設定にも当たらなかった)
+        foreach (var (suffix, isChoice2) in new[] { (":S1", false), ("S1", false), ("Z1", false), (":1", false), (":S2", true), ("S2", true), ("Z2", true), (":2", true), ("O2", true) })
             if (SgNameHM.EndsWith(suffix, Ord))
             {
                 SgNameHM = SgNameHM.Replace(suffix, "").TrimEnd();
@@ -2596,6 +2601,12 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //一文字目以降の英字は全て小文字に
         //SgNameHM = SgNameHM[0] + SgNameHM[1..].ToLower();// 261112Cl 変更前: 現在のカルチャに依存 (tr-TR では I が点のない ı になり、記号が見つからない)
         SgNameHM = SgNameHM[0] + SgNameHM[1..].ToLowerInvariant();// 261112Cl 変更: カルチャに依存しない小文字化
+
+        // 261231Cl 追加: 空白が無い ("P4122") か、格子の記号の後だけにある ("P 4122") 記号は、表の記号と丸ごと比べる (正方晶〜立方晶)。
+        //   下の部分的な置換では、P422 が P4₂22、P622 が P6₂22、P43 が P432 になり、P41・P4122・P3112・P4332 などは見つからなかった
+        var joined = SgNameHM.Replace(" ", "");
+        var exact = SgNameHM.AsSpan(1).Trim().Contains(' ') ? null
+            : SymmetryStatic.Symmetries.FirstOrDefault(s => s.SpaceGroupNumber >= 75 && s.SpaceGroupHMStr.Replace("sub", "") == joined).SpaceGroupHMStr;
 
         Replace(ref SgNameHM,"P(-1)", "P-1");
 
@@ -2650,6 +2661,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         Replace(ref SgNameHM,"  ", " ");
 
+        if (exact != null) SgNameHM = exact; // 261231Cl 追加
         string temp = SgNameHM.Replace(" ", "");
         #region
         if (temp == "Pm3") SgNameHM = "P m -3";
@@ -2928,7 +2940,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         }
 
         if(crystal.Journal != string.Empty)
-            sb.AppendLine("_journal_name '" + crystal.Journal + "'");
+            //sb.AppendLine("_journal_name '" + crystal.Journal + "'"); // 261231Cl 変更前
+            sb.AppendLine("_journal_name_full '" + crystal.Journal + "'"); // 261231Cl 変更: CIF の辞書にある名前 (ConvertFromCIF が読むのもこちら)
 
         #region 論文タイトル
         if (crystal.PublSectionTitle != "")
@@ -2998,7 +3011,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //else if (sym.LatticeTypeStr == "F") flag = [[false, false, false], [false, true, true], [true, false, true], [true, true, false]];
         bool[][] flag = sym.LatticeTypeStr switch // 261230Cl 変更
         {
-            "P" => [[false, false, false]],
+            //"P" => [[false, false, false]], // 261231Cl 変更前
+            "P" or "R" => [[false, false, false]], // 261231Cl 変更: 菱面体軸の設定 (R3Rho など) で対称操作が 1 つも書かれなかった。六方晶軸の R 格子は下の else で書く
             "A" => [[false, false, false], [false, true, true]],
             "B" => [[false, false, false], [true, false, true]],
             "C" => [[false, false, false], [true, true, false]],

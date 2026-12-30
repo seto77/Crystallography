@@ -405,7 +405,8 @@ public readonly struct Symmetry
                     func.Add((h, k, l) => k == 0 && l % 2 != 0 ? "c⊥[010]" : null);
                     func.Add((h, k, l) => l == 0 && h % 2 != 0 ? "a⊥[001]" : null);
 
-                    if (sym.LaueGroupStr == "m3m")
+                    //if (sym.LaueGroupStr == "m3m") // 261231Cl 変更前: 表の表記は "m-3m" なので、当たることが無かった
+                    if (sym.LaueGroupStr == "m-3m") // 261231Cl 変更
                     {//Ia3のときはどうなるんだろう・・・
                         func.Add((h, k, l) => h == 0 && l % 2 != 0 ? "c⊥[100]" : null);
                         func.Add((h, k, l) => k == 0 && h % 2 != 0 ? "a⊥[010]" : null);
@@ -761,7 +762,8 @@ public readonly struct Symmetry
                 if (sym.StrSE1v == "a")
                     str.Add("h0l: l=2n: c⊥[010]");
 
-                if (sym.LaueGroupStr == "m3m")
+                //if (sym.LaueGroupStr == "m3m") // 261231Cl 変更前: 表の表記は "m-3m" なので、当たることが無かった
+                if (sym.LaueGroupStr == "m-3m") // 261231Cl 変更
                 {
                     if (sym.StrSE1v == "a")
                         str.Add("hk0: k=2n: b⊥[001]");

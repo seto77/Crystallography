@@ -586,8 +586,8 @@ public static class GraphicsAlpha
             bottomPosition = topPosition;
         }
 
-        return new Rectangle(leftPosition, topPosition,
-            rightPosition - leftPosition, bottomPosition - topPosition);
+        //return new Rectangle(leftPosition, topPosition, rightPosition - leftPosition, bottomPosition - topPosition); // 261231Cl 変更前: 右端と下端の 1 画素が欠けた
+        return new Rectangle(leftPosition, topPosition, rightPosition - leftPosition + 1, bottomPosition - topPosition + 1); // 261231Cl 変更
     }
 
 

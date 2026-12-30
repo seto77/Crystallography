@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 namespace Crystallography;
 
-public class NumericalFormula
+//public class NumericalFormula // 261231Cl 変更前
+public partial class NumericalFormula // 261231Cl 変更: [GeneratedRegex] のため partial
 {
     public static double GetNumetricValue(string[] str)
     {
@@ -49,9 +50,17 @@ public class NumericalFormula
         }
     }
 
+    /// <summary>261231Cl 追加: 指数表記の数 (仮数と指数)</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\d+[.,]?\d*|[.,]\d+)[eE]([+-]?\d+)")] // 小数点は、地域の設定によってコンマのこともある
+    private static partial System.Text.RegularExpressions.Regex ExponentialNumberRegex();
+
     private static double NumericalValue(string str)
     {
         str = str.Replace(" ", "");
+
+        // 261231Cl 追加: 指数表記の数 (1.5e-3 など) は、先にかっこ付きの "(1.5*10^-3)" に変換しておく。下の置き換えだけだと、前後の / や ^ と結合の順が変わった
+        //   (1/1e3 が 1/1*10^3 = 1000 になっていた)
+        str = ExponentialNumberRegex().Replace(str, "($1*10^$2)");
 
         //"e" があって直前直後が数値のときは "*10^"に変換しておく
         for (int i = 0; i < str.Length - 1; i++)

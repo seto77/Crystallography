@@ -822,7 +822,8 @@ public static partial class ImageIO
                     "Software: " + software.TrimEnd() + "\r\n" +
                     "Sensor: " + sensor.TrimEnd() + "\r\n" +
                     "Num. of stored images: " + num_of_stored_images.ToString() + "\r\n" +
-                    "Exposure time (us): " + exposure_time.ToString() + " ms.";
+                    //"Exposure time (us): " + exposure_time.ToString() + " ms."; // 261231Cl 変更前: 値は μs
+                    "Exposure time (us): " + exposure_time.ToString(); // 261231Cl 変更
 
                 return true;
             }

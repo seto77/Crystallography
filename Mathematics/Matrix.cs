@@ -1247,13 +1247,14 @@ public class Quaternion
         return Conjugate(this);
     }
 
-    /// <summary>逆四元数 (W,X,Y,Zの符号を逆転させたもの) を得る</summary>
+    /// <summary>逆四元数 (共役をノルムの自乗で割ったもの) を得る (261231Cl 訂正)</summary>
     public static Quaternion Invert(Quaternion q)
     {
-        return new Quaternion(-q.W, -q.X, -q.Y, -q.Z);
+        //return new Quaternion(-q.W, -q.X, -q.Y, -q.Z); // 261231Cl 変更前: 符号を変えただけで、逆にはなっていなかった
+        return Conjugate(q) / NormSquared(q); // 261231Cl 変更
     }
 
-    /// <summary>逆四元数 (X,Y,Zの符号を逆転させたもの) を得る</summary>
+    /// <summary>逆四元数 (共役をノルムの自乗で割ったもの) を得る (261231Cl 訂正)</summary>
     public Quaternion Invert()
     {
         return Invert(this);
@@ -1309,6 +1310,7 @@ public class Quaternion
     public static Quaternion FromLogQuaternion(Vector3DBase v)
     {
         double theta = v.Length;
+        if (theta == 0) return new Quaternion(1, 0, 0, 0); // 261231Cl 追加: 長さ 0 は恒等回転 (以前は 0 で割って NaN になった)
         var (sin,cos)=Math.SinCos(theta);
         v = v / theta * sin;
         return new Quaternion(cos, v.X, v.Y, v.Z);

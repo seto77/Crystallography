@@ -842,7 +842,9 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     {
         if (A * B * C == 0 || (h1 == 0 && k1 == 0 && l1 == 0) || (h2 == 0 && k2 == 0 && l2 == 0) || (h1 == h2 && k1 == k2 && l1 == l2) || CellVolumeSquare <= 0) return 0;
         double temp = GetLengthPlane(h1, k1, l1) * GetLengthPlane(h2, k2, l2) / CellVolumeSquare * (h1 * h2 * sigma11 + k1 * k2 * sigma22 + l1 * l2 * sigma33 + (k1 * l2 + l1 * k2) * sigma23 + (l1 * h2 + h1 * l2) * sigma31 + (h1 * k2 + k1 * h2) * sigma12);
-        if (temp >= 1 || temp <= -1) return 0;
+        //if (temp >= 1 || temp <= -1) return 0; // 261231Cl 変更前
+        if (temp >= 1) return 0;
+        if (temp <= -1) return Math.PI; // 261231Cl 追加: 反平行の面 ((111) と (-1-1-1) など) は 180°
         return Math.Acos(temp);
     }
 

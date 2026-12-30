@@ -166,10 +166,12 @@ public class Tiff
         {
             //if (!srcData[0].Any(d => d % 1 != 0))
             //261111Cl 変更: 「全部が整数か」を double.IsInteger で判定する (NaN と ±∞ は d % 1 = NaN ≠ 0 で「整数でない」、IsInteger も false なので判定は同じ。-0.0 はどちらも整数)
-            if (Array.TrueForAll(srcData[0], double.IsInteger))
+            //if (Array.TrueForAll(srcData[0], double.IsInteger)) // 261231Cl 変更前: 先頭のフレームだけを見ていた。負の整数も符号なし整数で書き、0 になっていた
+            if (Array.TrueForAll(srcData, f => Array.TrueForAll(f, d => double.IsInteger(d) && d >= 0 && d <= uint.MaxValue))) // 261231Cl 変更: 全フレームの全画素が符号なし整数で表せるとき
                 sampleFormat = 1;
             // else if (srcData[0].Max() < float.MaxValue && srcData[0].Min() > float.MinValue) // 261111Cl 変更前 (SimdLinq。NaN の扱いが位置で変わっていた)
-            else if (srcData[0].MinMaxIgnoreNaN() is var (srcMin, srcMax) && srcMax < float.MaxValue && srcMin > float.MinValue) // 261111Cl 変更: NaN を除いた最小・最大 (作者判断。NaN は float でも表せる)
+            //else if (srcData[0].MinMaxIgnoreNaN() is var (srcMin, srcMax) && srcMax < float.MaxValue && srcMin > float.MinValue) // 261111Cl 変更: NaN を除いた最小・最大 (作者判断。NaN は float でも表せる) // 261231Cl 変更前: 先頭のフレームが NaN だけだと、ほかのフレームも書かれなかった
+            else if (Array.TrueForAll(srcData[0], d => !(Math.Abs(d) >= float.MaxValue))) // 261231Cl 変更: NaN は float でも表せる
                 sampleFormat = 3;
             else
                 return;
@@ -181,14 +183,17 @@ public class Tiff
         bw.Write((byte)0x2A); bw.Write((byte)0x00);//バージョン
         uint offset = (uint)bw.BaseStream.Position + 4;
 
+        // 261231Cl 追加: 整数のビット数は全フレームで共通 (フレームごとに決めていたので、2 枚目からビット数が変わるファイルになり、Loader がそこで読むのをやめた)
+        double maxInteger = sampleFormat == 1 ? srcData.Max(f => f.Max(d => d <= uint.MaxValue ? d : 0)) : 0;
+
         for (int n = 0; n < srcData.Length; n++)
         {
             int bytePerPixel = 4;
             long stripOffsets = offset;
             if (sampleFormat == 1)
             {
-                var data = srcData[n].Select(d => d < uint.MaxValue && d > uint.MinValue ? (uint)d : (uint)0).ToArray();
-                uint max = data.Max();
+                var data = srcData[n].Select(d => d <= uint.MaxValue && d > uint.MinValue ? (uint)d : (uint)0).ToArray(); // 261231Cl 変更: 上限の値も書く (< を <= に)
+                //uint max = data.Max(); // 261231Cl 変更前
                 // 261230Cl 変更前
                 //if (max < 256)
                 //    bytePerPixel = 1;
@@ -196,7 +201,7 @@ public class Tiff
                 //    bytePerPixel = 2;
                 //else
                 //    bytePerPixel = 4;
-                bytePerPixel = max switch { < 256 => 1, < 65536 => 2, _ => 4 }; // 261230Cl 変更
+                bytePerPixel = maxInteger switch { < 256 => 1, < 65536 => 2, _ => 4 }; // 261230Cl 変更 // 261231Cl 変更: max → maxInteger
                 //IFDのポインタを書き込み
                 bw.Write(BitConverter.GetBytes((uint)(offset + data.Length * bytePerPixel)));
 
@@ -360,6 +365,9 @@ public class Tiff
 
             /// <summary>1: 単位なし, 2:inch,  3:cm</summary>
             public int ResolutionUnit = 2;
+
+            /// <summary>261231Cl 追加: 色の並び (タグ 284)。1: 画素ごとに RGB、2: 色ごとに別の面</summary>
+            public int PlanarConfiguration = 1;
 
             public int[]? ColorMapRed;
             public int[]? ColorMapGreen;
@@ -542,7 +550,10 @@ public class Tiff
                             image.ResolutionY = iFD[i].Data[0] switch { int n => n, float f => f, double d => d, _ => image.ResolutionY }; // 261230Cl 変更
                             break;
                         case 284:
-                            image.ResolutionUnit = (int)iFD[i].Data[0]; break;
+                            //image.ResolutionUnit = (int)iFD[i].Data[0]; break; // 261231Cl 変更前: 284 は PlanarConfiguration (ResolutionUnit は 296)
+                            image.PlanarConfiguration = (int)iFD[i].Data[0]; break; // 261231Cl 変更
+                        case 296:
+                            image.ResolutionUnit = (int)iFD[i].Data[0]; break; // 261231Cl 追加
                         case 320:
                             // 261112Cl 追加: 色表の配列を確保する (以前は確保していなかったので、下の if が常に偽で色表を読んでいなかった)
                             image.ColorMapRed = new int[iFD[i].Data.Length / 3];
@@ -686,6 +697,8 @@ public class Tiff
                 bool compressed = image.Compression is not (0 or 1);
                 if (compressed && image.Compression is not (5 or 8 or 32946 or 32773))
                     throw new NotSupportedException($"This TIFF compression (Compression = {image.Compression}) is not supported. Uncompressed, LZW, Deflate (zip) and PackBits TIFFs can be read.");
+                if (image.PlanarConfiguration == 2 && !image.IsGray && image.SampleFormat != 3) // 261231Cl 追加: 色ごとに別の面の RGB を画素ごとの並びとして読むと、違う絵になる
+                    throw new NotSupportedException("TIFF images with separate color planes (PlanarConfiguration = 2) are not supported. Save the image with interleaved (chunky) RGB.");
                 if (image.Predictor is not (1 or 2))
                     throw new NotSupportedException($"This TIFF predictor (Predictor = {image.Predictor}) is not supported. Save without a predictor or with the horizontal predictor.");
 

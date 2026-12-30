@@ -447,7 +447,8 @@ public partial class Crystal2
 
     public static byte[] ToBytes(string s)
     {
-        s = s.Trim().TrimEnd().Replace('e', 'E');
+        //s = s.Trim().TrimEnd().Replace('e', 'E'); // 261231Cl 変更前
+        s = s.Trim().TrimStart('+').Replace('e', 'E').Replace("E+", "E"); // 261231Cl 変更: '+' は 4bit 符号に無いので、先頭と指数のものを外す
         if (s.Length == 0 || s == "?" || s == "NaN")
             return [255];
         else if (s == "0")

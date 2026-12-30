@@ -208,6 +208,7 @@ public static class SeitzNotation
 
         // 正の回転 or 螺旋
         int pitch = ScrewPitch(op.IntrinsicTranslation, dir, n, op.SeriesNumber); // 260709Cl: 中心化補正 (下記)
+        if (pitch > 0 && !op.Sense) pitch = n - pitch; // 261231Cl 追加: 逆回り (n⁻) の並進 p/n は n₍ₙ₋ₚ₎ 軸のもの (例: 4₁ 軸の 4⁻ は並進 3/4)
         if (pitch > 0)
             //return $"{ScrewLabel(n, pitch)} screw axis {DirectionStr(dir)}"; // 261230Cl 変更前
             return $"{n}{Subscript(pitch)} screw axis {DirectionStr(dir)}"; // 261230Cl 変更

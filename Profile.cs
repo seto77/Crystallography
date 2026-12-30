@@ -1011,7 +1011,8 @@ public partial class DiffractionProfile2 : ICloneable
             if (DoesLowPath && LowPathLimit > 0)//特定の周波数以上をカットする
             {
                 double length = LowPathLimit * src.Length * unit;
-                for (int i = 0; i < center; i++)
+                //for (int i = 0; i < center; i++) // 261231Cl 変更前: 点数が偶数のとき、いちばん高い周波数 (ナイキスト) が残った
+                for (int i = 0; i <= center; i++) // 261231Cl 変更
                     if (i > length * 2)
                         fft[i] *= 0;
                     else if (i > length)
@@ -1024,7 +1025,8 @@ public partial class DiffractionProfile2 : ICloneable
             }
             src = Fourier.FFT(fft, FourierDirectionEnum.Inverse);
 
-            for (int i = 1; i < src.Length; i++)
+            //for (int i = 1; i < src.Length; i++) // 261231Cl 変更前: 最初の点だけフィルター前の値が残った
+            for (int i = 0; i < src.Length; i++) // 261231Cl 変更
             {
                 // SmoothedProfile.Pt[i].Y = src[i].Magnitude;
                 SmoothedProfile.Pt[i] = new PointD(SmoothedProfile.Pt[i].X, src[i].Magnitude);
@@ -1983,9 +1985,11 @@ public static class HorizontalAxisConverter
 
 
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な中性子のエネルギー(eV)を返す</summary>
-    public static double DToNeutronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0));
+    //public static double DToNeutronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0)); // 261231Cl 変更前: UniversalConstants の値は neV
+    public static double DToNeutronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0)) * 1E-9; // 261231Cl 変更
     /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な中性子のエネルギー(eV)を返す</summary>
-    public static double[] DToNeutronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0))).ToArray();
+    //public static double[] DToNeutronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WaveLengthToNeutronEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0))).ToArray(); // 261231Cl 変更前: UniversalConstants の値は neV
+    public static double[] DToNeutronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => DToNeutronEnergy(e, takeoffAngle)).ToArray(); // 261231Cl 変更
 
 
     /// <summary>E -> d  電磁波のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
@@ -2001,9 +2005,11 @@ public static class HorizontalAxisConverter
 
 
     /// <summary>E -> d  中性子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    public static double NeutronEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToNeutronWaveLength(energy) / 2.0 / Math.Sin(takeoffAngle / 2.0);
+    //public static double NeutronEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToNeutronWaveLength(energy) / 2.0 / Math.Sin(takeoffAngle / 2.0); // 261231Cl 変更前: UniversalConstants の値は neV
+    public static double NeutronEnergyToD(double energy, double takeoffAngle) => UniversalConstants.Convert.EnergyToNeutronWaveLength(energy * 1E9) / 2.0 / Math.Sin(takeoffAngle / 2.0); // 261231Cl 変更
     /// <summary>E -> d  中性子のエネルギー(eV)と取り出し角を与えるとブラッグ条件を満たす面間隔d(nm)の値を返す</summary>
-    public static double[] NeutronEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => UniversalConstants.Convert.EnergyToNeutronWaveLength(e) / 2.0 / Math.Sin(takeoffAngle / 2.0)).ToArray();
+    //public static double[] NeutronEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => UniversalConstants.Convert.EnergyToNeutronWaveLength(e) / 2.0 / Math.Sin(takeoffAngle / 2.0)).ToArray(); // 261231Cl 変更前: UniversalConstants の値は neV
+    public static double[] NeutronEnergyToD(IEnumerable<double> energy, double takeoffAngle) => energy.Select(e => NeutronEnergyToD(e, takeoffAngle)).ToArray(); // 261231Cl 変更
 
 
 

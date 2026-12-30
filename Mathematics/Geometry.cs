@@ -109,7 +109,8 @@ public static class Geometry
         //OffSet = new PointD(-d / 2 / a, -e / 2 / c);
         OffSet = new PointD(-(b * e - 2 * c * d) / (b * b - 4 * a * c), -(b * d - 2 * a * e) / (b * b - 4 * a * c));
         //またfは
-        double f = 10000 + OffSet.X * OffSet.X * a + OffSet.Y * OffSet.Y * c;
+        //double f = 10000 + OffSet.X * OffSet.X * a + OffSet.Y * OffSet.Y * c; // 261231Cl 変更前: 交差項が抜け、傾いた楕円が大きめになっていた
+        double f = 10000 + OffSet.X * OffSet.X * a + OffSet.X * OffSet.Y * b + OffSet.Y * OffSet.Y * c; // 261231Cl 変更
 
         if (Math.Abs(b) < 0.000000001)//b==0の時は固有値問題がとけない
         {

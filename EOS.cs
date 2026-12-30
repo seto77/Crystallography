@@ -308,7 +308,8 @@ public class EOS
         double z, f;
         double temp = 0;
         int num = 100000;
-        for (int i = 1; i <= num; i++)
+        //for (int i = 1; i <= num; i++) // 261231Cl 変更前: 中点則の区間が 1 つ右へずれていた
+        for (int i = 0; i < num; i++) // 261231Cl 変更
         {//num(=100000)分割で数値積分
             z = (i + 0.5) * x / num;
             f = z * z * z / (Math.Exp(z) - 1);

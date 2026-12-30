@@ -70,7 +70,7 @@ namespace Crystallography
             int i, j;
             int i2, isgn;
 
-            if (k < 0 || x < 0)/* k < 0 or x < 0 (261230Cl 訂正) */
+            if (k < 0 || !(x >= 0))/* 261231Cl 変更: x が NaN のときも NaN (以前は x < 0 だけを見て、終わらない計算に入った) */ /* k < 0 or x < 0 (261230Cl 訂正) */
                 return double.NaN;
 
             if (k > 3)

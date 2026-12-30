@@ -69,7 +69,8 @@ public class WaveProperty
             else if (source == WaveSource.Electron)
                 WaveLength = UniversalConstants.Convert.EnergyToElectronWaveLength(Energy / 1000);
             else if (source == WaveSource.Neutron)
-                WaveLength = UniversalConstants.Convert.EnergyToNeutronWaveLength(Energy);
+                //WaveLength = UniversalConstants.Convert.EnergyToNeutronWaveLength(Energy); // 261231Cl 変更前
+                WaveLength = UniversalConstants.Convert.EnergyToNeutronWaveLength(Energy * 1E9); // 261231Cl 変更: Energy は eV、UniversalConstants の関数は neV
         }
         else
         {
@@ -82,7 +83,8 @@ public class WaveProperty
             else if (source == WaveSource.Electron)
                 Energy = UniversalConstants.Convert.WaveLengthToElectronEnergy(WaveLength) * 1000;
             else if (source == WaveSource.Neutron)
-                Energy = UniversalConstants.Convert.WaveLengthToNeutronEnergy(WaveLength);
+                //Energy = UniversalConstants.Convert.WaveLengthToNeutronEnergy(WaveLength); // 261231Cl 変更前
+                Energy = UniversalConstants.Convert.WaveLengthToNeutronEnergy(WaveLength) * 1E-9; // 261231Cl 変更: neV → eV
         }
     }
 

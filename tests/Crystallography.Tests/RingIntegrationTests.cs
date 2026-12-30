@@ -161,6 +161,67 @@ public class RingIntegrationTests : IDisposable
         Assert.True(outer > 0.5 * inner, $"ring at 0.215 nm: {outer} vs {inner}");
     }
 
+    /// <summary>261231Cl 追加: 放射モードで、範囲の端が 2θ = 90° を超える・0° を下回るときも、検出器の上にある部分は同じ値になる
+    /// (以前は 90° を超えると tan が負になって全部 0、0° を下回ると中心の近くが抜けた)</summary>
+    [Theory]
+    [InlineData(60, 35, 57.4, 32.4)] // 25〜95° と 25〜89.8°
+    [InlineData(5, 10, 7.5, 7.5)]    // −5〜15° と 0〜15°
+    public void RadialRangeBeyondTheDetectorIsClipped(double center1, double range1, double center2, double range2)
+    {
+        double[] Values(double center, double range)
+        {
+            var ip = Setup(100.0, 100.0, (dx, dy) => 100 + dx);
+            ip.ConcentricMode = false; ip.Mode = HorizontalAxis.Angle; ip.RadialSectorAngle = 10;
+            ip.RadialRadiusAngle = center / 180 * Math.PI; ip.RadialRadiusAngleRange = range / 180 * Math.PI;
+            Ring.SetInsideArea(ip); Ring.SetMask(false, false, false);
+            return [.. Ring.GetProfile(ip).Pt.Select(q => q.Y)];
+        }
+        double[] a = Values(center1, range1), b = Values(center2, range2);
+        Assert.Equal(b.Length, a.Length);
+        Assert.True(b.Max() > 100, $"{b.Max()}");
+        for (int i = 0; i < a.Length; i++)
+            Assert.Equal(b[i], a[i], 1e-6 * b.Max());
+    }
+
+    /// <summary>261231Cl 追加: 大きく傾けた検出器で 2θ が 90° を超える画素は、反対の方位に数えない</summary>
+    [Fact]
+    public void RadialProfileSkipsPixelsBehindTheSample()
+    {
+        // カメラ長 50 mm・傾き 30° では、下の端 (0, −110 mm) の 2θ は約 93°。そこだけが光る画像の、85° ± 10° の放射プロファイル
+        var ip = new IntegralProperty
+        {
+            WaveLength = Lambda, FilmDistance = 50, Camera = IntegralProperty.CameraEnum.FlatPanel, tau = Math.PI / 6,
+            SrcWidth = 21, SrcHeight = 241, CenterX = 10, CenterY = 120, PixSizeX = Pix, PixSizeY = Pix, IsFull = true, IsRectangle = true,
+            ConcentricMode = false, Mode = HorizontalAxis.Angle, RadialSectorAngle = 10, RadialRadiusAngle = 85 / 180.0 * Math.PI, RadialRadiusAngleRange = 10 / 180.0 * Math.PI,
+        };
+        double[] Values(int y0, int y1) // 行 y0〜y1 だけが光る
+        {
+            SetState(ip, [.. Enumerable.Range(0, 21 * 241).Select(k => k / 21 >= y0 && k / 21 <= y1 ? 1000.0 : 0)]);
+            return [.. Ring.GetProfile(ip).Pt.Select(q => q.Y)];
+        }
+        double[] top = Values(0, 12), bottom = Values(228, 240);
+        output.WriteLine(string.Join(" ", top.Select(v => $"{v:f0}"))); output.WriteLine(string.Join(" ", bottom.Select(v => $"{v:f0}")));
+        Assert.True(top.Sum() == 0 || bottom.Sum() == 0); // 片側は 2θ > 90° で数えず、反対の側は 2θ が小さくて範囲の外
+        Assert.True(top.Sum() + bottom.Sum() == 0);
+    }
+
+    /// <summary>261231Cl 追加: 画素の隅が 2θ = 90° ちょうど (投影の分母が 0) でも、プロファイルに NaN が混じらない</summary>
+    [Fact]
+    public void RadialProfileIsFiniteWhenAPixelCornerIsAtNinetyDegrees()
+    {
+        const double tau = Math.PI / 6;
+        var ip = new IntegralProperty // 画素の隅の y = −100 mm で、カメラ長 − 100 sin τ = 0
+        {
+            WaveLength = Lambda, FilmDistance = 100 * Math.Sin(tau), Camera = IntegralProperty.CameraEnum.FlatPanel, tau = tau,
+            SrcWidth = 21, SrcHeight = 241, CenterX = 10, CenterY = 120.5, PixSizeX = 1, PixSizeY = 1, IsFull = true, IsRectangle = true,
+            ConcentricMode = false, Mode = HorizontalAxis.Angle, RadialSectorAngle = 10, RadialRadiusAngle = 85 / 180.0 * Math.PI, RadialRadiusAngleRange = 10 / 180.0 * Math.PI,
+        };
+        SetState(ip, [.. Enumerable.Repeat(1000.0, 21 * 241)]);
+        var values = Ring.GetProfile(ip).Pt.Select(q => q.Y).ToArray();
+        Assert.All(values, v => Assert.True(double.IsFinite(v)));
+        Assert.True(values.Max() > 0);
+    }
+
     /// <summary>所見 4: 反時計回りの χ で、+x 方向 (χ = 0°) の斑点が 0° に、+y 方向の斑点が時計回りと逆の角に出る</summary>
     [Fact]
     public void RadialCounterclockwiseChiIsTheMirrorOfClockwise()

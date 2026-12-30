@@ -1306,7 +1306,8 @@ public static class Ring
                 {
                     if (IP.Mode == HorizontalAxis.Angle)
                     {
-                        startCos = Math.Cos(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange);
+                        //startCos = Math.Cos(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange); // 261231Cl 変更前
+                        startCos = Math.Cos(Math.Max(0, IP.RadialRadiusAngle - IP.RadialRadiusAngleRange)); // 261231Cl 変更: 2θ − 半幅 が負のときは中心 (0°) から
                         endCos = Math.Cos(IP.RadialRadiusAngle + IP.RadialRadiusAngleRange);
                     }
                     else
@@ -2173,15 +2174,25 @@ public static class Ring
     {
         IP = iP;
         double minR, maxR;
+        // 261231Cl 追加: 2θ の位置の、検出器の上での半径。90° 以上 (asin の範囲外の NaN も) は平面の検出器に届かないので、どの画素より大きい値にする
+        //   (以前は tan が負になり、90° より手前の画素の強度まで 0 になった)
+        double radius(double twoTheta) => twoTheta < Math.PI / 2 ? Math.Min(Math.Tan(twoTheta) * iP.FilmDistance, 1E9) : 1E9;
         if (IP.Mode == HorizontalAxis.Angle)
         {
-            minR = Math.Tan(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange) * IP.FilmDistance;
-            maxR = Math.Tan(IP.RadialRadiusAngle + IP.RadialRadiusAngleRange) * IP.FilmDistance;
+            //minR = Math.Tan(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange) * IP.FilmDistance; // 261231Cl 変更前
+            minR = radius(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange); // 261231Cl 変更
+            //maxR = Math.Tan(IP.RadialRadiusAngle + IP.RadialRadiusAngleRange) * IP.FilmDistance; // 261231Cl 変更前
+            maxR = radius(IP.RadialRadiusAngle + IP.RadialRadiusAngleRange); // 261231Cl 変更
         }
         else
         {
-            minR = IP.FilmDistance * Math.Tan(2 * Math.Asin(IP.WaveLength / 2.0 / (IP.RadialRadiusDspacing + IP.RadialRadiusDspacingRange)));
-            maxR = IP.FilmDistance * Math.Tan(2 * Math.Asin(IP.WaveLength / 2.0 / (IP.RadialRadiusDspacing - IP.RadialRadiusDspacingRange)));
+            // 261231Cl 変更前 (2 行)
+            //minR = IP.FilmDistance * Math.Tan(2 * Math.Asin(IP.WaveLength / 2.0 / (IP.RadialRadiusDspacing + IP.RadialRadiusDspacingRange)));
+            //maxR = IP.FilmDistance * Math.Tan(2 * Math.Asin(IP.WaveLength / 2.0 / (IP.RadialRadiusDspacing - IP.RadialRadiusDspacingRange)));
+            // 261231Cl 変更 (3 行)
+            minR = radius(2 * Math.Asin(IP.WaveLength / 2.0 / (IP.RadialRadiusDspacing + IP.RadialRadiusDspacingRange)));
+            double dInner = IP.RadialRadiusDspacing - IP.RadialRadiusDspacingRange;
+            maxR = dInner > 0 ? radius(2 * Math.Asin(IP.WaveLength / 2.0 / dInner)) : 1E9;
         }
 
         double step = iP.RadialSectorAngle / 180.0 * Math.PI;
@@ -2215,6 +2226,7 @@ public static class Ring
                     //4隅の点を計算
                     //PointD[] pixelVertex = new PointD[4]; // 261111Cl 変更前 (ループの外へ)
                     int n = 0;
+                    bool behind = false; // 261231Cl 追加
                     for (double yshift = -0.5; yshift < 0.6; yshift++)
                     {
                         double tempY2 = (j - IP.CenterY + yshift) * IP.PixSizeY;
@@ -2226,9 +2238,11 @@ public static class Ring
                         {
                             double tempX = (i - IP.CenterX + xshift) * IP.PixSizeX + tempY2TanKsi;
                             double numer4 = IP.FilmDistance / (tempY2denom1plusFD + tempX * Denom2);
+                            behind |= numer4 is not (> 0 and < double.PositiveInfinity); // 261231Cl 追加 (2θ = 90° ちょうどは +∞)
                             pixelVertex[n++] = new PointD((tempY2numer1 + tempX * Numer2) * numer4, (tempX * Numer1 + tempY2numer3) * numer4);
                         }
                     }
+                    if (behind) continue; // 261231Cl 追加: 大きく傾けた検出器の 2θ ≥ 90° の画素は、平面に投影すると方位が 180° 反転するので数えない
                     (pixelVertex[3], pixelVertex[2]) = (pixelVertex[2], pixelVertex[3]);
                     double totalArea = Geometry.GetPolygonalArea(pixelVertex);
 

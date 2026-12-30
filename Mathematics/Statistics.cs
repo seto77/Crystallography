@@ -121,7 +121,8 @@ public class Statistics
         double a = Variance(values1);
         double b = Covariance(values1, values2);
         double c = Variance(values2);
-        theta = Math.Atan2(2 * b, a - c + Math.Sqrt(4 * b * b + (a - c) * (a - c)));
+        //theta = Math.Atan2(2 * b, a - c + Math.Sqrt(4 * b * b + (a - c) * (a - c))); // 261231Cl 変更前
+        theta = b == 0 && a < c ? Math.PI / 2 : Math.Atan2(2 * b, a - c + Math.Sqrt(4 * b * b + (a - c) * (a - c))); // 261231Cl 変更: 縦の直線 (共分散 0) は Atan2(0, 0) = 0 で横の直線になっていた
 
         A = Math.Sin(theta) * values1.Average() - Math.Cos(theta) * values2.Average();
         if (theta < 0)

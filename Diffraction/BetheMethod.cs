@@ -1517,7 +1517,10 @@ public partial class BetheMethod
                         var vec = kvac * BeamDirections[r]! + Disks[0]![g]!.G;
                         pos[r] = new PointD(vec.X / vec.Z, vec.Y / vec.Z); //カメラ長 1 を想定した検出器上のピクセルの座標値を格納
                     }
-                    diskTemp[g] = (new RectangleD(new PointD(pos.Min(p => p.X), pos.Min(p => p.Y)), new PointD(pos.Max(p => p.X), pos.Max(p => p.Y))), pos);
+                    //diskTemp[g] = (new RectangleD(new PointD(pos.Min(p => p.X), pos.Min(p => p.Y)), new PointD(pos.Max(p => p.X), pos.Max(p => p.Y))), pos); // 261231Cl 変更前
+                    // 261231Cl 変更: 円の外の方向 (NaN) を除いて矩形を求める (NaN が混じると Min・Max が NaN になり、重なりの判定が働かない)
+                    var valid = pos.Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y)).DefaultIfEmpty(new PointD(double.NaN, double.NaN)).ToArray();
+                    diskTemp[g] = (new RectangleD(new PointD(valid.Min(p => p.X), valid.Min(p => p.Y)), new PointD(valid.Max(p => p.X), valid.Max(p => p.Y))), pos);
                 }
             });
 

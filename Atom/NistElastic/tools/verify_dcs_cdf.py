@@ -21,7 +21,7 @@ import nist_dcs_lib as lib  # noqa: E402
 def main() -> int:
     ap = argparse.ArgumentParser(description="Verify DCS->CDF against existing E_*.TXT block.")
     ap.add_argument("--dcs", required=True)
-    ap.add_argument("--etxt", required=True, help="比較対象の既存 E_NN.TXT (省略時は CDF 単体検証)")
+    ap.add_argument("--etxt", default=None, help="比較対象の既存 E_NN.TXT (省略時は CDF 単体検証)")
     ap.add_argument("--block", type=int, default=100, help="0-based block index (100=20keV)")
     ap.add_argument("--sigma-tr-nist", type=float, default=None, help="NIST 公表 sigma_tr [a0^2] (TCS取得値)")
     args = ap.parse_args()
