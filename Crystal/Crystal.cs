@@ -2334,11 +2334,15 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             ChemicalFormulaZ = (int)(ElementNum[k] / Num[k]);
 
             //組成式 Fe21.333333333 O32  Fe2O3   *32/3 のように表示させる
-            bool is3times = true;
+            // 261231Cl 変更前 (4 行): 3 で割り切れるかを見ていたので、1/3 の端数があるときに限って偽になった
+            //bool is3times = true;
+            //for (int i = 0; i < Num.Length; i++)
+            //    if (Math.Abs((Num[i] / 3.0)) % 1.0 > 0.000000001)
+            //        is3times = false;
+            // 261231Cl 変更 (作者の決定): 整数でない元素があり、どの元素も 3 倍すれば整数になるとき
+            //   許容の 5e-4 は、CIF の占有率 (小数点以下 6 桁) の丸めが、多重度 192 と 3 倍で大きくなった分
+            bool is3times = Num.Any(v => Math.Abs(v - Math.Round(v)) > 0.3) && Num.All(v => v == 0 || v * 3 > 0.5 && Math.Abs(v * 3 - Math.Round(v * 3)) < 5e-4);
             int denom = 0;
-            for (int i = 0; i < Num.Length; i++)
-                if (Math.Abs((Num[i] / 3.0)) % 1.0 > 0.000000001)
-                    is3times = false;
 
             // 261024Cl 追加: *x/3 表記の基準は、3 倍して整数化した値が 0 にならない先頭の元素 (原子数 0 の元素が無ければ旧と同じ先頭)。
             // 無いとき (極小の原子数しか無い) は分母が 0 になり 0 除算していた (旧コードから) ので、*x/3 表記にしない

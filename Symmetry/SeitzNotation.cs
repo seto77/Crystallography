@@ -197,8 +197,14 @@ public static class SeitzNotation
         if (order == -2)
         {
             // 鏡映または映進。IntrinsicTranslation が面内並進成分。
-            var g = op.IntrinsicTranslation;
-            string letter = GlideLetter(g, dir);
+            // 261231Cl 変更前 (2 行): 中心化の並進を足した操作では、IntrinsicTranslation に面の法線の成分が残り、a 映進などが n になった (例: C2/m)
+            //var g = op.IntrinsicTranslation;
+            //string letter = GlideLetter(g, dir);
+            // 261231Cl 変更 (作者の決定): 面内の並進 w = (t + R·t)/2 を、表示と同じ [0,1) の並進 t から求める
+            var t = op.SeitzTranslation;
+            t = (Frac(t.U), Frac(t.V), Frac(t.W));
+            var rt = op.ApplyMatrix(t.U, t.V, t.W);
+            string letter = GlideLetter(((t.U + rt.X) / 2, (t.V + rt.Y) / 2, (t.W + rt.Z) / 2), dir);
             string kind = letter == "m" ? "Mirror plane m" : $"{letter}-glide plane";
             return $"{kind} ⊥{DirectionStr(dir)}";
         }
@@ -266,16 +272,25 @@ public static class SeitzNotation
         4 => "₄", 5 => "₅", _ => p.ToString(CultureInfo.InvariantCulture)
     };
 
-    /// <summary>映進面の並進成分から glide 記号 (m/a/b/c/n/d) を推定する。</summary>
+    /// <summary>映進面の面内の並進成分から glide 記号 (m/a/b/c/n/d、どれでもなければ g) を決める。</summary>
     private static string GlideLetter((double U, double V, double W) g, (int U, int V, int W) normal)
     {
         double gu = Frac(g.U), gv = Frac(g.V), gw = Frac(g.W);
         int nnz = (gu > Tol ? 1 : 0) + (gv > Tol ? 1 : 0) + (gw > Tol ? 1 : 0);
         if (nnz == 0) return "m";
-        // 1/4 成分を含めば d、単一 1/2 成分なら軸名、2 成分なら n。
-        bool anyQuarter = IsNear(gu, 0.25) || IsNear(gu, 0.75) || IsNear(gv, 0.25) || IsNear(gv, 0.75) || IsNear(gw, 0.25) || IsNear(gw, 0.75);
-        if (anyQuarter) return "d";
-        if (nnz >= 2) return "n";
+        // 261231Cl 変更前 (5 行)
+        //// 1/4 成分を含めば d、単一 1/2 成分なら軸名、2 成分なら n。
+        //bool anyQuarter = IsNear(gu, 0.25) || IsNear(gu, 0.75) || IsNear(gv, 0.25) || IsNear(gv, 0.75) || IsNear(gw, 0.25) || IsNear(gw, 0.75);
+        //if (anyQuarter) return "d";
+        //if (nnz >= 2) return "n";
+        // 261231Cl 変更: n と d は、面内の成分がすべて (法線が 1 つの軸なら 2 つ、斜めなら 3 つ) 1/2、または 1/4・3/4 のとき
+        double[] nonZero = [.. new[] { gu, gv, gw }.Where(v => v > Tol)];
+        if (nnz == (Math.Abs(normal.U) + Math.Abs(normal.V) + Math.Abs(normal.W) == 1 ? 2 : 3))
+        {
+            if (nonZero.All(v => IsNear(v, 0.5))) return "n";
+            if (nonZero.All(v => IsNear(v, 0.25) || IsNear(v, 0.75))) return "d";
+        }
+        if (nnz > 1) return "g";
         if (IsNear(gu, 0.5)) return "a";
         if (IsNear(gv, 0.5)) return "b";
         if (IsNear(gw, 0.5)) return "c";

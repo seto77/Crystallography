@@ -97,18 +97,22 @@ public class CCP4
                         }
                         if (pixel > x)
                         {
-                            img[pixel] = (nextint +
-                                              (img[pixel - 1] + img[pixel - x + 1] +
-                                               img[pixel - x] + img[pixel - x - 1] + 2) / 4);
+                            //img[pixel] = (nextint + // 261231Cl 変更前 (3 行)
+                            //                  (img[pixel - 1] + img[pixel - x + 1] +
+                            //                   img[pixel - x] + img[pixel - x - 1] + 2) / 4);
+                            // 261231Cl 変更 (作者の決定): 圧縮の側と同じく、予測も結果も 16 ビットで計算する (予測の 4 点は符号つき)。uint のままでは 32767 を超える画素が壊れた
+                            img[pixel] = (ushort)(nextint + (uint)(((short)img[pixel - 1] + (short)img[pixel - x + 1] + (short)img[pixel - x] + (short)img[pixel - x - 1] + 2) / 4));
                             ++pixel;
                         }
                         else if (pixel != 0)
                         {
-                            img[pixel] = (img[pixel - 1] + nextint);
+                            //img[pixel] = (img[pixel - 1] + nextint); // 261231Cl 変更前
+                            img[pixel] = (ushort)(img[pixel - 1] + nextint); // 261231Cl 変更
                             ++pixel;
                         }
                         else
-                            img[pixel++] = nextint;
+                            //img[pixel++] = nextint; // 261231Cl 変更前
+                            img[pixel++] = (ushort)nextint; // 261231Cl 変更
                     }
                 }
             }
@@ -225,7 +229,8 @@ public class CCP4
         uint spill = 0, pixel = 0, nextint;
         int bitnum;
         int pixnum;
-        int[] bitdecode = [0, 4, 5, 6, 7, 8, 16, 32];
+        //int[] bitdecode = [0, 4, 5, 6, 7, 8, 16, 32]; // 261231Cl 変更前: V1 の表のままで、V2 の番号 (4 ビット、0〜15) が範囲の外に出た
+        int[] bitdecode = [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32]; // 261231Cl 変更 (作者の決定): CCP4 の pack_c.c の V2 の表
         uint[] img = new uint[total];
 
         while (pixel < total)
@@ -292,18 +297,22 @@ public class CCP4
                         }
                         if (pixel > x)
                         {
-                            img[pixel] = (uint)(nextint +
-                                          (img[pixel - 1] + img[pixel - x + 1] +
-                                                           img[pixel - x] + img[pixel - x - 1] + 2) / 4);
+                            //img[pixel] = (uint)(nextint + // 261231Cl 変更前 (3 行)
+                            //              (img[pixel - 1] + img[pixel - x + 1] +
+                            //                               img[pixel - x] + img[pixel - x - 1] + 2) / 4);
+                            // 261231Cl 変更 (作者の決定): V1 (unpack) と同じく 16 ビットで計算する
+                            img[pixel] = (ushort)(nextint + (uint)(((short)img[pixel - 1] + (short)img[pixel - x + 1] + (short)img[pixel - x] + (short)img[pixel - x - 1] + 2) / 4));
                             ++pixel;
                         }
                         else if (pixel != 0)
                         {
-                            img[pixel] = (uint)(img[pixel - 1] + nextint);
+                            //img[pixel] = (uint)(img[pixel - 1] + nextint); // 261231Cl 変更前
+                            img[pixel] = (ushort)(img[pixel - 1] + nextint); // 261231Cl 変更
                             ++pixel;
                         }
                         else
-                            img[pixel++] = (uint)nextint;
+                            //img[pixel++] = (uint)nextint; // 261231Cl 変更前
+                            img[pixel++] = (ushort)nextint; // 261231Cl 変更
                     }
                 }
             }

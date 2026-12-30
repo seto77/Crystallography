@@ -176,6 +176,9 @@ public static class Ring
         /// <summary>Rigaku 2D-PXD Image Header Format / d*TREK extended 系. (\references\ImageExsample\20260608平尾さんより))</summary>
         PXD,
 
+        /// <summary>261231Cl 追加 (作者の決定): Rigaku RINT-RAPID II の展開した画像。番号は設定の保存に使われるので、末尾に足す</summary>
+        Rigaku_RINT_RAPID_II,
+
 
         #endregion 画像タイプ
     }
@@ -1378,8 +1381,19 @@ public static class Ring
                 //実空間座標をcos2Θに変換するFunc (261230Cl 訂正)
                 var convRealToCos = new Func<Vector3DBase, double>((v) => (v.Z + CL) / Math.Sqrt(v.X * v.X + v.Y * v.Y + (v.Z + CL) * (v.Z + CL)));
 
-                double maxCos = Math.Cos(IP.StartAngle);
-                double minCos = Math.Cos(IP.EndAngle);
+                // 261231Cl 変更前 (2 行): ラディアルモードでも、同心円モードの範囲で除外していた
+                //double maxCos = Math.Cos(IP.StartAngle);
+                //double minCos = Math.Cos(IP.EndAngle);
+                // 261231Cl 変更 (作者の決定): ラディアルモードの範囲は、平面の検出器と同じく 2θ または d の ± 半幅
+                double startAngle = IP.StartAngle, endAngle = IP.EndAngle;
+                if (!IP.ConcentricMode && IP.Mode == HorizontalAxis.Angle)
+                    (startAngle, endAngle) = (Math.Max(0, IP.RadialRadiusAngle - IP.RadialRadiusAngleRange), Math.Min(Math.PI, IP.RadialRadiusAngle + IP.RadialRadiusAngleRange));
+                else if (!IP.ConcentricMode)
+                {
+                    double angle(double d) => d > IP.WaveLength / 2.0 ? 2 * Math.Asin(IP.WaveLength / 2.0 / d) : Math.PI; // λ/2 以下の d は回折しない
+                    (startAngle, endAngle) = (angle(IP.RadialRadiusDspacing + IP.RadialRadiusDspacingRange), angle(IP.RadialRadiusDspacing - IP.RadialRadiusDspacingRange));
+                }
+                double maxCos = Math.Cos(startAngle), minCos = Math.Cos(endAngle);
 
                 //積分角度範囲 (StartAngle〜EndAngle) の外の画素を除外する (261230Cl 訂正)
                 Parallel.For(0, thread, i =>
@@ -2176,7 +2190,12 @@ public static class Ring
         double minR, maxR;
         // 261231Cl 追加: 2θ の位置の、検出器の上での半径。90° 以上 (asin の範囲外の NaN も) は平面の検出器に届かないので、どの画素より大きい値にする
         //   (以前は tan が負になり、90° より手前の画素の強度まで 0 になった)
-        double radius(double twoTheta) => twoTheta < Math.PI / 2 ? Math.Min(Math.Tan(twoTheta) * iP.FilmDistance, 1E9) : 1E9;
+        //double radius(double twoTheta) => twoTheta < Math.PI / 2 ? Math.Min(Math.Tan(twoTheta) * iP.FilmDistance, 1E9) : 1E9; // 261231Cl 変更前: 円筒でも平面の式だった
+        // 261231Cl 変更 (作者の決定): 円筒 (Gandolfi) では、画素も範囲もステレオ投影 (半径 2·FD·tan(2θ/2)) に移して切る。2θ が 90° を超える画素も扱える
+        bool gandolfi = iP.Camera == IntegralProperty.CameraEnum.Gandolfi;
+        double radius(double twoTheta) =>
+            gandolfi ? twoTheta < Math.PI ? Math.Min(2 * Math.Tan(twoTheta / 2) * iP.FilmDistance, 1E9) : 1E9 :
+            twoTheta < Math.PI / 2 ? Math.Min(Math.Tan(twoTheta) * iP.FilmDistance, 1E9) : 1E9;
         if (IP.Mode == HorizontalAxis.Angle)
         {
             //minR = Math.Tan(IP.RadialRadiusAngle - IP.RadialRadiusAngleRange) * IP.FilmDistance; // 261231Cl 変更前
@@ -2236,6 +2255,13 @@ public static class Ring
                         double tempY2denom1plusFD = tempY2 * Denom1 + IP.FilmDistance;
                         for (double xshift = -0.5; xshift < 0.6; xshift++)
                         {
+                            if (gandolfi) // 261231Cl 追加: 円筒の四隅の方向を、ステレオ投影 (上の radius と同じ) に移す
+                            {
+                                var (gx, gy, gz) = convertGandolfi(i + xshift, j + yshift);
+                                double scale = 2 * IP.FilmDistance / (Math.Sqrt(gx * gx + gy * gy + gz * gz) + gz);
+                                pixelVertex[n++] = new PointD(gx * scale, gy * scale);
+                                continue;
+                            }
                             double tempX = (i - IP.CenterX + xshift) * IP.PixSizeX + tempY2TanKsi;
                             double numer4 = IP.FilmDistance / (tempY2denom1plusFD + tempX * Denom2);
                             behind |= numer4 is not (> 0 and < double.PositiveInfinity); // 261231Cl 追加 (2θ = 90° ちょうどは +∞)
@@ -2283,12 +2309,13 @@ public static class Ring
                         if (!(fraction > 0)) continue; //画素全体が扇形の外
                         if (fraction < 1)
                         {
-                            // この関数の画素 (pixelVertex) は、球面補正をしない平面の式で投影した形 (円筒の検出器でも平面の式で、ξ もこの式にだけ入る) なので、
-                            // 領域の形とは方位が δ だけずれる (平面では傾きと球面補正があるとき、円筒では常に)。δ は画素の中心での方位のずれで、画素の中では一定とみなす。
+                            // この関数の画素 (pixelVertex) は、平面では球面補正をしない式で投影した形なので、
+                            // 領域の形とは方位が δ だけずれる (傾きと球面補正があるとき。円筒では方位が同じなので 0)。δ は画素の中心での方位のずれで、画素の中では一定とみなす。 // 261231Cl 変更
                             // 扇形を画素ごとに −δ だけ回して切る (隣り合う扇形も同じ δ で回すので、和は全周のまま)
                             var (X, Y, _) = ConvertCoordinateFromDetectorToRealSpace(i, j);
                             double tY = (j - IP.CenterY) * IP.PixSizeY, tX = (i - IP.CenterX) * IP.PixSizeX + tY * TanKsi;
-                            double delta = Math.Atan2(Y, X) - Math.Atan2(tX * Numer1 + tY * Numer3, tY * Numer1 + tX * Numer2);
+                            //double delta = Math.Atan2(Y, X) - Math.Atan2(tX * Numer1 + tY * Numer3, tY * Numer1 + tX * Numer2); // 261231Cl 変更前
+                            double delta = gandolfi ? 0 : Math.Atan2(Y, X) - Math.Atan2(tX * Numer1 + tY * Numer3, tY * Numer1 + tX * Numer2); // 261231Cl 変更
                             for (int k = 0; k < 4; k++)
                                 quad[k] = (pixelVertex[k].X, pixelVertex[k].Y);
                             int pieces = clipPolygonBySector(sector with { Start = sector.Start - delta }, quad, clip0, clip1, clipCount);
