@@ -386,10 +386,12 @@ public static class CompositionConverter
                 massOnly.Add(new Row(RowKind.MassOnly, z, v, null, massPercent, double.NaN, n * scale));
         }
 
-        var rows = new List<Row>();
-        rows.AddRange(components);
-        rows.AddRange(massOnly);
-        rows.AddRange(anions);
+        // 261230Cl 変更前 (4 行)
+        //var rows = new List<Row>();
+        //rows.AddRange(components);
+        //rows.AddRange(massOnly);
+        //rows.AddRange(anions);
+        List<Row> rows = [.. components, .. massOnly, .. anions]; // 261230Cl 変更
         //if (anions.Count > 0) // 261025Cl 変更前 (原子数 0 の陰イオンだけでも 0 の補正行が出ていた)
         if (correctionZ.Count > 0)
         {

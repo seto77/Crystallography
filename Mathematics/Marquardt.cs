@@ -88,7 +88,6 @@ public class Marquardt
         // private static readonly double[] defaultSteps = ValueEnumerable.Range(-9, 20).Select(n => Pow(10, n)).ToArray(); // 261111Cl 変更前
         private static readonly double[] defaultSteps = Enumerable.Range(-9, 20).Select(n => Pow(10, n)).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
 
-        /// <summary>コンストラクタ</summary>
         public Function(Func<double[], double[], double> formula, double[] parameters, Func<double[], double[]>? constraints = null, Func<double[], double[], double[]>? derivatives = null)
         {
             Formula = formula;
@@ -103,12 +102,12 @@ public class Marquardt
 
         /// <summary>関数形を指定したコンストラクタ</summary>
         /// <param name="parameters">
-        /// Gaussian1 or Lorenzian1の場合: 0: X0, 1: H, 2: A
-        /// Gaussian2 or Lorenzian2の場合: 0: X0, 1: Y0, 2: H, 3: A
-        /// Gaussian2Ellipse or Lorenzian2Ellipseの場合: 0: X0, 1: Y0, 2: H1, 3: H2, 4: T, 5: A
-        /// PseudoVoigt1 の場合; 0: X0, 1: H, 2: Eta, 3: A
-        /// PseudoVoigt2 の場合; 0: X0, 1: Y0, 2: H, 3: Eta, 4: A
-        /// PseudoVoigt2Ellipse の場合; 0: X0, 1: Y0, 2: H1, 3: H2, 4: T, 5: Eta, 6: A
+        /// G1 or L1の場合: 0: X0, 1: H, 2: A
+        /// G2 or L2の場合: 0: X0, 1: Y0, 2: H, 3: A
+        /// G2E or L2Eの場合: 0: X0, 1: Y0, 2: H1, 3: H2, 4: T, 5: A
+        /// PV1 の場合; 0: X0, 1: H, 2: Eta, 3: A
+        /// PV2 の場合; 0: X0, 1: Y0, 2: H, 3: Eta, 4: A
+        /// PV2E の場合; 0: X0, 1: Y0, 2: H1, 3: H2, 4: T, 5: Eta, 6: A (261230Cl 訂正)
         /// </param>
         public Function(FuncType type, params double[] parameters)
         {
@@ -270,20 +269,27 @@ public class Marquardt
         Solve(in (double[] x, double y, double w)[] obsValues, Function[] functions, in Precision precision = Precision.Medium)
     {
         #region 計算精度をセット
-        int countMax = 200;
-        double rambdaMax = 1E5, threshold = 1E-10;
-        if (precision == Precision.High)
+        // 261230Cl 変更前
+        //int countMax = 200;
+        //double rambdaMax = 1E5, threshold = 1E-10;
+        //if (precision == Precision.High)
+        //{
+        //    countMax = 400;
+        //    rambdaMax = 1E7;
+        //    threshold = 1E-15;
+        //}
+        //else if (precision == Precision.Low)
+        //{
+        //    countMax = 50;
+        //    rambdaMax = 1E3;
+        //    threshold = 1E-5;
+        //}
+        var (countMax, rambdaMax, threshold) = precision switch // 261230Cl 変更
         {
-            countMax = 400;
-            rambdaMax = 1E7;
-            threshold = 1E-15;
-        }
-        else if (precision == Precision.Low)
-        {
-            countMax = 50;
-            rambdaMax = 1E3;
-            threshold = 1E-5;
-        }
+            Precision.High => (400, 1E7, 1E-15),
+            Precision.Low => (50, 1E3, 1E-5),
+            _ => (200, 1E5, 1E-10)
+        };
         #endregion
 
         //var obs = obsValues.AsParallel();
@@ -366,7 +372,7 @@ public class Marquardt
                 }
                 rCur = rNew;
                 r2Cur = r2New;
-                rambda = successCount > 2 ? rambda * RambdaCoeff1 : rambda;//2回連続で成功したら、Rambdaを減らす.
+                rambda = successCount > 2 ? rambda * RambdaCoeff1 : rambda;//3回以上連続で成功したら、Rambdaを減らす. (261230Cl 訂正)
             }
             else
             {
@@ -399,7 +405,6 @@ public class Marquardt
     #region 組み込み関数
 
     /// <summary>ローレンツ関数 1次元</summary>
-    /// <param name="x">xの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="h">半値半幅 </param>
     /// <param name="a">積分強度 </param>
@@ -409,8 +414,6 @@ public class Marquardt
     // 261126Cl 変更 (作者の決定 11-26・codex2 の 11-26 の相談 n1〜n3): 2D の Lorentz は正規化した 2D Cauchy L = a c / (2π h1 h2) (1 + c q)^(-3/2) (q = (X/h1)² + (Y/h2)²)。
     //  全平面の積分が a、q = 1 で中心の半分。以前の円形・楕円のスカラー版は (1 + c q)^(-1) で平面の積分が発散し、配列版 (PV2E) は c を掛けず積分が a/c だった
     /// <summary>ローレンツ関数 2次元 (真円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
     /// <param name="h">半値半幅</param>
@@ -421,8 +424,6 @@ public class Marquardt
         => Lorenzian(x, y, x0, y0, h, h, 0, a); // 261126Cl
 
     /// <summary>ローレンツ関数 2次元 (楕円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
     /// <param name="h1">半値半幅1</param>
@@ -442,7 +443,6 @@ public class Marquardt
     }
 
     /// <summary>ガウス関数 1次元</summary>
-    /// <param name="x">xの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="h">半値半幅 </param>
     /// <param name="a">積分強度 </param>
@@ -450,8 +450,6 @@ public class Marquardt
     public static double Gaussian(in double x, in double x0, in double h, in double a) => a * sqrtln2 / sqrtpi / h * Math.Exp(-ln2 * (x - x0) / h * (x - x0) / h);
 
     /// <summary>ガウス関数 2次元 (真円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
     /// <param name="h">半値半幅</param>
@@ -461,8 +459,6 @@ public class Marquardt
         => a * ln2 / pi / h / h * Exp(-ln2 * ((x - x0) * (x - x0) + (y - y0) * (y - y0)) / h / h);
 
     /// <summary>ガウス関数 2次元 (楕円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
     /// <param name="h1">半値半幅1</param>
@@ -479,37 +475,32 @@ public class Marquardt
     }
 
     /// <summary>疑似フォークト関数 1次元</summary>
-    /// <param name="x">xの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="h">半値半幅 </param>
-    /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
+    /// <param name="eta">ガウス関数とローレンツ関数の割合 (eta=1のとき、100% Lorentzian) (261230Cl 訂正)</param>
     /// <param name="a">積分強度 </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double x, in double x0, in double h, in double eta, in double a)
         => eta * Lorenzian(x, x0, h, a) + (1 - eta) * Gaussian(x, x0, h, a);
 
     /// <summary>疑似フォークト関数 2次元 (真円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
-    /// <param name="h1">半値半幅1</param>
-    /// <param name="h2">半値半幅2</param>
-    /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
+    /// <param name="h">半値半幅 (261230Cl 訂正)</param>
+    /// <param name="eta">ガウス関数とローレンツ関数の割合 (eta=1のとき、100% Lorentzian) (261230Cl 訂正)</param>
     /// <param name="a">積分強度 </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double x, in double y, in double x0, in double y0, in double h, in double eta, in double a)
         => eta * Lorenzian(x, y, x0, y0, h, a) + (1 - eta) * Gaussian(x, y, x0, y0, h, a);
 
     /// <summary>疑似フォークト関数 2次元 (楕円)</summary>
-    /// <param name="x">xの値</param>
-    /// <param name="y">yの値</param>
+    /// <param name="x">座標 (x[0] が x, x[1] が y) (261230Cl 訂正)</param>
     /// <param name="x0">xの中心値</param>
     /// <param name="y0">yの中心値</param>
     /// <param name="hx">半値半幅1</param>
     /// <param name="hy">半値半幅2</param>
-    /// <param name="t">h1の方向に回転する角度</param>
-    /// <param name="eta">ガウス関数とローレンツ関数の割合 (r=1のとき、100% Lorentzian)</param>
+    /// <param name="t">hxの方向に回転する角度 (261230Cl 訂正)</param>
+    /// <param name="eta">ガウス関数とローレンツ関数の割合 (eta=1のとき、100% Lorentzian) (261230Cl 訂正)</param>
     /// <param name="a">積分強度 </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double PseudoVoigt(in double[] x, in double x0, in double y0, in double hx, in double hy, in double t, in double eta, in double a)

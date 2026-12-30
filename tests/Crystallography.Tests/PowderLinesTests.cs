@@ -37,7 +37,9 @@ public class PowderLinesTests
     [Theory, InlineData("NaCl"), InlineData("Triclinic"), InlineData("Quartz"), InlineData("Soft")]
     public void Lines_MatchBruteForce(string which)
     {
-        var c = which == "NaCl" ? NaCl : which == "Quartz" ? Quartz : which == "Soft" ? Soft : Triclinic; var (D, I) = c.GetPowderLines(); Assert.NotNull(D); Assert.Equal(D.Length, I.Length);
+        //var c = which == "NaCl" ? NaCl : which == "Quartz" ? Quartz : which == "Soft" ? Soft : Triclinic; var (D, I) = c.GetPowderLines(); Assert.NotNull(D); Assert.Equal(D.Length, I.Length); // 261230Cl 変更前
+        var c = which switch { "NaCl" => NaCl, "Quartz" => Quartz, "Soft" => Soft, _ => Triclinic }; // 261230Cl 変更
+        var (D, I) = c.GetPowderLines(); Assert.NotNull(D); Assert.Equal(D.Length, I.Length);
         // 同じ符号 (丸めの ±1 は許す) の参照の線を足して比べる
         var bins = BruteForce(c).GroupBy(x => (int)Math.Round(Math.Log(x.D / 0.05) * 9000)).ToDictionary(g => g.Key, g => g.Sum(x => x.W)); double max = bins.Values.Max();
         Assert.True(D.Zip(D.Skip(1)).All(p => p.First > p.Second), "d の大きい順・重複なし"); Assert.Contains((byte)0, I);

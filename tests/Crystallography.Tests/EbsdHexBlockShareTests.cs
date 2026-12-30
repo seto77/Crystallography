@@ -13,9 +13,11 @@ public class EbsdHexBlockShareTests
     /// (6/mmm の Mg では、最小の番号の代表は中心が無効な位置に来ない)</summary>
     private static Crystal TrigonalP3()
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143) { series = i; break; }
+        int series = Enumerable.Range(1, SymmetryStatic.TotalSpaceGroupNumber - 1).First(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143); // 261230Cl 変更
         var cell = (0.32094, 0.32094, 0.52108, Math.PI / 2, Math.PI / 2, 2 * Math.PI / 3);
         Atoms[] atoms = [new("Mg1", 12, 0, 0, null, series, new Vector3DBase(0.1, 0.2, 0.3), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], cell))];

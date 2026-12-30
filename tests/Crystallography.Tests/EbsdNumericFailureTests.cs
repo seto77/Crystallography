@@ -6,12 +6,13 @@ namespace Crystallography.Tests;
 /// ・検査つきの EVD が失敗したら、その方向の境界・積分を呼ばず、構築は <see cref="NumericFailureException"/> で失敗する (完了の通知の Error)。
 /// ・生値の積分器が失敗したら、その出力を評価しない (評価数 0)。
 /// ・集計は「未検査」「観測しなかった源」「評価なし」を成功と区別し、最初の失敗は (電圧, 方向, 段) の順で決まり、公開した集計は後から変わらない。
-/// 集計の型の試験は native が無くても走る。EBSD の構築の試験は検査つきの native の入口が要る (無ければ Skip)</summary>
+/// 集計の型の試験と、[Fact] の EBSD の構築の試験 (managed の経路、電圧の入口で止まる失敗) は native が無くても走る。[NativeNumericFact] の構築の試験は検査つきの native の入口が要る (無ければ Skip) (261230Cl 訂正)</summary>
 [Collection("Bethe global settings")]
 public class EbsdNumericFailureTests
 {
-    private static Vector3DBase[] Directions(int grid) =>
-        [.. MasterPattern.CreateDirectionsSquare(grid, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(grid, MasterPattern.Hemisphere.NegativeZ)];
+    // 261230Cl 変更前: 呼び出しが 1 か所だけなので、下の Run に展開
+    //private static Vector3DBase[] Directions(int grid) =>
+    //    [.. MasterPattern.CreateDirectionsSquare(grid, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(grid, MasterPattern.Hemisphere.NegativeZ)];
 
     private readonly record struct EbsdOutcome(Exception Error, bool Cancelled, NumericRunStats Stats, BetheMethod.CBED_Disk[][] Disks);
 
@@ -31,7 +32,9 @@ public class EbsdNumericFailureTests
         bethe.EBSD_Completed += C;
         try
         {
-            bethe.RunEBSDNew(16, [20.0], Matrix3D.IdentityMatrix, [10.0, 20.0], Directions(6), BetheMethod.Solver.Eigen_Eigen, 4, includeTDSBackground: tds, includeAbsorbedFluxBackground: reinject);
+            //bethe.RunEBSDNew(16, [20.0], Matrix3D.IdentityMatrix, [10.0, 20.0], Directions(6), BetheMethod.Solver.Eigen_Eigen, 4, includeTDSBackground: tds, includeAbsorbedFluxBackground: reinject); // 261230Cl 変更前
+            Vector3DBase[] dirs = [.. MasterPattern.CreateDirectionsSquare(6, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(6, MasterPattern.Hemisphere.NegativeZ)]; // 261230Cl 変更
+            bethe.RunEBSDNew(16, [20.0], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Eigen_Eigen, 4, includeTDSBackground: tds, includeAbsorbedFluxBackground: reinject); // 261230Cl 変更
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
         }
         finally { bethe.EBSD_Completed -= C; }

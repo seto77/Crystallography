@@ -8,7 +8,7 @@ namespace Crystallography.Tests;
 
 /// <summary>261201Cl 新規 (B1 段 2・3、設計 = .project-guidance の B1 の設計書 §7): 異方性の原子の TDS 吸収をテンソルのまま使う SAED (<see cref="BetheMethod.AnisotropicAbsorption"/> = Tensor)。
 /// 判定: 独立の参照 (この試験の中の、実 G の球面の二重積分) と、任意の Δ で ≤ 1e-4 U′₀ (G ∥ n・大きな縦の成分も含む)。
-/// 等方・旧式・ほかの経路はビット一致。計算の順 (向き・厚さ・設定・構造の編集) に依らず、新規の個体と一致 (≤ 1e-12)。
+/// 等方・旧式の SAED と、公開の getU・平均吸収長はビット一致、ほかの経路は同じ設定の 2 回の揺れの範囲で一致。計算の順 (向き・厚さ・設定・構造の編集) に依らず、新規の個体と一致 (≤ 1e-12) (261230Cl 訂正)。
 /// 同じ個体の呼び出しは直列が前提 (BetheMethod の Beams・固有解は共有。並列の計算は別の個体で行う)</summary>
 [Collection("Bethe global settings")]
 public class TensorAbsorptionTests
@@ -73,8 +73,8 @@ public class TensorAbsorptionTests
     private static double MaxDiff(Out a, Out b) => a.Psi.Zip(b.Psi).Max(p => (p.First - p.Second).Magnitude);
 
     // ---- 独立の参照 (実 G の球面の二重積分。恒等式も展開も使わない) ----
-    private static readonly Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double> Fe = (Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>)typeof(AtomStatic.ES)
-        .GetMethod("ElasticFactorWithTail", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate(typeof(Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>));
+    // private static readonly Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double> Fe = (Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>)typeof(AtomStatic.ES) // 261230Cl 変更前 (2 行。internal なので直に呼ぶ)
+    //     .GetMethod("ElasticFactorWithTail", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate(typeof(Func<AtomStatic.ES, double, bool, AbsorptionElasticModel?, double>));
 
     private static Complex Reference(Crystal c, double kV, Vector3DBase n, (int H, int K, int L) d)
     {
@@ -107,7 +107,8 @@ public class TensorAbsorptionTests
                         double X = a * e1[0] + b * e2[0] + cz * w[0], Y = a * e1[1] + b * e2[1] + cz * w[1], Z = a * e1[2] + b * e2[2] + cz * w[2];
                         double x1 = X - g.X / 2, y1 = Y - g.Y / 2, z1 = Z - g.Z / 2, x2 = X + g.X / 2, y2 = Y + g.Y / 2, z2 = Z + g.Z / 2;
                         double thermal = Math.Exp(-M(x1, y1, z1) - M(x2, y2, z2));
-                        acc += Fe(es, (x1 * x1 + y1 * y1 + z1 * z1) / 400, true, AbsorptionElasticModel.TemariHybrid) * Fe(es, (x2 * x2 + y2 * y2 + z2 * z2) / 400, true, AbsorptionElasticModel.TemariHybrid) * (Math.Exp(-mg) - thermal);
+                        // acc += Fe(es, (x1 * x1 + y1 * y1 + z1 * z1) / 400, true, AbsorptionElasticModel.TemariHybrid) * Fe(es, (x2 * x2 + y2 * y2 + z2 * z2) / 400, true, AbsorptionElasticModel.TemariHybrid) * (Math.Exp(-mg) - thermal); // 261230Cl 変更前
+                        acc += es.ElasticFactorWithTail((x1 * x1 + y1 * y1 + z1 * z1) / 400, true, AbsorptionElasticModel.TemariHybrid) * es.ElasticFactorWithTail((x2 * x2 + y2 * y2 + z2 * z2) / 400, true, AbsorptionElasticModel.TemariHybrid) * (Math.Exp(-mg) - thermal); // 261230Cl 変更
                     }
                     return acc * 2 * Math.PI / np * st;
                 }, ta, tb, 16);
@@ -120,10 +121,11 @@ public class TensorAbsorptionTests
     private static Dictionary<(int, int, int), Complex> Table(Crystal c, Vector3DBase n, params (int H, int K, int L)[] d) => Table(ElasticIonModel.Neutral, c, n, d);
     private static Dictionary<(int, int, int), Complex> Table(ElasticIonModel ion, Crystal c, Vector3DBase n, (int H, int K, int L)[] d)
     {
-        var t = typeof(BetheMethod).GetNestedType("TensorAbsorption", BindingFlags.NonPublic);
-        var f = Activator.CreateInstance(typeof(BetheMethod).GetNestedType("AngularFactors", BindingFlags.NonPublic), [KV, AbsorptionElasticModel.TemariHybrid]);
-        var o = Activator.CreateInstance(t, [c, ion, f]);
-        return ((Dictionary<(int H, int K, int L), Complex>)t.GetMethod("UPrime").Invoke(o, [n, d, -1, null])).ToDictionary(p => (p.Key.H, p.Key.K, p.Key.L), p => p.Value);
+        // var t = typeof(BetheMethod).GetNestedType("TensorAbsorption", BindingFlags.NonPublic); // 261230Cl 変更前 (4 行)
+        // var f = Activator.CreateInstance(typeof(BetheMethod).GetNestedType("AngularFactors", BindingFlags.NonPublic), [KV, AbsorptionElasticModel.TemariHybrid]);
+        // var o = Activator.CreateInstance(t, [c, ion, f]);
+        // return ((Dictionary<(int H, int K, int L), Complex>)t.GetMethod("UPrime").Invoke(o, [n, d, -1, null])).ToDictionary(p => (p.Key.H, p.Key.K, p.Key.L), p => p.Value);
+        return new BetheMethod.TensorAbsorption(c, ion, new(KV, AbsorptionElasticModel.TemariHybrid)).UPrime(n, d); // 261230Cl 変更
     }
 
     /// <summary>独立の参照 (実 G) と、面内の G・一般の G (縦の成分が大きい (3, 4, 1) を含む)・G ∥ n・000・± の両符号で合う。複素共役の組 (非中心対称で虚部がある) も</summary>
@@ -137,7 +139,8 @@ public class TensorAbsorptionTests
         var tab = Table(c, n, [.. inPlane, .. general]); double u0 = Reference(c, KV, n, (0, 0, 0)).Magnitude;
         foreach (var d in inPlane.Concat(general)) Assert.True((tab[d] - Reference(c, KV, n, d)).Magnitude <= 1e-4 * u0, $"{d}: {(tab[d] - Reference(c, KV, n, d)).Magnitude / u0:e2}");
         // G ∥ n: 面内の射影が 0 の向きと、90° 離れた 2 方向から近づいた向き。値がつながる (面内近似では、近づく方位で 1e-3 U′₀ 違った)
-        var gPar = c.MatrixInverseTransposed * (0, 0, 3); Vector3DBase Cross(Vector3DBase p, Vector3DBase q) => new(p.Y * q.Z - p.Z * q.Y, p.Z * q.X - p.X * q.Z, p.X * q.Y - p.Y * q.X); var p1 = Cross(gPar, new Vector3DBase(1, 0, 0)); var p2 = Cross(gPar, p1);
+        // var gPar = c.MatrixInverseTransposed * (0, 0, 3); Vector3DBase Cross(Vector3DBase p, Vector3DBase q) => new(p.Y * q.Z - p.Z * q.Y, p.Z * q.X - p.X * q.Z, p.X * q.Y - p.Y * q.X); var p1 = Cross(gPar, new Vector3DBase(1, 0, 0)); var p2 = Cross(gPar, p1); // 261230Cl 変更前
+        var gPar = c.MatrixInverseTransposed * (0, 0, 3); var p1 = gPar.Cross(new Vector3DBase(1, 0, 0)); var p2 = gPar.Cross(p1); // 261230Cl 変更
         var exact = Table(c, gPar, (0, 0, 0), (0, 0, 3)); Assert.True((exact[(0, 0, 3)] - Reference(c, KV, gPar, (0, 0, 3))).Magnitude <= 1e-4 * exact[(0, 0, 0)].Magnitude, "G ∥ n");
         foreach (var p in new[] { p1, p2 })
         {
@@ -201,7 +204,8 @@ public class TensorAbsorptionTests
         (double, double, double, double, double, double) cell = (0.5, 0.6, 0.7, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         double[] beta = [0.011, 0.013, 0.009, 0.002, 0.0015, 0.001]; var n = new Vector3DBase(0.2, 0.3, 1); (int, int, int)[] ds = [(0, 0, 0), (1, 0, 0), (0, 2, 1), (-1, 1, 2)];
         // まとめる条件そのもの (直交の格子でも軸の 1e-17 の成分で値の等号は崩れるので、どの成分も見ることは関数を直に確かめる)
-        var same = typeof(BetheMethod).GetNestedType("TensorAbsorption", BindingFlags.NonPublic).GetMethod("Same", BindingFlags.Static | BindingFlags.NonPublic);
+        // var same = typeof(BetheMethod).GetNestedType("TensorAbsorption", BindingFlags.NonPublic).GetMethod("Same", BindingFlags.Static | BindingFlags.NonPublic); // 261230Cl 変更前
+        var same = typeof(BetheMethod.TensorAbsorption).GetMethod("Same", BindingFlags.Static | BindingFlags.NonPublic); // 261230Cl 変更
         double[,] T(params double[] v) => new double[,] { { v[0], v[3], v[4] }, { v[3], v[1], v[5] }, { v[4], v[5], v[2] } };
         double[] baseU = [1, 2, 3, 0.1, 0.2, 0.3];
         Assert.True((bool)same.Invoke(null, [T(baseU), T(baseU)]));
@@ -270,7 +274,8 @@ public class TensorAbsorptionTests
     {
         var c = MakeAniso(); var b = new BetheMethod(c); var o = Tensor(b, RotA); var old = Legacy(new BetheMethod(c), RotA);
         var n = RotA.Inverse() * new Vector3DBase(0, 0, -1); // 通常の表面では内部の入射も表面の法線の向き
-        var t = Table(c, n, [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]);
+        // var t = Table(c, n, [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]); // 261230Cl 変更前
+        var t = Table(c, n, o.Hkl); // 261230Cl 変更
         for (int i = 0; i < o.Hkl.Length; i++) Assert.True((o.Uimag[i] - t[o.Hkl[i]]).Magnitude <= 1e-12 * t[(0, 0, 0)].Magnitude, $"{o.Hkl[i]}");
         Assert.True(o.Uimag.Zip(old.Uimag).Max(p => (p.First - p.Second).Magnitude) > 0.02 * old.Uimag[0].Magnitude, "旧式と区別できない (試験が鈍い)");
         Assert.True(MaxDiff(o, old) > 1e-3, "強度が変わらない (試験が鈍い)");
@@ -313,9 +318,11 @@ public class TensorAbsorptionTests
     public void Default_IsTensor()
     {
         Assert.Equal(AnisotropicAbsorptionModel.Tensor, BetheMethod.AnisotropicAbsorption);
-        var c = MakeAniso(); double Max(Out a, Out b) => a.Psi.Zip(b.Psi).Max(x => (x.First - x.Second).Magnitude);
+        // var c = MakeAniso(); double Max(Out a, Out b) => a.Psi.Zip(b.Psi).Max(x => (x.First - x.Second).Magnitude); // 261230Cl 変更前 (Max は MaxDiff と同じ計算)
+        var c = MakeAniso(); // 261230Cl 変更
         var plain = Saed(new BetheMethod(c), RotA); var tensor = Tensor(new BetheMethod(c), RotA); var legacy = Legacy(new BetheMethod(c), RotA);
-        AssertSame(tensor, plain, 0, "SAED の既定"); Assert.True(Max(plain, legacy) > 1e-4, "従来と違う");
+        // AssertSame(tensor, plain, 0, "SAED の既定"); Assert.True(Max(plain, legacy) > 1e-4, "従来と違う"); // 261230Cl 変更前
+        AssertSame(tensor, plain, 0, "SAED の既定"); Assert.True(MaxDiff(plain, legacy) > 1e-4, "従来と違う"); // 261230Cl 変更
         Assert.Equal(With(AnisotropicAbsorptionModel.Tensor, () => Hrtem(new BetheMethod(c), true)), Hrtem(new BetheMethod(c), true));
         var ped = new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4); var pedT = With(AnisotropicAbsorptionModel.Tensor, () => new BetheMethod(c).GetPrecessionElectronDiffraction(40, KV, RotA, 30, 0.04, 4));
         Assert.Equal(pedT.Select(x => (x.H, x.K, x.L)), ped.Select(x => (x.H, x.K, x.L))); Assert.True(pedT.Zip(ped).Max(x => (x.First.Psi - x.Second.Psi).Magnitude + (x.First.Uimag - x.Second.Uimag).Magnitude) <= 1e-12, "PED の既定"); // 固有値分解の丸めは実行ごとに違う
@@ -350,7 +357,7 @@ public class TensorAbsorptionTests
 
     /// <summary>261202Cl 追加 (B1 の続き、設計書 §8): CBED も Tensor を使う。既定 (何も設定しない) は Tensor で、従来 (DirectionalB) と違い、結果に使った形が残る。
     /// 円盤の中心の画素 (9×9 の中心 = 晶帯軸の向き) は節点 (0, 0) にちょうど乗るので、同じ向き・本数・厚さの SAED の Tensor と強度が一致する
-    /// (ビーム選択・U′ の向き・弾性の部分・補間の重みの取り違えを捕まえる。伝播の解き方が違うので線は 1e-9)。DirectionalB に戻すと、新しい個体の従来の値とビット単位で同じ</summary>
+    /// (ビーム選択・U′ の向き・弾性の部分・補間の重みの取り違えを捕まえる。伝播の解き方が違うので線は 1e-9)。DirectionalB に戻すと、新しい個体の従来の値と 1e-12 以内で同じ (261230Cl 訂正)</summary>
     [Fact]
     public void Cbed_UsesTensor()
     {
@@ -359,7 +366,7 @@ public class TensorAbsorptionTests
         var bL = new BetheMethod(c); var (hL, dL) = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Cbed(bL, rot, KV));
         Assert.Equal(hL, hT); Assert.StartsWith("tensor absorption", detailT); Assert.Equal("", bL.ResultCbed.AbsorptionDetail);
         Assert.True(dT.Zip(dL).Max(q => (q.First - q.Second).Magnitude) > 1e-4, "CBED: 従来と違う");
-        // 同じ個体で Tensor の後に DirectionalB = 新しい個体の DirectionalB (ビット単位)
+        // 同じ個体で Tensor の後に DirectionalB = 新しい個体の DirectionalB (1e-12 以内) (261230Cl 訂正)
         var (hL2, dL2) = With(AnisotropicAbsorptionModel.DirectionalB, () => DynamicalRuns.Cbed(bT, rot, KV));
         Assert.Equal(hL, hL2); Assert.True(dL.Zip(dL2).Max(q => (q.First - q.Second).Magnitude) <= 1e-12, "Tensor の後の DirectionalB"); // 同じ設定の 2 回の揺れの線 (OtherPaths と同じ)
         // 中心の画素 (81 画素の 40 番、厚さの先頭 20 nm) の強度 = SAED の Tensor (同じ 40 本・20 nm)。並びは [厚さ][反射][画素]
@@ -390,7 +397,8 @@ public class TensorAbsorptionTests
     public void Cbed_Tensor_LocalNormal_WideAngle_Direct_AndCenterUimag()
     {
         var c = MakeAniso(); var rot = RotA;
-        static bool Finite(Complex[] d) => d.All(z => double.IsFinite(z.Real) && double.IsFinite(z.Imaginary));
+        // static bool Finite(Complex[] d) => d.All(z => double.IsFinite(z.Real) && double.IsFinite(z.Imaginary)); // 261230Cl 変更前
+        static bool Finite(Complex[] d) => d.All(Complex.IsFinite); // 261230Cl 変更
         // 中心の U′
         var b0 = new BetheMethod(c); var (h0, d0) = DynamicalRuns.Cbed(b0, rot, KV);
         var saed = Tensor(new BetheMethod(c), rot, 20, 40);
@@ -531,7 +539,8 @@ public class TensorAbsorptionTests
     {
         var bad = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(-5e-5, 1e-4, 1e-4, 5))), At("O1", 8, 0.61, 0.07, 0.45, 1, Aniso(Rotated(0, 0, 0, 6))), At("O2", 8, 0.33, 0.72, 0.81, 1, Iso(0)));
         var t = Tensor(new BetheMethod(bad), RotA); var l = Legacy(new BetheMethod(bad), RotA);
-        Assert.All(t.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary)));
+        // Assert.All(t.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary))); // 261230Cl 変更前
+        Assert.All(t.Psi, z => Assert.True(Complex.IsFinite(z))); // 261230Cl 変更
         AssertSame(l, t, 0, "負の主値だけの結晶では旧の経路と同じ"); // 異方性として扱えるサイトが無い
         // 主値が負の異方性のサイトと、正常な等方のサイトだけの結晶: テンソルを使うサイトが無いので、従来の経路とビット一致 (等方のサイトの式も変えない)
         var badIso = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(-5e-5, 1e-4, 1e-4, 5))), At("O1", 8, 0.61, 0.07, 0.45, 1, Iso(0.007)));
@@ -539,7 +548,8 @@ public class TensorAbsorptionTests
         // 階数 1 (1 方向だけの変位) は受け付ける
         var rank1 = Build(At("Si1", 14, 0.12, 0.21, 0.33, 1, Aniso(Rotated(0, 0, 2e-4, 7))), At("O1", 8, 0.61, 0.07, 0.45, 1, Iso(0.007)));
         var r = Tensor(new BetheMethod(rank1), RotA);
-        Assert.All(r.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary)));
+        // Assert.All(r.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary))); // 261230Cl 変更前
+        Assert.All(r.Psi, z => Assert.True(Complex.IsFinite(z))); // 261230Cl 変更
         Assert.True(MaxDiff(r, Legacy(new BetheMethod(rank1), RotA)) > 1e-4);
     }
 
@@ -567,8 +577,10 @@ public class TensorAbsorptionTests
             var d = k == 6 ? Iso(double.NaN) : AnisoBeta(beta);
             var c = Build(good, At("O1", 8, 0.61, 0.07, 0.45, 0.8, d));
             var t = Tensor(new BetheMethod(c), RotA); var l = Legacy(new BetheMethod(c), RotA);
-            Assert.All(t.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary), $"{k}"));
-            Assert.All(t.Uimag, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary), $"{k}"));
+            // Assert.All(t.Psi, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary), $"{k}")); // 261230Cl 変更前 (2 行)
+            // Assert.All(t.Uimag, z => Assert.True(double.IsFinite(z.Real) && double.IsFinite(z.Imaginary), $"{k}"));
+            Assert.All(t.Psi, z => Assert.True(Complex.IsFinite(z), $"{k}")); // 261230Cl 変更
+            Assert.All(t.Uimag, z => Assert.True(Complex.IsFinite(z), $"{k}")); // 261230Cl 変更
             // 欠測のサイトの寄与は従来の値: 全体の U′ − 正常なサイトだけの U′ = 従来の式の (全体 − 正常なサイトだけ)
             var only = Build(good); var n = new Vector3DBase(0.2, 0.3, 1); (int, int, int)[] ds = [(0, 0, 0), (1, 0, 0), (0, 1, 1)];
             var tAll = Table(c, n, ds); var tOnly = Table(only, n, ds); var (bAll, bOnly) = (new BetheMethod(c), new BetheMethod(only));
@@ -658,7 +670,8 @@ public class TensorAbsorptionTests
         var b = new BetheMethod(c) { Surface = new Vector3D(Math.Sin(th), 0, -Math.Cos(th)) }; var o = Tensor(b, RotA);
         var f = new BetheMethod(c) { Surface = b.Surface };
         var k0 = f.getVecK0(UniversalConstants.Convert.EnergyToElectronWaveNumber(KV), f.getU(KV).Real.Real);
-        var t = Table(c, RotA.Inverse() * k0, [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]); var vac = Table(c, RotA.Inverse() * new Vector3DBase(0, 0, -1), [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]);
+        // var t = Table(c, RotA.Inverse() * k0, [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]); var vac = Table(c, RotA.Inverse() * new Vector3DBase(0, 0, -1), [.. o.Hkl.Select(x => (x.Item1, x.Item2, x.Item3))]); // 261230Cl 変更前
+        var t = Table(c, RotA.Inverse() * k0, o.Hkl); var vac = Table(c, RotA.Inverse() * new Vector3DBase(0, 0, -1), o.Hkl); // 261230Cl 変更
         for (int i = 0; i < o.Hkl.Length; i++) Assert.True((o.Uimag[i] - t[o.Hkl[i]]).Magnitude <= 1e-12 * t[(0, 0, 0)].Magnitude, $"{o.Hkl[i]}");
         Assert.True(o.Hkl.Max(h => (t[h] - vac[h]).Magnitude) > 1e-6 * t[(0, 0, 0)].Magnitude, "真空の向きと区別できない (試験が鈍い)");
     }
@@ -667,9 +680,11 @@ public class TensorAbsorptionTests
     [Fact]
     public void EditDuringTheRun_IsNotReusedByTheNextRun()
     {
-        var c = MakeAniso(); var b = new BetheMethod(c); var p = typeof(BetheMethod).GetProperty("AfterPotentialMatrixHookForTest", BindingFlags.Instance | BindingFlags.NonPublic); int calls = 0;
+        // var c = MakeAniso(); var b = new BetheMethod(c); var p = typeof(BetheMethod).GetProperty("AfterPotentialMatrixHookForTest", BindingFlags.Instance | BindingFlags.NonPublic); int calls = 0; // 261230Cl 変更前
+        var c = MakeAniso(); var b = new BetheMethod(c); int calls = 0; // 261230Cl 変更
         var before = Tensor(new BetheMethod(c), RotA);
-        p.SetValue(b, (Action<string>)(_ => { if (calls++ > 0) return; c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); }));
+        // p.SetValue(b, (Action<string>)(_ => { if (calls++ > 0) return; c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); })); // 261230Cl 変更前
+        b.AfterPotentialMatrixHookForTest = _ => { if (calls++ > 0) return; c.Atoms[1].Dsf = Aniso(Rotated(2e-4, 6e-5, 6e-5, 9)); c.NotifyStructureChanged(); }; // 261230Cl 変更
         AssertSame(before, Tensor(b, RotA), 1e-12, "編集の前に作った行列の結果"); Assert.Equal(1, calls);
         var after = Tensor(b, RotA); AssertSame(Tensor(new BetheMethod(c), RotA), after, 1e-12, "編集の後"); Assert.True(MaxDiff(before, after) > 1e-3);
     }
@@ -772,10 +787,12 @@ public class TensorAbsorptionTests
         var c = MakeAniso(); c.RotationMatrix = RotA;
         var tensor = With(AnisotropicAbsorptionModel.Tensor, () => Hrtem(new BetheMethod(c), quasi)); var legacy = With(AnisotropicAbsorptionModel.DirectionalB, () => Hrtem(new BetheMethod(c), quasi));
         Assert.True(MaxImageDiff(tensor, legacy) > 1e-3); for (int t = 0; t < 2; t++) Assert.True(MaxImageDiff([tensor[t]], [legacy[t]]) > 1e-3, $"厚さ {t}");
-        var b = new BetheMethod(c); var p = typeof(BetheMethod).GetProperty("AfterPotentialMatrixHookForTest", BindingFlags.Instance | BindingFlags.NonPublic); int calls = 0;
+        // var b = new BetheMethod(c); var p = typeof(BetheMethod).GetProperty("AfterPotentialMatrixHookForTest", BindingFlags.Instance | BindingFlags.NonPublic); int calls = 0; // 261230Cl 変更前
+        var b = new BetheMethod(c); int calls = 0; // 261230Cl 変更
         With(AnisotropicAbsorptionModel.Tensor, () =>
         {
-            p.SetValue(b, (Action<string>)(_ => { if (calls++ == 0) BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB; }));
+            // p.SetValue(b, (Action<string>)(_ => { if (calls++ == 0) BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB; })); // 261230Cl 変更前
+            b.AfterPotentialMatrixHookForTest = _ => { if (calls++ == 0) BetheMethod.AnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB; }; // 261230Cl 変更
             Assert.True(MaxImageDiff(tensor, Hrtem(b, quasi)) <= 1e-12, "列の途中で設定が変わった"); Assert.Equal(1, calls);
             Assert.True(MaxImageDiff(legacy, Hrtem(b, quasi)) <= 1e-12, "次の列"); return 0;
         });

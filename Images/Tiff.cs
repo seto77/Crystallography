@@ -17,7 +17,6 @@ public class Tiff
         Motorola, Intel
     }
 
-    /// <summary>データタイプ</summary>
     public enum TiffDataType
     {
         /// <summary>1バイト整数</summary>
@@ -190,12 +189,14 @@ public class Tiff
             {
                 var data = srcData[n].Select(d => d < uint.MaxValue && d > uint.MinValue ? (uint)d : (uint)0).ToArray();
                 uint max = data.Max();
-                if (max < 256)
-                    bytePerPixel = 1;
-                else if (max < 65536)
-                    bytePerPixel = 2;
-                else
-                    bytePerPixel = 4;
+                // 261230Cl 変更前
+                //if (max < 256)
+                //    bytePerPixel = 1;
+                //else if (max < 65536)
+                //    bytePerPixel = 2;
+                //else
+                //    bytePerPixel = 4;
+                bytePerPixel = max switch { < 256 => 1, < 65536 => 2, _ => 4 }; // 261230Cl 変更
                 //IFDのポインタを書き込み
                 bw.Write(BitConverter.GetBytes((uint)(offset + data.Length * bytePerPixel)));
 
@@ -308,10 +309,8 @@ public class Tiff
 
     public class Loader
     {
-        /// <summary>バイトオーダー</summary>
         private TiffByteOrder byteOrder;
 
-        /// <summary>バージョン番号</summary>
         public int Version;
 
         /// <summary>格納しているイメージの数</summary>
@@ -411,7 +410,7 @@ public class Tiff
         {
             //MDFileTag = 128;
             //MDScaleFactor = 1;
-            bool originalEndian = BitConverter.IsLittleEndian;
+            //bool originalEndian = BitConverter.IsLittleEndian; // 261230Cl 未使用のためコメントアウト
 
             //var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));// (260715Ch) 旧: 不正ヘッダーの早期 return / 例外時にファイルを解放しない
             using var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));// (260715Ch)
@@ -499,38 +498,48 @@ public class Tiff
                         case 270:
                             break;
                         case 273:
-                            image.StripOffsets = new int[iFD[i].Data.Length];
-                            for (int j = 0; j < image.StripOffsets.Length; j++)
-                                image.StripOffsets[j] = (int)iFD[i].Data[j];
+                            // 261230Cl 変更前
+                            //image.StripOffsets = new int[iFD[i].Data.Length];
+                            //for (int j = 0; j < image.StripOffsets.Length; j++)
+                            //    image.StripOffsets[j] = (int)iFD[i].Data[j];
+                            image.StripOffsets = [.. iFD[i].Data.Cast<int>()]; // 261230Cl 変更
                             break;
 
                         case 278:
-                            image.RowsPerStrip = new int[iFD[i].Data.Length];
-                            for (int j = 0; j < image.RowsPerStrip.Length; j++)
-                                image.RowsPerStrip[j] = (int)iFD[i].Data[j];
+                            // 261230Cl 変更前
+                            //image.RowsPerStrip = new int[iFD[i].Data.Length];
+                            //for (int j = 0; j < image.RowsPerStrip.Length; j++)
+                            //    image.RowsPerStrip[j] = (int)iFD[i].Data[j];
+                            image.RowsPerStrip = [.. iFD[i].Data.Cast<int>()]; // 261230Cl 変更
                             break;
 
                         case 279:
-                            image.StripByteCounts = new int[iFD[i].Data.Length];
-                            for (int j = 0; j < image.StripByteCounts.Length; j++)
-                                image.StripByteCounts[j] = (int)iFD[i].Data[j];
+                            // 261230Cl 変更前
+                            //image.StripByteCounts = new int[iFD[i].Data.Length];
+                            //for (int j = 0; j < image.StripByteCounts.Length; j++)
+                            //    image.StripByteCounts[j] = (int)iFD[i].Data[j];
+                            image.StripByteCounts = [.. iFD[i].Data.Cast<int>()]; // 261230Cl 変更
                             break;
 
                         case 282:
-                            if (iFD[i].Data[0] is int n)
-                                image.ResolutionX = n;
-                            else if (iFD[i].Data[0] is float f)
-                                image.ResolutionX = f;
-                            else if (iFD[i].Data[0] is double d)
-                                image.ResolutionX = d;
+                            // 261230Cl 変更前
+                            //if (iFD[i].Data[0] is int n)
+                            //    image.ResolutionX = n;
+                            //else if (iFD[i].Data[0] is float f)
+                            //    image.ResolutionX = f;
+                            //else if (iFD[i].Data[0] is double d)
+                            //    image.ResolutionX = d;
+                            image.ResolutionX = iFD[i].Data[0] switch { int n => n, float f => f, double d => d, _ => image.ResolutionX }; // 261230Cl 変更
                             break;
                         case 283:
-                            if (iFD[i].Data[0] is int n2)
-                                image.ResolutionY = n2;
-                            else if (iFD[i].Data[0] is float f)
-                                image.ResolutionY = f;
-                            else if (iFD[i].Data[0] is double d)
-                                image.ResolutionY = d;
+                            // 261230Cl 変更前
+                            //if (iFD[i].Data[0] is int n2)
+                            //    image.ResolutionY = n2;
+                            //else if (iFD[i].Data[0] is float f)
+                            //    image.ResolutionY = f;
+                            //else if (iFD[i].Data[0] is double d)
+                            //    image.ResolutionY = d;
+                            image.ResolutionY = iFD[i].Data[0] switch { int n => n, float f => f, double d => d, _ => image.ResolutionY }; // 261230Cl 変更
                             break;
                         case 284:
                             image.ResolutionUnit = (int)iFD[i].Data[0]; break;
@@ -556,13 +565,15 @@ public class Tiff
                             image.SampleFormat = (int)iFD[i].Data[0]; break;  //SampleFormat, 1: 整数, 3: float
 
                         case 33449:
-                            {
-                                var sb = new StringBuilder();
-                                for (int j = 0; j < iFD[i].Data.Length; j++)
-                                    //if ((char)iFD[i].Data[j] != '\r\n')
-                                    sb.Append((char)iFD[i].Data[j]);
-                                image.ImageDescription = sb.ToString();
-                            }
+                            // 261230Cl 変更前
+                            //{
+                            //    var sb = new StringBuilder();
+                            //    for (int j = 0; j < iFD[i].Data.Length; j++)
+                            //        //if ((char)iFD[i].Data[j] != '\r\n')
+                            //        sb.Append((char)iFD[i].Data[j]);
+                            //    image.ImageDescription = sb.ToString();
+                            //}
+                            image.ImageDescription = new string([.. iFD[i].Data.Cast<char>()]); // 261230Cl 変更
                             break;
 
                         case 33446:
@@ -573,9 +584,11 @@ public class Tiff
                         case 60000:
                             image.XrayEnergy = (double)iFD[i].Data[0]; break;
                         case 60001:
-                            image.Name = new string(iFD[i].Data.Cast<char>().ToArray());
-                            if (image.Name.EndsWith('\0'))
-                                image.Name = image.Name.TrimEnd('\0');
+                            // 261230Cl 変更前
+                            //image.Name = new string(iFD[i].Data.Cast<char>().ToArray());
+                            //if (image.Name.EndsWith('\0'))
+                            //    image.Name = image.Name.TrimEnd('\0');
+                            image.Name = new string([.. iFD[i].Data.Cast<char>()]).TrimEnd('\0'); // 261230Cl 変更
                             break;
 
                         case 60002:
@@ -658,7 +671,7 @@ public class Tiff
                         //Number of stored images
                         var num_of_stored_images = comment.Substring(60, 4).ToInt();
 
-                        var total = image.ImageWidth * image.ImageLength;
+                        //var total = image.ImageWidth * image.ImageLength; // 261230Cl 未使用のためコメントアウト
                         image.StripByteCounts = [image.ImageWidth * image.ImageLength * bytePerPixel];
                     }
                 }

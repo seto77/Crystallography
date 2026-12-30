@@ -368,18 +368,15 @@ public class PeakFunction : IComparable
 
 public class FittingPeak
 {
-    private static readonly double SqrtLn2PI = Math.Sqrt(Math.Log(2) * Math.PI);
+    //private static readonly double SqrtLn2PI = Math.Sqrt(Math.Log(2) * Math.PI); // 261230Cl 変更前: 下の Ln2 とともに、使っていたのは旧式の Marcal2D だけ (261126Cl にコメントアウト)
 
     //static double SqrtLn2PerPI = Math.Sqrt(Math.Log(2) / Math.PI);
-    private static readonly double Ln2 = Math.Log(2);
+    //private static readonly double Ln2 = Math.Log(2); // 261230Cl 変更前
 
     //private static readonly double PI = Math.PI; // 261126Cl 変更前: FittingPeak の中で使っていたのは旧式の Marcal2D だけ
 
     public FittingPeak()
     {
-        //
-        // TODO: コンストラクタ ロジックをここに追加してください。
-        //
     }
 
     //angle から±range内でピークをサーチせよ
@@ -445,7 +442,7 @@ public class FittingPeak
         double temp = double.NegativeInfinity;
         double tempMin = double.PositiveInfinity;
 
-        //指定された範囲内のプロファイルをPtX,PtYに格納
+        //指定された範囲内のプロファイルをptに格納 (261230Cl 訂正)
         for (int i = 0; i < _pt.Count; i++)
             if (_pt[i].X >= Math.Min(prms[0].X - prms[0].range, prms[^1].X - prms[^1].range) && _pt[i].X <= Math.Max(prms[0].X + prms[0].range, prms[^1].X + prms[^1].range))
             {
@@ -456,7 +453,6 @@ public class FittingPeak
                     temp = _pt[i].Y / 1000;
             }
 
-        //p[i].SerchPeakTop
         for (int i = 0; i < prms.Length; i++)
             if (prms[i].SearchPeakTop)
             {
@@ -804,11 +800,11 @@ public class FittingPeak
                 bestResidual = residual;
                 bestInitial = Initial;
             }
-            if (Math.Sqrt(residual) < 0.25)//平均2乗残差が5%以下だったら終了
+            if (Math.Sqrt(residual) < 0.25)//平均2乗残差の平方根が25%未満だったら終了 (261230Cl 訂正)
                 break;
-            if (Initial == endInitial - 1 && endInitial - startInitial > 2)//5%以下のものが見つからなかったとき
+            if (Initial == endInitial - 1 && endInitial - startInitial > 2)//25%未満のものが見つからなかったとき (261230Cl 訂正)
             {
-                //50%を超えるくらいひどかったら
+                //90%を超えるくらいひどかったら (261230Cl 訂正)
                 if (Math.Sqrt(bestResidual) > 0.90)
                 {
                     for (int i = 0; i < prms.Length; i++)
@@ -823,7 +819,6 @@ public class FittingPeak
         }
 
         //行列アルファを決める
-        //行列Alpha, Betaを作る
         for (int i = 0; i < ParamNum + 2; i++)
             for (int j = i; j < ParamNum + 2; j++)
             {
@@ -891,7 +886,9 @@ public class FittingPeak
                 Signal += prms[0].GetValue(pt[i].X, false);
                 BackGround += prms[0].B1 + prms[0].B2 * (prms[0].X - pt[i].X);
             }
-            if (double.IsNaN(Signal / (BackGround + Signal)) || double.IsInfinity(Signal / (BackGround + Signal)) || (Signal / (BackGround + Signal)) < RemoveBadSN)
+            //if (double.IsNaN(Signal / (BackGround + Signal)) || double.IsInfinity(Signal / (BackGround + Signal)) || (Signal / (BackGround + Signal)) < RemoveBadSN) // 261230Cl 変更前
+            var signalRatio = Signal / (BackGround + Signal); // 261230Cl 変更
+            if (!double.IsFinite(signalRatio) || signalRatio < RemoveBadSN)
                 prms[0].X = double.NaN;
 
             //中心位置が外れて過ぎても失格
@@ -1225,7 +1222,7 @@ public class FittingPeak
             {//改善したとき
                 //if ((ResidualSquareCurrent - ResidualSquareNew) / ResidualSquareCurrent > 0.000001 || count < 15 || lambda > 1) // 261130Cl 変更前 (1e-6)
                 if ((ResidualSquareCurrent - ResidualSquareNew) / ResidualSquareCurrent > 1e-9 || count < 15 || lambda > 1) // 261130Cl 変更: 1e-9
-                {//改善率が0.0000000001 以上 (まだまだ改善の余地がある)、あるいはcountが15以下 (回数が少ない)、あるいはlambdaが1より大きいとき (まだまだ改善の余地がある)
+                {//改善率が1e-9より大きい (まだまだ改善の余地がある)、あるいはcountが15未満 (回数が少ない)、あるいはlambdaが1より大きいとき (まだまだ改善の余地がある) (261230Cl 訂正)
                     ResidualSquareCurrent = ResidualSquareNew;//残差の二乗和を書き換える
                     lambda *= 0.625;//lambdaを小さくする
                     for (int i = 0; i < xLength; i++)

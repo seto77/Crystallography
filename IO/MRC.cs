@@ -454,7 +454,7 @@ namespace Crystallography
         uint Bitmask_4 { get; set; }
         /// <summary>
         /// 752 0x02F0 Float64 Bitmask 4 – #0
-        /// Alpha tilt max
+        /// Alpha tilt min (261230Cl 訂正)
         /// </summary>
         double Alpha_tilt_min { get; set; }
 
@@ -465,7 +465,6 @@ namespace Crystallography
         public List<List<double>>? Images { get; set; }
 
 
-        /// <summary>コンストラクタ 引数のファイル名で初期化</summary>
         public MRC(string filename)
         {
             try
@@ -497,14 +496,17 @@ namespace Crystallography
                 MX = br.ReadInt32();//28
                 MY = br.ReadInt32();//32
                 MZ = br.ReadInt32();//36
-                CELLA = new double[3];
-                CELLA[0] = br.ReadSingle();//40
-                CELLA[1] = br.ReadSingle();//44
-                CELLA[2] = br.ReadSingle();//48
-                CELLB = new double[3];
-                CELLB[0] = br.ReadSingle();//52
-                CELLB[1] = br.ReadSingle();//56
-                CELLB[2] = br.ReadSingle();//60
+                // 261230Cl 変更前
+                //CELLA = new double[3];
+                //CELLA[0] = br.ReadSingle();//40
+                //CELLA[1] = br.ReadSingle();//44
+                //CELLA[2] = br.ReadSingle();//48
+                //CELLB = new double[3];
+                //CELLB[0] = br.ReadSingle();//52
+                //CELLB[1] = br.ReadSingle();//56
+                //CELLB[2] = br.ReadSingle();//60
+                CELLA = [br.ReadSingle(), br.ReadSingle(), br.ReadSingle()];//40, 44, 48 // 261230Cl 変更
+                CELLB = [br.ReadSingle(), br.ReadSingle(), br.ReadSingle()];//52, 56, 60 // 261230Cl 変更
 
                 MAPC = br.ReadInt32();//64
                 MAPR = br.ReadInt32();//68

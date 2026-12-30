@@ -371,15 +371,19 @@ public static class NistElasticSamplerPchipGenerator
     {
         foreach (var candidate in EnumerateCandidateDirectories(startPath))
         {
-            var current = candidate;
-            while (current != null)
-            {
-                var solutionPath = Path.Combine(current.FullName, "ReciPro.sln");
-                if (File.Exists(solutionPath))
+            // 261230Cl 変更前 (9 行)
+            //var current = candidate;
+            //while (current != null)
+            //{
+            //    var solutionPath = Path.Combine(current.FullName, "ReciPro.sln");
+            //    if (File.Exists(solutionPath))
+            //        return current.FullName;
+            //
+            //    current = current.Parent;
+            //}
+            for (var current = candidate; current != null; current = current.Parent) // 261230Cl 変更
+                if (File.Exists(Path.Combine(current.FullName, "ReciPro.sln")))
                     return current.FullName;
-
-                current = current.Parent;
-            }
         }
 
         return null;
@@ -473,8 +477,9 @@ public static class NistElasticSamplerPchipGenerator
 
     private static string[] NormalizeSourcePaths(IEnumerable<string> sourcePaths)
     {
-        if (sourcePaths == null)
-            throw new ArgumentNullException(nameof(sourcePaths));
+        //if (sourcePaths == null) // 261230Cl 変更前 (2 行)
+        //    throw new ArgumentNullException(nameof(sourcePaths));
+        ArgumentNullException.ThrowIfNull(sourcePaths); // 261230Cl 変更
 
         return sourcePaths
             .Where(path => !string.IsNullOrWhiteSpace(path))
@@ -942,9 +947,10 @@ public static class NistElasticSamplerPchipGenerator
 
     private static string ReadRequiredLine(StreamReader reader)
     {
-        var line = reader.ReadLine();
-        if (line == null)
-            throw new EndOfStreamException("Unexpected end of sampler file.");
+        //var line = reader.ReadLine(); // 261230Cl 変更前 (3 行)
+        //if (line == null)
+        //    throw new EndOfStreamException("Unexpected end of sampler file.");
+        var line = reader.ReadLine() ?? throw new EndOfStreamException("Unexpected end of sampler file."); // 261230Cl 変更
         return line.Trim();
     }
 
@@ -1017,15 +1023,22 @@ public static partial class AtomStatic
                 return true;
         }
 
-        var generatedElement = GetGeneratedNistElasticPchipElement(atomicNumber); // 260604Cl リソースから lazy decode
-        if (generatedElement is null)
-        {
-            runtimeElement = null;
-            return false;
-        }
-
-        var builtRuntimeElement = BuildGeneratedNistElasticPchipRuntimeElement(generatedElement);
-        if (builtRuntimeElement is null)
+        // 261230Cl 変更前 (13 行)
+        //var generatedElement = GetGeneratedNistElasticPchipElement(atomicNumber); // 260604Cl リソースから lazy decode
+        //if (generatedElement is null)
+        //{
+        //    runtimeElement = null;
+        //    return false;
+        //}
+        //
+        //var builtRuntimeElement = BuildGeneratedNistElasticPchipRuntimeElement(generatedElement);
+        //if (builtRuntimeElement is null)
+        //{
+        //    runtimeElement = null;
+        //    return false;
+        //}
+        if (GetGeneratedNistElasticPchipElement(atomicNumber) is not { } generatedElement // 260604Cl リソースから lazy decode
+            || BuildGeneratedNistElasticPchipRuntimeElement(generatedElement) is not { } builtRuntimeElement) // 261230Cl 変更: 同じ「無ければ false」の 2 つを 1 つに
         {
             runtimeElement = null;
             return false;
@@ -1073,14 +1086,17 @@ public static partial class AtomStatic
 
     private static NistElasticPchipRuntimeElement? BuildGeneratedNistElasticPchipRuntimeElement(NistElasticPchipElementData generatedElement)
     {
-        if (generatedElement is null
-            || generatedElement.SigmaA0Squared is null
-            || generatedElement.PhiKnotIndices is null
-            || generatedElement.XKnot is null
-            || generatedElement.SigmaA0Squared.Length != NistElasticPchip.EnergyCount
-            || generatedElement.PhiKnotIndices.Length != NistElasticPchip.EnergyCount
-            || generatedElement.XKnot.Length != NistElasticPchip.EnergyCount)
-            return null;
+        // 261230Cl 変更前 (8 行)
+        //if (generatedElement is null
+        //    || generatedElement.SigmaA0Squared is null
+        //    || generatedElement.PhiKnotIndices is null
+        //    || generatedElement.XKnot is null
+        //    || generatedElement.SigmaA0Squared.Length != NistElasticPchip.EnergyCount
+        //    || generatedElement.PhiKnotIndices.Length != NistElasticPchip.EnergyCount
+        //    || generatedElement.XKnot.Length != NistElasticPchip.EnergyCount)
+        //    return null;
+        if (generatedElement is not { SigmaA0Squared.Length: NistElasticPchip.EnergyCount, PhiKnotIndices.Length: NistElasticPchip.EnergyCount, XKnot.Length: NistElasticPchip.EnergyCount })
+            return null; // 261230Cl 変更: null の確認と長さの確認をパターン 1 つに
 
         var phiKnot = new double[NistElasticPchip.EnergyCount][];
         var xKnot = new double[NistElasticPchip.EnergyCount][];
@@ -1091,11 +1107,13 @@ public static partial class AtomStatic
         {
             var phiKnotIndices = generatedElement.PhiKnotIndices[i];
             var xKnotFloat = generatedElement.XKnot[i];
-            if (phiKnotIndices is null
-                || xKnotFloat is null
-                || phiKnotIndices.Length != NistElasticPchip.KnotCount
-                || xKnotFloat.Length != NistElasticPchip.KnotCount)
-                return null;
+            // 261230Cl 変更前 (5 行)
+            //if (phiKnotIndices is null
+            //    || xKnotFloat is null
+            //    || phiKnotIndices.Length != NistElasticPchip.KnotCount
+            //    || xKnotFloat.Length != NistElasticPchip.KnotCount)
+            //    return null;
+            if (phiKnotIndices is not { Length: NistElasticPchip.KnotCount } || xKnotFloat is not { Length: NistElasticPchip.KnotCount }) return null; // 261230Cl 変更
 
             var phiKnotArray = new double[phiKnotIndices.Length];
             var xKnotArray = new double[xKnotFloat.Length];

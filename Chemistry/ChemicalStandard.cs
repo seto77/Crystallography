@@ -36,7 +36,6 @@ namespace Crystallography
         /// <summary>価数</summary>
         public double Valence;
 
-        /// <summary>K-ratio</summary>
         public double Kratio;
 
         /// <summary>電流値</summary>
@@ -76,15 +75,19 @@ namespace Crystallography
 
         public override string ToString()
         {
-            string? s = AtomicName;
-            if (Line == XrayLine.Ka || Line == XrayLine.Ka1 || Line == XrayLine.Ka2)
-                s += " Ka";
-            else
-                s += " La";
-            if (StandardName == null || StandardName.Length == 0)
-                return s;
-            else
-                return s + " in " + StandardName;
+            // 261230Cl 変更前 (9 行)
+            //string? s = AtomicName;
+            //if (Line == XrayLine.Ka || Line == XrayLine.Ka1 || Line == XrayLine.Ka2)
+            //    s += " Ka";
+            //else
+            //    s += " La";
+            //if (StandardName == null || StandardName.Length == 0)
+            //    return s;
+            //else
+            //    return s + " in " + StandardName;
+            // 261230Cl 変更
+            var s = AtomicName + (Line is XrayLine.Ka or XrayLine.Ka1 or XrayLine.Ka2 ? " Ka" : " La");
+            return string.IsNullOrEmpty(StandardName) ? s : s + " in " + StandardName;
         }
     }
 
@@ -143,9 +146,11 @@ namespace Crystallography
         {
             Formula = formula;
             Dictionary<int, double> form = GetFormula(formula);
-            Elements = new List<Element>();
-            foreach (int n in form.Keys)
-                Elements.Add(new Element(n, 0, form[n]));
+            // 261230Cl 変更前 (3 行)
+            //Elements = new List<Element>();
+            //foreach (int n in form.Keys)
+            //    Elements.Add(new Element(n, 0, form[n]));
+            Elements = [.. form.Select(p => new Element(p.Key, 0, p.Value))]; // 261230Cl 変更
             MolarWeight = 0;
             foreach (Element e in Elements)
                 MolarWeight += e.MolarWeight * e.MolarAbundance;
@@ -245,16 +250,16 @@ namespace Crystallography
             var formula = new Dictionary<int, double>();
             for (int i = 0; i < str.Length; i++)
             {
-                if (str[i] >= 'A' && str[i] <= 'Z')//一文字目が大文字のとき
+                if (str[i] >= 'A' && str[i] <= 'Z')
                 {
                     int z = 0;
-                    if (i + 1 < str.Length && str[i + 1] >= 'a' && str[i + 1] <= 'z')//二文字目が小文字のとき
+                    if (i + 1 < str.Length && str[i + 1] >= 'a' && str[i + 1] <= 'z')
                         z = AtomStatic.AtomicNumber(str.Substring(i++, 2));
-                    else//二文字目が小文字ではないとき
+                    else
                         z = AtomStatic.AtomicNumber(str.Substring(i, 1));
 
                     string numStr = "";
-                    while (i + 1 < str.Length && str[i + 1] >= '0' && str[i + 1] <= '9')//次に続く文字が数字の時
+                    while (i + 1 < str.Length && str[i + 1] >= '0' && str[i + 1] <= '9')
                         numStr += str[i++ + 1];
                     //260317Cl 変更: Convert.ToInt32 → int.Parse
                     //int num = numStr.Length == 0 ? 1 : Convert.ToInt32(numStr);
@@ -398,7 +403,6 @@ namespace Crystallography
                 CaluculateIdealIntensity();
         }
 
-        /// <summary>Moleculeをすべて削除</summary>
         public void RemoveMoleculeAll()
         {
             Molecules.Clear();
@@ -549,15 +553,17 @@ namespace Crystallography
                     }
                 }
             }
-            double[] beforeWeight = new double[Molecules.Count];
-            for (int i = 0; i < Molecules.Count; i++)
-                beforeWeight[i] = Molecules[i].WeightRatio;
+            // 261230Cl 変更前 (3 行)
+            //double[] beforeWeight = new double[Molecules.Count];
+            //for (int i = 0; i < Molecules.Count; i++)
+            //    beforeWeight[i] = Molecules[i].WeightRatio;
+            double[] beforeWeight = [.. Molecules.Select(m => m.WeightRatio)]; // 261230Cl 変更
 
             //与えられた重量比に従って、ZAF値を計算
             for (int n = 0; n < IterationNumber; n++)
             {
                 CalculateElementRatio();
-                //totalを100に規格化
+                //totalを1に規格化 (261230Cl 訂正)
                 double weightTotal = 0;
                 for (int i = 0; i < Molecules.Count; i++)
                     weightTotal += Molecules[i].WeightRatio;
@@ -580,7 +586,7 @@ namespace Crystallography
                         }
                     }
 
-                //変化率がすべての元素で0.1%以下になったら終了
+                //変化率がすべての分子で0.1%以下になったら終了 (261230Cl 訂正)
                 bool flag = true;
                 for (int i = 0; i < Molecules.Count && flag; i++)
                     if (Math.Abs(beforeWeight[i] - Molecules[i].WeightRatio) / Molecules[i].WeightRatio > 0.001)
@@ -601,13 +607,17 @@ namespace Crystallography
         public static double ChontinuousFluorescenceFactor(Element[] elements, int index, double E0, double TakeoffAngle)
         {
             int zA = elements[index].Z;
-            XrayLineEdge edgeA = XrayLineEdge.K;
-            XrayLine lineA = XrayLine.Ka;
-            if (elements[index].Line == XrayLine.La1 || elements[index].Line == XrayLine.La2 || elements[index].Line == XrayLine.Lb1 || elements[index].Line == XrayLine.Lb2)
-            {
-                edgeA = XrayLineEdge.L3;
-                lineA = XrayLine.La1;
-            }
+            // 261230Cl 変更前 (7 行)
+            //XrayLineEdge edgeA = XrayLineEdge.K;
+            //XrayLine lineA = XrayLine.Ka;
+            //if (elements[index].Line == XrayLine.La1 || elements[index].Line == XrayLine.La2 || elements[index].Line == XrayLine.Lb1 || elements[index].Line == XrayLine.Lb2)
+            //{
+            //    edgeA = XrayLineEdge.L3;
+            //    lineA = XrayLine.La1;
+            //}
+            // 261230Cl 変更
+            var (edgeA, lineA) = elements[index].Line is XrayLine.La1 or XrayLine.La2 or XrayLine.Lb1 or XrayLine.Lb2
+                ? (XrayLineEdge.L3, XrayLine.La1) : (XrayLineEdge.K, XrayLine.Ka);
             double EcA = AtomStatic.CharacteristicXrayEnergy(zA, edgeA);
             double E = AtomStatic.CharacteristicXrayEnergy(zA, elements[index].Line);
 
@@ -645,14 +655,19 @@ namespace Crystallography
             //まず、被励起X線 A[] と励起X線 B[] の組み合わせを選択
 
             int zA = elements[index].Z;
-            XrayLineEdge edgeA = XrayLineEdge.K;
-            XrayLine lineA = XrayLine.Ka;
+            // 261230Cl 変更前 (8 行)
+            //XrayLineEdge edgeA = XrayLineEdge.K;
+            //XrayLine lineA = XrayLine.Ka;
+            //double energyA = AtomStatic.CharacteristicXrayEnergy(zA, elements[index].Line);
+            //if (elements[index].Line == XrayLine.La1 || elements[index].Line == XrayLine.La2 || elements[index].Line == XrayLine.Lb1 || elements[index].Line == XrayLine.Lb2)
+            //{
+            //    edgeA = XrayLineEdge.L3;
+            //    lineA = XrayLine.La1;
+            //}
+            // 261230Cl 変更
             double energyA = AtomStatic.CharacteristicXrayEnergy(zA, elements[index].Line);
-            if (elements[index].Line == XrayLine.La1 || elements[index].Line == XrayLine.La2 || elements[index].Line == XrayLine.Lb1 || elements[index].Line == XrayLine.Lb2)
-            {
-                edgeA = XrayLineEdge.L3;
-                lineA = XrayLine.La1;
-            }
+            var (edgeA, lineA) = elements[index].Line is XrayLine.La1 or XrayLine.La2 or XrayLine.Lb1 or XrayLine.Lb2
+                ? (XrayLineEdge.L3, XrayLine.La1) : (XrayLineEdge.K, XrayLine.Ka);
             double EcA = AtomStatic.CharacteristicXrayEnergy(zA, edgeA);
 
             double fchGamma = 0;
@@ -729,9 +744,11 @@ namespace Crystallography
         {
             int z = elements[index].Z;
             XrayLine line = elements[index].Line;
-            XrayLineEdge edge;
-            if (line == XrayLine.Ka || line == XrayLine.Ka1 || line == XrayLine.Ka2) edge = XrayLineEdge.K;
-            else edge = XrayLineEdge.L3;
+            // 261230Cl 変更前 (3 行)
+            //XrayLineEdge edge;
+            //if (line == XrayLine.Ka || line == XrayLine.Ka1 || line == XrayLine.Ka2) edge = XrayLineEdge.K;
+            //else edge = XrayLineEdge.L3;
+            var edge = line is XrayLine.Ka or XrayLine.Ka1 or XrayLine.Ka2 ? XrayLineEdge.K : XrayLineEdge.L3; // 261230Cl 変更
             double s = 0;
             for (int i = 0; i < elements.Length; i++)
                 s += elements[i].WeightRatio * AtomStatic.StoppingFactor(AtomStatic.CharacteristicXrayEnergy(z, edge), incidentEnergy, elements[i].Z);
@@ -743,24 +760,28 @@ namespace Crystallography
         {
             int z = elements[index].Z;
             XrayLine line = elements[index].Line;
-            XrayLineEdge edge;
-            if (line == XrayLine.Ka || line == XrayLine.Ka1 || line == XrayLine.Ka2) edge = XrayLineEdge.K;
-            else edge = XrayLineEdge.L3;
+            // 261230Cl 変更前 (3 行)
+            //XrayLineEdge edge;
+            //if (line == XrayLine.Ka || line == XrayLine.Ka1 || line == XrayLine.Ka2) edge = XrayLineEdge.K;
+            //else edge = XrayLineEdge.L3;
+            var edge = line is XrayLine.Ka or XrayLine.Ka1 or XrayLine.Ka2 ? XrayLineEdge.K : XrayLineEdge.L3; // 261230Cl 変更
             double r = 0;
             for (int i = 0; i < elements.Length; i++)
                 r += elements[i].WeightRatio * AtomStatic.BackScatteredFactor(AtomStatic.CharacteristicXrayEnergy(z, edge), incidentEnergy, elements[i].Z);
             return r;
         }
 
-        /// <summary>吸収係数</summary>
+        /// <summary>吸収補正の因子 (261230Cl 訂正)</summary>
         public static double AbsorptionCorrectionFunction(Element[] elements, int index, double incidentEnergy, double theta)
         {
             int z = elements[index].Z;
 
             XrayLine line = elements[index].Line;
-            XrayLineEdge edge;
-            if (elements[index].Line == XrayLine.Ka || elements[index].Line == XrayLine.Ka1 || elements[index].Line == XrayLine.Ka2) edge = XrayLineEdge.K;
-            else edge = XrayLineEdge.L3;
+            // 261230Cl 変更前 (3 行)
+            //XrayLineEdge edge;
+            //if (elements[index].Line == XrayLine.Ka || elements[index].Line == XrayLine.Ka1 || elements[index].Line == XrayLine.Ka2) edge = XrayLineEdge.K;
+            //else edge = XrayLineEdge.L3;
+            var edge = line is XrayLine.Ka or XrayLine.Ka1 or XrayLine.Ka2 ? XrayLineEdge.K : XrayLineEdge.L3; // 261230Cl 変更
 
             double mu_rho = 0;
             double h = 0;

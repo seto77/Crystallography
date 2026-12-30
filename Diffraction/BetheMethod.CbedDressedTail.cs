@@ -86,16 +86,16 @@ public partial class BetheMethod
         /// <summary>着衣のモードの組の打ち切り τ (区画の中心の入射の重みの最大に対する比。0 = 打ち切らない)。EBSD の本番は 3e−3</summary>
         public double ModeTau { get; init; }
         /// <summary>適応的な区画の最大の半径 [mrad] (NaN = 使わない = 一様な区画 PatchRadiusMrad)。使うときは、この半径の区画から始め、
-        /// 目安 η (<see cref="CbedPatchIndicator"/>) が AdaptiveIndicatorLimit を超えたら 4 分割する (最小は PatchRadiusMrad)</summary>
+        /// 目安 η (<see cref="CbedPatchIndicator"/>) が AdaptiveIndicatorLimit を超えたら 2^L × 2^L に分ける (段数 L は η と上限の比から。最小は PatchRadiusMrad) (261230Cl 訂正)</summary>
         public double AdaptiveMaxRadiusMrad { get; init; } = double.NaN;
         /// <summary>適応的な区画の目安 η の上限</summary>
         public double AdaptiveIndicatorLimit { get; init; } = double.NaN;
-        /// <summary>区画の中のモードの打ち切り (NaN = 使わない)。区画の中心の A' の固有モード (右 R・左 L = R⁻¹) のうち、区画の中心と端の探りの方向 (最大 8) で
-        /// 厚さのどこかの振幅 |(L y(t))_j|·‖R_j‖ が最大のこの比以上のモード (近い固有値の組は一緒に) だけを残し、各方向は L_k A'(d) R_k (次元 nM) で解く</summary>
+        /// <summary>区画の中のモードの打ち切り (NaN = 使わない)。区画の中心の A' の固有モード (右 R・左 L = R⁻¹) のうち、区画の中心と探りの方向 (端と区画の中の 4 点、最大 12) で
+        /// 厚さのどこかの振幅 |(L y(t))_j|·‖R_j‖ が最大のこの比以上のモード (近い固有値の組は一緒に) だけを残し、各方向は L_k A'(d) R_k (次元 nM) で解く (261230Cl 訂正)</summary>
         public double ModeReduceTau { get; init; } = 3e-3; // 261110Cl: 既定 3e−3 (伝播 15〜20 倍速く、強度の誤差 4e−5)
-        /// <summary>着衣の直後のモードの選び分け (NaN = 使わない)。明示の着衣のモード V_b (H_b の固有ベクトル) のうち、区画の中心と探りの方向 (8 方位で最も遠い方向) の励起を
+        /// <summary>着衣の直後のモードの選び分け (NaN = 使わない)。明示の着衣のモード V_b (H_b の固有ベクトル) のうち、区画の中心と探りの方向 (端の 4 つと区画の中の 2 点、最大 6) の励起を
         /// H_b + diag(Δλ_s(d)) (明示の励起誤差の変化だけ、裾の変化は無視) の伝播で見積もり、最大のこの比以上のモード (近い固有値の組は一緒に) だけを着衣・基底に使う。
-        /// Gram の積と着衣の後半が (nM/nS)² に減る。後段の ModeReduceTau (厳密な 2 側の射影) と併用する前提で、それより小さく取る</summary>
+        /// Gram の積と着衣の後半が (nM/nS)² に減る。後段の ModeReduceTau (厳密な 2 側の射影) と併用する前提で、それより小さく取る (261230Cl 訂正)</summary>
         public double EarlyModeTau { get; init; } = 1e-3; // 261110Cl: 既定 1e−3 (結果を変えず着衣のモード 303 → 180)
         /// <summary>区画の端 (8 方位で最も遠い方向、方向が 16 以下なら全部) のどれかで遅い (|Q/P| &lt; ps) 反射も明示へ繰り上げる (区画の端で Ewald 球に近づく HOLZ を裾にしない)</summary>
         public bool PromoteOverPatch { get; init; } = true; // 261110Cl: 既定で繰り上げる (区画 2 mrad の使い回しの誤差 5.5e−4 → 4.3e−5)
@@ -468,15 +468,17 @@ public partial class BetheMethod
             var swp = Stopwatch.StartNew();
             var ck = getVecK0(kvac, u0, center, n);
             // 探り: 区画の中心から 8 方位で最も遠い方向
-            var probes = new HashSet<int>(); var probesDiag = new HashSet<int>(); // 8 方位 (後段の打ち切り) と斜めの 4 つ = 四隅 (着衣の直後の選び分け)
-            if (members.Length > 9)
-                for (int m8 = 0; m8 < 8; m8++)
-                {
-                    double ca = Math.Cos(m8 * Math.PI / 4), sa = Math.Sin(m8 * Math.PI / 4), best = double.NegativeInfinity; int bi = members[0];
-                    foreach (var i in members) { double pr = (uu[i] - sq.uc) * ca + (vv[i] - sq.vc) * sa; if (pr > best) { best = pr; bi = i; } }
-                    probes.Add(bi);
-                    if (m8 % 2 == 1) probesDiag.Add(bi);
-                }
+            // 261230Cl 変更前 (probesDiag は 261110Cl から読まれておらず、probes の作り方は上の Extremes と同じ)
+            // var probes = new HashSet<int>(); var probesDiag = new HashSet<int>(); // 8 方位 (後段の打ち切り) と斜めの 4 つ = 四隅 (着衣の直後の選び分け)
+            // if (members.Length > 9)
+            //     for (int m8 = 0; m8 < 8; m8++)
+            //     {
+            //         double ca = Math.Cos(m8 * Math.PI / 4), sa = Math.Sin(m8 * Math.PI / 4), best = double.NegativeInfinity; int bi = members[0];
+            //         foreach (var i in members) { double pr = (uu[i] - sq.uc) * ca + (vv[i] - sq.vc) * sa; if (pr > best) { best = pr; bi = i; } }
+            //         probes.Add(bi);
+            //         if (m8 % 2 == 1) probesDiag.Add(bi);
+            //     }
+            HashSet<int> probes = members.Length > 9 ? [.. Extremes(members, sq.uc, sq.vc)] : []; // 261230Cl 変更
             // 261110Cl 追加: 励起の見積もりの探り (早い選び分け・後段の打ち切り) は対称の線から外れた一般の位置に置く: 方位を 0.37 rad ずらした 8 方向の端と、区画の中の非対称な 4 点。
             //   晶帯軸の区画では x・y 軸と対角線が鏡映の線に乗り、そこでは鏡映で反対称なモードの励起が 0 に見える (Si [110] 200 kV・区画 2 mrad で 4.4e−3 を見落とした)。
             //   繰り上げ (λ は方向の一次なので四隅で足りる) には今までの 8 方位 (probes) を使う
@@ -533,7 +535,7 @@ public partial class BetheMethod
                     for (int j = 0; j < ns; j++) w[j] = a0[j].Magnitude * vnorm[j];
                     var (cx, cy, cz) = ck.Tuple;
                     double Lam(int s0, double kx, double ky, double kz) { double vx = pool.GX[s0] + kx, vy = pool.GY[s0] + ky, vz = pool.GZ[s0] + kz; double k2 = kx * kx + ky * ky + kz * kz; return (k2 - (vx * vx + vy * vy + vz * vz)) / (2 * (nx * vx + ny * vy + nz * vz)); }
-                    // 探りの方向 (四隅 = 8 方位の斜めの 4 つ) の励起を H_d = H_b + diag(Δλ_s(d)) の固有分解で厳密に伝播し、中心のモードへ射影する
+                    // 探りの方向 (eprobesEarly = 端の 4 つと区画の中の 2 点) の励起を H_d = H_b + diag(Δλ_s(d)) の固有分解で厳密に伝播し、中心のモードへ射影する (261230Cl 訂正)
                     //   (一次の摂動の上界は 2 段の経由の励起を落とし (誤差 3.9e−4)、くり返すと保守的すぎてモードが減らない (261110Cl の試し) ので使わない)
                     // var probeList = probesDiag.ToArray(); // 261110Cl 変更前
                     var probeList = eprobesEarly.Where(di => !BackwardAt(di, sArrSel)).ToArray(); // 261110Cl (codex2 第 37 回): 明示に後ろ向きのビームがある探りは使わない。一般の位置の探り (eprobes) を使う
@@ -859,7 +861,8 @@ public partial class BetheMethod
                     });
                     foreach (var v in pdMax) probeDiff = Math.Max(probeDiff, v);
                     lock (gate) maxProbeDiff = Math.Max(maxProbeDiff, probeDiff);
-                    if (probeDiff > set.ReductionCheckLimit || nR == nB) { redP = null; nR = nB; if (nR != nB || probeDiff > set.ReductionCheckLimit) lock (gate) nReduceSkipped++; }
+                    // if (probeDiff > set.ReductionCheckLimit || nR == nB) { redP = null; nR = nB; if (nR != nB || probeDiff > set.ReductionCheckLimit) lock (gate) nReduceSkipped++; } // 261230Cl 変更前
+                    if (probeDiff > set.ReductionCheckLimit) { redP = null; nR = nB; lock (gate) nReduceSkipped++; } // 261230Cl 変更: nR == nB は上の if で済んでいる (ここは nR < nB だけ)
                 }
             }
             double tBasis = swp.Elapsed.TotalSeconds;
@@ -1013,7 +1016,7 @@ public partial class BetheMethod
 
     /// <summary>261111Cl 追加: CBED の円盤の対称の操作 (晶帯軸)。ビーム軸 (実験室の z) まわりの 2 回・4 回の回転と、x・y・対角の鏡映 (画面の方向の正方格子を正確に移す 7 つ) のうち、
     /// 表面の法線を保ち、方向の組と候補のビームの組を移し (結晶の向きのずれ 1e−9 以内)、ポテンシャルが並進の位相つきで移る
-    /// (U_{Tg} = U_g exp(−2πi h_{Tg}·w)、U' も同じ。w (分率) を 1/48 刻みで探し、|g| ≤ 25 nm⁻¹ の全部で 1e−7 の精度で照合) ものを返す。
+    /// (U_{Tg} = U_g exp(−2πi h_{Tg}·w)、U' も同じ。w (分率) を 1/48 刻みで探し、checkRadius 以内の約 400 点で 1e−7 の精度で、続けて fullCheck (実際に解くポテンシャルの全体) で照合) ものを返す (261230Cl 訂正)。
     /// 振幅は共役の位相で移る: ψ_{Tg}(Td) = ψ_g(d) exp(+2πi h_{Tg}·w) (Bloch の方程式が対角の位相の相似変換で移るため。行列の (g, h) 成分が U_{h−g} の規約で共役になる)。群として閉じていなければ何も返さない。</summary>
     // private (string Name, int[] DirMap, int[] BeamMap, (double, double, double) W)[] CbedSymmetryOps(BeamSelectionPool pool, IReadOnlyList<Vector3DBase> directions, Vector3DBase n) // 261111Cl 変更前
     // 261111Cl 変更: 候補のプールに依らない形 (従来の CBED のビームの組でも使う)。hkl[0] は 000、g = mat · hkl (実験室)、indexOf は hkl の番号 (無ければ −1)、checkRadius 以下の g でポテンシャルを照合

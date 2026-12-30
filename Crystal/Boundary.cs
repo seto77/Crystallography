@@ -91,7 +91,7 @@ namespace Crystallography
         }
     }
 
-    /// <summary>境界を表現するクラス. 主にReciProのStructure Viewerから呼び出される.</summary>
+    /// <summary>格子面を表現するクラス. 主にReciProのStructure Viewerから呼び出される. (261230Cl 訂正)</summary>
     [Serializable()]
     public class LatticePlane
     {

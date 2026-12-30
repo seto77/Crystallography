@@ -187,7 +187,6 @@ public static class MasterPatternFile
         AssumedB = info.AssumedB ?? "", // 261212Cl 追加 (Q3)
     };
 
-    /// <summary>既定の拡張子</summary>
     public const string Extension = ".rpmp";
 
     static ReadOnlySpan<byte> Magic => "RPMP"u8;
@@ -457,12 +456,12 @@ public static class MasterPatternFile
     /// <summary>261031Cl 追加: 保存した後方散乱電子を、chunkSize 本ずつの配列 (塊) にしてファイルの並び順に返す。
     /// <see cref="Load"/> と違って電子の全部を 1 本の配列 (MnAl 1e7 で約 545 万本 ≈ 0.7 GiB の連続の領域) にしないので、GC のヒープの上限のもとや
     /// LOH が断片化した後でも読める。1 本ずつの読み方は <see cref="Load"/> と同じなので、塊をつなぐと Load の BackscatteredElectrons とビットで同じになる。
-    /// <para>平面は配列を作らずに読み飛ばす。ただし本体は 1 本の zlib の流れなので、電子の区画へ行くには平面の分も展開する (平面の多いファイルでは
-    /// その分の時間がかかる)。平面も要るときは <see cref="Load"/> (loadElectrons: false) を別に呼ぶ。作成条件 (MC の試料傾斜など) は <see cref="ReadInfo"/> で読む。</para>
+    /// <para>平面は配列を作らずに読み飛ばす (v2 は電子の区画だけを読む)。ただし v1 の本体は 1 本の zlib の流れなので、電子の区画へ行くには平面の分も展開する (平面の多いファイルでは
+    /// その分の時間がかかる)。平面も要るときは <see cref="Load"/> (loadElectrons: false) を別に呼ぶ。作成条件 (MC の試料傾斜など) は <see cref="ReadInfo"/> で読む。(261230Cl 訂正)</para>
     /// <para>ファイルは列挙を始めたとき (最初の MoveNext) に開き、最後まで読んだとき・foreach を途中で抜けたとき (列挙子の Dispose)・例外のときに閉じる。
     /// 列挙している間はファイルを (FileShare.Read で) 開いたままなので、その間は同じパスへの <see cref="Save"/> (一時ファイルからの置き換え) が
-    /// 例外で失敗する (path.tmp が残る)。Load にも同じ窓はあるが、こちらは呼び手が塊を処理する時間だけ長くなる。
-    /// 列挙するたびに初めから読み直す。返す塊は毎回新しい配列なので、持っておいてよい。電子が 0 本のファイルでは何も返さない。</para></summary>
+    /// 例外で失敗する (一時ファイルは Save が消す)。Load にも同じ窓はあるが、こちらは呼び手が塊を処理する時間だけ長くなる。
+    /// 列挙するたびに初めから読み直す。返す塊は毎回新しい配列なので、持っておいてよい。電子が 0 本のファイルでは何も返さない。(261230Cl 訂正)</para></summary>
     /// <param name="chunkSize">1 つの塊の本数 (1 以上。最後の塊は端数)。既定の 512 本 (69,632 B。今の構造体 136 B/本 のとき) は LOH の閾値 (85,000 B) より小さい。
     ///   全本数より大きくすると全部が 1 つの塊になる (Load と同じ大きさの配列になる)</param>
     /// <exception cref="ArgumentNullException">path が null (列挙の前、呼んだときに出す)</exception>

@@ -95,8 +95,8 @@ public static class UniversalConstants
     /// <summary>プランク定数 (J s = m^2 kg /s) (2006 科学技術データ委員会)</summary>
     public const double h = 6.62606896E-34;
 
-    /// <summary>プランク定数 (eV/s)(2006 科学技術データ委員会)</summary>
-    public const double h_eV = 4.135667516E-15; //
+    /// <summary>プランク定数 (eV s)(2010 科学技術データ委員会) (261230Cl 訂正)</summary>
+    public const double h_eV = 4.135667516E-15;
 
     /// <summary>1eVのジュール(kg m^2/s^2)</summary>
     public const double eV_joule = 1.602176565E-19;
@@ -182,7 +182,7 @@ public static class UniversalConstants
         public static double WavelengthToXrayEnergy(in double waveLength)
             => 6.62606896 / 1.60217733 * 2.99792458 / waveLength * 100.0;
 
-        /// <summary>中性子の波長(nm)をエネルギー(eV)に変換</summary>
+        /// <summary>中性子の波長(nm)をエネルギー(neV = 10⁻⁹ eV)に変換 (261230Cl 訂正)</summary>
         public static double WaveLengthToNeutronEnergy(in double wavelength)
             => 6.62606896 * 6.62606896 / 1.674927351 / wavelength / wavelength / 2.0 / 1.602176565 * 1.0E5;
 
@@ -212,7 +212,7 @@ public static class UniversalConstants
         public static double ElectronWaveNumberToEnergy(in double wavenumber) => WaveLengthToElectronEnergy(1 / wavenumber);
 
 
-        /// <summary>中性子のエネルギー(keV)を波長(nm)に変換</summary>
+        /// <summary>中性子のエネルギー(neV = 10⁻⁹ eV)を波長(nm)に変換 (261230Cl 訂正)</summary>
         public static double EnergyToNeutronWaveLength(in double energy) => 6.62606896 * Math.Sqrt(1 / 1.674927351 / energy / 2.0 / 1.602176565 * 1.0E5);
 
         /// <summary>面間隔d(nm)と取り出し角(2Θ)を与えるとブラッグ条件を満たす入射線の波長(nm)を返す</summary>

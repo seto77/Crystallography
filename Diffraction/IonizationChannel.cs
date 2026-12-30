@@ -1065,12 +1065,11 @@ public enum StemStage { EigenSolve = 1, ElasticQ = 2, PotentialMatrix = 3, Inela
 /// v0b までは "Calculating I_EDX(Q) (ch 2/3)" のような文字列前方一致プロトコルだったが、ステージが増えるたびに
 /// 前方一致の分岐が増え、チャネル番号を文字列からパースする必要もあった (負長 Substring でクラッシュし得た) ので型に置き換えた。
 /// 表示文言は GUI 側で組む — backend は表示都合の文字列を持たない。</summary>
-/// <param name="Stage">ステージ</param>
 /// <param name="Fraction">当該ステージ内の進捗 0–1。<c>ProgressPercentage</c> は同じ値の 1E6 倍なので両者は必ず一致する</param>
-/// <param name="SolverLabel">Stage1 と CosetMatrix のみ: 実際に使った solver とスレッド数 (例 "Eigen8")。それ以外は null</param>
+/// <param name="SolverLabel">Stage1・CosetMatrix・Multislice のみ: 実際に使った solver とスレッド数 (例 "Eigen8"。Multislice はスレッド数だけ)。それ以外は null (261230Cl 訂正)</param>
 /// <param name="ChannelIndex">Stage5 のみ: 計算中の EDX チャネル (0 始まり)。それ以外は -1</param>
-/// <param name="ChannelCount">この run が計算する EDX チャネル数 (EDX なしは 0。<paramref name="UniformPart"/> が true なら、一様な寄与を求める仮のチャネルを含む)。**全ステージで有効** = GUI は Stage4 の
-/// 進捗配分を Stage5 に入る前から決められる (旧実装が GUI 側のチェック状態を見に行かずに済む)</param>
+/// <param name="ChannelCount">この run が計算する EDX チャネル数 (EDX なしは 0。<paramref name="UniformPart"/> が true なら、一様な寄与を求める仮のチャネルを含む)。**Stage1〜5 のどれでも有効** (CosetMatrix・Multislice では渡さないので 0) = GUI は Stage4 の
+/// 進捗配分を Stage5 に入る前から決められる (旧実装が GUI 側のチェック状態を見に行かずに済む) (261230Cl 訂正)</param>
 /// <param name="Channel">Stage5 のみ: 計算中のチャネル指定。それ以外と、仮のチャネルのときは null</param>
 /// <param name="UniformPart">261222Cl 追加: 最後のチャネルが、一様な寄与を求める仮のチャネル (要求されていないので、名前と番号を表示しない) か</param>
 public sealed record StemProgressInfo(StemStage Stage, double Fraction, string? SolverLabel = null,
@@ -1267,7 +1266,7 @@ public static class BoteSalvat
         public double[] Be = null!, Anlj = null!, G = null!, EdgeEv = null!, A = null!; // G は [nss*4]、A は [nss*5] row-major
     }
 
-    private static volatile Element?[]? _elements; // [z-1]、非 null になった時点で全構築済み (NistElastic と同じ volatile+lock 公開)
+    private static volatile Element?[]? _elements; // [z]、非 null になった時点で全構築済み (NistElastic と同じ volatile+lock 公開) (261230Cl 訂正)
     //private static readonly object _sync = new(); //261111Cl 変更前
     private static readonly System.Threading.Lock _sync = new(); //261111Cl: 専用のロック型 (lock 文の意味は同じ)
 
@@ -1324,7 +1323,8 @@ public static class BoteSalvat
         return Encoding.UTF8.GetString(r.ReadBytes(len));
     }
 
-    private static double[] ReadDoubles(BinaryReader r, int count)
+    //private static double[] ReadDoubles(BinaryReader r, int count) // 261230Cl 変更前
+    internal static double[] ReadDoubles(BinaryReader r, int count) // 261230Cl 変更: IonizationFsTable.Decode でも使う
     {
         var a = new double[count];
         //for (int i = 0; i < count; i++) a[i] = r.ReadDouble(); //261111Cl 変更前
@@ -1446,7 +1446,7 @@ public sealed class IonizationFsTable
     public bool HasMShell { get; }
 
     public int Method { get; }             // 1=float32 / 2=1e-6 量子化+delta+shuffle
-    public int SCount { get; }             // 81
+    public int SCount { get; }             // 321 (261230Cl 訂正)
     public double SStep { get; }           // 0.05 Å⁻¹
     public string DatasetVersion { get; }
     public string ModelId { get; }
@@ -1585,15 +1585,21 @@ public sealed class IonizationFsTable
         var eth = r.ReadDouble();
         var rowCount = r.ReadInt32();
         if (rowCount is < 2 or > 1000) throw new InvalidDataException("IonizationFsE0.bin: bad row count");
-        var e0 = new double[rowCount];
-        for (int i = 0; i < rowCount; i++) e0[i] = r.ReadDouble();
-        var u = new double[rowCount];
-        for (int i = 0; i < rowCount; i++) u[i] = r.ReadDouble();
+        // 261230Cl 変更前
+        //var e0 = new double[rowCount];
+        //for (int i = 0; i < rowCount; i++) e0[i] = r.ReadDouble();
+        //var u = new double[rowCount];
+        //for (int i = 0; i < rowCount; i++) u[i] = r.ReadDouble();
+        //var tailFlag = r.ReadBytes(rowCount);
+        //var tailA = new double[rowCount];
+        //for (int i = 0; i < rowCount; i++) tailA[i] = r.ReadDouble();
+        //var tailB = new double[rowCount];
+        //for (int i = 0; i < rowCount; i++) tailB[i] = r.ReadDouble();
+        var e0 = BoteSalvat.ReadDoubles(r, rowCount); // 261230Cl 変更 (ここから 5 行)
+        var u = BoteSalvat.ReadDoubles(r, rowCount);
         var tailFlag = r.ReadBytes(rowCount);
-        var tailA = new double[rowCount];
-        for (int i = 0; i < rowCount; i++) tailA[i] = r.ReadDouble();
-        var tailB = new double[rowCount];
-        for (int i = 0; i < rowCount; i++) tailB[i] = r.ReadDouble();
+        var tailA = BoteSalvat.ReadDoubles(r, rowCount);
+        var tailB = BoteSalvat.ReadDoubles(r, rowCount);
         var f = new double[rowCount][];
         if (Method == 1)
         {
@@ -1637,7 +1643,8 @@ public sealed class IonizationFsTable
                 //(K < 2k_i より s_kin = 1/λ。30 kV では 14.33 Å⁻¹ しかない)
                 if (tailFlag[i] != TailKindBound)
                     throw new InvalidDataException($"IonizationFsE0.bin: unknown tail kind {tailFlag[i]} (Z={z}, row {i})");
-                if (!(tailA[i] >= 0.0) || double.IsNaN(tailA[i]) || double.IsInfinity(tailA[i]))
+                //if (!(tailA[i] >= 0.0) || double.IsNaN(tailA[i]) || double.IsInfinity(tailA[i])) // 261230Cl 変更前
+                if (!double.IsFinite(tailA[i]) || tailA[i] < 0.0) // 261230Cl 変更
                     throw new InvalidDataException($"IonizationFsE0.bin: bad tail bound eps={tailA[i]} (Z={z}, row {i})");
                 var cert = tailB[i];
                 var node = (int)Math.Round(cert / SStep);
@@ -1710,8 +1717,8 @@ public sealed class IonizationChannelTable
         return sum;
     }
 
-    /// <summary>E0 [keV] における 81 節点グリッドを契約どおり補間 (各 s 節点で x=ln(u−1) PCHIP、
-    /// 全行正なら lnF・非正含みは符号付き F 直接)。E0 は 30–400 keV 限定 (外挿・clamp 禁止)。</summary>
+    /// <summary>E0 [keV] における 321 節点グリッドを契約どおり補間 (各 s 節点で x=ln(u−1) PCHIP、
+    /// 全行正なら lnF・非正含みは符号付き F 直接)。E0 は 30–400 keV 限定 (外挿・clamp 禁止)。(261230Cl 訂正)</summary>
     public double[] GridAt(double e0KeV)
     {
         if (!(e0KeV >= 30.0 && e0KeV <= 400.0))
@@ -1753,8 +1760,9 @@ public sealed class IonizationChannelTable
                 grid[j] = 0.0;
                 continue;
             }
-            var xv = xs.AsSpan(0, n).ToArray();
-            var yv = col.AsSpan(0, n).ToArray();
+            //var xv = xs.AsSpan(0, n).ToArray(); // 261230Cl 変更前
+            //var yv = col.AsSpan(0, n).ToArray(); // 261230Cl 変更前
+            double[] xv = xs[..n], yv = col[..n]; // 261230Cl 変更
             if (allPositive)
             {
                 for (int i = 0; i < n; i++) yv[i] = Math.Log(yv[i]);
@@ -1898,7 +1906,7 @@ public sealed class IonizationTableShape : INormalizedIonizationShape
     }
 }
 
-/// <summary>260801Cl 追加: LTotal 合成形状 F_L = [σ_L1·F_L1 + (σ_L2+σ_L3)·F_L23]/Σσ (実行時 Bote 重み、MANIFEST 契約)。
+/// <summary>260801Cl 追加: LTotal 合成形状 F_L = Σσᵢ·Fᵢ/Σσᵢ (i = L1・L2・L3。2p が j 分離されていない v1 dataset では L1 と L23。実行時 Bote 重み、MANIFEST 契約)。(261230Cl 訂正)
 /// 260809Cl: **MTotal もこの型で組む** — 合成規則 (実行時 Bote σ 重みの加重平均) が L と同一で、
 /// 実装は副殻の本数に依存しないため。⚠ **型名は LTotal のままだが L 専用ではない**
 /// (公開型なので改名しない。<see cref="BetheMethod"/> の UsedTailExtrapolation の型分岐が
@@ -1993,9 +2001,10 @@ public static class IonizationDataProvider
         _ => [],
     };
 
-    /// <summary>260809Cl 追加: 合成殻か (副殻を σ 重みで束ねる殻)。</summary>
-    private static bool IsComposite(IonizationShell shell)
-        => shell is IonizationShell.LTotal or IonizationShell.MTotal;
+    // 261230Cl 変更前 (CodesFor に展開)
+    // /// <summary>260809Cl 追加: 合成殻か (副殻を σ 重みで束ねる殻)。</summary>
+    //private static bool IsComposite(IonizationShell shell)
+    //    => shell is IonizationShell.LTotal or IonizationShell.MTotal;
 
     /// <summary>260809Cl 追加: この (殻, Z) を実際に構成する shellCode 列。空 = その Z では作れない。
     ///
@@ -2008,7 +2017,8 @@ public static class IonizationDataProvider
     private static int[] CodesFor(IonizationChannelSpec spec, IonizationFsTable table)
     {
         var codes = ShellCodesOf(spec.Shell, table);
-        return IsComposite(spec.Shell) ? [.. codes.Where(c => table.Contains(c, spec.Z))] : codes;
+        //return IsComposite(spec.Shell) ? [.. codes.Where(c => table.Contains(c, spec.Z))] : codes; // 261230Cl 変更前
+        return (spec.Shell is IonizationShell.LTotal or IonizationShell.MTotal) ? [.. codes.Where(c => table.Contains(c, spec.Z))] : codes; // 261230Cl 変更: 合成殻 (副殻を σ 重みで束ねる殻) だけ絞る
     }
 
     //260802Cl 追加: shellCode → Bote の副殻番号 (1=K, 2=L1, 3=L2, 4=L3)。
@@ -2174,7 +2184,7 @@ public static class IonizationDataProvider
     }
 
     /// <summary>260801Cl 追加: GUI 向け照会 (設計書 §5.9-3)。throw せず状態 enum を返す。
-    /// Resolve と同じ <see cref="Describe"/> を使うので <c>Status==Available ⇔ 同じ引数で Resolve が成功する</c> は構造的に保証される。
+    /// Resolve と同じ <see cref="DescribeAny"/> を使うので <c>Status==Available ⇔ 同じ引数で Resolve が成功する</c> は構造的に保証される。(261230Cl 訂正)
     /// 判定順: UnsupportedShell → UnsupportedElement → E0OutOfRange (edge/U は返す) → BelowEdge (edge/U は返す) → Available。</summary>
     public static IonizationChannelInfo Inspect(IonizationChannelSpec spec, double e0KeV, IonizationFsTable? table = null)
     {

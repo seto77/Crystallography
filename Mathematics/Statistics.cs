@@ -134,26 +134,30 @@ public class Statistics
     /// <summary>二変量のpt[].x, pt.y[]の共分散行列の主成分分析から回帰直線を求めます。返す形は x sin(theta) - y cos(theta) = A ただし0 ＜ theta ＜ PI</summary>
     public static void LineFitting(PointD[] pt, ref double theta, ref double A)
     {
-        double[] values1 = new double[pt.Length];
-        double[] values2 = new double[pt.Length];
-        for (int i = 0; i < pt.Length; i++)
-        {
-            values1[i] = pt[i].X;
-            values2[i] = pt[i].Y;
-        }
-        LineFitting(values1, values2, ref theta, ref A);
+        // 261230Cl 変更前
+        //double[] values1 = new double[pt.Length];
+        //double[] values2 = new double[pt.Length];
+        //for (int i = 0; i < pt.Length; i++)
+        //{
+        //    values1[i] = pt[i].X;
+        //    values2[i] = pt[i].Y;
+        //}
+        //LineFitting(values1, values2, ref theta, ref A);
+        LineFitting([.. pt.Select(p => p.X)], [.. pt.Select(p => p.Y)], ref theta, ref A); // 261230Cl 変更
     }
 
     /// <summary>Pt[]を受け取ってその重心座標をかえします。</summary>
     public static PointD FindCenterPt(PointD[] pt)
     {
-        double[] values1 = new double[pt.Length];
-        double[] values2 = new double[pt.Length];
-        for (int i = 0; i < pt.Length; i++)
-        {
-            values1[i] = pt[i].X;
-            values2[i] = pt[i].Y;
-        }
+        // 261230Cl 変更前
+        //double[] values1 = new double[pt.Length];
+        //double[] values2 = new double[pt.Length];
+        //for (int i = 0; i < pt.Length; i++)
+        //{
+        //    values1[i] = pt[i].X;
+        //    values2[i] = pt[i].Y;
+        //}
+        double[] values1 = [.. pt.Select(p => p.X)], values2 = [.. pt.Select(p => p.Y)]; // 261230Cl 変更
         return new PointD(values1.Average(), values2.Average());
     }
 
@@ -246,7 +250,7 @@ public class Statistics
     //}
 
     /// <summary>数値配列を受け取って頻度分布を返す</summary>
-    /// <param name="division">指定した分割数になるように、データを丸める (0の時は丸めなし)</param>
+    /// <param name="divisions">指定した分割数になるように、データを丸める (0の時は丸めなし) (261230Cl 訂正)</param>
     public static SortedList<double, int>? GetFrequency(double[]? values, int divisions = 1000)
     {
         if (values == null || values.Length == 0) return null;
@@ -359,12 +363,15 @@ public class Statistics
                 if (!withRedandant)
                     templist.Remove(atom);// 重複を許さない場合は、atom そのものも取り除く
 
-                var elements = GetElements(templist, m - 1, withRedandant);
-                foreach (var elem in elements)
-                {
-                    var newelem = (new T[] { atom }).Concat(elem).ToArray();
-                    yield return newelem;
-                }
+                // 261230Cl 変更前
+                //var elements = GetElements(templist, m - 1, withRedandant);
+                //foreach (var elem in elements)
+                //{
+                //    var newelem = (new T[] { atom }).Concat(elem).ToArray();
+                //    yield return newelem;
+                //}
+                foreach (var elem in GetElements(templist, m - 1, withRedandant)) // 261230Cl 変更
+                    yield return [atom, .. elem];
             }
         }
 

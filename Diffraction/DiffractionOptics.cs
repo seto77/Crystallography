@@ -10,29 +10,36 @@ public static class DiffractionOptics
     {
         try
         {
-            var fi = new FileInfo(filename);
-            var ct = fi.CreationTime;
-            var lwt = fi.LastWriteTime;
+            // 261230Cl 変更前 (3 行): 261105Cl に書き戻しをやめてから、時刻の控えは使われていない
+            //var fi = new FileInfo(filename);
+            //var ct = fi.CreationTime;
+            //var lwt = fi.LastWriteTime;
 
             //var sr = new StreamReader(filename);
             //var str = sr.ReadToEnd();
             //sr.Close();
             var str = File.ReadAllText(filename); // 260718Cl: 例外時に StreamReader がリークしファイルロックが残るため置換 (既定エンコーディング挙動は同一)
 
-            var replace = new Func<string, string, string, string>((string srcString, string oldValue, string newValue)
-                => srcString.Replace("<" + oldValue, "<" + newValue).Replace("</" + oldValue, "</" + newValue));
-
-            str = replace(str, "parameter", "Parameter");
-
-            str = replace(str, "SACLA_EH5>", "FootMode>");
-
-            str = replace(str, "centerX", "DirectSpotX");
-            str = replace(str, "centerY", "DirectSpotY");
-            str = replace(str, "cameraLength", "CameraLength1");
-
-            str = replace(str, "SACLA_EH5_FootX", "FootX");
-            str = replace(str, "SACLA_EH5_FootY", "FootY");
-            str = replace(str, "SACLA_EH5_CameraLength2", "CameraLength2");
+            // 261230Cl 変更前
+            //var replace = new Func<string, string, string, string>((string srcString, string oldValue, string newValue)
+            //    => srcString.Replace("<" + oldValue, "<" + newValue).Replace("</" + oldValue, "</" + newValue));
+            //str = replace(str, "parameter", "Parameter");
+            //str = replace(str, "SACLA_EH5>", "FootMode>");
+            //str = replace(str, "centerX", "DirectSpotX");
+            //str = replace(str, "centerY", "DirectSpotY");
+            //str = replace(str, "cameraLength", "CameraLength1");
+            //str = replace(str, "SACLA_EH5_FootX", "FootX");
+            //str = replace(str, "SACLA_EH5_FootY", "FootY");
+            //str = replace(str, "SACLA_EH5_CameraLength2", "CameraLength2");
+            // 261230Cl 変更: 旧版の要素名と今の要素名の表にした (上から順に置き換える)
+            foreach (var (oldName, newName) in new[]
+            {
+                ("parameter", "Parameter"),
+                ("SACLA_EH5>", "FootMode>"),
+                ("centerX", "DirectSpotX"), ("centerY", "DirectSpotY"), ("cameraLength", "CameraLength1"),
+                ("SACLA_EH5_FootX", "FootX"), ("SACLA_EH5_FootY", "FootY"), ("SACLA_EH5_CameraLength2", "CameraLength2"),
+            })
+                str = str.Replace("<" + oldName, "<" + newName).Replace("</" + oldName, "</" + newName);
 
             //var sw = new StreamWriter(filename);
             //sw.Write(str);

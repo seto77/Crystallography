@@ -73,7 +73,11 @@ public static class EbsdDictionaryIndexer
             EbsdPatternScorer.RobustPreprocessFast(dRef, w96, h96, refCoarse, new double[w96 * h96], new double[w96 * h96]);
         }
         else
-            (refCoarse, cw, ch) = PrepareLight(expValues, expWidth, expHeight, 48);
+        {
+            //(refCoarse, cw, ch) = PrepareLight(expValues, expWidth, expHeight, 48); //261230Cl 変更前
+            (refCoarse, cw, ch) = EbsdPatternScorer.Downsample(expValues, expWidth, expHeight, 48); //261230Cl 変更: PrepareLight を展開
+            ApplyLight(refCoarse, cw, ch);
+        }
         double[] refFine; int fw, fh;
         if (thoroughCoarse) { refFine = refCoarse; fw = cw; fh = ch; } //thorough は全段 96px Fast で参照共有
         else (refFine, fw, fh) = EbsdPatternScorer.PrepareReferenceRobust(expValues, expWidth, expHeight, 96);
@@ -305,13 +309,14 @@ public static class EbsdDictionaryIndexer
         EbsdPatternScorer.NormalizeInPlace(v);
     }
 
-    /// <summary>実測を box 縮小して軽量前処理を掛けた参照を返す (粗段用、1 回きり)</summary>
-    static (double[] Data, int W, int H) PrepareLight(double[] values, int width, int height, int targetLongSide)
-    {
-        var (dst, w, h) = EbsdPatternScorer.Downsample(values, width, height, targetLongSide);
-        ApplyLight(dst, w, h);
-        return (dst, w, h);
-    }
+    //261230Cl 変更前: 呼び出しが 1 か所だけなので、Index の中へ展開した
+    ///// <summary>実測を box 縮小して軽量前処理を掛けた参照を返す (粗段用、1 回きり)</summary>
+    //static (double[] Data, int W, int H) PrepareLight(double[] values, int width, int height, int targetLongSide)
+    //{
+    //    var (dst, w, h) = EbsdPatternScorer.Downsample(values, width, height, targetLongSide);
+    //    ApplyLight(dst, w, h);
+    //    return (dst, w, h);
+    //}
 
     /// <summary>running box 平均 (半径 radius、境界は有効画素数で正規化)。分離 2 パス O(N)</summary>
     static double[] BoxBlur(double[] src, int w, int h, int radius)

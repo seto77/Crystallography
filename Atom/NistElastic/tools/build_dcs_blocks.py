@@ -52,7 +52,7 @@ def build_one(z: int, dcs_dir: Path, in_dir: Path, out_dir: Path) -> str:
             return f"Z{z:02d}: DCS {dcs_csv.name} (blockIndex {b}, {e_kev:.4f}keV) が無い -> skip"
         theta, dcs, sigma_hdr, _ = lib.read_dcs_csv(dcs_csv)
         _, _, phi = lib.dcs_to_cdf(theta, dcs)
-        out_lines.append(str(b + 1))        # block番号 (パーサは読み飛ばす)
+        out_lines.append(str(b + 1))        # block番号 (1 始まりの連番。C# の ReadTextTable は連番かを確かめ、違えば例外にする。261230Cl 訂正)
         out_lines.append(_fmt(sigma_hdr))   # SigmaA0Squared = NIST 公表値
         out_lines.extend(_fmt(p) for p in phi)
 

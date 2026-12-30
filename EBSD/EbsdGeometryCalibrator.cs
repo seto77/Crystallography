@@ -186,7 +186,6 @@ public static class EbsdGeometryCalibrator
     /// <param name="context">実測パターン・MasterPattern・現在の幾何と方位のスナップショット</param>
     /// <param name="detectorWidthMm">検出器の物理幅 (mm)。ソフト境界と Nelder-Mead の初期ステップに使う</param>
     /// <param name="detectorHeightMm">検出器の物理高さ (mm)</param>
-    /// <param name="cancel">中止トークン</param>
     /// <param name="progress">進捗 (0-1) と段の名前。ワーカースレッドから呼ばれるので受け手側でマーシャリングすること</param>
     /// <param name="startCount">260922Cl 追加: 多点開始の点数 (既定 = <see cref="StartCount"/>)。1 なら context の幾何と方位から 1 回だけ</param>
     /// <param name="maxStages">260922Cl 追加: 使う解像度の段数 (0 = 全段)。方位探索の候補の順位付けでは粗い段だけで足りる</param>

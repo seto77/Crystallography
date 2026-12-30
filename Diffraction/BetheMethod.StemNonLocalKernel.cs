@@ -45,7 +45,7 @@ public partial class BetheMethod
             internal double[]?[] Tensor = [];
         }
 
-        /// <summary>原子の群 (Crystal.Atoms の 1 つ) ごとの係数と等価な位置</summary>
+        /// <summary>原子の群 (Crystal.Atoms の 1 つ。異方性の原子は、さらに変位テンソルの同じ位置ごと) ごとの係数と等価な位置 (261230Cl 訂正)</summary>
         internal sealed class Group
         {
             internal int Species, MIndex;

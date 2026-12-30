@@ -11,7 +11,7 @@ namespace Crystallography;
 /// <summary>261225Cl 追加: <see cref="StemMultislice"/> の計算の進め方。既定値が製品の設定で、試験で別の解き方や細かい設定と比べるときだけ変える</summary>
 internal sealed record StemMultisliceOptions
 {
-    /// <summary>答え合わせ用の凍結フォノン: 散らされた電子を、原子の位置を乱数で選んだ結晶に何回も通して数える。入射の方向は、指定の刻みのまま全部解く</summary>
+    /// <summary>答え合わせ用の凍結フォノン: 散らされた電子を、原子の位置を乱数で選んだ結晶に何回も通して数える。入射の方向は、補間せずに全部解く (<see cref="FineStep"/> は真のままなので、刻みは指定より細かくなることがある) (261230Cl 訂正)</summary>
     public static readonly StemMultisliceOptions Reference = new() { FrozenPhonons = true, NodeSpacing = 0 };
     /// <summary>散らされた電子を、乱数で (<see cref="StemExitWaves"/>) 数えるか。偽なら、乱数を使わない <see cref="StemLadder"/></summary>
     public bool FrozenPhonons { get; init; }
@@ -43,7 +43,7 @@ internal sealed record StemMultisliceOptions
 /// 像を Fourier 係数の形で求める。照射位置 x の強度は Re Σ_Q F(Q) e^{2πi Q·x}、Q = h B₁ + k B₂ (面内の逆格子)。入射の強度を 1 とする。</para></summary>
 internal sealed class StemMultislice
 {
-    /// <summary>入射の方向を補間する (<see cref="StemLensNodes"/>) ときの係数。Share・Margin = 補間の行列の、残す固有値と円の外の余白。Slope = 弾性の波を、振幅の補間から強度の補間へ移す幅 (nm⁻¹)。Middle = 位相の基準にする面の深さ ÷ 厚さ。
+    /// <summary>入射の方向を補間する (<see cref="StemLensNodes"/>) ときの係数。Share = 補間の核の半径 (<see cref="StemLensNodes.Reach"/>) の、節点の間隔 h で決まる上限 1/(2h) に対する割合、Margin = 収束の円の外まで節点を置く余白 (h の倍数) (261230Cl 訂正)。Slope = 弾性の波を、振幅の補間から強度の補間へ移す幅 (nm⁻¹)。Middle = 位相の基準にする面の深さ ÷ 厚さ。
     /// 間隔の規則: Wave = 原子の列に沿って進む波の広がり、Cone = 収束した波の広がり、Lines・Beam = 高次ラウエ帯の線の、環の強度とビームの強度への影響の許容 (<see cref="Lines"/>)</summary>
     const double NodeShare = 0.75, NodeMargin = 1.5, NodeSlope = 4, NodeMiddle = 0.5, NodeWave = 0.2, NodeCone = 0.5, NodeLow = 0.7, NodeLines = 1.5e-3, NodeBeam = 3e-4;
     public readonly StemStack Stack; public readonly StemSiteTable[] Tables; public readonly StemIncidentGrid Grid; // Grid = レンズの位相を積分する方向の格子 (自動では、プローブの広がりに合わせて、渡されたものより細かい)

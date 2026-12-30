@@ -48,7 +48,7 @@ public sealed class UiCulture
 public static class SupportedCultures
 {
     // Released=false は「プラミングは N 言語対応済だが翻訳 resx 未整備」を意味する。
-    // 翻訳が揃ったら Released を true にし、言語メニュー項目 (Designer) を追加する。
+    // 翻訳が揃ったら Released を true にする (言語メニューは各アプリがこの All から作るので、Designer に項目を足さない) (261230Cl 訂正)。
     public static readonly UiCulture[] All = new UiCulture[]
     {
         new("en",      "English",   "Segoe UI",              "en",      true ),
@@ -63,7 +63,7 @@ public static class SupportedCultures
         new("it",      "Italiano",  "Segoe UI",              "it",      true ), // 260617Cl 追加 / 260621Cl Released(波A) / 260623Cl HelpCulture "en"→"it"
         new("ru",      "Русский",   "Segoe UI",              "ru",      true ), // 260617Cl 追加 / 260621Cl Released(波A) / 260623Cl HelpCulture "en"→"ru"
         new("zh-Hans", "简体中文",   "Microsoft YaHei UI",    "zh-Hans", true ), // 260621Cl Released(波B) / 260623Cl HelpCulture "en"→"zh-Hans"
-        new("zh-Hant", "繁體中文",   "Microsoft JhengHei UI", "zh-Hant", true ), // 260617Cl 追加 / 260621Cl Released(波B): zh-Hans より長い接頭辞として先に評価 / 260623Cl HelpCulture "en"→"zh-Hant"
+        new("zh-Hant", "繁體中文",   "Microsoft JhengHei UI", "zh-Hant", true ), // 260617Cl 追加 / 260621Cl Released(波B) / 260623Cl HelpCulture "en"→"zh-Hant" (261230Cl 訂正: 「zh-Hans より長い接頭辞」は誤り。長さは同じで、互いに一致しない)
         new("ko",      "한국어",     "Malgun Gothic",         "ko",      true ), // 260617Cl 追加 / 260623Cl Released(作者判断: 非商用ゆえ完成度低めでも公開可・要ネイティブ校閲) / HelpCulture "en"→"ko"
     };
 

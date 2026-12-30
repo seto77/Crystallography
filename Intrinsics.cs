@@ -148,7 +148,7 @@ public static class Intrinsics
         // HorizontalSubtract(x, y) => (x1-x2, y1-y2, x3-x4, y3-y4) 
         // HorizontalAdd(x, y) => (x1+x2, y1+y2, x3+x4, y3+y4) 
         // UnpackLow(x, y) => (x1, y1, x3, y3) 
-        // UnpackLow(x, y) => (x2, y2, x4, y4)
+        // UnpackHigh(x, y) => (x2, y2, x4, y4) (261230Cl 訂正)
 
         unsafe
         {

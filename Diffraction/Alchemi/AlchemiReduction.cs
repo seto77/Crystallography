@@ -10,8 +10,8 @@
 //
 // StaticDelta 極限 (μ_hg = σ Σ_n e^{−2πi(g_h−g_g)·r_n}) では
 //   ψ†μψ = σ Σ_n |ψ(r_n)|²
-// となり、EBSDSolverManaged (BetheMethod.cs:1745-1868) の S = B†diag(σ)B と同じ量になる
-// = 既存経路が回帰 oracle として使える (設計 §6.1-1、AlchemiCheck reduce が実測)。
+// となり、EBSDSolverManaged (本体は BetheMethod.cs の EBSDSolverManagedRaw) の S = Bᵀdiag(σ)conj(B) と、添字の順が違うだけの同じ量になる
+// = 既存経路が回帰 oracle として使える (設計 §6.1-1、AlchemiCheck reduce が実測)。(261230Cl 訂正)
 //
 // dechannelling (設計 §3.4、ICSC 式(1)):
 //   Y_dech(t) = (μ00/V_c)·{t − L_coh(t)},  L_coh(t) = ∫₀ᵗ Σ_g |ψ_g(z)|² dz = **μ = I の同じ縮約**

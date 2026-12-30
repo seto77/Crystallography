@@ -11,14 +11,10 @@ using DVec = MathNet.Numerics.LinearAlgebra.Double.DenseVector;
 
 namespace Crystallography;
 
-/// <summary>Euler の概要の説明です。</summary>
 public class Euler
 {
     public Euler()
     {
-        //
-        // TODO: コンストラクタ ロジックをここに追加してください。
-        //
     }
 
     // 261111Cl 追加: SerchEulerAngleFromZoneAxes (晶帯軸 1〜3 本の 3 つ) の共通部分。
@@ -462,11 +458,14 @@ public class Euler
             return (phi, theta, psi);
         }
 
-        double CosPhi = -EulerMatrix.E23 / SinTheta;
-        double CosPsi = EulerMatrix.E32 / SinTheta;
+        // 261230Cl 変更前
+        //double CosPhi = -EulerMatrix.E23 / SinTheta;
+        //double CosPsi = EulerMatrix.E32 / SinTheta;
 
-        if (CosPhi > 1) CosPhi = 1; if (CosPhi < -1) CosPhi = -1;
-        if (CosPsi > 1) CosPsi = 1; if (CosPsi < -1) CosPsi = -1;
+        //if (CosPhi > 1) CosPhi = 1; if (CosPhi < -1) CosPhi = -1;
+        //if (CosPsi > 1) CosPsi = 1; if (CosPsi < -1) CosPsi = -1;
+        double CosPhi = Math.Clamp(-EulerMatrix.E23 / SinTheta, -1, 1); // 261230Cl 変更
+        double CosPsi = Math.Clamp(EulerMatrix.E32 / SinTheta, -1, 1); // 261230Cl 変更
         phi = EulerMatrix.E13 > 0 ? Math.Acos(CosPhi) : -Math.Acos(CosPhi);
         psi = EulerMatrix.E31 > 0 ? Math.Acos(CosPsi) : -Math.Acos(CosPsi);
 
@@ -502,18 +501,21 @@ public class Euler
         if (!settings.Any(s => s.Variable))
             return settings.Select(s => s.Angle).ToArray();
 
-        var rotations = new List<object>();
-        var initialAngles = new List<double>();
-        foreach (var (Vec, Angle, Variable) in settings)
-        {
-            if (Variable)
-            {
-                rotations.Add(new Func<double, Matrix3D>(angle => Matrix3D.Rot(Vec, angle)));
-                initialAngles.Add(Angle);
-            }
-            else
-                rotations.Add(Matrix3D.Rot(Vec, Angle));
-        }
+        // 261230Cl 変更前
+        //var rotations = new List<object>();
+        //var initialAngles = new List<double>();
+        //foreach (var (Vec, Angle, Variable) in settings)
+        //{
+        //    if (Variable)
+        //    {
+        //        rotations.Add(new Func<double, Matrix3D>(angle => Matrix3D.Rot(Vec, angle)));
+        //        initialAngles.Add(Angle);
+        //    }
+        //    else
+        //        rotations.Add(Matrix3D.Rot(Vec, Angle));
+        //}
+        double[] initialAngles = [.. settings.Where(s => s.Variable).Select(s => s.Angle)]; // 261230Cl 変更
+        var fixedRotations = settings.Select(s => s.Variable ? null : Matrix3D.Rot(s.Vec, s.Angle)).ToArray(); // 261230Cl 変更: 固定の軸の回転行列は先に作っておく。変数の軸は null
 
         var rotInv = targetRotation.Inverse();
 
@@ -521,16 +523,19 @@ public class Euler
         {
             var mat = new Matrix3D();
             var n = 0;
-            foreach (var o in rotations)
-                if (o is Matrix3D fixedRot)
-                    mat *= fixedRot;
-                else if (o is Func<double, Matrix3D> functionalRot)
-                    mat *= functionalRot(angles[n++]);
+            // 261230Cl 変更前
+            //foreach (var o in rotations)
+            //    if (o is Matrix3D fixedRot)
+            //        mat *= fixedRot;
+            //    else if (o is Func<double, Matrix3D> functionalRot)
+            //        mat *= functionalRot(angles[n++]);
+            for (int i = 0; i < settings.Length; i++)
+                mat *= fixedRotations[i] ?? Matrix3D.Rot(settings[i].Vec, angles[n++]); // 261230Cl 変更
 
             return -(mat * rotInv).SumOfDiagonalCompenent();
         });
 
-        var temp = func(new DVec([.. initialAngles]));
+        //var temp = func(new DVec([.. initialAngles])); // 261230Cl 変更前: 値を使っていない
         try
         {
             var result = FindMinimum.OfFunction(func, new DVec([.. initialAngles]), 1e-12, 100000).ToList();

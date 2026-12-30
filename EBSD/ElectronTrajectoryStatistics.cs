@@ -17,7 +17,6 @@ public static class ElectronTrajectoryStatistics
     public const double MinKev = 5, MaxKev = 30, MaxTiltDeg = 80, ThresholdKev = 2;
     public const int MinElectrons = 100, MaxElectrons = 20000;
 
-    /// <summary>分位 (p50・p90・p95)</summary>
     public readonly record struct Quantiles(double P50, double P90, double P95);
 
     /// <summary>図に描く 1 本の軌跡 (入射面への投影)。S・D は nm、E は keV。脱出した軌跡の最後の点は表面との交点</summary>

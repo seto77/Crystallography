@@ -15,7 +15,6 @@ public class EBSD
     /// <summary>MasterPattern 作成時に必要な条件をひとまとめにしたリクエスト。</summary>
     public sealed class MasterPatternBuildRequest
     {
-        /// <summary>MasterPattern 作成条件を初期化する。</summary>
         public MasterPatternBuildRequest(
             Crystal crystal,
             int maxNumOfBloch,
@@ -47,10 +46,10 @@ public class EBSD
             DressedTailSettings = dressedTailSettings; // 261110Cl 追加
         }
 
-        /// <summary>計算対象の結晶。</summary>
         // 261220Ch 追加: MC 前処理が始まる時点の散乱モデルを Clone でも引き継ぐ。
         internal BetheMethod.RunSettings Settings { get; private init; } = BetheMethod.RunSettings.Capture();
 
+        /// <summary>計算対象の結晶。(261230Cl 訂正: Settings の上にずれていた説明を戻した)</summary>
         public Crystal Crystal { get; }
 
         /// <summary>Bethe 計算で使うブロッホ波の最大数。</summary>
@@ -74,10 +73,8 @@ public class EBSD
         /// <summary>BetheMethod で使うスレッド数。</summary>
         public int Thread { get; }
 
-        /// <summary>非局所吸収を有効にするかどうか。</summary>
         public bool UseNonLocalAbsorption { get; }
 
-        /// <summary>TDS 背景を含めるかどうか。</summary>
         public bool IncludeTDSBackground { get; }
         /// <summary>260919Cl 追加: 吸収で失われたフラックスを拡散背景として再注入する。</summary>
         public bool IncludeAbsorbedFluxBackground { get; }
@@ -103,7 +100,6 @@ public class EBSD
     /// <summary>MasterPattern 作成中の進捗情報。</summary>
     public sealed class MasterPatternProgressChangedEventArgs : EventArgs
     {
-        /// <summary>進捗情報を初期化する。</summary>
         public MasterPatternProgressChangedEventArgs(int progressPercentage, object? userState)
         {
             ProgressPercentage = progressPercentage;
@@ -120,7 +116,6 @@ public class EBSD
     /// <summary>MasterPattern 作成完了時の結果。</summary>
     public sealed class MasterPatternCompletedEventArgs : EventArgs
     {
-        /// <summary>完了結果を初期化する。</summary>
         public MasterPatternCompletedEventArgs(MasterPatternBuildRequest? request, MasterPattern? masterPattern, Exception? error, bool cancelled)
         {
             Request = request;
@@ -138,7 +133,6 @@ public class EBSD
         /// <summary>失敗時の例外。成功時は null。</summary>
         public Exception? Error { get; }
 
-        /// <summary>キャンセルされたかどうか。</summary>
         public bool Cancelled { get; }
     }
 
@@ -169,7 +163,6 @@ public class EBSD
 
     private MasterPatternBuildRequest? currentMasterPatternBuildRequest = null; // (260327Ch) build 条件はクラス内部だけで保持する
 
-    /// <summary>構築中かどうかを返す。</summary>
     //public bool IsBuilding => bwMasterPattern.IsBusy || masterPatternBethe?.bwEBSD?.IsBusy == true || masterPatternBethe?.bwEBSDNew?.IsBusy == true; // (260321Ch) 新旧どちらの EBSD worker でも build 中と見なす
     // public bool IsBuilding => bwMasterPattern.IsBusy || masterPatternBethe?.bwEBSDNew?.IsBusy == true; // 261223Cl 変更前
     public bool IsBuilding => masterPatternBethe?.bwEBSDNew?.IsBusy == true; // (260327Ch) 旧 bwEBSD はお蔵入りにしたので ebsdNew 側だけを見る
@@ -192,8 +185,9 @@ public class EBSD
     /// </summary>
     public bool RunMasterPatternBuild(MasterPatternBuildRequest request)
     {
-        if (request == null)
-            throw new ArgumentNullException(nameof(request));
+        //if (request == null) // 261230Cl 変更前
+        //    throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request); // 261230Cl 変更
         if (IsBuilding)
             return false;
         if (request.Energies.Length == 0 || request.Depths.Length == 0) // 261223Cl 追加: 空の軸では、中身の無いマスターパターンが「成功」になる
@@ -214,9 +208,11 @@ public class EBSD
         var negativeDirections = isHex
             ? MasterPattern.CreateDirectionsHex(gs, MasterPattern.Hemisphere.NegativeZ)
             : MasterPattern.CreateDirectionsSquare(gs, MasterPattern.Hemisphere.NegativeZ);
-        var directions = new Vector3DBase?[positiveDirections.Length + negativeDirections.Length]; // (260321Ch) 全球分の方向配列をここで素直に連結する
-        Array.Copy(positiveDirections, 0, directions, 0, positiveDirections.Length);
-        Array.Copy(negativeDirections, 0, directions, positiveDirections.Length, negativeDirections.Length);
+        // 261230Cl 変更前
+        //var directions = new Vector3DBase?[positiveDirections.Length + negativeDirections.Length]; // (260321Ch) 全球分の方向配列をここで素直に連結する
+        //Array.Copy(positiveDirections, 0, directions, 0, positiveDirections.Length);
+        //Array.Copy(negativeDirections, 0, directions, positiveDirections.Length, negativeDirections.Length);
+        Vector3DBase?[] directions = [.. positiveDirections, .. negativeDirections]; // 261230Cl 変更: +Z 半球、-Z 半球の順 (変わらない)
         // masterPatternBethe = new BetheMethod(currentMasterPatternBuildRequest.Crystal) // 261212Cl 変更前
         // 261212Cl 変更 (束 S1.4): 受理した時点の結晶の写しと模型で計算する (CBED・STEM と同じ)。以前は元の結晶を共有していたので、構築中に B を書き換えて
         //   完了の前に元へ戻すと、完了時の照合 (結晶の指紋) を通って、途中の B が混ざったマスターが残った
@@ -267,7 +263,6 @@ public class EBSD
         => 2L * gridSize * gridSize * (4L * energyCount * depthCount + 16L * depthCount + 256)
             + new BetheMethod(crystal).EstimateEbsdPreparationBytes(beams, gridSize, includeTDSBackground);
 
-    /// <summary>進行中の MasterPattern 作成をキャンセルする。</summary>
     public void CancelMasterPatternBuild()
     {
         // if (masterPatternBethe?.bwEBSDNew?.IsBusy == true) // 261223Cl 変更前
@@ -571,7 +566,6 @@ public sealed class MasterPattern
     public float[]?[] PositivePlanes { get; } // (260321Ch) +Z 半球の plane 配列
     public float[]?[] NegativePlanes { get; } // (260321Ch) -Z 半球の plane 配列
 
-    /// <summary> plane 数を返す。 </summary>
     public int PlaneCount => Energies.Length * Depths.Length;
 
     /// <summary>
@@ -629,7 +623,6 @@ public sealed class MasterPattern
     /// <summary>261212Cl 追加 (作者の決定 12-09 Q3): B が未設定の席に計算の中だけで補った値の記録 (<see cref="Crystal.FillMissingB"/>)。補わなければ ""。記録の無い古いファイルも ""</summary>
     public string AssumedB { get; init; } = "";
 
-    /// <summary> MasterPattern 本体を初期化する。 </summary>
     public MasterPattern(int gridSize, double[]? energies, double[]? depths, float[]?[]? positivePlanes, float[]?[]? negativePlanes,
         Types gridType = Types.Square) // 260331Cl gridType 追加
     {
@@ -816,9 +809,9 @@ public sealed class MasterPattern
         MirrorX,
         /// <summary> 正方格子の上下反転</summary>
         MirrorY,
-        /// <summary> 対角線 y = -x に関する鏡映</summary>
+        /// <summary> 対角線 y = x に関する鏡映 (261230Cl 訂正)</summary>
         MirrorDiagXY,
-        /// <summary> 対角線 y = x に関する鏡映</summary>
+        /// <summary> 対角線 y = -x に関する鏡映 (261230Cl 訂正)</summary>
         MirrorDiagX_Y,
         /// <summary> 格子座標は保ったまま半球だけを反転する鏡映</summary>
         MirrorZ,
@@ -1051,7 +1044,7 @@ public sealed class MasterPattern
                 : [HexSymmOper.Identity, HexSymmOper.RotZ120, HexSymmOper.RotZ240,
                    HexSymmOper.MirrorA0, HexSymmOper.MirrorA2, HexSymmOper.MirrorA4],
 
-            // -3m (D3d): MirrorAn と Rot180An は同じ index (σ_d ⊥ C2')
+            // -3m (D3d): MirrorAn と RotAn_180 は同じ index (σ_d ⊥ C2') (261230Cl 訂正)
             20 => sym.StrSE2p != "1"
                 // "-3m1"あるいは"-3m"
                 ? [HexSymmOper.Identity, HexSymmOper.RotZ120, HexSymmOper.RotZ240,
@@ -1090,7 +1083,7 @@ public sealed class MasterPattern
                    HexSymmOper.MirrorA0, HexSymmOper.MirrorA1, HexSymmOper.MirrorA2,
                    HexSymmOper.MirrorA3, HexSymmOper.MirrorA4, HexSymmOper.MirrorA5],
 
-            // -6m2/-62m (D3h): D3h では MirrorAn と Rot180An は index が 3 ずれる (σ_v ∥ C2')
+            // -6m2/-62m (D3h): D3h では MirrorAn と RotAn_180 は index が 3 ずれる (σ_v ∥ C2') (261230Cl 訂正)
             26 => sym.StrSE2p == "2"
                 // P-62m: C2' ∥ a (奇数)
                 ? [HexSymmOper.Identity, HexSymmOper.RotZ120, HexSymmOper.RotZ240,
@@ -1166,8 +1159,9 @@ public sealed class MasterPattern
     static readonly double Hex_prec = Math.PI / (2.0 * Math.Sqrt(3.0));                   // π / (2√3): sextant 0 の角度スケール
     static readonly double Hex_pree = Math.Pow(3.0, -0.25);                                // 3^(-1/4): sextant 0 の inverse 変換係数
     static readonly double Hex_pref = Math.Sqrt(6.0 / Math.PI);                           // sqrt(6/π): sextant 0 の角度逆変換係数
-    /// <summary>六角形の内接円半径 (apothem)。</summary>
-    static readonly double Hex_alpha = Math.Sqrt(Math.PI) / Math.Pow(3.0, 0.25);           // sqrt(π) / 3^(1/4)
+    // 261230Cl 変更前: 使う所は 0 か所 (260331Cl にグリッドスペーシングを Hex_preg へ替えてから)
+    ///// <summary>六角形の内接円半径 (apothem)。</summary>
+    //static readonly double Hex_alpha = Math.Sqrt(Math.PI) / Math.Pow(3.0, 0.25);           // sqrt(π) / 3^(1/4)
     /// <summary>六角形の外接円半径 (circumradius) = 辺長。HexagonToDisk/DiskToHexagon が返す座標のスケール。</summary>
     // 260331Cl 修正: Hex_alpha (apothem) ではなく Hex_preg (circumradius) をグリッドスペーシングに使用
     public static readonly double Hex_preg = 2.0 * Math.Sqrt(Math.PI) / Math.Pow(3.0, 0.75); // 2√π / 3^(3/4)
@@ -1484,7 +1478,7 @@ public sealed class MasterPattern
         if (hexPlane == null || hexPlane.Length != gridSize * gridSize || gridSize <= 1)
             return new float[gridSize * gridSize];
 
-        int N = (gridSize - 1) / 2;
+        //int N = (gridSize - 1) / 2; // 261230Cl 変更前: このメソッドの中では使っていない
         double extent = Hex_preg; // 六方格子の外接円半径 = 最大対角線の半分
         double step = 2.0 * extent / gridSize;
         // var image = new float[gridSize * gridSize]; // (260402Ch) 変更前

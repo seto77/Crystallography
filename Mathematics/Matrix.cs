@@ -837,10 +837,8 @@ public class Vector3D : Vector3DBase, IComparable<Vector3D>, ICloneable
     public double d { get; set; }
     public string? Text { get; set; }
 
-    /// <summary>初期値は false</summary>
     public bool Flag1 { get; set; } = false;
 
-    /// <summary>初期値は false</summary>
     public bool Flag2 { get; set; } = false;
 
     // 260605Cl Extinction(string[]) を ExtinctionRule(string 単数)に縮約。
@@ -1320,15 +1318,15 @@ public class Quaternion
     {
         return new Matrix3D(
             1.0 - 2.0 * q.Y * q.Y - 2.0 * q.Z * q.Z, //11
-            2.0 * q.X * q.Y + 2.0 * q.W * q.Z,//12
-            2.0 * q.X * q.Z - 2.0 * q.W * q.Y,//13
+            2.0 * q.X * q.Y + 2.0 * q.W * q.Z,//21 (261230Cl 訂正)
+            2.0 * q.X * q.Z - 2.0 * q.W * q.Y,//31 (261230Cl 訂正)
 
-            2.0 * q.X * q.Y - 2.0 * q.W * q.Z,//21
+            2.0 * q.X * q.Y - 2.0 * q.W * q.Z,//12 (261230Cl 訂正)
             1.0 - 2.0 * q.X * q.X - 2.0 * q.Z * q.Z,//22
-            2.0 * q.Y * q.Z + 2.0 * q.W * q.X,//23
+            2.0 * q.Y * q.Z + 2.0 * q.W * q.X,//32 (261230Cl 訂正)
 
-            2.0 * q.X * q.Z + 2.0 * q.W * q.Y,//31
-            2.0 * q.Y * q.Z - 2.0 * q.W * q.X,//32
+            2.0 * q.X * q.Z + 2.0 * q.W * q.Y,//13 (261230Cl 訂正)
+            2.0 * q.Y * q.Z - 2.0 * q.W * q.X,//23 (261230Cl 訂正)
             1.0 - 2.0 * q.X * q.X - 2.0 * q.Y * q.Y//33
         );
     }

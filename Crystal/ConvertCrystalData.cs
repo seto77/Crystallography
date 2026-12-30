@@ -70,13 +70,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             str = str.Replace(oldValue, newValue);
     }
 
-    static void TrimStartEnd(ref string str)
-    {
-        if (str.StartsWith(' '))
-            str = str.TrimStart(' ');
-        if (str.EndsWith(' '))
-            str = str.TrimEnd(' ');
-    }
+    // 261230Cl 変更前: 使う所が 1 か所だけだったので、ConvertFromCIF に string.Trim(' ') で展開
+    //static void TrimStartEnd(ref string str)
+    //{
+    //    if (str.StartsWith(' '))
+    //        str = str.TrimStart(' ');
+    //    if (str.EndsWith(' '))
+    //        str = str.TrimEnd(' ');
+    //}
     public static void EscapeString(ref string s)
     {
         Replace(ref s, "&amp;", "&");
@@ -118,7 +119,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     }
 
 
-    //CrystalListを読み込むとき
     public static Crystal[]? ConvertToCrystalList(string filename)
     {
         var cry = Array.Empty<Crystal>();
@@ -141,25 +141,27 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             string xmlText; // 261105Cl 追加: 互換の置換を済ませた XML 本文
             try
             {
+                // 261230Cl 変更前
                 //var reader = new StreamReader(filename, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
-                var reader = new StreamReader(filename, Encoding.UTF8); // 261111Cl 変更: 同じ UTF-8 (読み込みは BOM の有無を問わない)
-                var strList = new List<string>();
-                string? tempstr;
-                while ((tempstr = reader.ReadLine()) != null)
-                {
-                    tempstr = tempstr.Replace("Kprime0", "Kp0");
-                    tempstr = tempstr.Replace("Birch_Murnaghan", "BM3");
-                    strList.Add(tempstr);
-                }
+                //var reader = new StreamReader(filename, Encoding.UTF8); // 261111Cl 変更: 同じ UTF-8 (読み込みは BOM の有無を問わない)
+                //var strList = new List<string>();
+                //string? tempstr;
+                //while ((tempstr = reader.ReadLine()) != null)
+                //{
+                //    tempstr = tempstr.Replace("Kprime0", "Kp0");
+                //    tempstr = tempstr.Replace("Birch_Murnaghan", "BM3");
+                //    strList.Add(tempstr);
+                //}
 
-                reader.Close();
+                //reader.Close();
 
                 //var writer = new StreamWriter(filename, false, Encoding.GetEncoding("UTF-8")); // 261105Cl 変更前: 元のファイルへ書き戻していた
                 //for (int i = 0; i < strList.Count; i++)
                 //    writer.WriteLine(strList[i]);
                 //writer.Flush();
                 //writer.Close();
-                xmlText = string.Join(Environment.NewLine, strList); // 261105Cl 追加
+                //xmlText = string.Join(Environment.NewLine, strList); // 261105Cl 追加
+                xmlText = string.Join(Environment.NewLine, File.ReadLines(filename).Select(s => s.Replace("Kprime0", "Kp0").Replace("Birch_Murnaghan", "BM3"))); // 261105Cl 追加 // 261230Cl 変更 (File.ReadLines の既定も UTF-8)
             }
             catch { return null; };
             //プロパティ文字列が変更にたいする対処　ここまで
@@ -205,13 +207,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //else if (filename.EndsWith("out", Ord))//SMAP形式を読み込んだとき // 261105Cl 変更前
         else if (filename.EndsWith("out", StringComparison.OrdinalIgnoreCase))//SMAP形式を読み込んだとき // 261105Cl 変更 (監査 A21): 大文字の ".OUT" も読む (xml の判定と同じく大文字小文字を区別しない)
         {
-            var stringList = new List<string>();
-            string? strTemp;
-            var reader = new StreamReader(filename);
-            while ((strTemp = reader.ReadLine()) != null)
-                stringList.Add(strTemp);
-            reader.Close();
-            cry = ConvertFromSMAP([.. stringList]);
+            // 261230Cl 変更前 (7 行)
+            //var stringList = new List<string>();
+            //string? strTemp;
+            //var reader = new StreamReader(filename);
+            //while ((strTemp = reader.ReadLine()) != null)
+            //    stringList.Add(strTemp);
+            //reader.Close();
+            //cry = ConvertFromSMAP([.. stringList]);
+            cry = ConvertFromSMAP(File.ReadAllLines(filename)); // 261230Cl 変更
         }
 
         for (int i = 0; i < cry.Length; i++)
@@ -234,7 +238,6 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         string ChemicalFormula = "";
         double a = 0, b = 0, c = 0, alpha = 0, beta = 0, gamma = 0;
         int spaceGroupSeriesNum = 0;
-        //空間群
         int line = 0;
 
         for (; line < str.Length; line++)
@@ -363,13 +366,16 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             else if (fileName.EndsWith("cif", StringComparison.OrdinalIgnoreCase))
                 c2 = ConvertFromCIF(fileName);
 
-            if (c2 != null)
-            {
-                c2.fileName = Path.GetFileNameWithoutExtension(fileName);
-                return c2;
-            }
-            else
-                return null;
+            // 261230Cl 変更前 (7 行)
+            //if (c2 != null)
+            //{
+            //    c2.fileName = Path.GetFileNameWithoutExtension(fileName);
+            //    return c2;
+            //}
+            //else
+            //    return null;
+            c2?.fileName = Path.GetFileNameWithoutExtension(fileName); // 261230Cl 変更
+            return c2;
         }
         catch (Exception e)
         {
@@ -426,13 +432,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     #region amcファイルの読み込み
     private static Crystal2? ConvertFromAmc(string fileName)
     {
-        using var reader = new StreamReader(fileName);
-        var stringList = new List<string>();
-        string? strTemp;
-        while ((strTemp = reader.ReadLine()) != null)
-            if (strTemp != "")
-                stringList.Add(strTemp);
-        return ConvertFromAmc([.. stringList]);
+        // 261230Cl 変更前 (7 行)
+        //using var reader = new StreamReader(fileName);
+        //var stringList = new List<string>();
+        //string? strTemp;
+        //while ((strTemp = reader.ReadLine()) != null)
+        //    if (strTemp != "")
+        //        stringList.Add(strTemp);
+        //return ConvertFromAmc([.. stringList]);
+        return ConvertFromAmc([.. File.ReadLines(fileName).Where(s => s != "")]); // 261230Cl 変更
     }
 
 
@@ -1044,7 +1052,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         else if (SgName == "F4/mmm") { SgName = "P4/mmm"; extra = "F"; }
 
-        #endregion amcファイルの読み込み
+        #endregion 空間群の場合分け (261230Cl 訂正)
 
         //文字列を含んでいて、かつ、文字数が少ない空間群を選択する (C1とC121などを見分けるため)
         int length = int.MaxValue;
@@ -1657,18 +1665,20 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         //        RemoveAt(ref str, n--);
         //}
         // 261111Cl 変更: 1 パスのフィルタ (タブを空白に → 前後の空白を除く → 空なら捨てる。順は同じ)
-        {
-            var kept = new List<string>(str.Length);
-            foreach (var line in str)
-            {
-                var s = line;
-                Replace(ref s, "\t", " ");
-                TrimStartEnd(ref s);
-                if (s != "")
-                    kept.Add(s);
-            }
-            str = [.. kept];
-        }
+        // 261230Cl 変更前 (12 行)
+        //{
+        //    var kept = new List<string>(str.Length);
+        //    foreach (var line in str)
+        //    {
+        //        var s = line;
+        //        Replace(ref s, "\t", " ");
+        //        TrimStartEnd(ref s);
+        //        if (s != "")
+        //            kept.Add(s);
+        //    }
+        //    str = [.. kept];
+        //}
+        str = [.. str.Select(s => s.Replace('\t', ' ').Trim(' ')).Where(s => s != "")]; // 261230Cl 変更
 
         // 261227Cl 変更前: 引用は最初に出てきた同じ記号で閉じていた ('V\'azquez-L\'opez, E.' が途中で切れ、C1" などのラベルで列がずれた)。JoinValues に置き換え
         ////次に'あるいは"で囲まれている文字列中の空白を偶然出てこないような文字列に変換する
@@ -1789,9 +1799,11 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 //次に"_"か"loop_"か"#End of"で始まる行が出てくるまでループ
                 while (n < str.Length && !str[n].Trim().StartsWith("_", Ord) && !str[n].Trim().StartsWith("loop_", Ord) && !str[n].Trim().StartsWith("#End of", Ord))
                 {
-                    var temp = str[n].Split(' ', true);
-                    for (int i = 0; i < temp.Length; i++)
-                        tempLoopDatas.Add(temp[i]);
+                    // 261230Cl 変更前 (3 行)
+                    //var temp = str[n].Split(' ', true);
+                    //for (int i = 0; i < temp.Length; i++)
+                    //    tempLoopDatas.Add(temp[i]);
+                    tempLoopDatas.AddRange(str[n].Split(' ', true)); // 261230Cl 変更
                     n++;
                 }
                 n--;
@@ -1809,7 +1821,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 }
             }
         }
-        //ここまででCIF_Groupクラスのリストが完成
+        //ここまでで、CIF (単独の項目かループの 1 行ごとの、項目名と値の組のリストを並べたもの) が完成 (261230Cl 訂正)
 
         // 261219Cl 追加: 対称操作のタグがあったか。表の値の数が列の数で割り切れずに表ごと捨てたとき (行末の注釈など) も true (codex2 261219 a3 §1)
         var operationTagSeen = str.Any(s => s.StartsWith("_space_group_symop_operation_xyz", StringComparison.OrdinalIgnoreCase)
@@ -1833,11 +1845,13 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var isPowder = false; // 261228Cl 追加: 粉末回折の測定か解析の項目に、値があるか
 
         for (int i = 0; i < CIF.Count; i++)
-            for (int j = 0; j < CIF[i].Count; j++)
+            // 261230Cl 変更前 (4 行)
+            //for (int j = 0; j < CIF[i].Count; j++)
+            //{
+            //    var label = CIF[i][j].Label;
+            //    var data = CIF[i][j].Data;
+            foreach (var (label, data) in CIF[i]) // 261230Cl 変更
             {
-                var label = CIF[i][j].Label;
-                var data = CIF[i][j].Data;
-
                 //if (label.StartsWith("_chemical_name", Ord)) name += data + " "; // 261227Cl 変更前
                 // 261227Cl 変更: 値の無い欄 (? と .) は名前に入れない。以前は「? 」が名前になり、下の化学式への置き換えも効かなかった (SHELXL が書いた CIF など、COD の約 2 割)
                 if (label.StartsWith("_chemical_name", Ord) && data.Trim() is not ("" or "?" or ".")) name += data + " ";
@@ -2112,19 +2126,23 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         foreach (var cif in atomCIF)
         {
             //原子の情報
-            string atomLabel = "", atomSymbol = "", thermalDisplaceType = "";
+            //string atomLabel = "", atomSymbol = "", thermalDisplaceType = ""; // 261230Cl 変更前
+            string atomLabel = "", atomSymbol = ""; // 261230Cl 変更: 入れるだけで読まれない thermalDisplaceType を外した
             string x = "", y = "", z = "", occ = "1";
             string uIso = "", u11 = "", u22 = "", u33 = "", u12 = "", u13 = "", u23 = "";
             string bIso = "", b11 = "", b22 = "", b33 = "", b12 = "", b13 = "", b23 = "";
 
             //まず基本的な原子位置や占有率などの情報を探す
-            for (int j = 0; j < cif.Count; j++)
+            // 261230Cl 変更前 (4 行)
+            //for (int j = 0; j < cif.Count; j++)
+            //{
+            //    var label = cif[j].Label;
+            //    var data = cif[j].Data;
+            foreach (var (label, data) in cif) // 261230Cl 変更
             {
-                var label = cif[j].Label;
-                var data = cif[j].Data;
                 if (label == "_atom_site_type_symbol") atomSymbol = data;
                 else if (label == "_atom_site_label") atomLabel = data;
-                else if (label == "_atom_site_thermal_displace_type") thermalDisplaceType = data;
+                //else if (label == "_atom_site_thermal_displace_type") thermalDisplaceType = data; // 261230Cl 変更前
                 else if (data != "?" && data != ".")
                 {
                     if (label == "_atom_site_fract_x") x = data;// + shift.X;
@@ -2158,11 +2176,12 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             //     if (CIF[k].Exists(item => item.Label == "_atom_site_aniso_label" && item.Data == atomLabel))
             if (anisoByLabel.TryGetValue(atomLabel, out var anisoRow)) // 261211Cl 変更: 表で引く
                 {
-                    for (int l = 0; l < anisoRow.Count; l++)
+                    //for (int l = 0; l < anisoRow.Count; l++) // 261230Cl 変更前
+                    foreach (var (label, data) in anisoRow) // 261230Cl 変更
                     {
                         // var label = CIF[k][l].Label; // 261211Cl 変更前 (2 行)
                         // var data = CIF[k][l].Data;
-                        var (label, data) = anisoRow[l]; // 261211Cl 変更
+                        //var (label, data) = anisoRow[l]; // 261211Cl 変更 // 261230Cl 変更前
                         if (data != "?" && data != ".")
                         {
                             if (label == "_atom_site_aniso_U_11") u11 = data;
@@ -2272,12 +2291,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         if (pageFirst != "") journal.Append(", ").Append(pageFirst);
         if (pageLast != "") journal.Append('-').Append(pageLast);
 
-        var authors = new StringBuilder();
-        for(int i = 0; i< author.Count; i++)
-            if(i== author.Count -1)
-                authors.Append(author[i].Replace(",", ""));
-            else
-                authors.Append(author[i].Replace(",", "") + ", \r\n");
+        // 261230Cl 変更前 (6 行)
+        //var authors = new StringBuilder();
+        //for(int i = 0; i< author.Count; i++)
+        //    if(i== author.Count -1)
+        //        authors.Append(author[i].Replace(",", ""));
+        //    else
+        //        authors.Append(author[i].Replace(",", "") + ", \r\n");
+        var authors = string.Join(", \r\n", author.Select(s => s.Replace(",", ""))); // 261230Cl 変更
 
         return new Crystal2
         {
@@ -2286,7 +2307,8 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             note = notes.Length == 0 ? null : string.Join("\r\n", notes), // 261226Cl 追加 // 261227Cl 変更: 測定温度も
             name = name,
             atoms = atoms,
-            auth = authors.ToString().TrimEnd([' ', ',']).Replace(".", ""),
+            //auth = authors.ToString().TrimEnd([' ', ',']).Replace(".", ""), // 261230Cl 変更前
+            auth = authors.TrimEnd([' ', ',']).Replace(".", ""), // 261230Cl 変更
             jour = journal.ToString(),
             sect = sectionTitle,
             argb = Color.FromArgb(rnd.Next(255), rnd.Next(255), rnd.Next(255)).ToArgb()
@@ -2518,40 +2540,48 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         if (SgNameHM.EndsWith("S", Ord))//最後がSだったらOriginChoice1
             SgNameHM = SgNameHM.TrimEnd('S').TrimEnd();
 
-        if (SgNameHM.EndsWith("S1", Ord))//最後がS1だったらOriginChoice1
-            SgNameHM = SgNameHM.Replace("S1", "").TrimEnd();
-        if (SgNameHM.EndsWith("Z1", Ord))//最後がZ1だったらOriginChoice1
-            SgNameHM = SgNameHM.Replace("Z1", "").TrimEnd();
-        if (SgNameHM.EndsWith(":S1", Ord))//最後が:S1だったらOriginChoice1
-            SgNameHM = SgNameHM.Replace(":S1", "").TrimEnd();
-        if (SgNameHM.EndsWith(":1", Ord))//最後が:1だったらOriginChoice1
-            SgNameHM = SgNameHM.Replace(":1", "").TrimEnd();
+        // 261230Cl 変更前 (34 行)
+        //if (SgNameHM.EndsWith("S1", Ord))//最後がS1だったらOriginChoice1
+        //    SgNameHM = SgNameHM.Replace("S1", "").TrimEnd();
+        //if (SgNameHM.EndsWith("Z1", Ord))//最後がZ1だったらOriginChoice1
+        //    SgNameHM = SgNameHM.Replace("Z1", "").TrimEnd();
+        //if (SgNameHM.EndsWith(":S1", Ord))//最後が:S1だったらOriginChoice1
+        //    SgNameHM = SgNameHM.Replace(":S1", "").TrimEnd();
+        //if (SgNameHM.EndsWith(":1", Ord))//最後が:1だったらOriginChoice1
+        //    SgNameHM = SgNameHM.Replace(":1", "").TrimEnd();
 
-        if (SgNameHM.EndsWith("S2", Ord))//最後がS2だったらOriginChoice2
-        {
-            SgNameHM = SgNameHM.Replace("S2", "").TrimEnd();
-            IsOrigineChoice2 = true;
-        }
-        if (SgNameHM.EndsWith("Z2", Ord))//最後がZ2だったらOriginChoice2
-        {
-            SgNameHM = SgNameHM.Replace("Z2", "").TrimEnd();
-            IsOrigineChoice2 = true;
-        }
-        if (SgNameHM.EndsWith(":S2", Ord))//最後が:S2だったらOriginChoice2
-        {
-            SgNameHM = SgNameHM.Replace(":S2", "").TrimEnd();
-            IsOrigineChoice2 = true;
-        }
-        if (SgNameHM.EndsWith(":2", Ord))//最後が:S2だったらOriginChoice2
-        {
-            SgNameHM = SgNameHM.Replace(":2", "").TrimEnd();
-            IsOrigineChoice2 = true;
-        }
-        if (SgNameHM.EndsWith("O2", Ord))//最後が:S2だったらOriginChoice2
-        {
-            SgNameHM = SgNameHM.Replace("O2", "").TrimEnd();
-            IsOrigineChoice2 = true;
-        }
+        //if (SgNameHM.EndsWith("S2", Ord))//最後がS2だったらOriginChoice2
+        //{
+        //    SgNameHM = SgNameHM.Replace("S2", "").TrimEnd();
+        //    IsOrigineChoice2 = true;
+        //}
+        //if (SgNameHM.EndsWith("Z2", Ord))//最後がZ2だったらOriginChoice2
+        //{
+        //    SgNameHM = SgNameHM.Replace("Z2", "").TrimEnd();
+        //    IsOrigineChoice2 = true;
+        //}
+        //if (SgNameHM.EndsWith(":S2", Ord))//最後が:S2だったらOriginChoice2
+        //{
+        //    SgNameHM = SgNameHM.Replace(":S2", "").TrimEnd();
+        //    IsOrigineChoice2 = true;
+        //}
+        //if (SgNameHM.EndsWith(":2", Ord))//最後が:S2だったらOriginChoice2
+        //{
+        //    SgNameHM = SgNameHM.Replace(":2", "").TrimEnd();
+        //    IsOrigineChoice2 = true;
+        //}
+        //if (SgNameHM.EndsWith("O2", Ord))//最後が:S2だったらOriginChoice2
+        //{
+        //    SgNameHM = SgNameHM.Replace("O2", "").TrimEnd();
+        //    IsOrigineChoice2 = true;
+        //}
+        // 261230Cl 変更: 最後が S1・Z1・:S1・:1 なら OriginChoice1、S2・Z2・:S2・:2・O2 なら OriginChoice2 (この順に、当たるたびに外す)
+        foreach (var (suffix, isChoice2) in new[] { ("S1", false), ("Z1", false), (":S1", false), (":1", false), ("S2", true), ("Z2", true), (":S2", true), (":2", true), ("O2", true) })
+            if (SgNameHM.EndsWith(suffix, Ord))
+            {
+                SgNameHM = SgNameHM.Replace(suffix, "").TrimEnd();
+                IsOrigineChoice2 |= isChoice2;
+            }
 
      
 
@@ -2632,7 +2662,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
 
         else if (temp == "Pm3m") SgNameHM = "P m -3 m";
         //else if (temp == "Pn3n") SgNameHM = "P m -3 m";
-        else if (temp == "Pn3n") SgNameHM = "P n -3 n"; // 260718Cl: AMC 経路 (SearchSGseriesNumberForAmc) と同じ Pn3n→Pm-3m 誤マップを修正
+        else if (temp == "Pn3n") SgNameHM = "P n -3 n"; // 260718Cl: AMC 経路 (CellParamForAmc) と同じ Pn3n→Pm-3m 誤マップを修正 (261230Cl 訂正)
         else if (temp == "Pm3n") SgNameHM = "P m -3 n";
         else if (temp == "Pn3m") SgNameHM = "P n -3 m";
         else if (temp == "Fm3m") SgNameHM = "F m -3 m";
@@ -2958,13 +2988,24 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         #region 原子の等価位置
         sb.AppendLine("loop_");
         sb.AppendLine("_symmetry_equiv_pos_as_xyz");
-        bool[][] flag = [];
-        if (sym.LatticeTypeStr == "P") flag = [[false, false, false]];
-        else if (sym.LatticeTypeStr == "A") flag = [[false, false, false], [false, true, true]];
-        else if (sym.LatticeTypeStr == "B") flag = [[false, false, false], [true, false, true]];
-        else if (sym.LatticeTypeStr == "C") flag = [[false, false, false], [true, true, false]];
-        else if (sym.LatticeTypeStr == "I") flag = [[false, false, false], [true, true, true]];
-        else if (sym.LatticeTypeStr == "F") flag = [[false, false, false], [false, true, true], [true, false, true], [true, true, false]];
+        // 261230Cl 変更前 (7 行)
+        //bool[][] flag = [];
+        //if (sym.LatticeTypeStr == "P") flag = [[false, false, false]];
+        //else if (sym.LatticeTypeStr == "A") flag = [[false, false, false], [false, true, true]];
+        //else if (sym.LatticeTypeStr == "B") flag = [[false, false, false], [true, false, true]];
+        //else if (sym.LatticeTypeStr == "C") flag = [[false, false, false], [true, true, false]];
+        //else if (sym.LatticeTypeStr == "I") flag = [[false, false, false], [true, true, true]];
+        //else if (sym.LatticeTypeStr == "F") flag = [[false, false, false], [false, true, true], [true, false, true], [true, true, false]];
+        bool[][] flag = sym.LatticeTypeStr switch // 261230Cl 変更
+        {
+            "P" => [[false, false, false]],
+            "A" => [[false, false, false], [false, true, true]],
+            "B" => [[false, false, false], [true, false, true]],
+            "C" => [[false, false, false], [true, true, false]],
+            "I" => [[false, false, false], [true, true, true]],
+            "F" => [[false, false, false], [false, true, true], [true, false, true], [true, true, false]],
+            _ => []
+        };
 
         foreach (string wp in SymmetryStatic.WyckoffPositions[crystal.SymmetrySeriesNumber][0].PositionStr)
         {

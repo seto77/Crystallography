@@ -877,7 +877,7 @@ public static partial class AtomStatic // (260401Ch) generated NIST elastic samp
     ];
 
     /// <summary>
-    /// X線による原子散乱因子 XrayScattering[AtomicNumber][SubNumber] (5 Gaussian + 定数 c, s = sinθ/λ [Å^-1])
+    /// X線による原子散乱因子 XrayScatteringWK[AtomicNumber][SubNumber] (5 Gaussian + 定数 c, s = sinθ/λ [Å^-1]) (261230Cl 訂正)
     /// <para>出典: D. Waasmaier and A. Kirfel (1995), "New analytical scattering-factor functions for free atoms and ions",
     /// Acta Cryst. A51, 416-431 (DOI:10.1107/S0108767394013292)。260606Cl ページ範囲を 416-413 から 416-431 に訂正 + DOI 追記</para>
     /// </summary>
@@ -1215,7 +1215,7 @@ public static partial class AtomStatic // (260401Ch) generated NIST elastic samp
     public const double MottBetheMonopoleCoefficient = 0.2393366;
 
     /// <summary>
-    /// 電子線による原子散乱因子 ElectronScattering[AtomicNumber][SubNumber]  5 gaussian
+    /// 電子線による原子散乱因子 ElectronScatteringPeng[AtomicNumber][SubNumber]  5 gaussian (261230Cl 訂正)
     /// a1,a2,a3,a4,a5,b1,b2,b3,b4,b5,valence,method (f_e(s) = Σ a_i exp(-b_i s^2), s = sinθ/λ [Å^-1])
     /// <para>出典: 中性原子 = L.-M. Peng, G. Ren, S. L. Dudarev and M. J. Whelan (1996),
     /// "Robust parameterization of elastic and absorptive electron atomic scattering factors", Acta Cryst. A52, 257-276
@@ -1541,7 +1541,7 @@ public static partial class AtomStatic // (260401Ch) generated NIST elastic samp
     ];
 
     /// <summary>
-    /// 電子線による原子散乱因子 ElectronScattering[AtomicNumber]  8 gaussian
+    /// 電子線による原子散乱因子 ElectronScatteringEightGaussian[AtomicNumber]  8 gaussian (261230Cl 訂正)
     /// a1,a2,a3,a4,a5,a6,a7,a8,b1,b2,b3,b4,b5,b6,b7,b8 (f_e(s) = Σ a_i exp(-b_i s^2), s = sinθ/λ [Å^-1])
     /// <para>出典: Dr. Ohtsuka より個人的に提供されたデータ (private communication)。公表文献なし。260606Cl 出典追記</para>
     /// </summary>
@@ -2726,7 +2726,6 @@ new(4.86738014,0.319974401,4.58872425,
     public class ES
     {
         #region フィールド、プロパティ
-        /// <summary>Valence　価数</summary>
         public readonly int Valence;
 
         /// <summary>散乱因子の計算方法</summary>
@@ -2881,8 +2880,8 @@ new(4.86738014,0.319974401,4.58872425,
         //    MB  /Kirk   1.00   1.00   1.00   1.00   1.00   1.00   1.00    1.00    0.99    0.98    0.97
         //
         //  → **Mott–Bethe は全域で Kirkland に一致し、Peng は s ≈ 2.1 Å⁻¹ で 5 % 外れ始める** (Z=14 で 2.07、
-        //    Z=31 で 2.10。20 % 外れるのは 2.4)。表の出典は「s ≤ 6 Å⁻¹ の当てはめ」と称しているが、
-        //    実効的な有効範囲は s ≲ 2 Å⁻¹ である。
+        //    Z=31 で 2.10。20 % 外れるのは 2.4)。表は s ≤ 2 Å⁻¹ 用の当てはめ (ITC Vol. C Table 4.3.2.2) で、
+        //    実効的な有効範囲も s ≲ 2 Å⁻¹ である。(261230Cl 訂正: 旧注記の「出典は s ≤ 6 Å⁻¹ の当てはめと称している」は誤り。ElectronScatteringPeng の 260923Cl の注記を参照)
         //  → そこで **s ≤ 1.5 は Peng、s ≥ 2.5 は Mott–Bethe、その間は smoothstep で混ぜる**。
         //    交点 (比 = 1) を探して不連続ゼロで繋ぐ案もあったが、交点の位置は (Z − f_x) の桁落ちに敏感で
         //    物理的な意味が無く、元素ごとに動く (codex 相談 2026-08-11)。**両者が数 % 以内で一致している区間で
@@ -2917,9 +2916,10 @@ new(4.86738014,0.319974401,4.58872425,
         //  観測量への効きは 0.45 % 以下 ⇒ 6 以遠を Temari 由来にする必要は無い。PengTail との差は f″(0) の 0.06〜0.27 %。
         //  既存の Peng→MB の smoothstep (1.5〜2.5) は、TemariHybrid では中性原子について使われない (s ≤ 6 が全部 Temari)。
         //
-        //  入れない … ⚠ **弾性散乱の実部** (BetheMethod.getU が呼ぶ es.Factor) は従来どおり純 Peng である。
-        //             「Peng が s ≳ 2 Å⁻¹ で使えない」のは表の性質なので実部にも当てはまるが、実用的な反射は
-        //             |g| ≤ 50 nm⁻¹ (s ≈ 0.25 Å⁻¹) で接続域に遠く届かず、変えると既存の全結果が動くため触っていない。
+        //  入れない … ⚠ **弾性散乱の実部** (BetheMethod.getU が呼ぶ es.Factor) にはテールを入れていない。中性原子の実部は 261128Cl から
+        //             BetheMethod.ElasticFactorTable の表 (既定 Kirkland) で、純 Peng なのはイオンと、Peng の表を選んだときだけ (261230Cl 訂正: 旧注記は「従来どおり純 Peng」)。
+        //             「Peng が s ≳ 2 Å⁻¹ で使えない」のは表の性質なので純 Peng の実部にも当てはまるが、変えるとその条件の既存の結果が動くため触っていない
+        //             (261230Cl 訂正: 旧注記は「実用的な反射は |g| ≤ 50 nm⁻¹ (s ≈ 0.25 Å⁻¹) で接続域に遠く届かず」とも書いていたが、|g| = 50 nm⁻¹ は s = 2.5 Å⁻¹ で、接続域 1.5〜2.5 の上端に当たる)。
 
         /// <summary>Peng から Mott–Bethe へ渡す下端 [Å⁻¹] (ここまでは純 Peng)</summary>
         private const double TailJoinLow = 1.5;
@@ -3083,7 +3083,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// 弾性散乱因子には**原理的に使えない**。テールを annular 側だけに入れると、同じ「吸収」を指す 2 つの経路が
         /// 別々の f_e を使うことになり、CBED/ALCHEMI (閉形式) と STEM/EBSD の背景 (annular) で辻褄が合わなくなる。
         /// そこで閉形式を捨て、**annular 版と同一の被積分関数**を全立体角で積分する形に統一した。</para>
-        /// <para>積分は annular の局所版 (<see cref="FactorImaginaryAnnular(double, Vector3DBase, double, double, double, int, int, bool)"/>)
+        /// <para>積分は annular の局所版 (<see cref="FactorImaginaryAnnular(double, Vector3DBase, double, double, double, int, int, bool, AbsorptionElasticModel?)"/>。261230Cl 訂正)
         /// と同じ形。g は |g| しか渡ってこないので**電子線に垂直 (x 軸)** に置く (実際の反射はほぼ垂直で、
         /// 旧閉形式も |g| だけの関数だった)。φ 方向は g を x 軸に置いたことで φ → −φ と φ → π−φ の 2 つの偶対称
         /// (位数 4。⚠ 4 回回転軸ではない) を持ち、[0, π] 則の前半節点 (すべて [0, π/2] 内) の評価だけで全周が取れる
@@ -3184,7 +3184,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// 張り直した 4 点則とは違う (それは代数次数が 15 → 7 に落ちる。codex 019ff404 の指摘)。φ → −φ 対称の
         /// 全周 2 倍もここへ畳み込み、重みは元の則の計 4 倍 = 総和が全周の測度 2π になる。</para>
         /// <para>節点は固定なので cos まで前計算する (φ ループ内の三角関数が消える。被積分関数は cos φ にしか依らない)。</para>
-        /// <para>⚠ annular 版 (<see cref="FactorImaginaryAnnular(double, Vector3DBase, double, double, double, int, int, bool)"/>) は
+        /// <para>⚠ annular 版 (<see cref="FactorImaginaryAnnular(double, Vector3DBase, double, double, double, int, int, bool, AbsorptionElasticModel?)"/>。261230Cl 訂正) は
         /// 一般の g (gz ≠ 0) を扱い π−φ 対称が成り立たないため折り畳みを適用していない。被積分関数は数学的に同一なので、
         /// どちらかの式を変えるときはもう一方も必ず見ること (指示書 8-8-1/8-8-1b が排他だった経緯と同じ判断)。</para></summary>
         private static readonly (double Cos, double Weight)[] PhiFolded = BuildFoldedPhiRule();
@@ -3258,8 +3258,7 @@ new(4.86738014,0.319974401,4.58872425,
        
 
         /// <summary>局所形式の非弾性散乱因子 FlatEwald近似 未完成</summary>
-        /// <param name="g"> g ベクトル 単位は nm </param>
-        /// <param name="h"> hベクトル 単位はnm</param>
+        /// <param name="g"> g ベクトル 単位は nm^-1 (261230Cl 訂正)</param>
         /// <param name="m"> U ×8×π^2 単位は nm^2 </param>
         /// <param name="inner"> 検出器の内側 単位はラジアン</param>
         /// <param name="outer"> 検出器の外側 単位はラジアン</param>
@@ -3299,7 +3298,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// 260316Cl ヒープ割り当て回避のためベクトル演算をスカラーにインライン展開。
         ///            nTheta/nPhi をデフォルト引数で指定可能に変更。
         /// </summary>
-        /// <param name="g"> g ベクトル 単位は nm </param>
+        /// <param name="g"> g ベクトル 単位は nm^-1 (261230Cl 訂正)</param>
         /// <param name="m"> U ×8×π^2 単位は nm^2 </param>
         /// <param name="inner"> 検出器の内側 単位はラジアン</param>
         /// <param name="outer"> 検出器の外側 単位はラジアン</param>
@@ -7335,10 +7334,12 @@ new(4.86738014,0.319974401,4.58872425,
     // 260718Cl: public static PointD[] LinearAbsorptionCoefficient(int z) を削除。参照する AtomStaticSub.LinearAbsorptionCoefficient フィールドは全リポで未代入 (常に null) で、呼べば必ず NullReferenceException になる壊れた API だった (呼び出し元ゼロ)。
     public static PointD[] MassAbsorptionCoefficient(int z)
     {
-        List<PointD> pt = [];
-        for (int n = 0; n < AtomStaticSub.MassAbsorptionCoefficient[z].Length; n++)
-            pt.AddRange(AtomStaticSub.MassAbsorptionCoefficient[z][n].Select(e => new PointD(e)));
-        return [.. pt];
+        // 261230Cl 変更前 (4 行)
+        //List<PointD> pt = [];
+        //for (int n = 0; n < AtomStaticSub.MassAbsorptionCoefficient[z].Length; n++)
+        //    pt.AddRange(AtomStaticSub.MassAbsorptionCoefficient[z][n].Select(e => new PointD(e)));
+        //return [.. pt];
+        return [.. AtomStaticSub.MassAbsorptionCoefficient[z].SelectMany(segment => segment.Select(e => new PointD(e)))]; // 261230Cl 変更
     }
 
     #region 261111Cl 変更前: 質量吸収係数のキャッシュ (元素ごとに最大 1 万件)。補間を閉形式にして安くなったので使わない
@@ -7415,7 +7416,8 @@ new(4.86738014,0.319974401,4.58872425,
             position = lower - 1;
         }
 
-        int pointNum = 3, order = 2;
+        //int pointNum = 3, order = 2; // 261230Cl 変更前: 次数 order は、261111Cl で補間を閉形式にしてから結果に使っていない
+        int pointNum = 3; // 261230Cl 変更
         // 260718Cl: 前後 pointNum 点を List<PointD> に集めて両端トリムしていた処理を coef 上の窓 [lo, hi) インデックスに置換。
         //           RemoveAt(0)→lo++, RemoveAt(末尾)→hi-- と等価で、選ばれる点・順序は完全同一 (割り当てゼロ)
         int lo = Math.Max(position - pointNum, 0), hi = Math.Min(position + pointNum + 1, coef.Length);
@@ -7423,12 +7425,14 @@ new(4.86738014,0.319974401,4.58872425,
             if (Math.Abs(coef[lo].X - energy) > Math.Abs(coef[hi - 1].X - energy)) lo++; else hi--;
         int count = hi - lo;
 
-        if (count < pointNum)
-        {
-            pointNum = count;
-            if (order > pointNum - 1)
-                order = pointNum - 1;
-        }
+        // 261230Cl 変更前 (6 行)
+        //if (count < pointNum)
+        //{
+        //    pointNum = count;
+        //    if (order > pointNum - 1)
+        //        order = pointNum - 1;
+        //}
+        if (count < pointNum) pointNum = count; // 261230Cl 変更
 
         //計算精度のため、xの範囲を1から+2に変換する 式は X = c1 x + c2;
         double c1 = 1.0 / (coef[hi - 1].X - coef[lo].X);
@@ -7577,12 +7581,14 @@ new(4.86738014,0.319974401,4.58872425,
 
         foreach (string fileName in fileNames)
         {
-            var str = new List<string>();
-            string? strTemp;
-            var reader = new System.IO.StreamReader(fileName);
-            while ((strTemp = reader.ReadLine()) != null)
-                str.Add(strTemp);
-            reader.Close();
+            // 261230Cl 変更前 (6 行)
+            //var str = new List<string>();
+            //string? strTemp;
+            //var reader = new System.IO.StreamReader(fileName);
+            //while ((strTemp = reader.ReadLine()) != null)
+            //    str.Add(strTemp);
+            //reader.Close();
+            List<string> str = [.. System.IO.File.ReadLines(fileName)]; // 261230Cl 変更
 
             int i = 0;
             //260317Cl 変更: Convert.ToInt32 → int.Parse
@@ -7664,7 +7670,8 @@ new(4.86738014,0.319974401,4.58872425,
                         for (int n = 3; n >= 1; n--)
                         {
                             y = pf[j].GetValue(x, n, n - 1);
-                            if (!double.IsNaN(y) && !double.IsInfinity(y))
+                            //if (!double.IsNaN(y) && !double.IsInfinity(y)) // 261230Cl 変更前
+                            if (double.IsFinite(y)) // 261230Cl 変更
                                 break;
                         }
                         pf[j].Pt.Add(new PointD(x, y));
@@ -7715,7 +7722,6 @@ new(4.86738014,0.319974401,4.58872425,
     /// </summary>
     public sealed class TemariFactor
     {
-        /// <summary>原子番号。</summary>
         public int AtomicNumber { get; }
 
         private readonly TemariSpline splineFx;   // s 上、左端 clamped f_x'(0)=0 / 右端 not-a-knot
@@ -7732,7 +7738,8 @@ new(4.86738014,0.319974401,4.58872425,
 
         private static double Guard(double s)
         {
-            if (double.IsNaN(s) || double.IsInfinity(s))
+            //if (double.IsNaN(s) || double.IsInfinity(s)) // 261230Cl 変更前
+            if (!double.IsFinite(s)) // 261230Cl 変更
                 throw new ArgumentOutOfRangeException(nameof(s), "s が NaN / Inf。");
             if (s < 0.0 || s > TemariSMaxAngstromInv)
                 throw new ArgumentOutOfRangeException(nameof(s),

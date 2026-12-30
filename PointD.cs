@@ -200,7 +200,6 @@ public partial struct PointD : IComparable, IComparable<PointD>, IEquatable<Poin
         else return Y.CompareTo(other.Y);
     }
 
-    /// <summary>Get the string representation</summary>
     public override readonly string ToString() => $"({X}, {Y})"; //260317Cl string.Format → 文字列補間
 
     public override readonly bool Equals(object? obj) => obj is PointD d && Equals(d);

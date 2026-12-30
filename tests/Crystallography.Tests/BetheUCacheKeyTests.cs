@@ -35,7 +35,7 @@ public class BetheUCacheKeyTests
 
         var bethe2 = Fresh();
         bethe2.getU(200, G); // 全立体角の後に
-        var annular2 = bethe2.getU(200, G.Index, G.Vec, new Vector3DBase(0, 0, 0), new Vector3DBase(0, 0, 0), 0.04, 0.12); // STEM 用の環状の入口
+        var annular2 = bethe2.getU(200, G.Index, G.Vec, new Vector3DBase(0, 0, 0), new Vector3DBase(0, 0, 0), 0.04, 0.12); // 三ベクトル版の環状の入口 (STEM は 261201Cl から内部の GetUStemIndexKey を使う) (261230Cl 訂正)
         Assert.Equal(Fresh().getU(200, G, null, 0.04, 0.12), annular2);
     }
 
@@ -52,9 +52,11 @@ public class BetheUCacheKeyTests
 
     private static Crystal Silicon(double bisoAng2)
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 227) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 227) { series = i; break; }
+        int series = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupNumber == 227); // 261230Cl 変更
         var cell = (0.54309, 0.54309, 0.54309, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         Atoms[] atoms = [new("Si1", 14, 0, 0, null, series, new Vector3DBase(0, 0, 0), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, bisoAng2 / 100.0, 0, new double[6], new double[6], cell))];

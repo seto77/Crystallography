@@ -2,7 +2,7 @@
 
 // 260621Cl 自動生成 (tools/i18n_s25_gen_data.py 由来)。
 // 260726Cl 追記: 生成スクリプトの入力 (C:/tmp/*.json 等) は当時のセッション産物で再現できないため、以降は
-//   このファイルが実質の正本。文字溢れ対策で一部の訳語を短縮する等の手編集を入れている (各行の // 260726Cl 参照)。
+//   このファイルが実質の正本。文字溢れ対策で一部の訳語を短縮する等の手編集を入れている (260726Cl の分には行ごとの印が無い) (261230Cl 訂正)。
 // §2.5: Localizable=false フォーム/UC のハードコード可視ラベルの 11 言語訳テーブル。
 // 非翻訳 (全言語=英語) の項目と FormSymmetryInformation(個別実装)・GLControlAlpha(OpenGL 個別) は除外。
 internal static class LocalizationData

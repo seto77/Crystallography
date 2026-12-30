@@ -329,7 +329,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     #endregion
 
     #region 原子位置の乱数変化、微小変化      テストコード
-    /// <summary>多重度を保ったまま、原子位置を乱数的的に変化させる。ワイコフ位置も多重度をもとにきまる</summary>
+    /// <summary>多重度を保ったまま、原子位置を乱数的的に変化させる。ワイコフ位置も多重度をもとにきまる (未実装: 本体は空で、何もしない。261230Cl 訂正)</summary>
     public static void RandomizeKeepintMultiplicity(Random r)
     {
     }
@@ -366,7 +366,7 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
 
     #region 電子線、X線、中性子の、原子散乱因子の計算 
     /// <summary>電子線の原子散乱因子を計算 s2の単位はnm^-2</summary>
-    /// <param name="S2">S2: (sin(theta)/ramda)^2, unit is nm^-2</param>
+    /// <param name="s2">(sin(theta)/lambda)^2, unit is nm^-2 (261230Cl 訂正)</param>
     // public double GetAtomicScatteringFactorForElectron(double s2)
     //     => AtomStatic.ElectronScatteringPeng[AtomicNumber][SubNumberElectron].Factor(s2) * Occ; // 261128Cl 変更前
     // 261128Cl 変更 (作者の決定 11-28): 中性原子 (SubNumberElectron = 0) は BetheMethod.ElasticFactorTable の表 (既定 Kirkland)。イオンは Peng のまま
@@ -376,7 +376,6 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
             : AtomStatic.ElectronScatteringPeng[AtomicNumber][SubNumberElectron].Factor(s2)) * Occ;
 
     /// <summary>X線の原子散乱因子を計算 s2の単位はnm^-2</summary>
-    /// <param name="s2"> unit is nm^-2</param>
     public double GetAtomicScatteringFactorForXray(double s2)
         => AtomStatic.XrayScatteringWK[AtomicNumber][SubNumberXray].Factor(s2) * Occ;
 
@@ -397,30 +396,36 @@ public class Atoms : System.IEquatable<Atoms>, ICloneable
     #region 静的メソッド
     public static string GetStringFromDouble(double d)
     {
-        if (Math.Abs(d - 0.125) < 0.000000001) return "1/8";
-        else if (Math.Abs(d - 0.375) < 0.000000001) return "3/8";
-        else if (Math.Abs(d - 0.625) < 0.000000001) return "5/8";
-        else if (Math.Abs(d - 0.875) < 0.000000001) return "7/8";
-        else if (Math.Abs(d - 0.25) < 0.000000001) return "1/4";
-        else if (Math.Abs(d - 0.75) < 0.000000001) return "3/4";
-        else if (Math.Abs(d - 0.5) < 0.000000001) return "1/2";
-        else if (Math.Abs(d - 1.0 / 3.0) < 0.000000001) return "1/3";
-        else if (Math.Abs(d - 2.0 / 3.0) < 0.000000001) return "2/3";
-        else if (Math.Abs(d - 1.0 / 6.0) < 0.000000001) return "1/6";
-        else if (Math.Abs(d - 5.0 / 6.0) < 0.000000001) return "5/6";
-        else if (Math.Abs(d - 1.0 / 12.0) < 0.000000001) return "1/12";
-        else if (Math.Abs(d - 5.0 / 12.0) < 0.000000001) return "5/12";
-        else if (Math.Abs(d - 7.0 / 12.0) < 0.000000001) return "7/12";
-        else if (Math.Abs(d - 11.0 / 12.0) < 0.000000001) return "11/12";
-        else if (Math.Abs(d - 1.0 / 24.0) < 0.000000001) return "1/24";
-        else if (Math.Abs(d - 5.0 / 24.0) < 0.000000001) return "5/24";
-        else if (Math.Abs(d - 7.0 / 24.0) < 0.000000001) return "7/24";
-        else if (Math.Abs(d - 11.0 / 24.0) < 0.000000001) return "11/24";
-        else if (Math.Abs(d - 13.0 / 24.0) < 0.000000001) return "13/24";
-        else if (Math.Abs(d - 17.0 / 24.0) < 0.000000001) return "17/24";
-        else if (Math.Abs(d - 19.0 / 24.0) < 0.000000001) return "19/24";
-        else if (Math.Abs(d - 23.0 / 24.0) < 0.000000001) return "23/24";
-        else return d.ToString("g6");
+        // 261230Cl 変更前 (24 行)
+        //if (Math.Abs(d - 0.125) < 0.000000001) return "1/8";
+        //else if (Math.Abs(d - 0.375) < 0.000000001) return "3/8";
+        //else if (Math.Abs(d - 0.625) < 0.000000001) return "5/8";
+        //else if (Math.Abs(d - 0.875) < 0.000000001) return "7/8";
+        //else if (Math.Abs(d - 0.25) < 0.000000001) return "1/4";
+        //else if (Math.Abs(d - 0.75) < 0.000000001) return "3/4";
+        //else if (Math.Abs(d - 0.5) < 0.000000001) return "1/2";
+        //else if (Math.Abs(d - 1.0 / 3.0) < 0.000000001) return "1/3";
+        //else if (Math.Abs(d - 2.0 / 3.0) < 0.000000001) return "2/3";
+        //else if (Math.Abs(d - 1.0 / 6.0) < 0.000000001) return "1/6";
+        //else if (Math.Abs(d - 5.0 / 6.0) < 0.000000001) return "5/6";
+        //else if (Math.Abs(d - 1.0 / 12.0) < 0.000000001) return "1/12";
+        //else if (Math.Abs(d - 5.0 / 12.0) < 0.000000001) return "5/12";
+        //else if (Math.Abs(d - 7.0 / 12.0) < 0.000000001) return "7/12";
+        //else if (Math.Abs(d - 11.0 / 12.0) < 0.000000001) return "11/12";
+        //else if (Math.Abs(d - 1.0 / 24.0) < 0.000000001) return "1/24";
+        //else if (Math.Abs(d - 5.0 / 24.0) < 0.000000001) return "5/24";
+        //else if (Math.Abs(d - 7.0 / 24.0) < 0.000000001) return "7/24";
+        //else if (Math.Abs(d - 11.0 / 24.0) < 0.000000001) return "11/24";
+        //else if (Math.Abs(d - 13.0 / 24.0) < 0.000000001) return "13/24";
+        //else if (Math.Abs(d - 17.0 / 24.0) < 0.000000001) return "17/24";
+        //else if (Math.Abs(d - 19.0 / 24.0) < 0.000000001) return "19/24";
+        //else if (Math.Abs(d - 23.0 / 24.0) < 0.000000001) return "23/24";
+        //else return d.ToString("g6");
+        ReadOnlySpan<(int N, int D)> fractions = [(1, 8), (3, 8), (5, 8), (7, 8), (1, 4), (3, 4), (1, 2), (1, 3), (2, 3), (1, 6), (5, 6), (1, 12), (5, 12), (7, 12), (11, 12),
+            (1, 24), (5, 24), (7, 24), (11, 24), (13, 24), (17, 24), (19, 24), (23, 24)]; // 261230Cl 変更: 同じ形の 23 個の分岐を表に
+        foreach (var (n, m) in fractions)
+            if (Math.Abs(d - (double)n / m) < 0.000000001) return $"{n}/{m}";
+        return d.ToString("g6");
     }
 
     // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
@@ -633,9 +638,9 @@ public class DiffuseScatteringFactor
             var aStar = bc * sinAlpha / v;
             var bStar = ca * sinBeta / v;
             var cStar = ab * sinGamma / v;
-            var cosAlphaStar = (cosBeta * cosGamma - cosAlpha) / sinBeta / sinGamma;
-            var cosBetaStar = (cosGamma * cosAlpha - cosBeta) / sinGamma / sinAlpha;
-            var cosGammaStar = (cosAlpha * cosBeta - cosGamma) / sinAlpha / sinBeta;
+            //var cosAlphaStar = (cosBeta * cosGamma - cosAlpha) / sinBeta / sinGamma; // 261230Cl 変更前 (3 行): 261105Cl で係数から cos を外してから、どこにも使っていない
+            //var cosBetaStar = (cosGamma * cosAlpha - cosBeta) / sinGamma / sinAlpha;
+            //var cosGammaStar = (cosAlpha * cosBeta - cosGamma) / sinAlpha / sinBeta;
             coeff11 = PI2 * 2 * aStar * aStar;
             coeff22 = PI2 * 2 * bStar * bStar;
             coeff33 = PI2 * 2 * cStar * cStar;

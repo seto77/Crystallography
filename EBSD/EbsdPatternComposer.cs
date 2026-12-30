@@ -214,7 +214,7 @@ public sealed class EbsdPatternComposer
                         double gw = (a + sqLim) * invStep - 0.5, gh = (sqLim - b) * invStep - 0.5;
                         int w0 = (int)Math.Floor(gw), h0 = (int)Math.Floor(gh);
                         double fw = gw - w0, fh = gh - h0;
-                        //261107Cl 追加: 補間の隅が辺 (= 赤道) を越える画素は、端止めの前の左上の位置を負の符号で添字の欄に入れる (SeamCode)。
+                        //261107Cl 追加: 補間の隅が辺 (= 赤道) を越える画素は、端止めの前の左上の位置を負の符号で添字の欄に入れる (261230Cl 訂正)。
                         //  検索表を読む側はこの画素だけ反対の半球を読む継ぎ目対応の補間 (SeamBilinear) を使う。格子の中の画素は下の従来のまま (ビットで同じ)
                         if (w0 < 0 || w0 >= gridMax || h0 < 0 || h0 >= gridMax)
                         {
@@ -225,8 +225,9 @@ public sealed class EbsdPatternComposer
                             dx += dxStep; dy += dyStep; dz += dzStep;
                             continue;
                         }
-                        if (w0 < 0) { w0 = 0; fw = 0; } else if (w0 >= gridMax) { w0 = gridMax - 1; fw = 1; }
-                        if (h0 < 0) { h0 = 0; fh = 0; } else if (h0 >= gridMax) { h0 = gridMax - 1; fh = 1; }
+                        // 261230Cl 変更前 (届かない: 端を越える画素は、261107Cl に加えた上の if が continue で抜ける)
+                        //if (w0 < 0) { w0 = 0; fw = 0; } else if (w0 >= gridMax) { w0 = gridMax - 1; fw = 1; }
+                        //if (h0 < 0) { h0 = 0; fh = 0; } else if (h0 >= gridMax) { h0 = gridMax - 1; fh = 1; }
 
                         pIdx0[i] = h0 * gridSize + w0;
                         int i2 = i * 2;
@@ -312,8 +313,8 @@ public sealed class EbsdPatternComposer
                 double sum = 0; long n = 0;
                 if (prev != null && prev.Length >= p.Length)
                     for (int i = 0; i < p.Length; i++) { if (p[i] > 0) { sum += Math.Max(0.0, p[i] - prev[i]); n++; } }
-                else if (depthWidths != null)
-                    for (int i = 0; i < p.Length; i++) { if (p[i] > 0) { sum += p[i]; n++; } }
+                //else if (depthWidths != null) // 261230Cl 変更前 (下の else とまったく同じ処理なので、まとめた)
+                //    for (int i = 0; i < p.Length; i++) { if (p[i] > 0) { sum += p[i]; n++; } }
                 else
                     for (int i = 0; i < p.Length; i++) { if (p[i] > 0) { sum += p[i]; n++; } }
                 m[w] = n > 0 ? sum / n * invWidth : 0;
@@ -526,7 +527,7 @@ public sealed class EbsdPatternComposer
     }
 
     /// <summary>260921Cl 追加 (深さ写像 A2): 画素の重みベクトル (エネルギー × 深さ) を、MC のビンパラメータを 4×4 タップで内挿して作る。
-    /// 戻り値は同じ重み ω で平均した非晶質割合 fA (amorphousFraction が null、または電子のあるタップが無ければ 0)。
+    /// 戻り値は同じ重み ω で平均した非晶質割合 fA (withAmorphous が false、または電子のあるタップが無ければ 0)。 (261230Cl 訂正)
     /// <para>【何が変わったか】旧版はビンごとの<b>重み配列そのもの</b>を内挿していた。ところが MC の源深さはビンの中で
     /// <b>垂直深さ</b>として当てはめてあり、マスターパターンの深さ格子は<b>出射方向の経路長</b> (t = d/μ) なので、
     /// 画素の μ で換算しないと使えない。16×16 の射出半球ビン 1 個の中でも χ は ~11° 動くので (検出器下端では
@@ -603,20 +604,6 @@ public sealed class EbsdPatternComposer
         return omegaSum > 0 ? fANum / omegaSum : 0;
     }
 
-    /// <summary>260921Cl 追加 (深さ写像 A2、段階 4): <b>検出器の画素で平均した</b> model 2 の重み (エネルギー × 深さの区間質量、長さ eLen·dLen)。
-    /// <see cref="EbsdMonteCarloDistribution.ComposeGlobalWeightedPattern"/> に渡すと、ZNCC 照合・E_c 較正用の 1 枚の合成が
-    /// 「射出半球全体の平均」ではなく「この検出器画像の画素平均」になる。
-    /// <para>【なぜ】A2 以降の重みは画素の μ で経路長へ換算するので方向に強く依存する。半球全体で平均すると、検出器が見ない
-    /// 表面すれすれ (μ → 0、経路の長い) 方向まで混ざる。各画素の重みは表示合成 (<see cref="ApplyWeightedModel2"/>) と
-    /// 同じ <see cref="EvaluatePathLengthWeights"/> で作るので、この平均は表示合成の重みの画素平均そのもの (F も 1 回だけ入る)。
-    /// 試料表面より下を向く画素 (表示合成でも 0) は寄与 0 として分母に数える。</para>
-    /// <para>⚠ それでも「重みを平均してから 1 枚の球へ縮約して投影」する近似は残る (重みもマスターの応答も画素方向に依存するため)。
-    /// E_c の最終較正は画素ごとの合成で行うこと (Codex 指摘)。これは ZNCC の探索用の近似。</para>
-    /// <para>260921Cl 追加 (作者判断): 各画素の重みに<b>画素の立体角</b> dΩ/dA ∝ cos³α (α = 検出器面の法線からの角度) を掛ける。
-    /// 表示合成 (model 2) も同じ係数を掛けるので「表示合成の重みの画素平均」のまま、全体としては検出器の立体角で重み付けした
-    /// 電子の平均 (= 検出器に当たる電子の平均。旧・検出器ビニングの全ビン和と同じ意味) になる。
-    /// 射出半球のビンは等立体角なので、この係数を掛けないと検出器の端 (α が大きく、画素 1 個の立体角が小さい) を過大に数える。</para></summary>
-    /// <param name="stride">画素を間引く間隔 (1 で全画素)。重みは画素間でなめらかなので 4 程度で十分。</param>
     /// <summary>261110Cl 追加 (研究用、ビーム選択の本番の重みの検査): 検出器の画素 (col, row) の model 2 の重み (エネルギー × 深さの区間質量、長さ eLen·dLen、
     /// 添字 ei·dLen + di) に画素の立体角 cos³α を掛けたもの (<see cref="ComputeDetectorAverageSliceWeights"/> の 1 画素分と同じ式) と、射出方向 (試料系、正規化) とその μ。
     /// 試料表面より下へ向く画素は null。A(E)・非晶質層・背景は含まない (重みだけ)</summary>
@@ -639,6 +626,20 @@ public sealed class EbsdPatternComposer
         return (w, mu, sx / len, sy / len, sz / len);
     }
 
+    /// <summary>260921Cl 追加 (深さ写像 A2、段階 4): <b>検出器の画素で平均した</b> model 2 の重み (エネルギー × 深さの区間質量、長さ eLen·dLen)。
+    /// <see cref="EbsdMonteCarloDistribution.ComposeGlobalWeightedPattern"/> に渡すと、ZNCC 照合・E_c 較正用の 1 枚の合成が
+    /// 「射出半球全体の平均」ではなく「この検出器画像の画素平均」になる。
+    /// <para>【なぜ】A2 以降の重みは画素の μ で経路長へ換算するので方向に強く依存する。半球全体で平均すると、検出器が見ない
+    /// 表面すれすれ (μ → 0、経路の長い) 方向まで混ざる。各画素の重みは表示合成 (<see cref="ApplyWeightedModel2"/>) と
+    /// 同じ <see cref="EvaluatePathLengthWeights"/> で作るので、この平均は表示合成の重みの画素平均そのもの (F も 1 回だけ入る)。
+    /// 試料表面より下を向く画素 (表示合成でも 0) は寄与 0 として分母に数える。</para>
+    /// <para>⚠ それでも「重みを平均してから 1 枚の球へ縮約して投影」する近似は残る (重みもマスターの応答も画素方向に依存するため)。
+    /// E_c の最終較正は画素ごとの合成で行うこと (Codex 指摘)。これは ZNCC の探索用の近似。</para>
+    /// <para>260921Cl 追加 (作者判断): 各画素の重みに<b>画素の立体角</b> dΩ/dA ∝ cos³α (α = 検出器面の法線からの角度) を掛ける。
+    /// 表示合成 (model 2) も同じ係数を掛けるので「表示合成の重みの画素平均」のまま、全体としては検出器の立体角で重み付けした
+    /// 電子の平均 (= 検出器に当たる電子の平均。旧・検出器ビニングの全ビン和と同じ意味) になる。
+    /// 射出半球のビンは等立体角なので、この係数を掛けないと検出器の端 (α が大きく、画素 1 個の立体角が小さい) を過大に数える。</para></summary>
+    /// <param name="stride">画素を間引く間隔 (1 で全画素)。重みは画素間でなめらかなので 4 程度で十分。 (261230Cl 訂正)</param>
     public static double[] ComputeDetectorAverageSliceWeights(EbsdMonteCarloDistribution dist, EbsdDetectorGeometry detector, int stride = 4)
     {
         ArgumentNullException.ThrowIfNull(dist);
@@ -874,7 +875,7 @@ public sealed class EbsdPatternComposer
     /// <summary>260921Cl 追加: 損失依存のコントラスト係数 A(E) = exp(−(E0 − E)/E_c) をエネルギースライスごとに返す。
     /// 全部が 1 とみなせる (= 実質無効) なら null を返し、呼び出し側がホットループの分岐ごと省けるようにする。
     /// <para>⚠ <b>A(E) の式と E0 のフォールバック規約は、ここ 1 箇所だけに置くこと。</b>
-    /// 表示合成 (<see cref="ApplyWeightedModel"/> 系) と ZNCC の目的関数
+    /// 表示合成 (<see cref="ApplyWeightedModel0"/>〜<see cref="ApplyWeightedModel2"/>) (261230Cl 訂正) と ZNCC の目的関数
     /// (<see cref="EbsdMonteCarloDistribution.ComposeGlobalWeightedPattern"/>) が**同じ重み**を使うことが機能の前提で、
     /// 260921Cl までは同じ式が 2 クラスに別々に書かれていた。片方だけ直すと、症状は
     /// 「探索結果が実測と微妙に合わない」だけなので発見が非常に遅れる。
@@ -924,7 +925,7 @@ public sealed class EbsdPatternComposer
     {
         EnsureGridMatches(mp, dist); //260727Cl
         RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
-        double xm = view.XMirror; // 260718Cl: 左右反転。Parallel.For 前に UI スレッドで捕捉 (ワーカーから checkbox 直読は不可)
+        //double xm = view.XMirror; // 260718Cl: 左右反転。Parallel.For 前に UI スレッドで捕捉 (ワーカーから checkbox 直読は不可) // 261230Cl 変更前 (未使用: 左右反転は ExitRay が持つ)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount, gs = lookupGridSize;
         double scaleW = view.ScaleW, scaleH = view.ScaleH, viewOffX = view.OffX, viewOffY = view.OffY; // 260724Cl 追加: ラスター=視野全体化に伴い、検出器正規化±1 は物理位置から算出
@@ -1000,7 +1001,6 @@ public sealed class EbsdPatternComposer
                     var wv = scratch.Wv;
                     var aEff = scratch.AEff; //260927Cl 追加 (電子ごとの A)
 
-                    // ルックアップテーブルからマスターパターン補間パラメータ取得
                     bool posZ = pPosZ0[i];
 
                     // 全エネルギー・深さで加重合計
@@ -1236,7 +1236,7 @@ public sealed class EbsdPatternComposer
     {
         EnsureGridMatches(mp, dist); //260727Cl
         RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
-        double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉)
+        //double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉) // 261230Cl 変更前 (未使用: 左右反転は ExitRay が持つ)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount;
         var gs = lookupGridSize;
@@ -1549,7 +1549,7 @@ public sealed class EbsdPatternComposer
     {
         EnsureGridMatches(mp, dist); //260727Cl
         RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
-        double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉)
+        //double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉) // 261230Cl 変更前 (未使用: 左右反転は ExitRay が持つ)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount;
         var gs = lookupGridSize;

@@ -83,12 +83,16 @@ public static class NormalizerFinder
         int m = pg.LinKeys.Length;
 
         // ---- 純並進核 K: 斉次系 stack(I − A_i)·a ≡ 0 (mod Z³) ----
-        var (rows, _) = BuildCongruenceRows(pg, null, IdentityPermutation(m));
-        var zero = new Fraction[3 * m];
-        for (int i = 0; i < zero.Length; i++) zero[i] = Fraction.Zero;
-        var kernelSol = SolveCongruence(rows, zero);
-        if (kernelSol == null)
-            throw new InvalidOperationException($"translation kernel must be solvable (sn={sn})"); // 斉次系は a=0 が常に解
+        // 261230Cl 変更前
+        //var (rows, _) = BuildCongruenceRows(pg, null, IdentityPermutation(m));
+        //var zero = new Fraction[3 * m];
+        //for (int i = 0; i < zero.Length; i++) zero[i] = Fraction.Zero;
+        //var kernelSol = SolveCongruence(rows, zero);
+        //if (kernelSol == null)
+        //    throw new InvalidOperationException($"translation kernel must be solvable (sn={sn})"); // 斉次系は a=0 が常に解
+        var (rows, zero) = BuildCongruenceRows(pg, null, [.. Enumerable.Range(0, m)]); // 261230Cl 変更: 置換は恒等。u = null の右辺は全て 0 なので、そのまま使う
+        var kernelSol = SolveCongruence(rows, zero)
+            ?? throw new InvalidOperationException($"translation kernel must be solvable (sn={sn})"); // 斉次系は a=0 が常に解
         var kernel = new TranslationNormalizerKernel
         {
             DiscreteGenerators = kernelSol.DiscreteKernelGenerators,
@@ -154,12 +158,13 @@ public static class NormalizerFinder
     }
 
     #region 共役置換・剰余代表
-    private static int[] IdentityPermutation(int m)
-    {
-        var p = new int[m];
-        for (int i = 0; i < m; i++) p[i] = i;
-        return p;
-    }
+    // 261230Cl 変更前: 呼び出しが 1 か所なので Enumerable.Range に展開した
+    //private static int[] IdentityPermutation(int m)
+    //{
+    //    var p = new int[m];
+    //    for (int i = 0; i < m; i++) p[i] = i;
+    //    return p;
+    //}
 
     /// <summary>U·A_i·U⁻¹ = A_{π(i)} となる置換 π を求める (無ければ null = U は P_G を正規化しない)。
     /// 260709Cl: Phase 2 (KSubgroupFinder.GetNormalizerOrbits の軌道作用) からも使うため private → internal。</summary>
@@ -201,7 +206,7 @@ public static class NormalizerFinder
 
     #region 連立合同式 (SNF ソルバ)
     /// <summary>合同式系 stack(I − A_{π(i)})·a ≡ t_{π(i)} − U·t_i (mod Z³) の係数行列 (3m×3, long) と右辺を組む。
-    /// u = null は斉次系 (核の計算、右辺 0 用に rhs は捨てる)。</summary>
+    /// u = null は斉次系 (核の計算。右辺は全て 0)。(261230Cl 訂正)</summary>
     private static (long[,] Rows, Fraction[] Rhs) BuildCongruenceRows(KSubgroupFinder.PointGroupData pg, int[]? u, int[] perm)
     {
         int m = pg.A.Length;
@@ -326,7 +331,8 @@ public static class NormalizerFinder
                 if (d > 1 || d < -1)
                 {
                     long dAbs = Math.Abs(d);
-                    var g = MulV(V, [new Fraction(1, dAbs), Fraction.Zero, Fraction.Zero], j);
+                    //var g = MulV(V, [new Fraction(1, dAbs), Fraction.Zero, Fraction.Zero], j); // 261230Cl 変更前
+                    var g = MulV(V, new Fraction(1, dAbs), j); // 261230Cl 変更
                     discGens.Add(RationalMatrix.ModVec1(g));
                     discOrders.Add((int)dAbs);
                 }
@@ -335,7 +341,8 @@ public static class NormalizerFinder
             {
                 if (!b[j].IsInteger) return null; // 0·y_j ≡ 非整数 → 不能
                 y[j] = Fraction.Zero;
-                contBasis.Add(MulV(V, [Fraction.One, Fraction.Zero, Fraction.Zero], j));
+                //contBasis.Add(MulV(V, [Fraction.One, Fraction.Zero, Fraction.Zero], j)); // 261230Cl 変更前
+                contBasis.Add(MulV(V, Fraction.One, j)); // 261230Cl 変更
             }
         }
         // 対角より下の行 (rank 超過分): 0 ≡ c_j が可解条件
@@ -355,9 +362,12 @@ public static class NormalizerFinder
     /// <summary>floor 除算 (C# の / はゼロ方向切り捨てなので負値で剰余が負にならないように)。</summary>
     private static long Div(long a, long b) => (long)Math.Floor((double)a / b);
 
-    /// <summary>V の第 j 列方向の寄与: V·(s·e_j) (s = v[0] に格納された係数)。</summary>
-    private static Fraction[] MulV(long[,] V, Fraction[] v, int j)
-        => [new Fraction(V[0, j]) * v[0], new Fraction(V[1, j]) * v[0], new Fraction(V[2, j]) * v[0]];
+    /// <summary>V の第 j 列方向の寄与: V·(s·e_j)。(261230Cl 訂正)</summary>
+    // 261230Cl 変更前: 係数 s を v[0] に入れて渡していた
+    //private static Fraction[] MulV(long[,] V, Fraction[] v, int j)
+    //    => [new Fraction(V[0, j]) * v[0], new Fraction(V[1, j]) * v[0], new Fraction(V[2, j]) * v[0]];
+    private static Fraction[] MulV(long[,] V, Fraction s, int j) // 261230Cl 変更
+        => [new Fraction(V[0, j]) * s, new Fraction(V[1, j]) * s, new Fraction(V[2, j]) * s];
 
     private static Fraction[] MulVFull(long[,] V, Fraction[] y)
         =>

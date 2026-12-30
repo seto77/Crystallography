@@ -14,9 +14,11 @@ public class EbsdMasterPatternSymmetryTests(ITestOutputHelper output)
     /// <summary>空間群 <paramref name="sgNumber"/> の最初の設定で、Mg を一般の位置に置いた仮の結晶 (点群の操作のほかに偶然の対称を持たせない。(0.1, 0.2, 0.3) は y = 2x の特殊な位置で、P-31m では σ_h の対称が偶然生じた)</summary>
     private static Crystal Make(int sgNumber, (double a, double b, double c, double alpha, double beta, double gamma) cell)
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == sgNumber) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == sgNumber) { series = i; break; }
+        int series = Enumerable.Range(1, SymmetryStatic.TotalSpaceGroupNumber - 1).First(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == sgNumber); // 261230Cl 変更
         Atoms[] atoms = [new("Mg1", 12, 0, 0, null, series, new Vector3DBase(0.13, 0.27, 0.31), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], cell))];
         return new Crystal(cell, null, series, $"SG{sgNumber} (EbsdMasterPatternSymmetryTests)", Color.Gray, new Matrix3D(), atoms, ("", "", "", ""), []);

@@ -45,7 +45,8 @@ public class DigitalMicrograph
         {
             using var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));
 
-            byte[] i1 = new byte[1], i2 = new byte[2], i4 = new byte[4];
+            //byte[] i1 = new byte[1], i2 = new byte[2], i4 = new byte[4]; // 261230Cl 変更前
+            byte[] i4 = new byte[4]; // 261230Cl 変更: 使っていない i1・i2 を外した
 
             //Headerここから
             //まず最初の4Byteを読み込んでバージョン  DM version  を取得
@@ -108,7 +109,8 @@ public class DigitalMicrograph
                 new Func<long>(() => { byte[] i = new byte[8]; br.Read(i, 0, 8); return BitConverter.ToInt64(i.Reverse().ToArray(), 0); }) :
                 new Func<long>(() => { byte[] i = new byte[4]; br.Read(i, 0, 4); return (long)BitConverter.ToInt32(i.Reverse().ToArray(), 0); });
 
-            byte[] i1 = new byte[1], i2 = new byte[2], i4 = new byte[4];
+            //byte[] i1 = new byte[1], i2 = new byte[2], i4 = new byte[4]; // 261230Cl 変更前
+            byte[] i2 = new byte[2]; // 261230Cl 変更: 使っていない i1・i4 を外した
 
             //1 byte読み込んで tag, 20: tag directory,  21: tag,   0: end of file を読み込み
             int TagHeader = br.ReadByte();

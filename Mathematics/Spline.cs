@@ -13,7 +13,6 @@ namespace Crystallography
 
         public Spline2nd(List<PointD> pt)
         {
-            //並び替え
             Pt = sort(pt);
 
             //端点の処理
@@ -24,8 +23,8 @@ namespace Crystallography
             A = new List<double>(); B = new List<double>();
             for (int i = 1; i < Pt.Count - 2; i++)
             {
-                double dX = Pt[i + 1].X - Pt[i - 1].X;
-                double dY = Pt[i + 1].Y - Pt[i - 1].Y;
+                //double dX = Pt[i + 1].X - Pt[i - 1].X; // 261230Cl 変更前: 未使用
+                //double dY = Pt[i + 1].Y - Pt[i - 1].Y; // 261230Cl 変更前: 未使用
 
                 double P = (Pt[i + 2].X - Pt[i].X) * (Pt[i + 1].Y - Pt[i - 1].Y);
                 double Q = (Pt[i + 1].X - Pt[i - 1].X) * (Pt[i + 2].Y - Pt[i].Y);
@@ -55,7 +54,6 @@ namespace Crystallography
         /// <summary>距離の近いものをつなげていって並び替え</summary>
         public List<PointD> sort(List<PointD> pt)
         {
-            //並び替え
             List<PointD> tempPt = new([.. pt]);
             List<PointD> destPt = [];
 
@@ -118,9 +116,6 @@ namespace Crystallography
     {
         public Spline()
         {
-            //
-            // TODO: コンストラクタ ロジックをここに追加してください。
-            //
         }
 
         public Spline(double[]? p, double[]? c)
@@ -176,14 +171,17 @@ namespace Crystallography
             }
 
             double[,] m = new double[BgControlPoint.Length * 4 + 4, BgControlPoint.Length * 4 + 4];
-            PointD[] pt = new PointD[BgControlPoint.Length];
-            for (int i = 0; i < pt.Length; i++)
-                pt[i] = BgControlPoint[i];
+            // 261230Cl 変更前
+            //PointD[] pt = new PointD[BgControlPoint.Length];
+            //for (int i = 0; i < pt.Length; i++)
+            //    pt[i] = BgControlPoint[i];
+            PointD[] pt = [.. BgControlPoint]; // 261230Cl 変更
             Array.Sort(pt);
             int length = pt.Length;
-            for (int i = 0; i < pt.Length * 4; i++)
-                for (int j = 0; j < pt.Length * 4; j++)
-                    m[i, j] = 0;
+            // 261230Cl 変更前 (m は作った時点で全部 0 なので不要)
+            //for (int i = 0; i < pt.Length * 4; i++)
+            //    for (int j = 0; j < pt.Length * 4; j++)
+            //        m[i, j] = 0;
 
             double X, X2, X3;
             for (int i = 0; i < length; i++)
@@ -260,14 +258,17 @@ namespace Crystallography
         public static Spline GetSpline(Profile BgControlPoint)
         {
             double[,] m = new double[BgControlPoint.Pt.Count * 4 + 4, BgControlPoint.Pt.Count * 4 + 4];
-            PointD[] pt = new PointD[BgControlPoint.Pt.Count];
-            for (int i = 0; i < pt.Length; i++)
-                pt[i] = BgControlPoint.Pt[i];
+            // 261230Cl 変更前
+            //PointD[] pt = new PointD[BgControlPoint.Pt.Count];
+            //for (int i = 0; i < pt.Length; i++)
+            //    pt[i] = BgControlPoint.Pt[i];
+            PointD[] pt = [.. BgControlPoint.Pt]; // 261230Cl 変更
             Array.Sort(pt);
             int length = pt.Length;
-            for (int i = 0; i < pt.Length * 4; i++)
-                for (int j = 0; j < pt.Length * 4; j++)
-                    m[i, j] = 0;
+            // 261230Cl 変更前 (m は作った時点で全部 0 なので不要)
+            //for (int i = 0; i < pt.Length * 4; i++)
+            //    for (int j = 0; j < pt.Length * 4; j++)
+            //        m[i, j] = 0;
 
             double X, X2, X3;
             for (int i = 0; i < length; i++)

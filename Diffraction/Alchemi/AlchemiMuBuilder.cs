@@ -62,7 +62,7 @@ public sealed record SiteDisplacement(SiteDisplacementKind Kind,
     /// <summary>等方 Biso [nm²] で上書き。</summary>
     public static SiteDisplacement Isotropic(double bisoNm2) => new(SiteDisplacementKind.IsotropicB, bisoNm2);
 
-    /// <summary>非等方 B (無次元、getU:3167-3186 と同じ規約) で上書き。</summary>
+    /// <summary>非等方 B (無次元、BetheMethod.getU の本体 GetUCore と同じ規約) で上書き。(261230Cl 訂正)</summary>
     public static SiteDisplacement Anisotropic(double b11, double b22, double b33, double b12, double b23, double b31)
         => new(SiteDisplacementKind.AnisotropicB, 0, b11, b22, b33, b12, b23, b31);
 }
@@ -139,7 +139,7 @@ public sealed class AlchemiMuBuilder
         for (int i = 0; i < _diff.Length; i++)
         {
             var v = mat * _diff[i];
-            _s2[i] = v.Length2 / 4;      //(|G|/2)² [nm⁻²] (getU:3143・ComputeIonizationU と同一定義)
+            _s2[i] = v.Length2 / 4;      //(|G|/2)² [nm⁻²] (getU の本体 GetUCore・ComputeIonizationU と同一定義) (261230Cl 訂正)
             _s[i] = Math.Sqrt(_s2[i]);
         }
     }
@@ -188,8 +188,8 @@ public sealed class AlchemiMuBuilder
             var atoms = _crystal.Atoms[atomsIndex];
             var occ = site.OccupancyFraction ?? atoms.Occ;
             var dwf = Resolve(atoms, site.Displacement);
-            //DWF exp(−M_a(G)) は getU:3167-3186 / ComputeIonizationU と同一の m 算出 (等方 Biso / 非等方 B11..B31)。
-            //TDS の (1−exp) 構造や m==0 → imag=0 の分岐は持ち込まない (§3.2: G=0 で 1、総断面積は熱振動で消えない)
+            //DWF exp(−M_a(G)) は getU の本体 GetUCore / ComputeIonizationU と同一の m 算出 (等方 Biso / 非等方 B11..B31)。
+            //TDS の (1−exp) 構造や m==0 → imag=0 の分岐は持ち込まない (§3.2: G=0 で 1、総断面積は熱振動で消えない) (261230Cl 訂正)
             var zero = dwf.IsZero || tier == AlchemiModelTier.StaticDelta;
             for (int i = 0; i < u; i++)
             {

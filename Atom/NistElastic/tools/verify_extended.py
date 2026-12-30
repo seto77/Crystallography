@@ -35,8 +35,8 @@ def main() -> int:
         ol = orig.read_text().split("\n")
 
         # ブロック数
-        nblk = sum(1 for i in range(0, len(el) - lib.BLOCK_LINES + 1, lib.BLOCK_LINES)
-                   if el[i].strip().isdigit())
+        # nblk = sum(1 for i in range(0, len(el) - lib.BLOCK_LINES + 1, lib.BLOCK_LINES)  # 261230Cl 変更前 (2 行): どこにも使っていない (判定は下の nblk_ext)
+        #            if el[i].strip().isdigit())
         nblk_ext = (len([x for x in el if x != ""])) // lib.BLOCK_LINES
         if nblk_ext != 111:
             print(f"Z{z:02d}: ブロック数 {nblk_ext} != 111"); issues += 1

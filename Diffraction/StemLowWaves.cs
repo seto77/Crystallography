@@ -34,7 +34,7 @@ internal sealed unsafe class StemLowWaves
     /// <summary>波 q のうち、この部分に入れる割合 (残りは節点の対で足す)</summary>
     public double Part(double qx, double qy) { var (x, y) = stack.Transverse((qx, qy)); double u = Math.Clamp((Math.Sqrt(x * x + y * y) - Split) / Slope + 0.5, 0, 1); return 1 - u * u * (3 - 2 * u); }
 
-    /// <summary>節点の組の出口の波を控える。lines = 出口の波の並び (h, k の始まり, 番号の始まり, 数)、(oh, ok) = 節点ごとの、並びの原点からのずれ</summary>
+    /// <summary>節点の組の出口の波を控える。lines = 出口の波の並び (h, k の始まり, 番号の始まり, 数)、offset = 節点ごとの、並びの原点からのずれ (261230Cl 訂正)</summary>
     public void Keep(int exit, int[] members, (int H, int K)[] offset, (int H, int K, int P, int Count)[] lines, float* psi, long size, int w)
     {
         int e = level[exit].Index;

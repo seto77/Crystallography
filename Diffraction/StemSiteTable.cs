@@ -40,7 +40,7 @@ internal sealed record StemSiteSettings
     /// 折り返すのは帯域の端どうしの大きな移りだけなので、2.2 でも結果の変化は 4e-4 以下 (金・STO・ダイヤモンドほかの 30・200 kV。3 との比較)。2.0 では 1.5e-3 になる</summary>
     public double Oversampling { get; init; } = 2.2;
     /// <summary>検出器の外側の縁と収束の円の半径 (sin θ / λ)、結晶、いちばん厚い厚さ (ビームに沿った nm) に合わせた帯域。
-    /// <para>出口側: 検出器の外側の縁の 1.15 倍か、外側の縁 + 収束の円の半径 (入射の円の端から検出器の端までの移り) の大きい方。帯域より高い角へ散らされた電子は計算から失われ、その後の散乱も電離も数えられないので、その期待回数が、Rutherford の式で 0.04 以下になる波数も、帯域を決める目安にする (伝播できる波数を超えるときは、満たせない)
+    /// <para>出口側: 検出器の外側の縁の 1.15〜1.55 倍 (厚い試料や幅の狭い環ほど大きい。下の margin。261230Cl 訂正) か、外側の縁 + 収束の円の半径 (入射の円の端から検出器の端までの移り) の大きい方。帯域より高い角へ散らされた電子は計算から失われ、その後の散乱も電離も数えられないので、その期待回数が、Rutherford の式で 0.04 以下になる波数も、帯域を決める目安にする (伝播できる波数を超えるときは、満たせない)
     /// (原子 1 つの、波数 q より外への散乱断面積は π(γλ·4cZ)²/q²、c = <see cref="AtomStatic.MottBetheMonopoleCoefficient"/>。重い元素の厚い試料だけで効く)。</para>
     /// <para>入射側: 平均の波の高角の成分は熱振動で弱まる (強度 e^{−4π²u²q²}) ので、それが 0.3 % になる波数の √2 倍まで持つ (q を 2 回に分けて受け取る散乱では、弱まり方が e^{−4π²u²q²/2} にとどまる)。√2 倍しないと、高次ラウエ帯の環の弾性散乱が抜ける (W 200 kV 60 nm の 200–250 mrad で −1.5 %。帯域の外は凍結フォノンの試作も同じように失うので、比べても見えない) (261225Cl)。振動が小さいと、高次ラウエ帯の環まで要る。</para></summary>
     //public static StemSiteSettings For(StemStack stack, double voltage, double outer, double aperture, double thickness) // 261225Cl 変更前
@@ -150,7 +150,7 @@ internal sealed class StemSiteTable
     public const double MeanStep = 1e-3; public readonly Complex[] MeanCore; // 向きの平均
     /// <summary>動かない裾の位相 (占有率で平均、rad) の表。刻み FarStep、FarRadius より外は 0</summary>
     public const double FarStep = 5e-4, FarRadius = 1.0; public readonly double[] Far;
-    /// <summary>⟨τ⟩ の 2 次元 Fourier 変換 (nm²)。q = i·QStep</summary>
+    /// <summary>τ (占める原子ごと。熱振動などで平均する前) の 2 次元 Fourier 変換 (nm²。帯域の端で 0 へ落としたもの) [原子][i]。q = i·QStep。平均 ⟨τ⟩ にするのは <see cref="MeanTau"/> (261230Cl 訂正)</summary>
     public const double QStep = 0.5; readonly Complex[][] windowed;
 
     /// <summary>この設定の表を作るのに要る範囲の、Bessel 関数の表 (席の種類で共通)</summary>

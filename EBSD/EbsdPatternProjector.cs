@@ -552,7 +552,7 @@ public static class EbsdPatternScorer
         for (; i < n; i++) data[i] = (data[i] - mean) * inv;
     }
 
-    /// <summary>zero-normalized cross correlation。a は正規化済み参照、b は生 (内部で正規化)</summary>
+    /// <summary>zero-normalized cross correlation。normalizedRef は正規化済み参照、pattern は生 (内部で正規化) (261230Cl 訂正)</summary>
     public static double Zncc(double[] normalizedRef, double[] pattern)
     {
         double mean = 0;
@@ -637,14 +637,10 @@ public static class EbsdPatternScorer
         return std < 1E-12 ? 0 : dot2 / (n * std);
     }
 
-    /// <summary>
-    /// 簡易 Nelder-Mead (初期ステップ明示・下降単体法)。objective を最小化する。260724Cl 追加
-    /// MathNet の NelderMeadSimplex は初期シンプレックス制御が弱いため自前実装 (数変数・数百評価の用途限定)。
-    /// </summary>
     /// <summary>260920Cl 追加: <see cref="NelderMead"/> を最良点から刻みを縮めて繰り返す (再起動付き)。素の Nelder-Mead は谷で停滞するので、
     /// 収まった点を中心に初期シンプレックスを張り直すと残差がさらに下がる。改善が tol 未満になるか restarts 回で打ち切る。
-    /// ⚠260920Cl (/simplify2): 直上の「簡易 Nelder-Mead…」の doc は下の <see cref="NelderMead"/> のものだったが、
-    ///   本メソッドを挿し込んだときに帰属がずれていた。下の本体側へ doc を戻してある</summary>
+    /// ⚠260920Cl (/simplify2): 直上にあった「簡易 Nelder-Mead…」の doc は下の <see cref="NelderMead"/> のものだったが、
+    ///   本メソッドを挿し込んだときに帰属がずれていた。下の本体側へ doc を戻してある (261230Cl 訂正)</summary>
     /// <param name="restarts">刻みを縮めて張り直す最大回数</param>
     /// <param name="shrink">1 回の再起動で刻みに掛ける係数</param>
     /// <param name="xtolRel">初期刻みに対するシンプレックスの広がりの打ち切り閾値 (0 = 関数値の幅だけで打ち切る)</param>

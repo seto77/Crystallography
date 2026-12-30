@@ -212,9 +212,11 @@ public sealed class SymmetryProperties
     {
         const double eps = 1e-6;
         // 最初の非零を正にする
-        double sign = 0;
-        foreach (var x in v) if (Math.Abs(x) > eps) { sign = Math.Sign(x); break; }
-        if (sign == 0) sign = 1;
+        // 261230Cl 変更前
+        //double sign = 0;
+        //foreach (var x in v) if (Math.Abs(x) > eps) { sign = Math.Sign(x); break; }
+        //if (sign == 0) sign = 1;
+        double sign = v.FirstOrDefault(x => Math.Abs(x) > eps) < 0 ? -1 : 1; // 261230Cl 変更
         double[] w = [v[0] / sign, v[1] / sign, v[2] / sign];
         // 最小の非零絶対値で正規化 → 整数化
         double min = double.MaxValue;

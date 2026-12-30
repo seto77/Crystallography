@@ -73,15 +73,15 @@ internal sealed class StemIncidentGrid
 /// <para>入射の組ごとに、対 (a, b) の B_ab を求める。平均の波のまま検出器に入る分は B_ab = Σ_p D(p) A*_pa A_pb、
 /// 散らされてから入る分 (熱散漫散乱) は B_ab = Σ_層 Σ_席 c_a† W c_b (c は層に入る波の局所の基底の成分、W は <see cref="StemExitWaves"/>)。入射の波の強度を 1 とする。
 /// 電離 (EDX) も同じ形で、平均の波による分は B_ab = Σ_層 ∫⟨w_l⟩ψ_a* ψ_b (w_l は、層 l を通る電子が、通った位置で殻を電離する確率)。</para>
-/// <para>波は単精度で進める (丸めは 1 層あたり 1e-7 ほどで、数百層でも強度の 1e-5 以下)。和は倍精度で取る。</para></summary>
+/// <para>波は単精度で進める (丸めは 1 層あたり 1e-7 ほどで、数百層でも強度の 1e-5 以下)。和は倍精度で取る (散らされた分と電離の分は、続けて進める何層かの中だけ単精度で足し、そのたびに倍精度の和へ移す) (261230Cl 訂正)。</para></summary>
 internal sealed unsafe partial class StemMeanWaves
 {
     public readonly StemStack Stack; public readonly StemSiteTable[] Tables; public readonly StemSiteSettings Settings; public readonly int N1, N2;
-    readonly float[][] tRe, tIm; readonly LaneFft<float> f1, f2; readonly Reader[] readers; readonly Spot[][] spots; readonly Patch[] patches; readonly int[][] rowOf; readonly Emitter?[][][] emitters; // [層][格子の点 (列、行)]、[席の種類]、[席の種類][基底]、[層]、[電離の殻][層]
+    readonly float[][] tRe, tIm; readonly LaneFft<float> f1, f2; readonly Reader[] readers; readonly Spot[][] spots; readonly Patch[] patches; readonly int[][] rowOf; readonly Emitter?[][][] emitters; // [層][格子の点 (列、行)]、[関数の組]、[層][読み取る所]、[層]、[層][読み取る所] (成分の始まりの番号。最後は総数)、[電離の殻][層][間引く点の始まり] (261230Cl 訂正)
     readonly int[] cells = new int[2], ranges = new int[2]; // 席のまわりの格子の点の、行と列の番号のずらし (単位胞の数) と、番号の範囲
     /// <summary>局所の基底のうち、動径の関数が同じ ±m の組 (m ≥ 0) と、cos mθ・sin mθ を掛けた係数の番号 (m = 0 では Sin = −1)、動径の関数 (<see cref="StemSiteTable.Local"/>)</summary>
     readonly record struct Radial(int M, int Cos, int Sin, double[] Table);
-    /// <summary>席のまわりの波を読み取る関数の組: 席の種類ごとの基底 (Channel = −1) と、その後に、電離の殻 Channel と席の種類ごとの、電離の確率を重みとする基底 (P はその行列 [ν·m + μ])</summary>
+    /// <summary>席のまわりの波を読み取る関数の組: 席の種類ごとの基底 (Channel = −1) と、その後に、電離の殻 Channel と席の種類ごとの、電離の確率を重みとする基底 (P はその行列 [行 4 つの組][列][実部 4, 虚部 4]。<see cref="StemLadder.Put"/> で詰める) (261230Cl 訂正)</summary>
     sealed record Reader(StemSiteTable.Basis[] Waves, Radial[] Radials, (int Cos, int Sin)[] Functions, double Radius, int Channel, float[] P);
     /// <summary>層の中の、波を読み取る所: 位置と、関数の組の番号。層の席 (Sites の順) の後に、電離を読み取る席が並ぶ</summary>
     readonly record struct Spot(double X, double Y, int Reader);

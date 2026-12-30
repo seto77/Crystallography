@@ -33,9 +33,10 @@ public class EbsdMemoOrderTests
         return [.. bethe.Disks[0].SelectMany(d => d.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
     }
 
-    /// <summary>BetheMethod の静的な記憶 (名前が Memo で終わる辞書)</summary>
-    private static IDictionary[] Memos() => [.. typeof(BetheMethod).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
-            .Where(f => f.Name.EndsWith("Memo", StringComparison.Ordinal)).Select(f => f.GetValue(null)).OfType<IDictionary>()];
+    // 261230Cl 変更前: 呼び出しが 1 か所だけなので、ResultsDoNotDependOnWhatWasSolvedBefore に展開
+    ///// <summary>BetheMethod の静的な記憶 (名前が Memo で終わる辞書)</summary>
+    //private static IDictionary[] Memos() => [.. typeof(BetheMethod).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+    //        .Where(f => f.Name.EndsWith("Memo", StringComparison.Ordinal)).Select(f => f.GetValue(null)).OfType<IDictionary>()];
 
     [NativeStemFact]
     public void ResultsDoNotDependOnWhatWasSolvedBefore()
@@ -48,7 +49,10 @@ public class EbsdMemoOrderTests
             (() => RockSalt("C", 0.42, 20, 8, 0.005, 0.005), 20),  // 元素だけ違う
             (() => RockSalt("D", 0.48, 12, 8, 0.005, 0.005), 20),  // 格子定数だけ違う
         ];
-        var memos = Memos();
+        //var memos = Memos(); // 261230Cl 変更前
+        // BetheMethod の静的な記憶 (名前が Memo で終わる辞書)
+        IDictionary[] memos = [.. typeof(BetheMethod).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            .Where(f => f.Name.EndsWith("Memo", StringComparison.Ordinal)).Select(f => f.GetValue(null)).OfType<IDictionary>()]; // 261230Cl 変更
         Assert.True(memos.Length >= 2, "the memo fields were renamed");
         foreach (var memo in memos) memo.Clear();
         var forward = conditions.Select(c => Run(c.Crystal(), c.KV)).ToArray();

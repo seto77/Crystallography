@@ -52,8 +52,9 @@ public class StructureEditInvalidationTests
         // 編集の準備 (温める前に済ませる)
         if (edit == Edit.DeleteAtom) Apply(crystal, Edit.AddAtom); // 消す原子を先に足す
         if (edit == Edit.RevertCell) { crystal.SaveInitialCellConstants(); crystal.A *= 1.01; crystal.B *= 1.01; crystal.C *= 1.01; crystal.SetAxis(); } // 戻す先 (保存した格子) と違う格子にしておく
-        if (edit == Edit.Randomize) // 一般の位置の原子 (ワイコフを保ったまま動ける) を足す
-            crystal.AddAtoms("O1", 8, 0, 0, null, 0.31, 0.07, 0.19, 0.2, new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], crystal.CellValue));
+        // if (edit == Edit.Randomize) // 一般の位置の原子 (ワイコフを保ったまま動ける) を足す // 261230Cl 変更前 (2 行)
+        //     crystal.AddAtoms("O1", 8, 0, 0, null, 0.31, 0.07, 0.19, 0.2, new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], crystal.CellValue));
+        if (edit == Edit.Randomize) Apply(crystal, Edit.AddAtom); // 一般の位置の原子 (ワイコフを保ったまま動ける) を足す // 261230Cl 変更
 
         var lazy = crystal.Bethe;
         var shared = new BetheMethod(crystal);

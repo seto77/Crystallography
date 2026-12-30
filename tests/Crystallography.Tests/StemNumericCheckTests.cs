@@ -27,15 +27,17 @@ public class StemNumericCheckTests
         var (crystal, rot) = BetheEigenReuseTests.TiltedSi();
         var bethe = new BetheMethod(crystal) { StemCheckFlagsForTest = flags };
         configure?.Invoke(bethe); // 261118Cl 追加
-        const int div = 3;
-        var sin = Math.Sin(0.010);
-        var directions = new Vector3DBase[div * div];
-        for (int h = 0; h < div; h++)
-            for (int w = 0; w < div; w++)
-            {
-                double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
-                directions[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
-            }
+        // 261230Cl 変更前 (DynamicalRuns.Grid と同じ式)
+        //const int div = 3;
+        //var sin = Math.Sin(0.010);
+        //var directions = new Vector3DBase[div * div];
+        //for (int h = 0; h < div; h++)
+        //    for (int w = 0; w < div; w++)
+        //    {
+        //        double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
+        //        directions[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
+        //    }
+        var directions = DynamicalRuns.Grid(3, Math.Sin(0.010)); // 261230Cl 変更
         using var done = new ManualResetEventSlim();
         Exception error = null;
         bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };

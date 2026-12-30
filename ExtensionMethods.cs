@@ -228,7 +228,7 @@ public static class DoubleEx
     /// <summary>拡張メソッド. 数値をRadianに変換.</summary>
     public static double ToRadians(in this double d) => d * rad;
 
-    /// <summary>拡張メソッド. 数値をRadianに変換.</summary>
+    /// <summary>拡張メソッド. 数値をDegreeに変換. (261230Cl 訂正)</summary>
     public static double ToDegrees(in this double d) => d * deg;
 
     // 261111Cl: SimdLinq を外したので内側の e.Max() は標準 LINQ (NaN を無視し、全部 NaN のときだけ NaN)。Max は書き換え不要
@@ -285,11 +285,12 @@ public static class MemoryPackEx
         MemoryPackSerializer.Serialize(compressor, val);
 
         //先頭の1バイトはheaderを格納
-        var data = compressor.ToArray();
-        var buffer = new byte[data.Length + 1];
-        buffer[0] = header;
-        Buffer.BlockCopy(data, 0, buffer, 1, data.Length);
-        return buffer;
+        //var data = compressor.ToArray(); // 261230Cl 変更前 (5 行)
+        //var buffer = new byte[data.Length + 1];
+        //buffer[0] = header;
+        //Buffer.BlockCopy(data, 0, buffer, 1, data.Length);
+        //return buffer;
+        return [header, .. compressor.ToArray()]; // 261230Cl 変更
     }
 
     /// <summary>MemoryPackでシリアライズされた byte[] 配列からTを返す. 不適切な入力値だった場合は default(T)) 返し。</summary>
@@ -375,7 +376,6 @@ public static class GraphicsAlpha
         }
     }
 
-    /// <summary>拡張メソッド</summary>
     public static void DrawString(this Graphics graphics, string s, Font font, Color color, double x, double y, bool resetTransform = false)
     {
         //var transform = graphics.Transform;// (260715Ch) 旧: getter が返す Matrix の所有権を解放しない
@@ -398,13 +398,7 @@ public static class GraphicsAlpha
     public static void DrawString(this Graphics graphics, string s, Font font, Color color, PointD pt, bool resetTransform = false)
         => DrawString(graphics, s, font, color, pt.X, pt.Y, resetTransform);
 
-    /// <param name="text">描画する文字列</param>
-    /// <param name="font">描画に使用するフォント</param>
-    /// <param name="color">描画色</param>
-    /// <param name="pt">描画位置</param>
     /// <param name="maximumSize">これ以上大きいことはないというサイズ。できるだけ小さくすること。</param>
-    /// <param name="horizontal">水平方向のアラインメント</param>
-    /// <param name="vertical">垂直方向のアラインメント</param>
 
     public static void DrawStringWithAlignment
         (this Graphics graphics, string text, Font font, Color color, PointD pt, Size maximumSize, HorizontalAlignment horizontal, VerticalAlignment vertical)
@@ -430,12 +424,8 @@ public static class GraphicsAlpha
     }
 
     /// <summary>Graphics.DrawStringで文字列を描画した時の大きさと位置を正確に計測する</summary>
-    /// <param name="g">文字列を描画するGraphics</param>
-    /// <param name="text">描画する文字列</param>
-    /// <param name="font">描画に使用するフォント</param>
     /// <param name="proposedSize">これ以上大きいことはないというサイズ。
     /// できるだけ小さくすること。</param>
-    /// <param name="stringFormat">描画に使用するStringFormat</param>
     /// <returns>文字列が描画される範囲。
     /// 見つからなかった時は、Rectangle.Empty。</returns>
     public static Rectangle MeasureStringPrecisely(Graphics g,
@@ -468,7 +458,6 @@ public static class GraphicsAlpha
         //解像度を引き継いで、Bitmapを作成する
         using Bitmap bmp = new(proposedSize.Width, proposedSize.Height, g);
         Color backColor;
-        //BitmapのGraphicsを作成する
         using (Graphics bmpGraphics = Graphics.FromImage(bmp))
         {
             //Graphicsのプロパティを引き継ぐ
@@ -479,12 +468,10 @@ public static class GraphicsAlpha
             bmpGraphics.Transform = transform;
             //文字列の描かれていない部分の色を取得する
             backColor = bmp.GetPixel(0, 0);
-            //実際にBitmapに文字列を描画する
             bmpGraphics.DrawString(text, font, Brushes.Black,
                 new RectangleF(0f, 0f, proposedSize.Width, proposedSize.Height),
                 stringFormat);
         }
-        //文字列が描画されている範囲を計測する
         return MeasureForegroundArea(bmp, backColor);
     }
 
@@ -512,7 +499,6 @@ public static class GraphicsAlpha
         {
             for (int y = 0; y < maxHeight; y++)
             {
-                //違う色を見つけたときは、位置を決定する
                 //if (bmp.GetPixel(x, y).ToArgb() != backColorArgb)
                 if (px[y * maxWidth + x] != backColorArgb) // 261111Cl 変更 (LockBits で読んだ画素)
                 {
@@ -600,7 +586,6 @@ public static class GraphicsAlpha
             bottomPosition = topPosition;
         }
 
-        //結果を返す
         return new Rectangle(leftPosition, topPosition,
             rightPosition - leftPosition, bottomPosition - topPosition);
     }

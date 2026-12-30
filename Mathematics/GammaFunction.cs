@@ -70,7 +70,7 @@ namespace Crystallography
             int i, j;
             int i2, isgn;
 
-            if (k < 0 || x < 0)/* k < 0 or x < 0 or x is +-INF */
+            if (k < 0 || x < 0)/* k < 0 or x < 0 (261230Cl 訂正) */
                 return double.NaN;
 
             if (k > 3)

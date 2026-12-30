@@ -44,8 +44,10 @@ public static class CrystalGeometry
         double h = 4 * B * C - U * U, k = 4 * C * A - V * V, l = 4 * A * B - W * W;
         double p = V * W - 2 * A * U, q = W * U - 2 * B * V, r = U * V - 2 * C * W;
 
-        double h2 = h * h, h4 = h2 * h2, k2 = k * k, k4 = k2 * k2, l2 = l * l, l4 = l2 * l2;
-        double p2 = p * p, p4 = p2 * p2, q2 = q * q, q4 = q2 * q2, r2 = r * r, r4 = r2 * r2;
+        // 261230Cl 変更前 (2 行): 4 乗は、下のコメントアウトした旧式 (261105Cl より前) だけが使う
+        //double h2 = h * h, h4 = h2 * h2, k2 = k * k, k4 = k2 * k2, l2 = l * l, l4 = l2 * l2;
+        //double p2 = p * p, p4 = p2 * p2, q2 = q * q, q4 = q2 * q2, r2 = r * r, r4 = r2 * r2;
+        double h2 = h * h, k2 = k * k, l2 = l * l, p2 = p * p, q2 = q * q, r2 = r * r; // 261230Cl 変更
 
         a = Math.Sqrt(h) / vStar / 2;
         b = Math.Sqrt(k) / vStar / 2;
@@ -70,7 +72,7 @@ public static class CrystalGeometry
             // 261230Cl 変更: 重みを (点数 − 6)/sum 倍した行列の逆行列は、上の逆行列の sum/(点数 − 6) 倍。残差の和が 0 でも 0 で割らず、誤差は 0 になる
             var AlphaInverse = mNInverse * (sum / (plane.Length - 6));//この行列の対角成分がパラメータCの誤差の２乗になる
 
-            double Av = AlphaInverse[0, 0], Bv = AlphaInverse[1, 1], Cv = AlphaInverse[2, 2], Uv = AlphaInverse[3, 3], Vv = AlphaInverse[4, 4], Wv = AlphaInverse[5, 5];
+            //double Av = AlphaInverse[0, 0], Bv = AlphaInverse[1, 1], Cv = AlphaInverse[2, 2], Uv = AlphaInverse[3, 3], Vv = AlphaInverse[4, 4], Wv = AlphaInverse[5, 5]; // 261230Cl: 下のコメントアウトした旧式だけが使う
             // 261105Cl 1 次の誤差伝播を C = (A, B, C, U, V, W) の分散共分散行列 AlphaInverse (非対角も含む) で行うように変更。旧式は対角成分だけを使っていた。
             //   S = 4ABC − AU² − BV² − CW² + UVW (= 4V*²), ∂S/∂(A, B, C, U, V, W) = (h, k, l, p, q, r)。
             //   1/a² = S/h, 1/b² = S/k, 1/c² = S/l, cosα = p/√(kl), cosβ = q/√(lh), cosγ = r/√(hk), v = 2/√S。

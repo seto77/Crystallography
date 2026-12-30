@@ -77,14 +77,16 @@ public class StemNonLocalKernelTests(ITestOutputHelper output)
                 SynchronizationContext.SetSynchronizationContext(null);
                 try
                 {
-                    var sin = Math.Sin(0.010 * 1.05);
-                    var dirs = new Vector3DBase[9];
-                    for (int h = 0; h < 3; h++)
-                        for (int w = 0; w < 3; w++)
-                        {
-                            double x = (w - 1.0) / 1.0 * sin, y = -(h - 1.0) / 1.0 * sin;
-                            dirs[h * 3 + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
-                        }
+                    // 261230Cl 変更前 (DynamicalRuns.Grid の div = 3 と同じ値)
+                    //var sin = Math.Sin(0.010 * 1.05);
+                    //var dirs = new Vector3DBase[9];
+                    //for (int h = 0; h < 3; h++)
+                    //    for (int w = 0; w < 3; w++)
+                    //    {
+                    //        double x = (w - 1.0) / 1.0 * sin, y = -(h - 1.0) / 1.0 * sin;
+                    //        dirs[h * 3 + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
+                    //    }
+                    var dirs = DynamicalRuns.Grid(3, Math.Sin(0.010 * 1.05)); // 261230Cl 変更
                     bethe.RunSTEM(50, KV, 5e5, 3, 2.0, new Size(2, 2), 0.1, 0, rot, [10.0], [0.0], dirs, 0.010, 0.040, 0.150,
                         holzBothSides: false, tdsKernel: StemTdsKernel.Midpoint);
                 }

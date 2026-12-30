@@ -142,24 +142,26 @@ public sealed record EbsdSearchOptions
 /// 正解方位が偽方位に負ける) と実測で判明。現在の構成は
 ///   ① Radon 採点は複合前提のとき証拠飽和 cap=<see cref="SaturateCap"/> (少数強リッジ支配の抑制。単独では 5-2_22 のトップが劣化するため複合とセットでのみ使う)
 ///   ② 実測・シミュレーション両方に RobustPreprocess を掛けた ZNCC を候補集合内で標準化し、combo = zRadon + 0.5·clip(z,±2) で再ランク
-///   ③ ZNCC 精密化は複合トップ 1 件のみ ±0.25° (ガード: Radon z 低下が <see cref="GuardMaxZDrop"/> 超で棄却)。ベンチ 3 画像で複合トップ全勝 (12/20, 5/15, 11/14) //260727Cl: 裸の 0.2 を定数参照へ
+///   ③ ZNCC 精密化は複合トップ 1 件のみ ±0.25° (ガード: Radon z 低下が <see cref="EbsdSearchOptions.GuardMaxZDrop"/> 超で棄却)。ベンチ 3 画像で複合トップ全勝 (12/20, 5/15, 11/14) //260727Cl: 裸の 0.2 を定数参照へ (261230Cl 訂正)
 /// </summary>
 public static class EbsdOrientationSearch
 {
     /// <summary>Radon 採点の証拠飽和 cap。260724Cl: EbsdIndexCheck ハーネスの係数スイープで決定 (プラトー 0.4-1.0 の中央寄り)</summary>
     public const double SaturateCap = 8;
 
-    /// <summary>複合ランクにおける標準化 ZNCC の係数</summary>
-    const double ZnccCoef = 0.5;
+    // 261230Cl 変更前 (未使用: 260921Cl のオプション化で EbsdSearchOptions.ZnccCoef に置き換わった)
+    ///// <summary>複合ランクにおける標準化 ZNCC の係数</summary>
+    //const double ZnccCoef = 0.5;
 
     /// <summary>方位仕上げ (Find のトップ候補・較正の最終段) の Nelder-Mead 初期ステップ [°]。260725Cl 追加: 0.2 → 0.1 (作者指示)。
     /// <see cref="EbsdGeometryCalibrator"/> と同じ値を使う — 目的関数だけでなくステップも揃えないと、Find と Calibrate を
     /// 繰り返したときに方位が微妙に往復する</summary>
     public const double OrientationPolishStepDeg = 0.1;
 
-    /// <summary>誤収束ガードで許容する Radon z の劣化量。260727Cl (/simplify): 精密化と仕上げの 2 箇所に
-    /// 裸のリテラル 0.2 で書かれていたので命名した (SaturateCap/ZnccCoef と同じ扱いに揃える)</summary>
-    const double GuardMaxZDrop = 0.2;
+    // 261230Cl 変更前 (未使用: 260921Cl のオプション化で EbsdSearchOptions.GuardMaxZDrop に置き換わった)
+    ///// <summary>誤収束ガードで許容する Radon z の劣化量。260727Cl (/simplify): 精密化と仕上げの 2 箇所に
+    ///// 裸のリテラル 0.2 で書かれていたので命名した (SaturateCap/ZnccCoef と同じ扱いに揃える)</summary>
+    //const double GuardMaxZDrop = 0.2;
 
     /// <summary>方位候補を探索する。</summary>
     /// <param name="image">実測パターンの生強度 (width×height)</param>
@@ -195,7 +197,7 @@ public static class EbsdOrientationSearch
         bool searchZ = o.ZSearchRangeMm > 0;
         var map = EbsdBandDetector.ComputeRadonMap(image, width, height);
         EbsdDetectorGeometry GeomOf(EbsdOrientationCandidate c) => c.Geometry ?? geometry;
-        EbsdMatchingContext CtxOf(EbsdOrientationCandidate c) => c.Geometry == null ? context : context with { Geometry = c.Geometry };
+        //EbsdMatchingContext CtxOf(EbsdOrientationCandidate c) => c.Geometry == null ? context : context with { Geometry = c.Geometry }; // 261230Cl 変更前 (1 か所の呼び出し側へ展開)
         double[] RadonZ(IReadOnlyList<Matrix3D> rots, EbsdDetectorGeometry g)
             => EbsdRadonIndexer.ScoreOrientations(map, g, reflections, rots, o.SaturateCap, o.RadonWeightExponent, o.RadonMaxNodes);
         List<EbsdOrientationCandidate> RadonIndex(bool withZ, Action<double>? prog)
@@ -361,7 +363,8 @@ public static class EbsdOrientationSearch
             //260725Cl 追加 (作者指示): 順位が確定したあとの最終方位は、Calibrate geometry と同じ目的関数・同じステップ (0.7°→0.1°) で仕上げ直す
             //  (目的関数が違うと Find と Calibrate の繰り返しで方位が約 1° 往復する)。260920Cl: 較正の最終段 (CreateFinalScorer) を共有。
             //  260922Cl: 仕上げもトップ候補自身の幾何で行う
-            var finalScorer = EbsdGeometryCalibrator.CreateFinalScorer(CtxOf(top));
+            //var finalScorer = EbsdGeometryCalibrator.CreateFinalScorer(CtxOf(top)); // 261230Cl 変更前
+            var finalScorer = EbsdGeometryCalibrator.CreateFinalScorer(top.Geometry == null ? context : context with { Geometry = top.Geometry }); // 261230Cl 変更 (CtxOf を展開)
             double ScoreRaw(double[] v)
             {
                 cancel.ThrowIfCancellationRequested();

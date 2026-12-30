@@ -35,7 +35,7 @@ public class DressedTailCsrLimitTests
     [Fact]
     public void RowPointers_ThrowInsteadOfWrappingPastInt32()
     {
-        // 旧の int の累積なら int.MaxValue + int.MaxValue = −2 に化けて、負の長さの配列で別の例外になるか、黙って壊れた表になった
+        // 旧の int の累積なら 2³⁰ + 2³⁰ = −2³¹ に化けて、負の長さの配列で別の例外になるか、黙って壊れた表になった (261230Cl 訂正)
         int[] lengths = [int.MaxValue / 2 + 1, int.MaxValue / 2 + 1, 7];
         var ex = Assert.Throws<BetheMethod.DressedTailTableLimitException>(() => BetheMethod.CsrRowPointersChecked(lengths.Length, i => lengths[i], "test table", "hint text"));
         Assert.True(ex.Nonzeros > Array.MaxLength);

@@ -447,13 +447,14 @@ public static class QuickSelect
         (indices[j], indices[i]) = (indices[i], indices[j]);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Swap<T>(Span<T> indices, int i, int j)
-    {
-        if (i == j) return;
-
-        (indices[j], indices[i]) = (indices[i], indices[j]);
-    }
+    // 261230Cl 変更前: 呼び出しが無い (Swap を使う所は、みな上の Span<int> の版に結び付く)
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //private static void Swap<T>(Span<T> indices, int i, int j)
+    //{
+    //    if (i == j) return;
+    //
+    //    (indices[j], indices[i]) = (indices[i], indices[j]);
+    //}
     #endregion
 
     #region 261111Cl 変更前: 末尾固定ピボットの分割 (同値が多い・整列済みの入力で O(n²))
@@ -624,40 +625,42 @@ public static class QuickSelect
     #endregion
 
     #region Validation
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Validation<T>(IReadOnlyList<T> source, Span<int> indices, int n)
-    {
-        if (source.Count <= n)
-            throw new ArgumentException("n is bigger than source.Count");
+    // 261230Cl 変更前 (3 つ): 使う側の Execute (indices を渡す版) が 261210Cl に消えて未使用
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //private static void Validation<T>(IReadOnlyList<T> source, Span<int> indices, int n)
+    //{
+    //    if (source.Count <= n)
+    //        throw new ArgumentException("n is bigger than source.Count");
+    //
+    //    if (indices.Length <= n)
+    //        throw new ArgumentException("n is bigger than indices.Length");
+    //}
+    //
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //private static void Validation<T>(ReadOnlySpan<T> source, Span<int> indices, int n)
+    //{
+    //    if (source.Length <= n)
+    //        throw new ArgumentException("n is bigger than source.Length");
+    //
+    //    if (indices.Length <= n)
+    //        throw new ArgumentException("n is bigger than indices.Length");
+    //}
+    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //private static void Validation<T>(Span<T> source, Span<int> indices, int n)
+    //{
+    //    if (source.Length <= n)
+    //        throw new ArgumentException("n is bigger than source.Length");
+    //
+    //    if (indices.Length <= n)
+    //        throw new ArgumentException("n is bigger than indices.Length");
+    //}
 
-        if (indices.Length <= n)
-            throw new ArgumentException("n is bigger than indices.Length");
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Validation<T>(ReadOnlySpan<T> source, Span<int> indices, int n)
-    {
-        if (source.Length <= n)
-            throw new ArgumentException("n is bigger than source.Length");
-
-        if (indices.Length <= n)
-            throw new ArgumentException("n is bigger than indices.Length");
-    }
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Validation<T>(Span<T> source, Span<int> indices, int n)
-    {
-        if (source.Length <= n)
-            throw new ArgumentException("n is bigger than source.Length");
-
-        if (indices.Length <= n)
-            throw new ArgumentException("n is bigger than indices.Length");
-    }
-
-    private static void Validation<T>(Span<T> source, int n)
-    {
-        if (source.Length <= n)
-            throw new ArgumentException("n is bigger than source.Length");
-    }
+    // 261230Cl 変更前: 呼び出しが Execute の 1 か所だけなので、その中に展開
+    //private static void Validation<T>(Span<T> source, int n)
+    //{
+    //    if (source.Length <= n)
+    //        throw new ArgumentException("n is bigger than source.Length");
+    //}
     #endregion
 
     #region Execute
@@ -735,7 +738,9 @@ public static class QuickSelect
     /// <param name="n">0 ~ source.Length - 1</param>
     public static void Execute<T>(Span<T> source, int n, Comparison<T> comparison)
     {
-        Validation(source, n);
+        //Validation(source, n); // 261230Cl 変更前
+        if (source.Length <= n) // 261230Cl 変更
+            throw new ArgumentException("n is bigger than source.Length");
         //ExecuteCore(source, n, 0, comparison); // 261111Cl 変更前 (末尾固定ピボット)
         SelectInPlace(source, n, comparison); // 261111Cl 変更: 添字で選んでから並べ直す
     }
@@ -883,26 +888,27 @@ public static class QuickSelect
         public int Compare(int a, int b) { int c = comparison(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
     }
 
-    private readonly ref struct SpanComparerOrder<T> : IIndexOrder
-    {
-        private readonly ReadOnlySpan<T> source;
-        private readonly IComparer<T> comparer;
-        public SpanComparerOrder(ReadOnlySpan<T> source, IComparer<T> comparer) { this.source = source; this.comparer = comparer; }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int Compare(int a, int b) { int c = comparer.Compare(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
-    }
-
-    private readonly struct ListComparisonOrder<T>(IReadOnlyList<T> source, Comparison<T> comparison) : IIndexOrder
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int Compare(int a, int b) { int c = comparison(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
-    }
-
-    private readonly struct ListComparerOrder<T>(IReadOnlyList<T> source, IComparer<T> comparer) : IIndexOrder
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int Compare(int a, int b) { int c = comparer.Compare(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
-    }
+    // 261230Cl 変更前 (3 つ): 使う側の Execute (IReadOnlyList・IComparer の版) が 261210Cl に消えて未使用
+    //private readonly ref struct SpanComparerOrder<T> : IIndexOrder
+    //{
+    //    private readonly ReadOnlySpan<T> source;
+    //    private readonly IComparer<T> comparer;
+    //    public SpanComparerOrder(ReadOnlySpan<T> source, IComparer<T> comparer) { this.source = source; this.comparer = comparer; }
+    //    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //    public int Compare(int a, int b) { int c = comparer.Compare(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
+    //}
+    //
+    //private readonly struct ListComparisonOrder<T>(IReadOnlyList<T> source, Comparison<T> comparison) : IIndexOrder
+    //{
+    //    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //    public int Compare(int a, int b) { int c = comparison(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
+    //}
+    //
+    //private readonly struct ListComparerOrder<T>(IReadOnlyList<T> source, IComparer<T> comparer) : IIndexOrder
+    //{
+    //    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    //    public int Compare(int a, int b) { int c = comparer.Compare(source[a], source[b]); return c != 0 ? c : a.CompareTo(b); }
+    //}
 
     /// <summary>261111Cl 追加: idx の中で order による n 番目を idx[n] に置く (前は小さく、後ろは大きい)。</summary>
     private static void SelectCore<TOrder>(Span<int> idx, int n, TOrder order) where TOrder : IIndexOrder, allows ref struct

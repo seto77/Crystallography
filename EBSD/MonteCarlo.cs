@@ -54,7 +54,7 @@ public class MonteCarlo
         /// NIST Electron Elastic-Scattering Cross-Section Database (SRD 64) に基づく Mott 散乱サンプラー。
         /// 部分波展開による正確な微分断面積テーブルから散乱角を逆関数法でサンプリングする。
         /// 重元素で Screened Rutherford との差が大きく、BSE 収率や深さ分布の精度が向上する。
-        /// データファイル (E_ZZ.TXT) の読み込みが必要で、初回にやや時間がかかる。
+        /// 同梱リソースの圧縮済みデータを、元素ごとに初回だけ復元して使う (外部の E_ZZ.TXT は読まない)。(261230Cl 訂正)
         /// 混合物系では元素ごとの巨視的断面積で重み付けして散乱元素を選択する。
         /// </summary>
         MottNistSampler2023, // 260331Cl コメント追加
@@ -270,7 +270,7 @@ public class MonteCarlo
     private sealed class NistElasticScatteringTable // (260331Ch)
     {
         public int AtomicNumber;
-        /// <summary>260401Cl PCHIP 補間で生成済みの高速ルックアップデータ (存在すれば Phi[] より優先)</summary>
+        /// <summary>260401Cl PCHIP 補間で生成済みの高速ルックアップデータ (261230Cl 訂正)</summary>
         public NistElasticPchipRuntimeElement? GeneratedPchipRuntimeElement;
         /// <summary>260401Cl 各エネルギーでの弾性散乱全断面積 σ [a₀² 単位]</summary>
         public readonly double[] SigmaA0Squared = new double[NistElasticEnergyCount];
@@ -373,9 +373,9 @@ public class MonteCarlo
     /// <param name="kev">入射電子エネルギー (kev)</param>
     /// <param name="tilt">試料表面の傾き (rad, X軸で回転)</param>
     /// <param name="thresholdKev">飛程計算を打ち切るエネルギー (kev)</param>
-    /// <param name="stoppingPowerModel">阻止能モデル。null のときは DefaultStoppingPowerModel を使う。</param>
-    /// <param name="elasticScatteringModel">弾性散乱モデル。null のときは DefaultElasticScatteringModel を使う。</param>
-    /// <param name="inelasticScatteringModel">非弾性散乱モデル。null のときは DefaultInelasticScatteringModel を使う。</param>
+    /// <param name="stoppingPowerModel">阻止能モデル (261230Cl 訂正)</param>
+    /// <param name="elasticScatteringModel">弾性散乱モデル (261230Cl 訂正)</param>
+    /// <param name="inelasticScatteringModel">非弾性散乱モデル (261230Cl 訂正)</param>
     /// <param name="valenceElectronCount">TPP-2M に使う平均価電子数 Nv (原子数平均)。
     ///   null のとき: <paramref name="atoms"/> があれば組成から導出、無ければ <paramref name="z"/> からの簡易推定。</param>
     /// <param name="meanIonizationPotentialEv">260921Cl 追加: 平均イオン化ポテンシャル J [eV]。
@@ -406,10 +406,12 @@ public class MonteCarlo
         //260921Cl 変更: 組成 atoms があるなら Nv と J は**そこから導く**。旧実装は「呼び出し側が正しい重みで渡す」前提で、
         //  渡し忘れると平均 Z からの簡易推定 (= 化合物では誤り) に黙って落ちていた。これがまさに今回直した不具合の構造なので、
         //  既定を常に正しい側へ倒す。明示引数は上書きとして優先される (感度解析用。tools の --mc-nv / --mc-a)。
-        var derived = atoms is null ? ((double, double, double, double)?)null : GetMeanAtomicParameters(atoms);
+        //var derived = atoms is null ? ((double, double, double, double)?)null : GetMeanAtomicParameters(atoms); // 261230Cl 変更前
+        (double Z, double A, double Nv, double JEv)? derived = atoms is null ? null : GetMeanAtomicParameters(atoms); // 261230Cl 変更: Item3・Item4 でなく Nv・JEv の名前で読む
         // ValenceElectronCount = valenceElectronCount is > 0 ? valenceElectronCount.Value : EstimateValenceElectronCount(z); // (260331Ch) // 260921Cl 変更前
         ValenceElectronCount = valenceElectronCount is > 0 ? valenceElectronCount.Value
-            : derived is { Item3: > 0 } d3 ? d3.Item3 : EstimateValenceElectronCount(z); // (260331Ch) / 260921Cl 組成から導く経路を追加
+            //: derived is { Item3: > 0 } d3 ? d3.Item3 : EstimateValenceElectronCount(z); // (260331Ch) / 260921Cl 組成から導く経路を追加 // 261230Cl 変更前
+            : derived is { Nv: > 0 } d3 ? d3.Nv : EstimateValenceElectronCount(z); // (260331Ch) / 260921Cl 組成から導く経路を追加 // 261230Cl 変更
         BandGapEv = bandGapEv is >= 0 ? bandGapEv.Value : 0.0; // (260331Ch)
         ElasticComponents = atoms is null ? [] : BuildElasticSpecies(atoms, ρ); // (260401Ch) 配布版は generated data だけから Mott sampler を構築する
         // 260919Cl 追加: 組成平均の等方 B [nm²] (Atoms.Dsf は nm² 格納)。B 未設定の結晶でも零点振動相当の下限 1e-3 nm² を入れる
@@ -465,7 +467,8 @@ public class MonteCarlo
         //  ⚠ 平均 Z からの ElementIonizationPotentialEv(Z) へ落ちるのは、組成も明示値も無いとき (= 単体元素) だけ。
         //  J は Z ≤ 12 で式が切り替わる非線形関数なので、化合物で平均 Z から作ると大きく外れる
         J = meanIonizationPotentialEv is > 0 ? meanIonizationPotentialEv.Value
-            : derived is { Item4: > 0 } d4 ? d4.Item4 : ElementIonizationPotentialEv(Z);
+            //: derived is { Item4: > 0 } d4 ? d4.Item4 : ElementIonizationPotentialEv(Z); // 261230Cl 変更前
+            : derived is { JEv: > 0 } d4 ? d4.JEv : ElementIonizationPotentialEv(Z); // 261230Cl 変更
         tan = Math.Tan(tilt);
         (sin, cos) = Math.SinCos(tilt);
         MottElasticMixtureCache = BuildMottElasticMixtureCache(); // (260331Ch)
@@ -683,10 +686,6 @@ public class MonteCarlo
         return entries;
     }
 
-    /// <summary>
-    /// 1 eV 刻みで TransportParameters を事前計算し配列に格納する。
-    /// シミュレーション中は配列インデックスアクセスだけで α, σ_el, λ_el, dE/ds, λ_in, &lt;ΔE&gt; を取得でき、毎ステップの再計算を回避する。
-    /// </summary>
     /// <summary>261106Cl 追加: GOS の経路ごとの率 [1/nm] と阻止能 [eV/nm] を出し、内殻 (率を保つ) と外側 (倍率 a) に分けて合計する。
     /// a = (S_target − S_内殻)/S_外側。S_target は既定の阻止能 [eV/nm]。a ≤ 0・非有限なら不成立 (NaN)</summary>
     private (double OuterScale, double[] Rate) GosNormalizedRates(double eEv, double sTargetEvPerNm)
@@ -789,6 +788,10 @@ public class MonteCarlo
         vX = nx / len; vY = ny / len; vZ = nz / len;
     }
 
+    /// <summary>
+    /// 1 eV 刻みで TransportParameters を事前計算し配列に格納する。
+    /// シミュレーション中は配列インデックスアクセスだけで α, σ_el, λ_el, dE/ds, λ_in, &lt;ΔE&gt; を取得でき、毎ステップの再計算を回避する。 (261230Cl 訂正)
+    /// </summary>
     private TransportParameters[] BuildTransportParameterCache()
     {
         int maxEnergyEv = Math.Max(1, (int)Math.Ceiling(InitialKev * 1000.0));
@@ -1086,10 +1089,15 @@ public class MonteCarlo
 
     /// <summary>指定エネルギーでの弾性散乱パラメータ (遮蔽パラメータ α, 断面積 σ [nm²], 平均自由行程 λ [nm], 阻止能 dE/ds [keV/nm]) を返す。</summary>
     public (double ScreeningParameter, double CrossSection, double MeanFreePath, double StoppingPower) GetParameters(double kev)
-        => GetParameters(GetTransportParameters(kev)); // (260331Ch)
+    //    => GetParameters(GetTransportParameters(kev)); // (260331Ch) // 261230Cl 変更前
+    {
+        var parameters = GetTransportParameters(kev); // 261230Cl 変更: ここでしか使わない同名の変換を展開
+        return (parameters.ScreeningParameter, parameters.ElasticCrossSectionNm2, parameters.ElasticMeanFreePathNm, parameters.StoppingPowerKevPerNm); // (260331Ch)
+    }
 
-    private static (double ScreeningParameter, double CrossSection, double MeanFreePath, double StoppingPower) GetParameters(TransportParameters parameters)
-        => (parameters.ScreeningParameter, parameters.ElasticCrossSectionNm2, parameters.ElasticMeanFreePathNm, parameters.StoppingPowerKevPerNm); // (260331Ch)
+    // 261230Cl 変更前 (上の GetParameters(double) に展開)
+    //private static (double ScreeningParameter, double CrossSection, double MeanFreePath, double StoppingPower) GetParameters(TransportParameters parameters)
+    //    => (parameters.ScreeningParameter, parameters.ElasticCrossSectionNm2, parameters.ElasticMeanFreePathNm, parameters.StoppingPowerKevPerNm); // (260331Ch)
 
     /// <summary>連続減速近似 (CSDA) の電子飛程 [µm]。阻止能を R = ∫_{cutoff}^{E} dE'/|dE/ds(E')| で積分した経路長。
     /// 後方散乱込みの侵入深さ近似である Kanaya-Okayama とは別物 (CSDA は経路長で常に KO より長め)。
@@ -1169,7 +1177,7 @@ public class MonteCarlo
 
     /// <summary>
     /// 260603Cl 追加: ホットループ専用の輸送パラメータ参照取得。キャッシュ要素を <c>ref readonly</c> で返し、
-    /// 毎イベントの構造体値コピー (8 double + int ≈ 68 B) を回避する。
+    /// 毎イベントの構造体値コピー (9 double + int ≈ 76 B) を回避する。(261230Cl 訂正)
     /// 飛程ループでは電子エネルギー e は InitialKev から単調減少し常にキャッシュ範囲内に収まるため、
     /// 範囲外は理論上発生しないが、保険として末尾要素にクランプする (都度計算フォールバックは ref で返せないため)。
     /// ビン丸めは値版 GetTransportParameters と同じ Math.Round を使い、旧挙動とビット単位で同一の輸送パラメータを返す。
@@ -1206,7 +1214,7 @@ public class MonteCarlo
             //σ_E = 5.21E-21 * Z * Z / kev / kev * 12.56 / α / (α + 1) * Math.Pow((kev + 511) / (kev + 1022), 2);
             λ_el = coeff2 / σ_E; //λ_el = A / UniversalConstants.A / ρ / σ_E * 1E7;
         }
-        //阻止能 (Joy and Luo 1989) (kev/nm単位)
+        //阻止能 (式は StoppingPowerModel による) (kev/nm単位) (261230Cl 訂正)
         // var sp = coeff3 / mv2 * Math.Log(1.166 * k + 0.583 / UniversalConstants.eV_joule / J * mv2); // (260331Ch) 旧 Joy-Luo 直書き
         var sp = GetStoppingPower(kev, mv2); // (260331Ch)
         // var λ_in = GetInelasticMeanFreePathAngstrom(kev * 1000.0) * 0.1; // (260331Ch) TPP-2M の IMFP [A] -> [nm] // 261106Cl 変更前
@@ -1441,7 +1449,8 @@ public class MonteCarlo
 
         var energyEv = kev * 1000.0;
         var λ_in = GetInelasticMeanFreePathAngstrom(energyEv);
-        if (!(λ_in > 0) || double.IsNaN(λ_in) || double.IsInfinity(λ_in))
+        //if (!(λ_in > 0) || double.IsNaN(λ_in) || double.IsInfinity(λ_in)) // 261230Cl 変更前
+        if (!(λ_in > 0) || !double.IsFinite(λ_in)) // 261230Cl 変更
             return coeff3 / mv2 * Math.Log(1.166 * k + 0.583 / UniversalConstants.eV_joule / J * mv2); // (260331Ch) TPP-2M が破綻したら Joy-Luo に戻す
 
         var spEvPerAngstrom = StoppingPowerModel switch
@@ -1520,10 +1529,6 @@ public class MonteCarlo
     }
 
     /// <summary>
-    /// 選択された非弾性散乱モデルに応じて 1 回の非弾性散乱でのエネルギー損失 ΔE [keV] をサンプリングする。
-    /// DiscreteMeanLoss: 常に平均値。DiscreteBulkDiimfpApproximation: bulk DIIMFP 近似分布。
-    /// </summary>
-    /// <summary>
     /// 260919Cl 追加: 弾性散乱 (エネルギー e [keV]、散乱角 cosθ) が熱散漫 (非干渉) 成分か。確率は 1−exp(−2B s²)、s = k·sin(θ/2) → 2s² = k²(1−cosθ)。
     /// 干渉性 Bragg 散乱 (割合 exp(−2B s²)) は Bloch 波側が扱うので、ここでは「イベント無し」と同じ扱い。
     /// x &gt; 20 は確率 1 (乱数を省く)、x &lt; 0.03 は 1−e^{−x} ≈ x(1−x/2) (相対誤差 1.5e-4 未満) で Exp を省く。
@@ -1558,6 +1563,10 @@ public class MonteCarlo
         return 1.0 - Math.Log(1 + thetaQ2 / thetaE2) / Math.Log(1 + thetaC2 / thetaE2);
     }
 
+    /// <summary>
+    /// 選択された非弾性散乱モデルに応じて 1 回の非弾性散乱でのエネルギー損失 ΔE [keV] をサンプリングする。
+    /// DiscreteMeanLoss: 常に平均値。DiscreteBulkDiimfpApproximation: bulk DIIMFP 近似分布。 (261230Cl 訂正)
+    /// </summary>
     internal double SampleInelasticLossKev(double currentKev, double meanLossKev)
     {
         if (!(meanLossKev > 0))
@@ -1577,7 +1586,7 @@ public class MonteCarlo
 
     /// <summary>
     /// BulkLossSamplerCache の CDF テーブルから逆関数法でエネルギー損失をサンプリングする。
-    /// 隣接ビン間の線形補間で連続的な損失値を生成。キャッシュ範囲外では平均損失にフォールバック。
+    /// 選んだビンの中で一様に引いて連続的な損失値を生成。サンプラーが無いエネルギーでは平均損失にフォールバック。(261230Cl 訂正)
     /// </summary>
     private double SampleBulkLossKev(double currentKev, double meanLossKev)
     {
@@ -1656,7 +1665,6 @@ public class MonteCarlo
         //電子エネルギーがThresholdKev以下になるか、試料を脱出するまでループ
         while (trajectory[^1].e > ThresholdKev && trajectory[^1].p.Y * tan >= trajectory[^1].p.Z)
         {
-            //パラメーター取得
             var (α, _, λ_el, sp) = GetParameters(trajectory[^1].e);
             //飛行距離 s
             var s = -λ_el * Math.Log(Rnd.NextDouble());
@@ -1777,7 +1785,7 @@ public class MonteCarlo
 
     /// <summary>
     /// 電子線の飛程を計算する. 電子は -Z軸に沿って入射し、試料と(0,0,0)の座標で衝突したあと、thresholdで指定したエネルギーまで減衰するか、
-    /// 試料表面を脱出するまでの飛程を計算する。返り値は、座標 p (nm単位), 出射方向 v (単位ベクトル), エネルギー e (kev単位) のタプル
+    /// 試料表面を脱出するまでの飛程を計算する。返り値は、深さ d (nm単位), 出射方向 v (単位ベクトル), エネルギー e (kev単位) のタプル (261230Cl 訂正)
     /// </summary>
     /// <returns>返り値は、深さ (nm単位), 出射方向 (単位ベクトル), エネルギー e (kev単位) のタプル</returns>
     public (double d, V3 v, double e) GetBackscatteredElectrons()
@@ -1790,7 +1798,7 @@ public class MonteCarlo
     //  260920Cl に CoherencePreservingAngularVariance を間に挿入した際、doc を奪ってしまっていた
     /// <summary>260920Cl 追加 (調査用): コヒーレンスを壊さなかった非弾性散乱 1 回あたりの角度偏位の二乗平均 ⟨θ²⟩ [rad²]。
     /// 小角非弾性散乱の角度分布を Lorentzian dσ/dΩ ∝ 1/(θ² + θ_E²) とし、θ_E = ΔE/(2E) (特性角)、
-    /// 上限を局在カットオフ q_c に対応する θ_c = q_c·λ とする。⟨θ²⟩ = (θ_c² − θ_E²·L)/L、L = ln(1 + θ_c²/θ_E²)。
+    /// 上限を局在カットオフ q_c に対応する θ_c = √((q_c·λ)² − θ_E²) とする (261230Cl 訂正)。⟨θ²⟩ = (θ_c² − θ_E²·L)/L、L = ln(1 + θ_c²/θ_E²)。
     /// q &gt; q_c のイベントは別途コヒーレンス破壊として扱うので、ここでは θ ≤ θ_c の裾だけを積む</summary>
     public double CoherencePreservingAngularVariance(double energyKev, double lossKev)
     {
@@ -1830,9 +1838,7 @@ public class MonteCarlo
         //電子エネルギーがThresholdKev以下になるか、試料を脱出するまでループ
         while (e > ThresholdKev)
         {
-            //乱数発生
             double rnd1 = Rnd.NextDouble(), rnd3 = Rnd.NextDouble();
-            //パラメーター取得
             var (α, _, λ_el, sp) = GetParameters(e);
             //飛行距離 s
             var s = -λ_el * Math.Log(rnd1);

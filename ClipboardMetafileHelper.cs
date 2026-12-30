@@ -96,9 +96,6 @@ namespace Crystallography
         public static bool PutDrawingOnClipboardAsEnhMetafile(IntPtr hWnd, Action<Graphics> draw)
             => SaveOrCopyDrawingAsEnhMetafile(hWnd, draw); // 260716Cl 旧本体は SaveOrCopyDrawingAsEnhMetafile へ移動 (EMF ファイル保存 sink を追加して一般化)
 
-        // 260716Cl 追加: 描画アクションを EMF+ 録画し、filename が空ならクリップボードへ、指定があればファイルへ書き出す。
-        // FormDiffractionSimulator / FormImageSimulator がファイル保存経路のために自前で複製していた
-        // HDC→Metafile 生存管理 (コンストラクタ失敗時の ReleaseHdc を含む) をここへ集約。
         /// <summary>261219Cl 追加: ベクター図を保存するダイアログの種類 (EMF・SVG・PDF)。<see cref="SaveOrCopyDrawingAsEnhMetafile"/> は名前の拡張子で書く形式を決める。</summary>
         public const string VectorFileFilter = "EMF (*.emf)|*.emf|SVG (*.svg)|*.svg|PDF (*.pdf)|*.pdf";
 
@@ -107,6 +104,9 @@ namespace Crystallography
             => filename.EndsWith(".emf", StringComparison.OrdinalIgnoreCase) || filename.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
             || filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
+        // 260716Cl 追加: 描画アクションを EMF+ 録画し、filename が空ならクリップボードへ、指定があればファイルへ書き出す。
+        // FormDiffractionSimulator / FormImageSimulator がファイル保存経路のために自前で複製していた
+        // HDC→Metafile 生存管理 (コンストラクタ失敗時の ReleaseHdc を含む) をここへ集約。 (261230Cl 訂正)
         public static bool SaveOrCopyDrawingAsEnhMetafile(IntPtr hWnd, Action<Graphics> draw, string filename = "")
         {
             ArgumentNullException.ThrowIfNull(draw);

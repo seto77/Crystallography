@@ -788,7 +788,7 @@ namespace Crystallography
             private static PathData RectPath(RectangleF r) => new([new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom)], [0, 1, 1, 0x81], true);
             #endregion
 
-            // 261219Cl 移動: PathD・ArcD・P・Pts・N・NW・M・Esc は外側のクラスへ (SvgWriter・PdfWriter も使う)
+            // 261219Cl 移動: PathD・ArcD・P・Pts・Esc は SvgWriter へ、N・NW・M は外側のクラスへ (SvgWriter・PdfWriter も使う) (261230Cl 訂正)
 
             #region 低水準
             private static int I32(byte[] b, int o) => BitConverter.ToInt32(b, o);

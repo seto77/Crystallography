@@ -57,12 +57,16 @@ public static class Reg
 
         if (owner is Control c)
         {
-            if (c.TopLevelControl == null) // 261217Cl 追加 (N2-24): フォームに属していない Control は名前が定まらない。以前は下の else で NRE (try の外)。読み書きしない
+            // 261230Cl 変更前 (6 行)
+            //if (c.TopLevelControl == null) // 261217Cl 追加 (N2-24): フォームに属していない Control は名前が定まらない。以前は下の else で NRE (try の外)。読み書きしない
+            //    return;
+            //if (c.TopLevelControl != null && c.TopLevelControl.Name != c.Name)
+            //    regName = c.TopLevelControl.Name + "." + c.Name + "." + propName;
+            //else
+            //    regName = c.TopLevelControl!.Name + "." + propName;
+            if (c.TopLevelControl is not { } top) // 261230Cl 変更: 名前の決まり方は同じ
                 return;
-            if (c.TopLevelControl != null && c.TopLevelControl.Name != c.Name)
-                regName = c.TopLevelControl.Name + "." + c.Name + "." + propName;
-            else
-                regName = c.TopLevelControl!.Name + "." + propName;
+            regName = top.Name != c.Name ? $"{top.Name}.{c.Name}.{propName}" : $"{top.Name}.{propName}";
         }
         else if (owner is ToolStripItem t)
             regName = t.Name + "." + propName;
@@ -70,7 +74,7 @@ public static class Reg
             regName = $"{(prop?.ReflectedType ?? field!.ReflectedType)!.FullName}.{propName}";
 
         if (mode == Mode.Read)
-        {//読込の時
+        {
             try
             {
                 var buffer = (byte[]?)key.GetValue(regName);
@@ -98,7 +102,7 @@ public static class Reg
         }
 
         else
-        {//書込の時
+        {
             using var compressor = new BrotliCompressor(System.IO.Compression.CompressionLevel.Optimal);
             var value = prop != null ? (T?)prop.GetValue(owner) : (T?)field!.GetValue(owner);
             MemoryPackSerializer.Serialize(compressor, value);

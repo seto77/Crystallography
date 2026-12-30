@@ -71,7 +71,7 @@ public static partial class NativeWrapper
         ["_NumericChecksAbiVersion", "_EigenSolverChecked", "_InverseChecked", "_PartialPivLuSolveChecked",
          "_CBEDSolver_EigenChecked", "_CBEDSolver_Eigen2Checked", "_EBSDSolverRaw", "_EBSDSolverWithTDSRaw"];
 
-    /// <summary>261118Cl 追加: probe の判定の本体 (純関数。CI の試験から直接呼べる)。missing = 欠けた入口の名前、abi = 読めた ABI の版 (読めなければ null)</summary>
+    /// <summary>261118Cl 追加: probe の判定の本体 (純関数。CI の試験から直接呼べる)。hasExport = その名前の入口があるか、abiVersion = ABI の版を読む関数 (入口が全部そろっているときだけ呼ぶ) (261230Cl 訂正)</summary>
     internal static (bool Ok, string? Reason) EvaluateNumericChecksProbe(bool enabled, string? lastLoadError, IntPtr handle, string? library,
         Func<string, bool> hasExport, Func<int> abiVersion)
     {

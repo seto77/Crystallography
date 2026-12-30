@@ -28,7 +28,7 @@ public class Smoothing
     }
 
     /// <summary>サビツキーゴレイのスムージング</summary>
-    /// <param name="profile">フィッティングするプロファイル</param>
+    /// <param name="pt">フィッティングするプロファイル (261230Cl 訂正)</param>
     /// <param name="pointNum">ポイント数</param>
     /// <param name="order">次数</param>
     public static PointD[] SavitzkyGolaySimple(PointD[] pt, int pointNum, int order)
@@ -64,7 +64,7 @@ public class Smoothing
     }
 
     /// <summary>サビツキーゴレイのスムージング</summary>
-    /// <param name="profile">フィッティングするプロファイル</param>
+    /// <param name="pt">フィッティングするプロファイル (261230Cl 訂正)</param>
     /// <param name="pointNum">ポイント数</param>
     /// <param name="order">次数</param>
     public static PointD[] SavitzkyGolayAccuracy(PointD[] pt, int pointNum, int order)

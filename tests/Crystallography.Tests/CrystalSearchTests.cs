@@ -127,19 +127,21 @@ public class CrystalSearchTests
 
     #region 261218Cl 追加 (codex2 a4 §1.3・§1.5): 核の公開の関数として保証する性質
 
-    static int Series(int spaceGroupNumber)
-    {
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber) return i;
-        throw new InvalidOperationException();
-    }
+    // 261230Cl 変更前: 呼び出しが 1 か所だけなので、Carbonate に展開した
+    //static int Series(int spaceGroupNumber)
+    //{
+    //    for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+    //        if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber) return i;
+    //    throw new InvalidOperationException();
+    //}
 
     /// <summary>a = 5 Å の立方の P1 に C を 1 つ、C–O 1.28 Å・120° の O を 3 つ。2 つの O は負の座標 (周期の境界の向こう側) に置き、単位胞の中へ寄せた座標で渡す</summary>
     static Crystal Carbonate(double carbonOccupancy = 1, string carbonLabel = "C1")
     {
         const double a = 0.5, d = 1.28 / 5; // nm、分率の長さ
         var cell = (a, a, a, Math.PI / 2, Math.PI / 2, Math.PI / 2);
-        var sym = Series(1);
+        //var sym = Series(1); // 261230Cl 変更前
+        var sym = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupNumber == 1); // 261230Cl 変更
         var dsf = new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], cell);
         Atoms atom(string label, int z, double x, double y, double occ) =>
             new(label, z, 0, 0, null, sym, new Vector3DBase(x - Math.Floor(x), y - Math.Floor(y), 0), new Vector3DBase(0, 0, 0), occ, 0, dsf);

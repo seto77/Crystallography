@@ -20,19 +20,15 @@ public readonly struct WyckoffPosition
     /// <summary>空間群の番号</summary>
     public ushort SymmetrySeriesNumber { get; }
 
-    /// <summary>格子のタイプ</summary>
     public string LatticeType { get; }
 
-    /// <summary>多重度 (整数)</summary>
     public byte Multiplicity { get; }
 
-    /// <summary>ワイコフ文字</summary>
     public string WyckoffLetter { get; }
 
     /// <summary>ワイコフナンバー (一般位置が0, 特殊になるほど数字が大)</summary>
     public byte WyckoffNumber { get; }
 
-    /// <summary>サイトシンメトリ</summary>
     public string SiteSymmetry { get; }
 
     /// <summary>等価位置を生成するアフィン対称操作の配列 (260604Cl: Func[] → AffineGen[]。デリゲート除去で高速・データ駆動)</summary>
@@ -48,7 +44,7 @@ public readonly struct WyckoffPosition
     /// <summary>自由度 (このワイコフ位置がx,y,zなどの変数を含む場合はtrue, 含まない場合はfalse)</summary>
     public (bool X, bool Y, bool Z) Free { get; }
 
-    private static readonly char[] separator = [','];
+    //private static readonly char[] separator = [',']; // 261230Cl 変更前 (Free の判定の書き換えで不要になった)
 
     #endregion
 
@@ -72,16 +68,21 @@ public readonly struct WyckoffPosition
         PositionOperations = operations;
 
         // (260320Ch) パターンマッチで null/空配列判定を明示する
-        if (PositionStr is not { Length: > 0 })
-            Free = (true, true, true);
-        else
-        {
-            var tempStr = PositionStr[0].Split(separator, StringSplitOptions.RemoveEmptyEntries);
-            if (tempStr.Length == 3)
-                Free = (tempStr[0].Contains('x'), tempStr[1].Contains('y'), tempStr[2].Contains('z'));
-            else
-                Free = (true, true, true);
-        }
+        // 261230Cl 変更前
+        //if (PositionStr is not { Length: > 0 })
+        //    Free = (true, true, true);
+        //else
+        //{
+        //    var tempStr = PositionStr[0].Split(separator, StringSplitOptions.RemoveEmptyEntries);
+        //    if (tempStr.Length == 3)
+        //        Free = (tempStr[0].Contains('x'), tempStr[1].Contains('y'), tempStr[2].Contains('z'));
+        //    else
+        //        Free = (true, true, true);
+        //}
+        // 261230Cl 変更: 先頭の等価位置が 3 成分に分かれるときだけ変数の有無を調べ、それ以外はすべて true
+        Free = PositionStr is [var first, ..] && first.Split(',', StringSplitOptions.RemoveEmptyEntries) is [var x, var y, var z]
+            ? (x.Contains('x'), y.Contains('y'), z.Contains('z'))
+            : (true, true, true);
     }
     #endregion
 
@@ -108,7 +109,7 @@ public readonly struct WyckoffPosition
             //0~1の範囲に収まるかどうかチェックし、修正
             v.InnerLatticeThis();
             if (PositionOperations != null)
-                v.Operation = new SymmetryOperation(PositionOperations[i], SymmetrySeriesNumber);//PositionOperatorsを格納
+                v.Operation = new SymmetryOperation(PositionOperations[i], SymmetrySeriesNumber);
             pos.Add(v);
         }
         return [.. pos];

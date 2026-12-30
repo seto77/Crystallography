@@ -224,12 +224,14 @@ public class PseudoBitmap : IDisposable
         SrcValuesG = SrcValuesB = SrcValuesR;
 #pragma warning restore CS0618
 
-        if (scale == null || scale.Length < 2)
-            ColorScale = ColorScaleGrayLiner;
-        else
-        {
-            ColorScale = scale;
-        }
+        // 261230Cl 変更前
+        //if (scale == null || scale.Length < 2)
+        //    ColorScale = ColorScaleGrayLiner;
+        //else
+        //{
+        //    ColorScale = scale;
+        //}
+        ColorScale = scale is { Length: >= 2 } ? scale : ColorScaleGrayLiner; // 261230Cl 変更
 
 
         initFilter();
@@ -256,23 +258,29 @@ public class PseudoBitmap : IDisposable
 
     public void initFilter()
     {
-        Filter1.Clear();
-        Filter1.AddRange(new bool[Height * Width]);
+        // 261230Cl 変更前
+        //Filter1.Clear();
+        //Filter1.AddRange(new bool[Height * Width]);
 
-        Filter2.Clear();
-        Filter2.AddRange(new bool[Height * Width]);
+        //Filter2.Clear();
+        //Filter2.AddRange(new bool[Height * Width]);
 
-        Filter3.Clear();
-        Filter3.AddRange(new bool[Height * Width]);
+        //Filter3.Clear();
+        //Filter3.AddRange(new bool[Height * Width]);
 
-        Filter4.Clear();
-        Filter4.AddRange(new bool[Height * Width]);
+        //Filter4.Clear();
+        //Filter4.AddRange(new bool[Height * Width]);
 
-        Filter5.Clear();
-        Filter5.AddRange(new bool[Height * Width]);
+        //Filter5.Clear();
+        //Filter5.AddRange(new bool[Height * Width]);
 
-        FilterTemporary.Clear();
-        FilterTemporary.AddRange(new bool[Height * Width]);
+        //FilterTemporary.Clear();
+        //FilterTemporary.AddRange(new bool[Height * Width]);
+        foreach (var filter in (List<bool>[])[Filter1, Filter2, Filter3, Filter4, Filter5, FilterTemporary]) // 261230Cl 変更
+        {
+            filter.Clear();
+            filter.AddRange(new bool[Height * Width]);
+        }
 
 #pragma warning disable CS0618 // 261111Cl 追加: FFT_Filter は [Obsolete] (4 アプリで未使用)
         if (Height * Width < 3001 * 3001)
@@ -288,18 +296,20 @@ public class PseudoBitmap : IDisposable
     /// <summary>グレイスケールモードの時、SrcValuesGrayOriginalをSrcValuesGrayとは異なる配列として確保する。newの直後に設定しないといけない。</summary>
     public bool ReserveSrcValuesGrayOriginal
     {
-        set
-        {
-            if (value)
-            {
-                SrcValuesGrayOriginal = new double[SrcValuesGray!.Length];
-                Array.Copy(SrcValuesGray, SrcValuesGrayOriginal, SrcValuesGray.Length);
-            }
-            else
-            {
-                SrcValuesGrayOriginal = SrcValuesGray;
-            }
-        }
+        // 261230Cl 変更前
+        //set
+        //{
+        //    if (value)
+        //    {
+        //        SrcValuesGrayOriginal = new double[SrcValuesGray!.Length];
+        //        Array.Copy(SrcValuesGray, SrcValuesGrayOriginal, SrcValuesGray.Length);
+        //    }
+        //    else
+        //    {
+        //        SrcValuesGrayOriginal = SrcValuesGray;
+        //    }
+        //}
+        set => SrcValuesGrayOriginal = value ? (double[])SrcValuesGray!.Clone() : SrcValuesGray; // 261230Cl 変更
     }
 
     /// <summary>アルファチャンネルが有効かどうか. FilterAlphaもセットしないと、機能しない.</summary>
@@ -320,24 +330,33 @@ public class PseudoBitmap : IDisposable
         set
         {
             scale = value;
-            if (scale == Scales.GrayLinear)
-                SetScaleGray(true);
-            else if (scale == Scales.GrayLog)
-                SetScaleGray(false);
-            else if (scale == Scales.ColdWarmLinear)
-                SetScaleColdWarm(true);
-            else if (scale == Scales.ColdWarmLog)
-                SetScaleColdWarm(false);
-            else if (scale == Scales.RotationLinear)
-                SetScaleRotation();
-            else if (scale == Scales.SpectrumLinear)
-                SetScaleSpectrum(true);
-            else if (scale == Scales.SpectrumLog)
-                SetScaleSpectrum(false);
-            else if (scale == Scales.FireLinear)
-                SetScaleFire(true);
-            else if (scale == Scales.FireLog)
-                SetScaleFire(false);
+            // 261230Cl 変更前
+            //if (scale == Scales.GrayLinear)
+            //    SetScaleGray(true);
+            //else if (scale == Scales.GrayLog)
+            //    SetScaleGray(false);
+            //else if (scale == Scales.ColdWarmLinear)
+            //    SetScaleColdWarm(true);
+            //else if (scale == Scales.ColdWarmLog)
+            //    SetScaleColdWarm(false);
+            //else if (scale == Scales.RotationLinear)
+            //    SetScaleRotation();
+            //else if (scale == Scales.SpectrumLinear)
+            //    SetScaleSpectrum(true);
+            //else if (scale == Scales.SpectrumLog)
+            //    SetScaleSpectrum(false);
+            //else if (scale == Scales.FireLinear)
+            //    SetScaleFire(true);
+            //else if (scale == Scales.FireLog)
+            //    SetScaleFire(false);
+            switch (scale) // 261230Cl 変更 (RotationLog は変更前と同じく何もしない)
+            {
+                case Scales.GrayLinear or Scales.GrayLog: SetScaleGray(scale == Scales.GrayLinear); break;
+                case Scales.ColdWarmLinear or Scales.ColdWarmLog: SetScaleColdWarm(scale == Scales.ColdWarmLinear); break;
+                case Scales.RotationLinear: SetScaleRotation(); break;
+                case Scales.SpectrumLinear or Scales.SpectrumLog: SetScaleSpectrum(scale == Scales.SpectrumLinear); break;
+                case Scales.FireLinear or Scales.FireLog: SetScaleFire(scale == Scales.FireLinear); break;
+            }
         }
     }
 
@@ -348,10 +367,9 @@ public class PseudoBitmap : IDisposable
 
     public PointF Center;//虚画像のときの中心ピクセル位置
 
-    /// <summary>Imageの幅</summary>
     public int Width { get; set; }
 
-    public int Height { get; set; }//高さ
+    public int Height { get; set; }
 
     // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
     //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")]
@@ -386,10 +404,9 @@ public class PseudoBitmap : IDisposable
     /// <summary>グレースケールのもとの画像データ</summary>
     public double[]? SrcValuesGrayOriginal;
 
-    /// <summary>Blurモードの列挙体</summary>
     public enum BlurModeEnum { Gaussian, Lorentzian, None }
 
-    private enum ImageSouceEnum { GrayDouble, GrayUint, ColorDouble, ColorUint }
+    //private enum ImageSouceEnum { GrayDouble, GrayUint, ColorDouble, ColorUint } // 261230Cl 未使用のためコメントアウト
 
     /// <summary>グレイスケールとして表示するかどうか　(ソースがグレースケールかどうかは無関係)</summary>
     public bool GrayScale;
@@ -404,7 +421,7 @@ public class PseudoBitmap : IDisposable
     /// <summary>表示する強度の上限 (画像中の最大強度という意味ではない）</summary>
     public double MaxValue = 255;
 
-    /// <summary>表示する強度の下限 (画像中の最大強度という意味ではない）</summary>
+    /// <summary>表示する強度の下限 (画像中の最小強度という意味ではない） (261230Cl 訂正)</summary>
     public double MinValue = 0;
 
     //public int BitsPerPixels = 8;
@@ -642,7 +659,6 @@ public class PseudoBitmap : IDisposable
             throw new ArgumentException($"target の画素形式は {ImagePixelFormat} でなければならない ({target.PixelFormat})", nameof(target));
         int width = target.Width, height = target.Height;
 
-        //bmpをロック
         BitmapData bmpData;
         try
         {
@@ -688,29 +704,33 @@ public class PseudoBitmap : IDisposable
         //  旧の変換を明示的に書いて、NaN と範囲外は int.MinValue (添字 0) に戻す。範囲内 (-2^31 ≦ x < 2^31) の値は (int)x のまま。
         var length = ColorScale.Length;
         var coeff = length / (MaxValue - MinValue);
-        byte getValueR(double rawValue)
-        {
-            //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
-            var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
-            var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
-            return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].R;
-        }
+        // 261230Cl 変更前: 3 つとも、下の toIndex と同じ式をそれぞれに書いていた
+        //byte getValueR(double rawValue)
+        //{
+        //    //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
+        //    var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
+        //    var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
+        //    return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].R;
+        //}
 
-        byte getValueG(double rawValue)
-        {
-            //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
-            var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
-            var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
-            return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].G;
-        }
+        //byte getValueG(double rawValue)
+        //{
+        //    //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
+        //    var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
+        //    var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
+        //    return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].G;
+        //}
 
-        byte getValueB(double rawValue)
-        {
-            //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
-            var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
-            var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
-            return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].B;
-        }
+        //byte getValueB(double rawValue)
+        //{
+        //    //var rawIndex = (int)((rawValue - MinValue) * coeff + 0.5);
+        //    var x = (rawValue - MinValue) * coeff + 0.5;// 261111Cl 変更
+        //    var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// 261111Cl 変更: .NET 8 以前の (int)x と同じ
+        //    return ColorScale[Math.Min(Math.Max(0, rawIndex), length - 1)].B;
+        //}
+        byte getValueR(double rawValue) => ColorScale[toIndex(rawValue, MinValue, coeff, length)].R; // 261230Cl 変更
+        byte getValueG(double rawValue) => ColorScale[toIndex(rawValue, MinValue, coeff, length)].G; // 261230Cl 変更
+        byte getValueB(double rawValue) => ColorScale[toIndex(rawValue, MinValue, coeff, length)].B; // 261230Cl 変更
 
         //261111Cl 追加: 色表の添字 (getValueR/G/B と同じ式)。グレーの源では R/G/B で 3 回計算していたのを 1 回にする
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -1059,7 +1079,7 @@ public class PseudoBitmap : IDisposable
                             p[2] = (byte)(p[2] * (2 - filter) * 0.5);
                         }
 
-                        if (filterTemporary.Length > 0 && filterTemporary[srcPosition])//もし一時フィルターされていたら全体を1/2にして(127,127,0)をたす
+                        if (filterTemporary.Length > 0 && filterTemporary[srcPosition])//もし一時フィルターされていたら全体を0.8倍にして(51,51,0)をたす (261230Cl 訂正)
                         {//GR
                             p[0] = (byte)(p[0] * 0.8);
                             p[1] = (byte)(p[1] * 0.8 + 51);
@@ -1077,19 +1097,19 @@ public class PseudoBitmap : IDisposable
                             p[1] = (byte)(p[1] * 0.8);
                             p[2] = (byte)(p[2] * 0.8);
                         }
-                        if (useFilter3 && filter3[srcPosition])//もしスポットだったら全体を1/2にして(0,127,127)をたす
+                        if (useFilter3 && filter3[srcPosition])//もしスポットだったら全体を0.8倍にして(0,51,51)をたす (261230Cl 訂正)
                         {//BG
                             p[0] = (byte)(p[0] * 0.8 + 51);
                             p[1] = (byte)(p[1] * 0.8 + 51);
                             p[2] = (byte)(p[2] * 0.8);
                         }
-                        if (useFilter4 && filter4[srcPosition])//もし範囲外だったら全体を2/3にして(0,85,0)をたす
+                        if (useFilter4 && filter4[srcPosition])//もし範囲外だったら全体を0.8倍にして(0,51,0)をたす (261230Cl 訂正)
                         {//G
                             p[0] = (byte)(p[0] * 0.8);
                             p[1] = (byte)(p[1] * 0.8 + 51);
                             p[2] = (byte)(p[2] * 0.8);
                         }
-                        if (useFilter5 && filter5[srcPosition])//もし範囲外だったら全体を2/3にして(0,85,0)をたす
+                        if (useFilter5 && filter5[srcPosition])//もし範囲外だったら全体を0.8倍にして(51,0,51)をたす (261230Cl 訂正)
                         {//BR
                             // 260718Cl: p[1]=p[2]*0.8; p[2]=(書換後の)p[1]*0.8+51 という自己二重依存のチャネル取り違えを、他フィルタと同じ自チャネル参照に修正
                             p[0] = (byte)(p[0] * 0.8 + 51);

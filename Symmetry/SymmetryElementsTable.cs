@@ -166,7 +166,7 @@ public sealed class SymmetryElementsTable
     }
 
     /// <summary>260713Cl 追加: 空間群 sn の中心化展開済み操作 (Compute が内部で対称要素構築に使う ops) を返す。
-    /// TSubgroupFinder.GetExpandedOps と異なり<b>中心化コピーまで展開</b>する。FromOperations の自己整合性検証
+    /// TSubgroupFinder.GetExpandedOps (こちらも中心化展開済み) と異なり、各操作を (Position, IntrinsicTranslation) の<b>正準形に直して</b>返す (261230Cl 訂正)。FromOperations の自己整合性検証
     /// (FromOperations(ExpandedOperations(sn), sn) ≡ Get(sn)) や、親全操作を渡す用途に使う。</summary>
     public static SymmetryOperation[] ExpandedOperations(int seriesNumber)
     {
@@ -176,7 +176,7 @@ public sealed class SymmetryElementsTable
     }
 
     /// <summary>260713Cl 追加 (③-2 lost/retained 重ね描き用): 本テーブルの各対称要素を、それが表す対称操作が
-    /// <paramref name="operationInSubgroup"/> を満たすかで絞り込んだ<b>部分テーブル</b>を返す。要素は自分自身
+    /// <paramref name="subgroupOperations"/> に属するかで (261230Cl 訂正) 絞り込んだ<b>部分テーブル</b>を返す。要素は自分自身
     /// (同一 raw オブジェクト・同一代表位置) を再利用するので、元テーブルの上に重ね描いても代表点がピクセル厳密に
     /// 一致する (別テーブルを独立構築すると FromOperations が非単調で代表点がずれ赤ゴーストになる問題を回避)。
     /// 主軸は絞った raw 軸から再導出する (4 回軸が失われ 2 回軸が残る等の降格を捕捉)。主対称面・反転中心は
@@ -273,7 +273,7 @@ public sealed class SymmetryElementsTable
         return (p.Normal.U, p.Normal.V, p.Normal.W, (long)Math.Round(m * 1e6), R6(p.Glide.U), R6(p.Glide.V), R6(p.Glide.W));
     }
 
-    /// <summary>260713Cl 追加 (③-2 K2 胞拡大 tiling 用): baseline 自身の要素を、それを親格子で <paramref name="tileX/Y/Z"/> だけ
+    /// <summary>260713Cl 追加 (③-2 K2 胞拡大 tiling 用): baseline 自身の要素を、それを親格子で <paramref name="tileX"/>・<paramref name="tileY"/>・<paramref name="tileZ"/> だけ (261230Cl 訂正)
     /// 平行移動した親胞タイル上の要素とみなし、その操作が<b>拡大部分群 H に mod T_H で属するか</b>で絞った部分テーブルを返す。
     /// H は coset 代表 (<paramref name="cosetReps"/>) と部分格子基底 <paramref name="sublatticeBasis"/> (T_H、親座標) で定義される。
     /// 拡大胞 (isomorphic・胞倍化 k-) で「タイルごとにどの要素が保持されるか」を判定する。要素は baseline の raw を再利用する
@@ -295,8 +295,10 @@ public sealed class SymmetryElementsTable
         foreach (var h in cosetReps)
         {
             var hh = new SymmetryOperation(h, SeriesNumber);
-            var (rax, ray, raz) = hh.ApplyMatrix(1, 0, 0); var (rbx, rby, rbz) = hh.ApplyMatrix(0, 1, 0); var (rcx, rcy, rcz) = hh.ApplyMatrix(0, 0, 1);
-            var key = (R6(rax), R6(ray), R6(raz), R6(rbx), R6(rby), R6(rbz), R6(rcx), R6(rcy), R6(rcz));
+            // 261230Cl 変更前
+            //var (rax, ray, raz) = hh.ApplyMatrix(1, 0, 0); var (rbx, rby, rbz) = hh.ApplyMatrix(0, 1, 0); var (rcx, rcy, rcz) = hh.ApplyMatrix(0, 0, 1);
+            //var key = (R6(rax), R6(ray), R6(raz), R6(rbx), R6(rby), R6(rbz), R6(rcx), R6(rcy), R6(rcz));
+            var key = Rsig(hh); // 261230Cl 変更: 下の Rsig と同じ式
             if (!repTByR.TryGetValue(key, out var list)) repTByR[key] = list = [];
             list.Add(hh.SeitzTranslation);
         }
@@ -353,7 +355,7 @@ public sealed class SymmetryElementsTable
         return new SymmetryElementsTable(SeriesNumber, inv, axes, rawPlanes, principalPlanes, Centerings);
     }
 
-    /// <summary>260713Cl 追加: Miller 法線 <paramref name="normal"/> を持つ部分格子 (基底 <paramref name="sublatticeBasis"/>) の
+    /// <summary>260713Cl 追加: Miller 法線 <paramref name="normal"/> を持つ部分格子 (基底 <paramref name="b"/>。261230Cl 訂正) の
     /// 面の間隔 (fractional の面オフセット周期) = { normal·τ : τ ∈ T_H } が張る R の部分群の生成元 = gcd(normal^T·B 各列)。</summary>
     private static double PlaneSpacingInSublattice((int U, int V, int W) normal, double[] b)
     {
@@ -716,40 +718,45 @@ public sealed class SymmetryElementsTable
                         R6(NormalizeCellBoundary(eq.Px)),
                         R6(NormalizeCellBoundary(eq.Py)),
                         R6(NormalizeCellBoundary(eq.Pz)));
-                    if (!seen.TryGetValue(key, out var bucket))
-                    {
-                        bucket = new List<PlaneRep>();
-                        seen[key] = bucket;
-                    }
+                    // 261230Cl 変更前
+                    //if (!seen.TryGetValue(key, out var bucket))
+                    //{
+                    //    bucket = new List<PlaneRep>();
+                    //    seen[key] = bucket;
+                    //}
+                    if (!seen.TryGetValue(key, out var bucket)) seen[key] = bucket = []; // 261230Cl 変更
                     bucket.Add(eq);
                 }
         }
         var list = new List<SymmetryPlane>();
         var principalList = new List<SymmetryPlane>(); // 260513Ch
-        foreach (var kv in seen)
+        //foreach (var kv in seen) // 261230Cl 変更前
+        foreach (var ((u, v, w, _, _, _), bucket) in seen) // 261230Cl 変更
         {
-            var (u, v, w, _, _, _) = kv.Key;
-            var bucket = kv.Value;
+            //var (u, v, w, _, _, _) = kv.Key; // 261230Cl 変更前 (2 行)
+            //var bucket = kv.Value;
             // 旧: var inPlane = bucket.Where(g => Math.Abs(u * g.U + v * g.V + w * g.W) < 1e-6).ToList();
             // 260510Ch: glide は格子並進を足した coset として扱うため、Miller 面内条件は h・g=0 ではなく h・g∈Z。
             // P3c1/P-31c などでは c 映進に格子並進由来の basal 成分が混ざり、h・g が整数になる候補を誤って捨てると
             // 存在しない pure mirror へフォールバックしてしまう。
             var inPlane = bucket.Where(g => Math.Abs(CenterMod1(u * g.RawGlideU + v * g.RawGlideV + w * g.RawGlideW)) < 1e-6).ToList();
             // 同一 (M, g) と (M, -g) は lattice 等価なので canonical 符号 (最初の非零成分が正) に揃える
-            (double U, double V, double W) Canon(PlaneRep e)
-            {
-                double gu = e.GlideU, gv = e.GlideV, gw = e.GlideW;
-                if (gu < -1e-9 || (Math.Abs(gu) < 1e-9 && gv < -1e-9) || (Math.Abs(gu) < 1e-9 && Math.Abs(gv) < 1e-9 && gw < -1e-9))
-                    (gu, gv, gw) = (-gu, -gv, -gw);
-                return (gu, gv, gw);
-            }
+            // 261230Cl 変更前: 判定が CanonicalGlideSign と同じなので、下の GroupBy でそちらを使う
+            //(double U, double V, double W) Canon(PlaneRep e)
+            //{
+            //    double gu = e.GlideU, gv = e.GlideV, gw = e.GlideW;
+            //    if (gu < -1e-9 || (Math.Abs(gu) < 1e-9 && gv < -1e-9) || (Math.Abs(gu) < 1e-9 && Math.Abs(gv) < 1e-9 && gw < -1e-9))
+            //        (gu, gv, gw) = (-gu, -gv, -gw);
+            //    return (gu, gv, gw);
+            //}
             PlaneRep best;
             if (inPlane.Count > 0)
             {
                 // 260510Ch: canonical sign で同一視 → 各グループの代表。
                 // raw glide が本当に 0 の候補だけを pure mirror とみなし、成分ごとの CenterMod1 で 0 に見えただけの
                 // 全格子並進 glide は mirror として扱わない。
-                var grouped = inPlane.GroupBy(e => { var c = Canon(e); return (R6(c.U), R6(c.V), R6(c.W), e.PureMirror); }).ToList();
+                //var grouped = inPlane.GroupBy(e => { var c = Canon(e); return (R6(c.U), R6(c.V), R6(c.W), e.PureMirror); }).ToList(); // 261230Cl 変更前
+                var grouped = inPlane.GroupBy(e => { var c = CanonicalGlideSign((e.GlideU, e.GlideV, e.GlideW)); return (R6(c.U), R6(c.V), R6(c.W), e.PureMirror); }).ToList(); // 261230Cl 変更
                 var reps = grouped.Select(g => g.First()).ToList();
                 var pure = reps.Where(e => e.PureMirror).ToList();
                 best = pure.Count > 0
@@ -766,7 +773,8 @@ public sealed class SymmetryElementsTable
                 continue;
             }
             list.Add(new SymmetryPlane(best.Px, best.Py, best.Pz,
-                (kv.Key.Item1, kv.Key.Item2, kv.Key.Item3),
+                //(kv.Key.Item1, kv.Key.Item2, kv.Key.Item3), // 261230Cl 変更前
+                (u, v, w), // 261230Cl 変更
                 (best.GlideU, best.GlideV, best.GlideW)));
         }
         principalPlanes = [.. principalList]; // 260513Ch

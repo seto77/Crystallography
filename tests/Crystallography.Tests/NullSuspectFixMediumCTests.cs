@@ -17,9 +17,11 @@ public class NullSuspectFixMediumCTests
     {
         const double a = 0.3905;
         var cell = (a, a, a, Math.PI / 2, Math.PI / 2, Math.PI / 2);
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 1) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 1) { series = i; break; }
+        int series = Enumerable.Range(1, SymmetryStatic.TotalSpaceGroupNumber - 1).FirstOrDefault(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == 1); // 261230Cl 変更
         Atoms Make(string name, int z, double biso, double x, double y, double zz) => new(name, z, 0, 0, null, series, new Vector3DBase(x, y, zz), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, biso, 0, new double[6], new double[6], cell));
         Atoms[] atoms = [Make("Sr", 38, 0.008, 0, 0, 0), Make("Ti", 22, 0.006, 0.5, 0.5, 0.5), Make("O1", 8, 0.010, 0.5, 0.5, 0), Make("O2", 8, 0.010, 0.5, 0, 0.5), Make("O3", 8, 0.010, 0, 0.5, 0.5)];
@@ -121,9 +123,11 @@ public class NullSuspectFixMediumCTests
     [InlineData(true)]
     public void HexGridWithoutSymmetry_SkipsCellsWithoutDirection(bool dressedTail)
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143) { series = i; break; }
+        int series = Enumerable.Range(1, SymmetryStatic.TotalSpaceGroupNumber - 1).FirstOrDefault(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == 143); // 261230Cl 変更
         var cell = (0.32094, 0.32094, 0.52108, Math.PI / 2, Math.PI / 2, 2 * Math.PI / 3);
         Atoms[] atoms = [new("Mg1", 12, 0, 0, null, series, new Vector3DBase(0.1, 0.2, 0.3), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.005, 0, new double[6], new double[6], cell))];

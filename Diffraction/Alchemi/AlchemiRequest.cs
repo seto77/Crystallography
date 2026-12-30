@@ -200,7 +200,6 @@ public enum AlchemiStage
 }
 
 /// <summary>260807Cl 追加: 進捗通知。</summary>
-/// <param name="Stage">ステージ</param>
 /// <param name="Fraction">当該ステージ内の進捗 0–1</param>
 public sealed record AlchemiProgress(AlchemiStage Stage, double Fraction);
 

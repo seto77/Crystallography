@@ -27,7 +27,8 @@ public class BetheIndependentReferenceTests(Xunit.Abstractions.ITestOutputHelper
         double maxFluxDev = 0, maxAntiDev = 0;
         foreach (var t in new[] { 10.0, 30, 80, 200 })
         {
-            var beams = Solve(crystal, 32, t, tiltDeg: 20);
+            //var beams = Solve(crystal, 32, t, tiltDeg: 20); // 261230Cl 変更前
+            var beams = new BetheMethod(crystal) { Surface = TiltedSurface(20) }.GetDifractedBeamAmpriltudes(32, KV, new Matrix3D(), t); // 261230Cl 変更
             double p0 = beams[0].P, flux = 0, anti = 0;
             foreach (var b in beams)
             {
@@ -98,11 +99,12 @@ public class BetheIndependentReferenceTests(Xunit.Abstractions.ITestOutputHelper
 
     //---- 補助 ----
 
-    private static BetheMethod.Beam[] Solve(Crystal crystal, int maxBloch, double thickness, double tiltDeg)
-    {
-        var bethe = new BetheMethod(crystal) { Surface = TiltedSurface(tiltDeg) };
-        return bethe.GetDifractedBeamAmpriltudes(maxBloch, KV, new Matrix3D(), thickness);
-    }
+    // 261230Cl 変更前: 呼び出しが 1 か所だけなので、Flux_IsConserved_WithoutAbsorption_OnTiltedSurface に展開した
+    //private static BetheMethod.Beam[] Solve(Crystal crystal, int maxBloch, double thickness, double tiltDeg)
+    //{
+    //    var bethe = new BetheMethod(crystal) { Surface = TiltedSurface(tiltDeg) };
+    //    return bethe.GetDifractedBeamAmpriltudes(maxBloch, KV, new Matrix3D(), thickness);
+    //}
 
     private static Vector3D TiltedSurface(double deg)
     {

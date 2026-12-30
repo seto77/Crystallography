@@ -18,7 +18,7 @@ public class TwoThetaOffsetTests
     }
     private static void Near(double[] expect, IEnumerable<double> actual, double tol = 1e-9) { var a = actual.ToArray(); Assert.Equal(expect.Length, a.Length); for (int i = 0; i < a.Length; i++) Assert.True(Math.Abs(a[i] - expect[i]) <= tol * Math.Max(1, Math.Abs(expect[i])), $"{i}: {a[i]:r} {expect[i]:r}"); }
 
-    /// <summary>便り r3 の表の正しい値。元の単位 4 通り × 表示 6 通り。表示の X は昇順、強度は同じ測定行のまま</summary>
+    /// <summary>便り r3 の表の正しい値。元の単位 4 通り × 表示 7 通り。表示の X は昇順、強度は同じ測定行のまま (261230Cl 訂正)</summary>
     [Theory]
     [InlineData(AngleUnitEnum.Degree)]
     [InlineData(AngleUnitEnum.Radian)]

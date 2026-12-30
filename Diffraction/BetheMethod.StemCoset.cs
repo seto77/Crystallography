@@ -13,7 +13,7 @@ namespace Crystallography;
 /// 剰余類ごとにまとめて求める。
 /// <para>解き方は 2 つあり、値は同じ (弾性 1e-8、TDS 1e-5 以内。試験 Propagation_MatchesTheEigenDecomposition)。製品は FFT の伝播 (BetheMethod.StemCosetPropagate.cs・StemCosetFft.cs): 行列を作らず、
 /// H·ψ を層ごとの 2 次元 FFT の畳み込みで掛け、exp(2πiHt)ψ₀ を Chebyshev 展開で求め、TDS は深さの Gauss–Legendre の求積で足す。
-/// 検証用は下に書く固有分解と解析的な深さの積分で、研究の入口の RECIPRO_STEM_COSET_PROP=evd だけが使う (261219Cl 追加)</para>
+/// 検証用は下に書く固有分解と解析的な深さの積分で、研究の入口だけが使う (RECIPRO_STEM_COSET_PROP=evd か、FFT の伝播の前提に合わない指定のとき) (261219Cl 追加) (261230Cl 訂正)</para>
 /// <para>従来の経路は入射方向 K ごとに、K のまわりの g の円で打ち切った基底を解き、K+q の振幅を正方の格子から補間していた。
 /// そのため K と K+q で出射の横の波数 p = K⊥ + g⊥ の集合がずれ (打ち切りの不整合)、Σ_g T_g(K) T*_{g−q}(K+q) が δ にならず、
 /// 静止格子の全角度の検出器でも像が 1 からずれた (ルチル [001] で −52 %)。</para>
@@ -164,7 +164,7 @@ public partial class BetheMethod
 
     /// <summary>261219Cl 追加 (研究): 横の波数 p_i (行) と p_j (列) の間の、検出器の範囲の熱散漫散乱の核 K(i, j) = e^{−m|P_i − P_j|²/4} Σ_κ W f f − Σ_κ W f f e^{−m(x_i + x_j)}
     /// (x = |κ − P|²/4、κ は検出器の節点、原子 1 個あたり、構造の位相と係数は掛けない)。P の進む向きの成分は Ewald 球の上 ± layer/2 (行の側が +、列の側が −)。
-    /// 戻り値は鍵 (散乱因子の表・m) ごとの np × np
+    /// 結果は鍵 (散乱因子の表・m) ごとの np × np (<paramref name="emit"/> へ渡す) (261230Cl 訂正)
     /// <para>261222Cl 変更: 異方性の位置は、e^{−m|q|²/4} の代わりに席の変位テンソルの e^{−qᵀBq/4} を、3 つの q (p_i − p_j、κ − P_i、κ − P_j) の全部に使う (χ(q_i − q_j) − χ(q_i)χ(q_j) の形はそのまま)。
     /// 鍵ごとの行列は、まとめて返さずに 1 つずつ <paramref name="emit"/> (鍵の番号、行列、1 行の長さ) へ渡す (行列はその中だけで有効)。異方性の結晶では鍵が元素の数の何倍にもなるので、同時に持つ行列を <see cref="StemKernelBatch"/> 個までにする</para></summary>
     // static unsafe double[][] StemExactKernel(StemNonLocalKernelPlan plan, (int Species, int M)[] keys, List<PointD> p, double[] pb, double layer, Func<bool> stop) // 261222Cl 変更前
@@ -285,7 +285,8 @@ public partial class BetheMethod
             static int? I(string name) => int.TryParse(V(name), out var n) ? n : null;
             static double? D(string name) => double.TryParse(V(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : null;
             return new(V("INCIDENT") ?? "own", V("GN2") == "1", V("KZ") != "paraxial", I("LPOT"), V("TDSKERNEL") == "exact", I("NTHETA") ?? 60, I("NPHI") ?? 20, V("PZ") ?? "A",
-                double.TryParse(V("PRUNE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : 3e-4,
+                //double.TryParse(V("PRUNE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : 3e-4, // 261230Cl 変更前
+                D("PRUNE") ?? 3e-4, // 261230Cl 変更
                 V("SYMMETRY") != "0", V("BALANCE") == "1", V("DUMP") == "1", V("UDUMP") ?? "",
                 V("PROP") != "evd", D("NODES") ?? 1, D("SEGMENT") ?? 50, D("TOL") ?? 1e-10, I("LIMIT") ?? int.MaxValue, IonLayers: I("IONLAYERS") ?? 0, TensorAbsorption: V("ANISO") != "directional");
         }
@@ -301,7 +302,7 @@ public partial class BetheMethod
     /// <param name="potentialLayers">261219Cl 追加 (codex2 a15): ポテンシャルの z の Fourier 成分の上限 M (層の間の結合 |Δl| ≤ M)。負なら M = holzLayers (既定)。
     /// 波の層 L = holzLayers とそろえると、z のポテンシャルを |l| ≤ L で打ち切った直接の伝播と一致し、L ですぐ収束する</param>
     /// <param name="tds">261219Cl 追加: TDS の像も求める (検出器の局所の核。熱振動のある原子だけが寄与する)</param>
-    /// <param name="tdsMaxFrequency">261219Cl 追加 (研究): TDS の深さの周波数 f = l' − l + d の上限。3 × 層の数より小さければ固有分解で解く (FFT の伝播は打ち切らない)。0 なら積もる項だけ (部分をまたぐ対は落ちる)</param>
+    /// <param name="tdsMaxFrequency">261219Cl 追加 (研究): TDS の深さの周波数 f = l' − l + d の上限。2 × 層の数 + 核の層の差の上限 (結合を層の数にそろえた TDS なら 3 × 層の数) より小さければ固有分解で解く (FFT の伝播は打ち切らない)。0 なら積もる項だけ (部分をまたぐ対は落ちる) (261230Cl 訂正)</param>
     public StemCosetResult StemCosetElasticResearch(StemDirectionGrid grid, double pMax, double voltage, double cs, double delta,
         Size imageSize, double resolution, double sourceSize, Matrix3D baseRotation, double[] thicknesses, double[] defocusses,
         double convergenceAngle, double detAngleInner, double detAngleOuter, int thread = 0, int holzLayers = 0, double pMaxHolz = double.NaN,
@@ -370,7 +371,7 @@ public partial class BetheMethod
         double f1 = Math.Sqrt(b2.X * b2.X + b2.Y * b2.Y) / Math.Abs(detB), f2 = Math.Sqrt(b1.X * b1.X + b1.Y * b1.Y) / Math.Abs(detB);
         int M1 = grid.M1, M2 = grid.M2;
         var e1 = new PointD(b1.X / M1, b1.Y / M1); var e2 = new PointD(b2.X / M2, b2.Y / M2);
-        PointD KOf(int n) => new(grid.Points[n].I * e1.X + grid.Points[n].J * e2.X, grid.Points[n].I * e1.Y + grid.Points[n].J * e2.Y);
+        //PointD KOf(int n) => new(grid.Points[n].I * e1.X + grid.Points[n].J * e2.X, grid.Points[n].I * e1.Y + grid.Points[n].J * e2.Y); // 261230Cl 変更前 (使う 1 か所へ展開)
         static int FloorMod(int a, int m) => ((a % m) + m) % m;
         bool aligned = grid.HolzAligned, merged = holzLayers > 0 && aligned;
         // 層 l の格子の座標での移動 (l·m₁c₁, l·m₂c₂) (整列のときだけ整数)
@@ -401,7 +402,8 @@ public partial class BetheMethod
         // 261220Cl 訂正 (codex2 a31 §1-1): 波の層も |l| ≤ L で打ち切るので、有限の L では直接の伝播と一致しない (旧文は「一致する」)。出口の全強度は入射から少しずれ (吸収なしで 1 + O(L で落とした経路))、
         // TDS の像の負の値もありうる。大きさは MaxFluxDiagonal・MaxFluxExcess と ClampStats で見る
         // 261219Cl 変更 (codex2 a15): 既定は引数の M (負なら L)。研究の切り替えは数 (int.MaxValue 相当の大きな数で全結合)
-        int lpot = settings.PotentialLayers is { } lpotEnv ? lpotEnv : potentialLayers < 0 ? holzLayers : potentialLayers;
+        //int lpot = settings.PotentialLayers is { } lpotEnv ? lpotEnv : potentialLayers < 0 ? holzLayers : potentialLayers; // 261230Cl 変更前
+        int lpot = settings.PotentialLayers ?? (potentialLayers < 0 ? holzLayers : potentialLayers); // 261230Cl 変更
         // 261222Cl 追加: 伝播に使うポテンシャル (弾性の U と吸収の U')。異方性の原子があり TensorAbsorption なら、U' は席ごとの変位テンソルから、入射が晶帯軸に沿うとして 1 度だけ求める。
         // 入射方向別の方法は U' を方向ごとに変えるが、行列を共有するときは 1 組の U' しか使えない (等方の原子の U' は、どちらの方法でも向きに依らない |G| だけの値)
         Dictionary<(int H, int K, int L), Complex>? tensorAbsorption = null; Func<(int H, int K, int L), Complex> tensorOutside = null!; // tensorOutside = 表の外の反射 (研究の書き出しだけ)
@@ -428,7 +430,7 @@ public partial class BetheMethod
                 : (w.GetUCore(voltage, beam, null, double.NaN, double.NaN, 60, 20, cache: true, fixedOrientation: false, elasticOnly: true).Real, tensorAbsorption.TryGetValue(hkl, out var im) ? im : tensorOutside(hkl));
         }
         // 261219Cl 追加: TDS の検出器の局所の核の表。W_G = (2π/k₀)·V'_G (行 i、列 j は G = g_i − g_j、V'_G = conj(U'_G)。従来の fillUq の共役と同じ約束)。
-        // 鍵は G = N1 h1 + N2 h2 + d h3 の (N1, N2, d)。最後の 1 つ (balance) は全角度の吸収 U' そのもの (収支の検査用)
+        // 鍵は G = N1 h1 + N2 h2 + d h3 の (N1, N2, d)。検出器の次の 1 つ (balance) は全角度の吸収 U' そのもの (収支の検査用)。その後に電離のチャネルの核 (261230Cl 訂正)
         bool balance = tds && settings.Balance;
         // int wKinds = tds ? kLen + (balance ? 1 : 0) : 0, wM = …; // 261220Cl 変更前
         int ion0 = tds ? kLen + (balance ? 1 : 0) : 0, wKinds = ion0 + ionLen;
@@ -514,8 +516,8 @@ public partial class BetheMethod
             // var (re, im) = w.getU(voltage, new Beam(hkl, mat * hkl)); return (re + ImaginaryOne * im) / (2 * k0); // 261222Cl 変更前
             var (re, im) = Potential(hkl); return (re + ImaginaryOne * im) / (2 * k0);
         }, parallel);
-        double maxFlux = 0, maxFluxDiag = 0, maxFluxSame = 0, maxFluxExcess = 0; // 261220Cl 追加: maxFluxExcess
-        long evdTicks = 0; int evdCount = 0; // 流束の誤差: 全体・対角 (入射 1 つの物理の流束)・同じ部分の対
+        double maxFlux = 0, maxFluxDiag = 0, maxFluxSame = 0, maxFluxExcess = 0; // 流束の誤差: 全体・対角 (入射 1 つの物理の流束)・同じ部分の対 // 261220Cl 追加: maxFluxExcess (261230Cl 訂正)
+        long evdTicks = 0; int evdCount = 0;
 
         // 261219Cl 追加: 晶帯軸の対称で剰余類を減らす。代表の剰余類だけを解き、残りは足し込みの行き先 (q → Sq) と位相だけを変える
         // 261222Cl 追加: 異方性の結晶では、変位テンソルの進む向きの成分 (xz・yz・zz) も対称で移ることを確かめる。検出器の核はこれを使うが、層の差の無い U には現れない
@@ -593,7 +595,8 @@ public partial class BetheMethod
             {
                 var (i, j) = grid.Points[members[a]];
                 dA[a] = (i - i0, j - j0);
-                kA[a] = KOf(members[a]);
+                //kA[a] = KOf(members[a]); // 261230Cl 変更前
+                kA[a] = new(i * e1.X + j * e2.X, i * e1.Y + j * e2.Y); // 261230Cl 変更
             }
             // 行列の単位 (部分): 入射の扱いが own なら 3 次元の剰余類を ZOLZ の剰余類へ分け、各入射を自分の層 0 に置く
             // (層が入射に対して上下対称になる。行列は分けた数だけ増える)。それ以外は剰余類そのもの
@@ -622,7 +625,8 @@ public partial class BetheMethod
                             if (p2 <= rad * rad * (1 + 1e-12)) labels.Add((n1, n2, l, p2));
                         }
                 }
-                labels.Sort((x, y) => x.P2 != y.P2 ? x.P2.CompareTo(y.P2) : x.L != y.L ? x.L.CompareTo(y.L) : x.N1 != y.N1 ? x.N1.CompareTo(y.N1) : x.N2.CompareTo(y.N2));
+                //labels.Sort((x, y) => x.P2 != y.P2 ? x.P2.CompareTo(y.P2) : x.L != y.L ? x.L.CompareTo(y.L) : x.N1 != y.N1 ? x.N1.CompareTo(y.N1) : x.N2.CompareTo(y.N2)); // 261230Cl 変更前
+                labels.Sort((x, y) => (x.P2, x.L, x.N1, x.N2).CompareTo((y.P2, y.L, y.N1, y.N2))); // 261230Cl 変更
                 var pIndex = new int[labels.Count];
                 for (int g = 0; g < labels.Count; g++)
                 {

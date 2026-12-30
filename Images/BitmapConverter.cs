@@ -282,7 +282,7 @@ public static class BitmapConverter
         //}
     //}
 
-    private static readonly Lock lockObject = new();
+    //private static readonly Lock lockObject = new(); // 261230Cl 未使用のためコメントアウト (使っていた公開の detectSkewAngle は 261210Cl に削除済み)
 
     // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
     //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加
@@ -323,49 +323,50 @@ public static class BitmapConverter
         //return bestAngle;
     //}
 
-    //指定されたangleでのR値をかえすでりげーと
-    private static int detectSkewAngle(int[] value, int width, double angle)
-    {
-        int height = value.Length / width;
-        int[] sigma = new int[height];
-        double stairStep, nextStair;
+    // 261230Cl 未使用のためコメントアウト (呼び出し側の detectSkewAngle(Bitmap) は 261210Cl に削除済み)
+    ////指定されたangleでのR値をかえすでりげーと
+    //private static int detectSkewAngle(int[] value, int width, double angle)
+    //{
+        //int height = value.Length / width;
+        //int[] sigma = new int[height];
+        //double stairStep, nextStair;
 
-        //まずsigmaを0にリセット
-        for (int i = 0; i < sigma.Length; i++)
-            sigma[i] = 0;
-        //段差の幅を計算
-        stairStep = Math.Abs(1 / Math.Sin(angle));
-        //配列位置posをリセット
-        int pos = 0;
-        //ここからyのループ
-        for (int y = 0; y < height; y++)
-        {
-            //次の階段位置nextStairをリセット
-            nextStair = stairStep;
-            int currentY = y;
-            pos = currentY * width;
-            //xのループ
-            for (int x = 0; x < width; x++)
-            {
-                //階段を超えたら…
-                if (x > nextStair)
-                {
-                    currentY += angle < 0 ? -1 : 1;
-                    if (currentY < 0 || currentY >= height)
-                        break;
-                    pos = currentY * width + x;
-                    nextStair += stairStep;
-                }
-                sigma[y] += value[pos];
-                pos++;
-            }
-        }
+        ////まずsigmaを0にリセット
+        //for (int i = 0; i < sigma.Length; i++)
+            //sigma[i] = 0;
+        ////段差の幅を計算
+        //stairStep = Math.Abs(1 / Math.Sin(angle));
+        ////配列位置posをリセット
+        //int pos = 0;
+        ////ここからyのループ
+        //for (int y = 0; y < height; y++)
+        //{
+            ////次の階段位置nextStairをリセット
+            //nextStair = stairStep;
+            //int currentY = y;
+            //pos = currentY * width;
+            ////xのループ
+            //for (int x = 0; x < width; x++)
+            //{
+                ////階段を超えたら…
+                //if (x > nextStair)
+                //{
+                    //currentY += angle < 0 ? -1 : 1;
+                    //if (currentY < 0 || currentY >= height)
+                        //break;
+                    //pos = currentY * width + x;
+                    //nextStair += stairStep;
+                //}
+                //sigma[y] += value[pos];
+                //pos++;
+            //}
+        //}
 
-        int R = 0;
-        for (int i = 0; i < sigma.Length - 2; i++)
-            R += Math.Abs(sigma[i] - sigma[i + 2]);
-        return R;
-    }
+        //int R = 0;
+        //for (int i = 0; i < sigma.Length - 2; i++)
+            //R += Math.Abs(sigma[i] - sigma[i + 2]);
+        //return R;
+    //}
 
     // 261210Cl 削除 (作者の判断 12-10「未使用の旧い口を片付ける」): 11-11 に Obsolete にし、4 アプリ・tools で未使用のまま v.4.955・v.4.956 を経たので消す
     //[Obsolete("261111Cl: 4 アプリで未使用。将来削除予定")] // 261111Cl 追加

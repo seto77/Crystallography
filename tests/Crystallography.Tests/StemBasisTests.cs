@@ -348,8 +348,8 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.Equal(holz, s.RingHolzBeams);
     }
 
-    /// <summary>Si [001] の N300 (FOLZ のビームが入る): 既定の基底は HOLZ がエワルド球の側 (l &gt; 0) だけ。
-    /// HolzBothSides では選んだ集合を g → −g で閉じるので、どのビームも −g が基底にあり、層の本数と面内の範囲は ±l で同じ</summary>
+    /// <summary>Si [001] の N300 (FOLZ のビームが入る): 片側の基底 (この試験の Run の既定。RunSTEM の既定は 261211Cl から両側) は HOLZ がエワルド球の側 (l &gt; 0) だけ。
+    /// HolzBothSides では選んだ集合を g → −g で閉じるので、どのビームも −g が基底にあり、層の本数と面内の範囲は ±l で同じ (261230Cl 訂正)</summary>
     [Fact]
     public void HolzBothSides_ClosesTheBasisUnderFriedel()
     {
@@ -357,7 +357,7 @@ C2 C 0.333333 0.666667 0.4375 0.5
         var (rBoth, beamsBoth) = Run(300, [0.0], 0.085, 0.120, holzBothSides: true);
         output.WriteLine("既定:\n" + rDef.Basis.DetailText + "\n両側:\n" + rBoth.Basis.DetailText);
 
-        // 既定は片側 (この試験が自明にならないことの確認)
+        // Run の既定 (holzBothSides = false) は片側 (この試験が自明にならないことの確認) (261230Cl 訂正)
         Assert.Contains(rDef.Basis.Layers, x => x.L > 0);
         Assert.DoesNotContain(rDef.Basis.Layers, x => x.L < 0);
         var setDef = beamsDef.Select(b => b.Index).ToHashSet();
@@ -383,9 +383,9 @@ C2 C 0.333333 0.666667 0.4375 0.5
         Assert.Equal((0, 0, 0), beamsBoth[0].Index);
     }
 
-    /// <summary>261210Cl 追加 (査読 12-10): 層の間隔が窓より狭い結晶 (4H-SiC [0001]) でも、両側の基底は既定の基底の上位集合 (既定の選びを g → −g で閉じる)。
+    /// <summary>261210Cl 追加 (査読 12-10): 層の間隔が窓より狭い結晶 (4H-SiC [0001]) でも、両側の基底は片側の基底 (当時の既定。RunSTEM の既定は 261211Cl から両側) の上位集合 (片側の選びを g → −g で閉じる)。
     /// 旧 (投影の重複除去を外した版) は同じ (h,k) の列の層が枠を食い合い、N300 で既定のビームの約 180 本を落として面内の範囲が約 85 → 52 mrad に縮んだ。
-    /// 既定の基底で同じ投影のビームが 1 本だけであること (= 窓に同じ列の層が 2 つ以上入る条件で、重複除去が効いていること) も確かめる</summary>
+    /// 片側の基底で同じ投影のビームが 1 本だけであること (= 窓に同じ列の層が 2 つ以上入る条件で、重複除去が効いていること) も確かめる (261230Cl 訂正)</summary>
     [Fact]
     public void HolzBothSides_OnDenselyLayeredCrystal_IsASupersetOfTheDefault()
     {

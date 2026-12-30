@@ -9,8 +9,8 @@ namespace Crystallography;
 /// xraylib (BSD, 4.2.1) のネイティブ DLL <c>libxrl-11.dll</c> への薄い P/Invoke ラッパ。260606Cl 追加。
 /// </summary>
 /// <remarks>
-/// 当面は異常分散因子 f′ (Fi) / f″ (−Fii) のみ公開する (BeamInteraction 改修計画 §9.3 / P4)。今後 µ/ρ・屈折率・蛍光線などを
-/// 追加する際は同じ規約 (E は keV・electron 単位・末尾 <c>xrl_error**</c> は NULL) でここに足す。
+/// 異常分散因子 f′ (Fi) / f″ (−Fii) から始め (BeamInteraction 改修計画 §9.3 / P4)、今は原子形状因子・非弾性散乱関数・質量減衰係数・吸収端・特性線・
+/// 蛍光収率・Coster–Kronig の遷移確率も公開する。今後、屈折率などを追加する際は同じ規約 (E は keV・末尾 <c>xrl_error**</c> は NULL) でここに足す。(261230Cl 訂正)
 ///
 /// 設計方針 (既存 <see cref="NativeWrapper"/> と同じ graceful fallback):
 /// - 起動時に Fe@Cu Kα の self-test を行い <see cref="Enabled"/> を確定する。DLL 不在・別物・ABI 不一致でも例外を投げず

@@ -250,7 +250,7 @@ public sealed class GridPatternSearch
         return result;
     }
 
-    /// <summary>評価済みの点を引くための鍵 (座標を相対 1e-11 程度で丸めて比べる)</summary>
+    /// <summary>評価済みの点を引くための鍵 (座標を 1e-10 の刻みに丸めて比べる) (261230Cl 訂正)</summary>
     private readonly struct Key : IEquatable<Key>
     {
         private readonly long[] values;

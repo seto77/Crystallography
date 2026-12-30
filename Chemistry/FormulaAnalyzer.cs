@@ -51,7 +51,8 @@ public sealed class SiteBasedParameterization
         OccupancyParams = occ;
 
         // 3) 必要な extent 次元 = AffineDim - occupancy自由度合計
-        int occDim = occ.Sum(p => 1);
+        //int occDim = occ.Sum(p => 1); // 261230Cl 変更前
+        int occDim = occ.Count; // 261230Cl 変更
         int needExtent = space.AffineDim - occDim;
         if (needExtent < 0)
             throw new InvalidOperationException(
@@ -215,12 +216,13 @@ public sealed class SiteBasedParameterization
         var candidates = new List<(ExtentParam param, double score)>();
 
         // サイト群内の部分集合（解釈を保つため）
-        var elementIndices = new List<int>();
-        foreach (var g in Groups)
-            foreach (var e in g.Elements)
-                elementIndices.Add(idx[e]);
-
-        elementIndices = elementIndices.Distinct().ToList();
+        // 261230Cl 変更前 (5 行)
+        //var elementIndices = new List<int>();
+        //foreach (var g in Groups)
+        //    foreach (var e in g.Elements)
+        //        elementIndices.Add(idx[e]);
+        //elementIndices = elementIndices.Distinct().ToList();
+        var elementIndices = Groups.SelectMany(g => g.Elements).Select(e => idx[e]).Distinct().ToList(); // 261230Cl 変更
 
         foreach (var subset in EnumerateSubsets(elementIndices, maxSubsetSize))
         {
@@ -243,7 +245,6 @@ public sealed class SiteBasedParameterization
             candidates.Add((p, score));
         }
 
-        // 大きい順
         return candidates.OrderByDescending(x => x.score).Select(x => x.param).ToList();
     }
 
@@ -392,7 +393,6 @@ public static partial class FormulaParser // 261111Cl 変更: [GeneratedRegex] �
         if (string.IsNullOrWhiteSpace(formula))
             throw new ArgumentException("Formula is empty.");
 
-        // 空白除去
         formula = Regex.Replace(formula, @"\s+", "");
 
         // トークン: Element + optional coeff (digits or _{digits})
@@ -477,15 +477,17 @@ public sealed class CompositionSpace
             .ToArray();
 
         // 2) 元素集合（登場順を基本、安定化のためソートしたいなら OrderBy に）
-        var elementSet = new List<string>();
-        var seen = new HashSet<string>();
-        foreach (var d in endmemberCounts)
-        {
-            foreach (var el in d.Keys)
-            {
-                if (seen.Add(el)) elementSet.Add(el);
-            }
-        }
+        // 261230Cl 変更前 (9 行)
+        //var elementSet = new List<string>();
+        //var seen = new HashSet<string>();
+        //foreach (var d in endmemberCounts)
+        //{
+        //    foreach (var el in d.Keys)
+        //    {
+        //        if (seen.Add(el)) elementSet.Add(el);
+        //    }
+        //}
+        var elementSet = endmemberCounts.SelectMany(d => d.Keys).Distinct().ToList(); // 261230Cl 変更
         Elements = elementSet;
 
         int m = Elements.Count;
@@ -699,16 +701,13 @@ public sealed class InterpretableParameterizer
                                        .Select(j => space.V.Column(j))
                                        .ToArray();
 
-        // 候補生成
         var extent = GenerateExtentCandidates(endmemberComps, maxSubsetSize);
         var ratio = GenerateRatioCandidates(endmemberComps, maxSubsetSize);
 
         var all = extent.Cast<ParameterCandidate>().Concat(ratio).ToList();
 
-        // スコア付け
         ScoreCandidates(all, endmemberComps);
 
-        // 上位だけ残す
         all = all.OrderByDescending(c => c.Score).Take(maxCandidates).ToList();
 
         // AffineDim 個を独立になるよう貪欲に選ぶ
@@ -735,7 +734,7 @@ public sealed class InterpretableParameterizer
 
             // 端成分で「二値っぽい」ほど良い：min側とmax側に固まるか
             // ここでは簡易：中間値が少ないほど良い
-            double mid = 0.5 * (min + max);
+            //double mid = 0.5 * (min + max); // 261230Cl コメントアウト: どこからも使われていない
             int nearMin = t.Count(v => Math.Abs(v - min) < 1e-9);
             int nearMax = t.Count(v => Math.Abs(v - max) < 1e-9);
 
@@ -795,7 +794,8 @@ public sealed class InterpretableParameterizer
         foreach (var cand in candidates)
         {
             var vals = endmemberComps.Select(c => cand.Eval(c)).ToArray();
-            if (vals.Any(v => double.IsNaN(v) || double.IsInfinity(v)))
+            //if (vals.Any(v => double.IsNaN(v) || double.IsInfinity(v))) // 261230Cl 変更前
+            if (vals.Any(v => !double.IsFinite(v))) // 261230Cl 変更
             {
                 cand.Score = double.NegativeInfinity;
                 continue;

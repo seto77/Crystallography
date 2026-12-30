@@ -30,7 +30,7 @@ public class RingIntegrationTests : IDisposable
     const double FD = 100.0;            // カメラ長 (mm)
     const double Pix = 1.0;             // 画素の大きさ (mm)
 
-    /// <summary>中心 (cx, cy) の平面検出器に、半径 r0 (mm) の細い輪 (幅 sigma mm のガウス) と、弱い一様な背景を描く</summary>
+    /// <summary>中心 (cx, cy) の平面検出器に、中心からのずれ (dx, dy) (画素) の関数 f の強度を描き (1 画素を 6 × 6 に分けた平均)、Ring の静的な状態に置く (261230Cl 訂正)</summary>
     static IntegralProperty Setup(double cx, double cy, Func<double, double, double> f)
     {
         var ip = new IntegralProperty

@@ -10,7 +10,7 @@
 //   4. 軌道分裂 (親 Wyckoff → H 軌道への分割) と、消滅則差分 (親で消滅・子で許容になる反射) も操作集合から直接計算。
 //
 // この計算は将来のオフライン生成 CSV (GAP/spglib パイプライン) の独立差分検証器を兼ねる
-// (ReciPro_SymmetryInformation拡張計画.md §5.1「自作 enumerator」)。k-部分群・超群はここでは扱わない (Phase 2 データ待ち)。
+// (ReciPro_SymmetryInformation拡張計画.md §5.1「自作 enumerator」)。k-部分群・k-超群の列挙は KSubgroupFinder が行う。ここでは t-超群の逆引きと、t-・k- 両方の軌道分裂・新しい反射も扱う (261230Cl 訂正)。
 //
 // 規約: 基底 (a′,b′,c′) = (a,b,c)·P、座標 x_parent = P·x_child + p、演算子は x′ = R·x + t (列ベクトル左作用)。
 // 子基準系での操作は R_c = P⁻¹RP、t_c = P⁻¹((R−I)p + t)。det(P) > 0 に限定 (エナンチオモルフ対の混同防止)。
@@ -29,8 +29,8 @@ namespace Crystallography;
 public enum GroupRelationKind { T, K, Isomorphic }
 
 /// <summary>群-部分群関係の 1 共役類を表す共通 DTO (260705Cl 追加, Phase 2e。旧 TSubgroup/TSubgroupFinder.TSupergroup を統合)。
-/// <see cref="TSubgroupFinder.GetMaximalTSubgroups"/> / <see cref="TSubgroupFinder.GetMinimalTSupergroups"/> が返す。
-/// UI (FormGroupRelations) はこの DTO のみを読み、TSubgroupFinder / 将来の KSubgroupFinder を直接知らない。
+/// <see cref="TSubgroupFinder.GetMaximalTSubgroups"/> / <see cref="TSubgroupFinder.GetMinimalTSupergroups"/> と、KSubgroupFinder の対応する関数が返す。
+/// UI (FormGroupRelations) は TSubgroupFinder と KSubgroupFinder を呼び、どちらの結果もこの DTO で読む (261230Cl 訂正)。
 /// Parent は常に群として大きい側 (index の分母側)、Child は小さい側。P,p は常に「子基準系 → 親基準系」の向き
 /// (x_parent = P·x_child + p) で格納する。Minimal supergroups 一覧に載る関係は、逆引き元である Parent 自身の
 /// 部分群表から取った値をそのまま使う (Parent 側から見た Child への変換)。現在の閲覧対象が Parent でなく Child 側
@@ -43,7 +43,7 @@ public sealed class GroupRelation
     public int ParentSeriesNumber { get; init; }
     /// <summary>指数 [G:H] = |P_G| / |M|。t-部分群では並進指数 1 なので点群指数に等しい。</summary>
     public int Index { get; init; }
-    /// <summary>親の中での共役類 ID (0 始まり、Compute() 呼び出し内で安定)。260705Cl 追加 (Phase 2e、将来の k- 共役類区別に使う予約)。</summary>
+    /// <summary>親の中での共役類 ID (0 始まり、Compute() 呼び出し内で安定)。260705Cl 追加 (Phase 2e)。k- では KSubgroupFinder.GetNormalizerOrbits の結果を引く添字にもなる (261230Cl 訂正)。</summary>
     public int ConjugacyClassId { get; init; }
     /// <summary>この共役類に属する部分群の個数 (方位バリアント数)。</summary>
     public int ConjugateCount { get; init; }
@@ -61,7 +61,7 @@ public sealed class GroupRelation
     public double[]? TransformP { get; init; }
     /// <summary>原点シフト p (親座標系)。未同定なら null。</summary>
     public double[]? TransformShift { get; init; }
-    /// <summary>部分格子基底 T′ (k- のみ、t- では null)。260705Cl 追加 (Phase 2c KSubgroupFinder 用の予約)。</summary>
+    /// <summary>部分格子基底 T′ (k- のみ、t- では null)。260705Cl 追加 (Phase 2c。KSubgroupFinder が入れる) (261230Cl 訂正)。</summary>
     public double[]? SublatticeBasis { get; init; }
 
     /// <summary>同定済みなら子設定の HM 記号 (sub 表記含む生文字列)、未同定なら点群 HM。</summary>
@@ -204,12 +204,14 @@ public static class TSubgroupFinder
     /// warm し (per-type Lazy キャッシュにより結果は共有)、索引自体は IT 番号昇順で逐次組み立てて決定性を保つ。</summary>
     private static Dictionary<int, List<GroupRelation>> BuildSupergroupIndex()
     {
-        var sns = new List<int>();
-        for (int it = 1; it <= 230; it++)
-        {
-            int sn = SymmetryStatic.GetSeriesNumber(it, 1); // 260705Cl: 既存 API を再利用 (全 IT 番号で第 1 設定は sub=1)
-            if (sn >= 0) sns.Add(sn);
-        }
+        // 261230Cl 変更前
+        //var sns = new List<int>();
+        //for (int it = 1; it <= 230; it++)
+        //{
+        //    int sn = SymmetryStatic.GetSeriesNumber(it, 1); // 260705Cl: 既存 API を再利用 (全 IT 番号で第 1 設定は sub=1)
+        //    if (sn >= 0) sns.Add(sn);
+        //}
+        var sns = Enumerable.Range(1, 230).Select(it => SymmetryStatic.GetSeriesNumber(it, 1)).Where(sn => sn >= 0).ToList(); // 261230Cl 変更: 全 IT 番号の第 1 設定 (sub=1)
         Parallel.ForEach(sns, sn => GetMaximalTSubgroups(sn)); // キャッシュ warm (順序不問)
         var index = new Dictionary<int, List<GroupRelation>>();
         foreach (int sn in sns)
@@ -343,7 +345,8 @@ public static class TSubgroupFinder
         // 子胞を満たすには親格子並進 n のコピーが要る。子座標での並進コセット Frac(P⁻¹·n) を列挙する
         // (親格子/子格子の剰余類群、位数 |det P|)。子胞が親より小さい (中心化喪失で det P<1) 場合は親格子点が
         // 子格子に含まれるため Frac(P⁻¹·n) が全て 0 となり自動的に {0} に縮退する。
-        double detP = P[0] * (P[4] * P[8] - P[5] * P[7]) - P[1] * (P[3] * P[8] - P[5] * P[6]) + P[2] * (P[3] * P[7] - P[4] * P[6]);
+        //double detP = P[0] * (P[4] * P[8] - P[5] * P[7]) - P[1] * (P[3] * P[8] - P[5] * P[6]) + P[2] * (P[3] * P[7] - P[4] * P[6]); // 261230Cl 変更前
+        double detP = Det3(P); // 261230Cl 変更
         int C = Math.Max(2, (int)Math.Ceiling(Math.Abs(detP)) + 1); // コセット群を確実に列挙する n の範囲 [0,C)
         var fills = new List<(double X, double Y, double Z)>();
         for (int a = 0; a < C; a++)
@@ -558,7 +561,7 @@ public static class TSubgroupFinder
                 TransformShift = bestShift,
             });
         }
-        // index 昇順 → 点群位数降順で安定表示
+        // index 昇順 → 同定済みを先 → 子の通し番号の昇順で安定表示 (261230Cl 訂正)
         return [.. result.OrderBy(r => r.Index).ThenBy(r => r.ChildSeriesNumber < 0 ? 1 : 0).ThenBy(r => r.ChildSeriesNumber)];
     }
 
@@ -668,13 +671,16 @@ public static class TSubgroupFinder
             var sig = SettingSignature(s);
             if (sig == "") continue;
             var name = SymmetryStatic.Symmetries[s].PointGroupHMStr switch { "2mm" or "m2m" => "mm2", var t2 => t2 };
-            if (map.TryGetValue(sig, out var prev))
-            {
-                if (prev != name)
-                    throw new InvalidOperationException($"point-group signature collision: {prev} vs {name}");
-            }
-            else
-                map[sig] = name;
+            // 261230Cl 変更前
+            //if (map.TryGetValue(sig, out var prev))
+            //{
+            //    if (prev != name)
+            //        throw new InvalidOperationException($"point-group signature collision: {prev} vs {name}");
+            //}
+            //else
+            //    map[sig] = name;
+            if (!map.TryAdd(sig, name) && map[sig] != name) // 261230Cl 変更
+                throw new InvalidOperationException($"point-group signature collision: {map[sig]} vs {name}");
         }
         return map;
     });

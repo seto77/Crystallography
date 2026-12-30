@@ -73,9 +73,11 @@ public class BetheModelCaptureTests
 
     private static Crystal BetheUCacheKeyTestsSilicon(double bisoAng2)
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 227) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 227) { series = i; break; }
+        int series = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupNumber == 227); // 261230Cl 変更
         var cell = (0.54309, 0.54309, 0.54309, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         Atoms[] atoms = [new("Si1", 14, 0, 0, null, series, new Vector3DBase(0, 0, 0), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, bisoAng2 / 100.0, 0, new double[6], new double[6], cell))];

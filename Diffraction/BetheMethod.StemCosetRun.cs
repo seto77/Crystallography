@@ -50,7 +50,7 @@ public partial class BetheMethod
         public double Period { get; init; }
     }
 
-    /// <summary>行列共有の方法で走るときの条件 (RunSTEM の複製だけが持つ)。null なら入射方向別の方法</summary>
+    /// <summary>行列共有の方法で走るときの条件 (RunSTEM の複製だけが持つ)。null なら入射方向別の方法か、層ごとの計算 (<see cref="stemMultislice"/>) (261230Cl 訂正)</summary>
     private StemCosetPlan? stemCosetPlan;
 
     // 261221Ch 変更前
@@ -393,7 +393,7 @@ public partial class BetheMethod
     /// 出口の波でも真空の割合でも同じ側 (縁以上) に入るように、ごくわずかに小さくする</summary>
     private static double StemDetectorEdge(double angle, double lambda) => Math.Pow(Math.Sin(angle) / lambda, 2) * (1 - 1e-10);
 
-    /// <summary>行列共有の方法の STEM のワーカー (RunSTEM の複製で走る)。結果は完了の直前に 1 度だけ、元のインスタンスへ公開する</summary>
+    /// <summary>行列共有の方法の STEM のワーカー (RunSTEM の複製で走る)。結果は e.Result に入れ、元のインスタンスへの公開は、入口の <see cref="StemDoWork"/> が 1 度だけ行う (261230Cl 訂正)</summary>
     // 261221Ch 変更前
     // private void StemCosetDoWork(DoWorkEventArgs e, int thread, double cs, double delta, double convergenceAngle, double detAngleInner, double detAngleOuter,
         // double[] thicknesses, double[] defocusses, Size imageSize, double resolution, double sourceSize, StemIonizationRequest[] requests, IonizationData[] ionData, long runId) // 261220Cl 変更: requests・ionData を追加

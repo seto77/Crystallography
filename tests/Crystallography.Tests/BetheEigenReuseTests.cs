@@ -87,24 +87,26 @@ Si1 Si 0.125 0.125 0.125 0.46
         hrtem(bethe);
 
         // STEM: 3×3 の入射方向 (収束半角 10 mrad)、検出器 40–150 mrad、4×4 画素
-        const int div = 3;
-        var sin = Math.Sin(0.010);
-        var directions = new Vector3DBase[div * div];
-        for (int h = 0; h < div; h++)
-            for (int w = 0; w < div; w++)
-            {
-                double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
-                directions[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
-            }
-        using var done = new ManualResetEventSlim();
-        Exception error = null;
-        bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
-        var context = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ (テストのスレッドを待たせても詰まらない)
-        try { bethe.RunSTEM(N, KV, 1.0e6, 3, 2, new System.Drawing.Size(4, 4), 0.05, 0, rot, thicknesses, [0.0], directions, 0.010, 0.040, 0.150); }
-        finally { SynchronizationContext.SetSynchronizationContext(context); }
-        Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
-        Assert.Null(error);
+        // 261230Cl 変更前: 下の RunStem と同じ条件・同じ手順
+        //const int div = 3;
+        //var sin = Math.Sin(0.010);
+        //var directions = new Vector3DBase[div * div];
+        //for (int h = 0; h < div; h++)
+        //    for (int w = 0; w < div; w++)
+        //    {
+        //        double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
+        //        directions[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
+        //    }
+        //using var done = new ManualResetEventSlim();
+        //Exception error = null;
+        //bethe.StemCompleted += (s, e) => { error = e.Error; done.Set(); };
+        //var context = SynchronizationContext.Current;
+        //SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ (テストのスレッドを待たせても詰まらない)
+        //try { bethe.RunSTEM(N, KV, 1.0e6, 3, 2, new System.Drawing.Size(4, 4), 0.05, 0, rot, thicknesses, [0.0], directions, 0.010, 0.040, 0.150); }
+        //finally { SynchronizationContext.SetSynchronizationContext(context); }
+        //Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "STEM が終わらない");
+        //Assert.Null(error);
+        RunStem(bethe, rot); // 261230Cl 変更
 
         var after = Amplitudes(bethe.GetDifractedBeamAmpriltudes(N, KV, rot, Thickness));
         var imageAfter = hrtem(bethe);

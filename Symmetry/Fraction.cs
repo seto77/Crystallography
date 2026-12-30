@@ -34,7 +34,7 @@ public readonly struct Fraction : IEquatable<Fraction>
         Num = num; Den = den;
     }
 
-    /// <summary>整数 (分母 1)。default(Fraction) もこれ経由で 0/1 になる。</summary>
+    /// <summary>整数 (分母 1)。⚠ default(Fraction) や new Fraction[n] の要素はコンストラクタを通らず 0/0 になるので、0 には Zero を使う。(261230Cl 訂正)</summary>
     public Fraction(BigInteger num) : this(num, BigInteger.One) { }
 
     public bool IsZero => Num.IsZero;

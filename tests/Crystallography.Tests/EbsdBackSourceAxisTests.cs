@@ -36,9 +36,11 @@ public class EbsdBackSourceAxisTests
 
     internal static Crystal GaAs(double bisoAng2) // 261118Cl: EbsdBackSourceBlockAxisTests からも使う (旧 private)
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 216) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 216) { series = i; break; }
+        int series = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupNumber == 216); // 261230Cl 変更
         var cell = (0.56533, 0.56533, 0.56533, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         Atoms Make(string label, int z, double x) => new(label, z, 0, 0, null, series, new Vector3DBase(x, x, x), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, bisoAng2 / 100.0, 0, new double[6], new double[6], cell));

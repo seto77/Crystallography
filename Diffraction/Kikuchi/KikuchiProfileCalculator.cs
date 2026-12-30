@@ -5,7 +5,7 @@
 //
 // 規約はすべて既存実装から流用する (取り違え防止のため新設しない。設計 §3):
 //   - 固有値問題行列: BetheMethod.getEigenMatrix と同一の構成
-//       A[row + col*2] = U(g_col − g_row)/P_col (非対角) / (i·U'(0) + Q_col)/P_col (対角)
+//       A[row + col*2] = U(g_col − g_row)/P_row (非対角) / (i·U'(0) + Q_col)/P_col (対角) (261230Cl 訂正)
 //   - 厚み積分: EBSDSolverManaged と同一の F_{jj'}(t) = [e^{λt}−1]/λ, λ_{jj'} = 2πi(γ_j − γ_j'*)
 //   - 原子位置位相: CreatePhaseFactors と同一の e^{+2πi(h x + k y + l z)}
 //   - 反転幾何: EBSD master-pattern と同一 (beamDirection = 検出器方向 d̂, 内向き法線 = −d̂
@@ -296,10 +296,12 @@ public static class KikuchiProfileCalculator
         {
             if (row != null)
             {
-                var d = ComputeRowPoint(snap, geo, row, xs[i], thickness, opt);
-                iArr[i] = d.I;
-                irefArr[i] = d.IRef;
-                rawI[i] = d.RawI; rawIRef[i] = d.RawIRef; guardedP[i] = d.Guarded; // 261118Cl 追加
+                // 261230Cl 変更前
+                //var d = ComputeRowPoint(snap, geo, row, xs[i], thickness, opt);
+                //iArr[i] = d.I;
+                //irefArr[i] = d.IRef;
+                //rawI[i] = d.RawI; rawIRef[i] = d.RawIRef; guardedP[i] = d.Guarded; // 261118Cl 追加
+                (iArr[i], irefArr[i], rawI[i], rawIRef[i], guardedP[i]) = ComputeRowPoint(snap, geo, row, xs[i], thickness, opt); // 261230Cl 変更
             }
             else
             {
@@ -842,7 +844,7 @@ public static class KikuchiProfileCalculator
 
     /// <summary>
     /// systematic row の 1 点計算 (2N+1 波)。規約はすべて 2 ビーム版 ComputePoint と同一:
-    /// 行列 A[row + col·nb] = U(h_col − h_row)/P_col (非対角) / (i·U'(0) + Q_col)/P_col (対角)、
+    /// 行列 A[row + col·nb] = U(h_col − h_row)/P_row (非対角) / (i·U'(0) + Q_col)/P_col (対角)、(261230Cl 訂正)
     /// 反転幾何 (n̂ = −d̂, k0 = −√(k_vac²+u0)·d̂)、源の運動量移行 q_i = q_0 − h_i、
     /// 厚み積分 F_{jj'}、I_ref = Bragg 結合を切った直進チャネル。
     /// ⚠ ±g が同じ基底に入るので**族としての ± 和は取らない** (直進チャネルも 1 本。ComputeProfile の refCount)。

@@ -165,16 +165,16 @@ public class DefinitionOrderTypeConverter : TypeConverter
 {
     public override PropertyDescriptorCollection GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes)
     {
-        // TypeDescriptorを使用してプロパティ一覧を取得する
         var pdc = TypeDescriptor.GetProperties(value, attributes);
 
         // プロパティ一覧をリフレクションから取得
-        var type = value.GetType();
-        var list = new List<string>();
-        foreach (PropertyInfo propertyInfo in type.GetProperties())
-            list.Add(propertyInfo.Name);
+        //var type = value.GetType(); // 261230Cl 変更前 (5 行)
+        //var list = new List<string>();
+        //foreach (PropertyInfo propertyInfo in type.GetProperties())
+        //    list.Add(propertyInfo.Name);
         // リフレクションから取得した順でソート
-        return pdc.Sort([.. list]);
+        //return pdc.Sort([.. list]);
+        return pdc.Sort([.. value.GetType().GetProperties().Select(p => p.Name)]); // 261230Cl 変更
     }
 
     /// <summary>GetPropertiesをサポートしていることを表明する。</summary>

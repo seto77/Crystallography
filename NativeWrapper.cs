@@ -124,10 +124,11 @@ public static partial class NativeWrapper
     [LibraryImport("Crystallography.Native.dll")]
     private static unsafe partial void _MatrixExponential(int dim, double* mat, double* results);
 
-    [LibraryImport("Crystallography.Cuda.dll")]
-    private static unsafe partial void MatrixExponential_Cuda(int dim, double[] mat, double[] results);
-    [LibraryImport("Crystallography.Cuda.dll")]
-    private static unsafe partial void _CBEDSolver_MtxExp_Cuda(int gDim, double[] potential, double[] phi0, int tDim, double tStart, double tStep, double[] result);
+    // 261230Cl 変更前: 呼び出しが無く、Crystallography.Cuda.dll も配布していない
+    //[LibraryImport("Crystallography.Cuda.dll")]
+    //private static unsafe partial void MatrixExponential_Cuda(int dim, double[] mat, double[] results);
+    //[LibraryImport("Crystallography.Cuda.dll")]
+    //private static unsafe partial void _CBEDSolver_MtxExp_Cuda(int gDim, double[] potential, double[] phi0, int tDim, double tStart, double tStep, double[] result);
 
     [LibraryImport("Crystallography.Native.dll")]
     private static unsafe partial void _CBEDSolver_Eigen(int gDim, double* potential, double* phi0, int tDim, double[] thickness, double* result);
@@ -304,8 +305,9 @@ public static partial class NativeWrapper
         //if (!System.IO.File.Exists(appPath))
         NativeLibrary.SetDllImportResolver(typeof(NativeWrapper).Assembly, ResolveNativeLibrary);
 
-        var appPath = GetExistingNativeLibraryPath();
-        if (appPath == null)
+        //var appPath = GetExistingNativeLibraryPath(); // 261230Cl 変更前 (2 行)
+        //if (appPath == null)
+        if (!NativeLibraryCandidates.Any(c => File.Exists(Path.Combine(AppContext.BaseDirectory, c)))) // 261230Cl 変更
         {
             LastLoadError = $"Native library not found in base directory: {AppContext.BaseDirectory}";
             Enabled = false;
@@ -388,22 +390,23 @@ public static partial class NativeWrapper
         return ([NativeLibraryFileName], null);
     }
 
-    private static string? GetExistingNativeLibraryPath()
-    {
-        foreach (var candidate in NativeLibraryCandidates)
-        {
-            var path = Path.Combine(AppContext.BaseDirectory, candidate);
-            if (File.Exists(path))
-                return path;
-        }
-
-        return null;
-    }
+    // 261230Cl 変更前: 呼び出しが 1 か所で、有無しか使っていなかったので、静的コンストラクタの中に展開
+    //private static string? GetExistingNativeLibraryPath()
+    //{
+    //    foreach (var candidate in NativeLibraryCandidates)
+    //    {
+    //        var path = Path.Combine(AppContext.BaseDirectory, candidate);
+    //        if (File.Exists(path))
+    //            return path;
+    //    }
+    //
+    //    return null;
+    //}
 
     #endregion
 
     #region 変換関数
-    unsafe readonly static int sizeOfComplex = sizeof(Complex);
+    //unsafe readonly static int sizeOfComplex = sizeof(Complex); // 261230Cl 変更前: 使っているのは下のコメントアウトした旧コードだけ
 
     //unsafe public static void toDoubleArray(int dim, Complex[,] mat, ref double[] dest)
     //{
@@ -700,7 +703,7 @@ public static partial class NativeWrapper
     #endregion
 
     #region Eigenライブラリーを利用して、非対称複素行列の要素ごとの掛算(アダマール積)を求める
-    /// <summary>Eigenライブラリーを利用して、非対称複素行列の乗算を求める.</summary>
+    /// <summary>Eigenライブラリーを利用して、非対称複素行列の要素ごとの掛算(アダマール積)を求める. (261230Cl 訂正)</summary>
     unsafe static public void PointwiseMultiply(int dim, Complex[] matrix1, Complex[] matrix2, ref Complex[] result)
     {
         fixed (Complex* mtx1 = matrix1)
@@ -711,7 +714,7 @@ public static partial class NativeWrapper
     #endregion
 
     #region Eigenライブラリーを利用して、非対称複素行列の乗算を求める
-    /// <summary>Eigenライブラリーを利用して、非対称複素行列の乗算を求める. matrix1の形状は崩れるかもしれない</summary>
+    /// <summary>Eigenライブラリーを利用して、matrix1の共役転置とmatrix2の乗算を求める. matrix1は変わらない (261230Cl 訂正)</summary>
     unsafe static public void AdjointAndMultiply(int dim, Complex[] matrix1, Complex[] matrix2, ref Complex[] result)
     {
         fixed (Complex* mtx1 = matrix1)

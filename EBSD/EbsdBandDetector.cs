@@ -532,7 +532,6 @@ public static class EbsdBandDetector
         }
     }
 
-    /// <summary>butterfly 1D カーネル K_w(t)=G_σ(t) − ½G_σ(t−w/2) − ½G_σ(t+w/2)、σ=max(0.75, 0.12w)。平均0・L2=1 に正規化</summary>
     //static readonly Dictionary<double, double[]> kernelCache = []; //261111Cl 変更前: 実際に引かれる幅は常に WidthBank の値なので、lock 付きの辞書は不要
     //static readonly double[][] WidthKernels = [.. WidthBank.Select(ButterflyKernel)]; //260725Ch: kernelCache初期化後に固定バンクを一括解決 //261111Cl 変更前
     static readonly double[][] WidthKernels = [.. WidthBank.Select(ButterflyKernel)]; //261111Cl: 固定バンクのカーネルを型初期化時に 1 回だけ作る (WidthBank の後に宣言 = 初期化順も同じ)
@@ -548,6 +547,7 @@ public static class EbsdBandDetector
     //    }
     //}
     //261111Cl 変更: キャッシュを持たない純関数にした (呼ぶのは WidthKernels の初期化と、バンク外の幅の退避だけ)
+    /// <summary>butterfly 1D カーネル K_w(t)=G_σ(t) − ½G_σ(t−w/2) − ½G_σ(t+w/2)、σ=max(0.75, 0.12w)。平均0・L2=1 に正規化 (261230Cl 訂正: WidthKernels の上にずれていた説明を戻した)</summary>
     static double[] ButterflyKernel(double w)
     {
         double sigma = Math.Max(0.75, 0.12 * w);
@@ -594,12 +594,12 @@ public static class EbsdBandDetector
         if (!ClipLine(px, py, dx, dy, w, h, out double t0, out double t1)) return null;
         if (t1 - t0 < Math.Min(w, h) * 0.25) return null; //画像内の支持長が短すぎる線は棄却
 
-        #region 横断平均プロファイル (アンカー 5 点 × ±1.6×初期幅) → 1 次微分極値で両縁
+        #region 横断平均プロファイル (アンカー 5 点 × ±1.3×初期幅) → 1 次微分極値で両縁 (261230Cl 訂正)
         //int halfRange = (int)Math.Ceiling(Math.Max(initialWidth * 1.3, 8)); //260724Cl: 1.3×幅 (1.6 は隣接バンド混入で悪化することを定量評価で確認)
         //260724Cl: ローブ対バンドは相方まで窓に収める (|Δ|+6)。定数は WS スケール
         int halfRange = (int)Math.Ceiling(Math.Max(Math.Max(initialWidth * 1.3, 8 * WS), pairDelta == 0 ? 0 : Math.Abs(pairDelta) + 6 * WS));
         //260724Cl: 中心決定用プロファイルは従来どおり 5 アンカー平均 (7 に増やすと平均形状が変わり
-        //対称相関ゲートの判定が揺れて recall が劣化することを定量評価で確認 — 検証は後段の VerifyLine が別サンプリングで行う)
+        //対称相関ゲートの判定が揺れて recall が劣化することを定量評価で確認 — 検証は後段の「線検証」の region が別サンプリングで行う) (261230Cl 訂正)
         var profile = new double[2 * halfRange + 1];
         var count = new int[2 * halfRange + 1];
         const int nAnchor = 5;
@@ -863,7 +863,7 @@ public static class EbsdBandDetector
         #endregion
 
         #region native 座標へ変換
-        //work ピクセル中心 (x,y) → native (col,row): col = (x - cx)/scale·? — work は縮小画像なので native = work/scale (ピクセル中心規約で近似)
+        //work ピクセル中心 (x,y) → native (col,row): work は縮小画像なので col = (x + 0.5)/scale − 0.5 (ピクセル中心規約で近似。row も同じ) (261230Cl 訂正)
         double toNative = 1.0 / scale;
         (double Col, double Row) ToNative(double x, double y) => ((x + 0.5) * toNative - 0.5, (y + 0.5) * toNative - 0.5);
 
@@ -876,8 +876,7 @@ public static class EbsdBandDetector
             edges.Add(ToNative(px + t * dx + rightOffset * cosT, py + t * dy + rightOffset * sinT));
         }
 
-        //中心線係数 (native): 法線 (cosT,sinT) は等方スケールで不変。ρ を native へ
-        //work: (x-cx)cosT + (y-cy)sinT = ρ。x_native=(x+0.5)/scale-0.5 → 代入で ρ_native = ρ/scale + (中心シフト)
+        //中心線係数 (native): 両端のアンカー a0・a1 (native) を通る直線から求め、法線の長さを 1 にそろえる (261230Cl 訂正)
         var a0 = centerAnchors[0]; var a1 = centerAnchors[^1];
         double lineA = -(a1.Row - a0.Row), lineB = a1.Col - a0.Col;
         double lineNorm = Math.Sqrt(lineA * lineA + lineB * lineB);

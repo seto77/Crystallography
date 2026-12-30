@@ -132,8 +132,9 @@ public static partial class NativeWrapper
         if (rc != 0 || nM <= 0)
             throw rc == (int)DressedTailStatus.OutOfMemory ? new OutOfMemoryException("dressed-tail native solve") : new InvalidOperationException($"dressed-tail native solve failed ({(DressedTailStatus)rc})");
         if (nM == nS) return (gamma, src);
-        var g2 = new Complex[nM]; Array.Copy(gamma, g2, nM);
-        var s2 = new Complex[nM * nM]; Array.Copy(src, s2, nM * nM);
-        return (g2, s2);
+        //var g2 = new Complex[nM]; Array.Copy(gamma, g2, nM); // 261230Cl 変更前 (3 行)
+        //var s2 = new Complex[nM * nM]; Array.Copy(src, s2, nM * nM);
+        //return (g2, s2);
+        return (gamma[..nM], src[..(nM * nM)]); // 261230Cl 変更
     }
 }

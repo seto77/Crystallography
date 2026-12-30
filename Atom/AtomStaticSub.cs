@@ -2,7 +2,6 @@
 
 public static class AtomStaticSub
 {
-    /// <summary>MassAbsorptionCoefficient[z][n] z:原子番号, n: データ番号</summary>
     // 260604Cl 旧: (double X,double Y)[][][] の巨大コレクション式リテラル(~4万タプル)を直接初期化(IL 1.31MB=DLLの14%)。
     //          値の元トークンを逐語保持したまま平坦 double[] + offset(int[])へ変換し、静的初期化時に同一構造を再構築する。
     //          数値はビット完全等価。元の巨大リテラルは git 履歴に保存(コメントアウトは非現実的なため不掲載)。
@@ -3385,6 +3384,7 @@ public static class AtomStaticSub
     ];
     #endregion
 
+    /// <summary>MassAbsorptionCoefficient[z][s][n] z:原子番号, s:吸収端で区切ったセグメントの番号, n: データ番号 (261230Cl 訂正)</summary>
     public static readonly (double X, double Y)[][][] MassAbsorptionCoefficient = BuildMassAbsorptionCoefficient(); // 260604Cl 平坦データから再構築
 
     private static (double X, double Y)[][][] BuildMassAbsorptionCoefficient() // 260604Cl 追加

@@ -187,7 +187,8 @@ public static class SeitzNotation
         if (order == -1) // 260708Ch
         {
             var t = op.SeitzTranslation; // 260708Ch
-            return $"Inversion centre at {PointStr((t.U / 2, t.V / 2, t.W / 2))}"; // 260708Ch
+            //return $"Inversion centre at {PointStr((t.U / 2, t.V / 2, t.W / 2))}"; // 260708Ch // 261230Cl 変更前
+            return $"Inversion centre at {FractionTriplet((t.U / 2, t.V / 2, t.W / 2))}"; // 260708Ch // 261230Cl 変更: 同じ中身の FractionTriplet を使う
         }
 
         var dir = op.Direction;
@@ -208,7 +209,8 @@ public static class SeitzNotation
         // 正の回転 or 螺旋
         int pitch = ScrewPitch(op.IntrinsicTranslation, dir, n, op.SeriesNumber); // 260709Cl: 中心化補正 (下記)
         if (pitch > 0)
-            return $"{ScrewLabel(n, pitch)} screw axis {DirectionStr(dir)}";
+            //return $"{ScrewLabel(n, pitch)} screw axis {DirectionStr(dir)}"; // 261230Cl 変更前
+            return $"{n}{Subscript(pitch)} screw axis {DirectionStr(dir)}"; // 261230Cl 変更
         return $"{n}-fold rotation ({n}{(op.Sense ? "+" : "-")}) {DirectionStr(dir)}";
     }
 
@@ -255,7 +257,7 @@ public static class SeitzNotation
         });
     }
 
-    private static string ScrewLabel(int n, int p) => $"{n}{Subscript(p)}";
+    //private static string ScrewLabel(int n, int p) => $"{n}{Subscript(p)}"; // 261230Cl 変更前: 呼び出しが 1 か所なので展開した
 
     private static string Subscript(int p) => p switch
     {
@@ -315,9 +317,10 @@ public static class SeitzNotation
         return num == 0 ? "0" : (den == 1 ? num.ToString(CultureInfo.InvariantCulture) : $"{num}/{den}");
     }
 
-    /// <summary>点 (fractional) を "1/4,0,1/4" 形式の分数表記で簡潔に。(260705Cl: 実装と食い違っていた説明を修正)</summary>
-    private static string PointStr((double U, double V, double W) p)
-        => $"{Frac1(p.U)},{Frac1(p.V)},{Frac1(p.W)}";
+    // 261230Cl 変更前: FractionTriplet と同じ中身なので、呼び出し側 (1 か所) をそちらに替えた
+    ///// <summary>点 (fractional) を "1/4,0,1/4" 形式の分数表記で簡潔に。(260705Cl: 実装と食い違っていた説明を修正)</summary>
+    //private static string PointStr((double U, double V, double W) p)
+    //    => $"{Frac1(p.U)},{Frac1(p.V)},{Frac1(p.W)}";
 
     /// <summary>整数方向 (uvw) を "[uvw]" 形式に (負は連結: [1-10])。</summary>
     public static string DirectionStr((int U, int V, int W) d) => $"[{I(d.U)}{I(d.V)}{I(d.W)}]";

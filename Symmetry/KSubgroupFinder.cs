@@ -5,8 +5,8 @@
 //
 // Step 1 (部分格子 T′ の列挙) → Step 2 (complement 列挙・共役類分け) → Step 3 (型同定 IdentifyK) →
 // Step 4 (極大性判定 + GroupRelation(Kind=K) への配線、GetMaximalKSubgroups) まで実装済み。
-// 未対応: k- 専用の軌道分裂・New reflections (親胞 mod1 前提の t- 用ロジックは流用不可、
-// FormGroupRelations 側でガード済み)、isomorphic 系列の UI 分離表示 (Phase 2d)。
+// k- 専用の軌道分裂・New reflections は TSubgroupFinder の GetOrbitSplittingK / GetNewReflectionsK (親胞 mod1 前提の t- 用ロジックは
+// 流用できないので別の実装)、isomorphic 系列の UI 分離表示は FormGroupRelations で対応済み (260708Cl、Phase 2d)。(261230Cl 訂正)
 // 詳細ロードマップ: .project-guidance/ReciPro/ReciPro_対称性機能.md §4。
 using System;
 using System.Collections.Concurrent; // 260708Cl 追加: 並列化に伴うキャッシュのスレッド安全化
@@ -508,7 +508,7 @@ public static class KSubgroupFinder
     //   S = B·H   … T′ の primitive 基底 (親慣用胞座標)
     //   C = GetPrimitiveBasis(candSn) … 候補設定の primitive 基底 (候補慣用胞座標)
     //   U … T′ の primitive 基底の取り替えを表す unimodular 整数行列 (det=±1)
-    // U は「小さい成分の総当たり」で探す (K=1 で見つからなければ K=2 にフォールバック)。
+    // U は「小さい成分の総当たり」で探す (K=1 で見つからなければ K=2、K=3 の順にフォールバック)。(261230Cl 訂正)
     // 誤同定は最終的な操作集合完全一致検証 (SolveOriginShiftK) で原理的に排除されるため、
     // U の探索が理論上完全でなくても安全側 (見つからなければ「未同定」、t-エンジンと同じ正直な方針)。
     // フィルタとして、A_H[i]=H⁻¹A[i]H (T′ 自身の座標系での親点群表現) を U で共役したものが、
@@ -1007,7 +1007,7 @@ public static class KSubgroupFinder
     // (A_{π(i)}, U·t_i+(I−A_{π(i)})·a) へ写す。N は G を正規化し「index n の極大部分群」の集合を保つため、
     // 作用先は必ず列挙済みの極大クラスのどれかに一致する (見つからなければ hard fail)。
     // union-find で辺を張るだけで連結成分 = 生成群の軌道になる (作用は全単射、無向成分に逆元も含まれる)。
-    // ⚠ 生成集合は NormalizerFinder の BoundedVerified(k=1) — 軌道が「粗すぎる」ことは原理的に無いが
+    // ⚠ 生成集合は NormalizerFinder の BoundedVerified (k=1。lift 不能な U があった群は k=2 まで) (261230Cl 訂正) — 軌道が「粗すぎる」ことは原理的に無いが
     // 「細かすぎる」(本来 1 軌道が複数に見える) 可能性は残る。既知ケース照合 (PART 11) で監視する。
 
     /// <summary>ComputeMaximalK が保存する classId 順の生データ (HNF と共役類の全メンバー σ)。260709Cl 追加。</summary>
@@ -1113,7 +1113,8 @@ public static class KSubgroupFinder
                 // 作用先の共役類を同定 (共役類メンバーは完全列挙済みなので int[] 一致照合で必ず見つかる)
                 int target = -1;
                 foreach (var c2 in classesByKey[key2])
-                    if (rawClasses[c2].Members.Any(s => SameSigma(s, sigma2))) { target = c2; break; }
+                    //if (rawClasses[c2].Members.Any(s => SameSigma(s, sigma2))) { target = c2; break; } // 261230Cl 変更前
+                    if (rawClasses[c2].Members.Any(s => SameIntVec(s, sigma2))) { target = c2; break; } // 261230Cl 変更: 同じ中身の SameIntVec を使う
                 if (target < 0)
                     throw new InvalidOperationException($"image complement not found among maximal classes (sn={sn})");
                 Union(c, target);
@@ -1133,12 +1134,13 @@ public static class KSubgroupFinder
         return result;
     }
 
-    private static bool SameSigma(int[] a, int[] b)
-    {
-        for (int i = 0; i < a.Length; i++)
-            if (a[i] != b[i]) return false;
-        return true;
-    }
+    // 261230Cl 変更前: SameIntVec と同じ中身なので、呼び出し側 (1 か所) をそちらに替えた
+    //private static bool SameSigma(int[] a, int[] b)
+    //{
+    //    for (int i = 0; i < a.Length; i++)
+    //        if (a[i] != b[i]) return false;
+    //    return true;
+    //}
 
     // 260709Cl (codex R11): 像格子の照合を CanonicalHnf 辞書キーへ置換したため Det3Int/IsSameLattice は不要に。
 
@@ -1421,8 +1423,8 @@ public static class KSubgroupFinder
             ConjugacyClassId = classId,
             ConjugateCount = conjugateCount,
             PointGroupHM = pointGroupHM,
-            // 260705Cl: Operations は Representatives と同一 (親胞 mod1 の軌道生成・消滅則判定には未対応。
-            // k- 専用の Orbit splitting / New reflections ロジックは Phase 2d 以降の課題、UI 側でガードする)。
+            // 260705Cl: Operations は Representatives と同一 (親胞 mod1 の軌道生成・消滅則判定にはそのままでは使えない。
+            // k- 専用の Orbit splitting / New reflections は TSubgroupFinder の GetOrbitSplittingK / GetNewReflectionsK が別に行う)。(261230Cl 訂正)
             Operations = reps,
             Representatives = reps,
             CosetRepresentatives = [.. cosetReps],

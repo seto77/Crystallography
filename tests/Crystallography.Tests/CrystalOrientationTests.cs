@@ -6,12 +6,14 @@ namespace Crystallography.Tests;
 /// <summary>261211Cl 追加: 晶帯軸から回転行列を作る核の関数 (ReciPro の画面の「軸を立てる」と MCP サーバーが共有する)</summary>
 public class CrystalOrientationTests
 {
-    static int Series(int spaceGroupNumber)
-    {
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber) return i;
-        throw new InvalidOperationException();
-    }
+    // 261230Cl 変更前
+    //static int Series(int spaceGroupNumber)
+    //{
+    //    for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+    //        if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber) return i;
+    //    throw new InvalidOperationException();
+    //}
+    static int Series(int spaceGroupNumber) => Enumerable.Range(1, SymmetryStatic.TotalSpaceGroupNumber - 1).First(i => SymmetryStatic.Symmetries[i].SpaceGroupNumber == spaceGroupNumber); // 261230Cl 変更
     static Crystal Hexagonal() => new((0.49137, 0.49137, 0.54047, Math.PI / 2, Math.PI / 2, 2 * Math.PI / 3), null, Series(154), "hex", System.Drawing.Color.Gray);
     static Crystal Monoclinic() => new((0.97, 0.89, 0.52, Math.PI / 2, 106 * Math.PI / 180, Math.PI / 2), null, Series(15), "mono", System.Drawing.Color.Gray);
 

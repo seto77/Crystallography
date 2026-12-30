@@ -11,7 +11,7 @@ public class NumericalFormula
         {
             //'=' で定義された定数を計算し、それ以降の式へ展開する
             for (int i = 0; i < str.Length; i++)
-                if (str[i].Contains('=')) // '=' の文字列がみつかったら
+                if (str[i].Contains('='))
                 {
                     // 260718Cl: Split を1回化。
                     var parts = str[i].Split(["="], StringSplitOptions.RemoveEmptyEntries);
@@ -55,14 +55,18 @@ public class NumericalFormula
 
         //"e" があって直前直後が数値のときは "*10^"に変換しておく
         for (int i = 0; i < str.Length - 1; i++)
-            if (str.Substring(i, 1).ToLower() == "e" && (str[i + 1] == '-' || str[i + 1] == '+' || (str[i + 1] >= '0' && str[i + 1] <= '9')))
-            {
-                str = str.Remove(i, 1);
-                if (i == 0)
-                    str = str.Insert(i, "10^");
-                else
-                    str = str.Insert(i, "*10^");
-            }
+            // 261230Cl 変更前 (8 行)
+            //if (str.Substring(i, 1).ToLower() == "e" && (str[i + 1] == '-' || str[i + 1] == '+' || (str[i + 1] >= '0' && str[i + 1] <= '9')))
+            //{
+            //    str = str.Remove(i, 1);
+            //    if (i == 0)
+            //        str = str.Insert(i, "10^");
+            //    else
+            //        str = str.Insert(i, "*10^");
+            //}
+            // 261230Cl 変更
+            if (str[i] is 'e' or 'E' && (str[i + 1] is '-' or '+' || char.IsAsciiDigit(str[i + 1])))
+                str = str.Remove(i, 1).Insert(i, i == 0 ? "10^" : "*10^");
 
         var list = new List<object>();
 
@@ -145,20 +149,38 @@ public class NumericalFormula
                     list[i] = Math.PI;
                 else if (i + 1 < list.Count && list[i + 1].GetType() == typeof(double))
                 {
-                    switch (list[i])
+                    // 261230Cl 変更前 (14 行)
+                    //switch (list[i])
+                    //{
+                    //    case "ln": list[i] = Math.Log((double)list[i + 1]); break;
+                    //    case "sin": list[i] = Math.Sin((double)list[i + 1] / 180 * Math.PI); break;
+                    //    case "cos": list[i] = Math.Cos((double)list[i + 1] / 180 * Math.PI); break;
+                    //    case "tan": list[i] = Math.Tan((double)list[i + 1] / 180 * Math.PI); break;
+                    //    case "exp": list[i] = Math.Exp((double)list[i + 1]); break;
+                    //    case "log": list[i] = Math.Log10((double)list[i + 1]); break;
+                    //    case "abs": list[i] = Math.Abs((double)list[i + 1]); break;
+                    //    case "asin": list[i] = Math.Asin((double)list[i + 1]) / Math.PI * 180; break;
+                    //    case "acos": list[i] = Math.Acos((double)list[i + 1]) / Math.PI * 180; break;
+                    //    case "atan": list[i] = Math.Atan((double)list[i + 1]) / Math.PI * 180; break;
+                    //    case "sqrt": list[i] = Math.Sqrt((double)list[i + 1]); break;
+                    //}
+                    // 261230Cl 変更
+                    double x = (double)list[i + 1];
+                    list[i] = list[i] switch
                     {
-                        case "ln": list[i] = Math.Log((double)list[i + 1]); break;
-                        case "sin": list[i] = Math.Sin((double)list[i + 1] / 180 * Math.PI); break;
-                        case "cos": list[i] = Math.Cos((double)list[i + 1] / 180 * Math.PI); break;
-                        case "tan": list[i] = Math.Tan((double)list[i + 1] / 180 * Math.PI); break;
-                        case "exp": list[i] = Math.Exp((double)list[i + 1]); break;
-                        case "log": list[i] = Math.Log10((double)list[i + 1]); break;
-                        case "abs": list[i] = Math.Abs((double)list[i + 1]); break;
-                        case "asin": list[i] = Math.Asin((double)list[i + 1]) / Math.PI * 180; break;
-                        case "acos": list[i] = Math.Acos((double)list[i + 1]) / Math.PI * 180; break;
-                        case "atan": list[i] = Math.Atan((double)list[i + 1]) / Math.PI * 180; break;
-                        case "sqrt": list[i] = Math.Sqrt((double)list[i + 1]); break;
-                    }
+                        "ln" => Math.Log(x),
+                        "sin" => Math.Sin(x / 180 * Math.PI),
+                        "cos" => Math.Cos(x / 180 * Math.PI),
+                        "tan" => Math.Tan(x / 180 * Math.PI),
+                        "exp" => Math.Exp(x),
+                        "log" => Math.Log10(x),
+                        "abs" => Math.Abs(x),
+                        "asin" => Math.Asin(x) / Math.PI * 180,
+                        "acos" => Math.Acos(x) / Math.PI * 180,
+                        "atan" => Math.Atan(x) / Math.PI * 180,
+                        "sqrt" => Math.Sqrt(x),
+                        _ => list[i],
+                    };
 
                     list.RemoveAt(i + 1);
                 }
@@ -167,34 +189,54 @@ public class NumericalFormula
             }
 
         //先頭が'-'あるいは'+'で始まる場合を考慮する
-        if (list.Count > 1)
-            if (list[0].GetType() == typeof(char) && ((char)list[0] == '-' || (char)list[0] == '+'))
-            {
-                if (list[1].GetType() == typeof(double))
-                {
-                    if ((char)list[0] == '-')
-                        list[1] = -(double)list[1];
-                    list.RemoveAt(0);
-                }
-                else
-                    return double.NaN;//先頭が'-'なのに次が数値でないときはNaNを返す
-            }
+        // 261230Cl 変更前 (12 行)
+        //if (list.Count > 1)
+        //    if (list[0].GetType() == typeof(char) && ((char)list[0] == '-' || (char)list[0] == '+'))
+        //    {
+        //        if (list[1].GetType() == typeof(double))
+        //        {
+        //            if ((char)list[0] == '-')
+        //                list[1] = -(double)list[1];
+        //            list.RemoveAt(0);
+        //        }
+        //        else
+        //            return double.NaN;//先頭が'-'なのに次が数値でないときはNaNを返す
+        //    }
+        // 261230Cl 変更
+        if (list.Count > 1 && list[0] is '-' or '+')
+        {
+            if (list[1] is not double v)
+                return double.NaN;//先頭が'-'なのに次が数値でないときはNaNを返す
+            if (list[0] is '-')
+                list[1] = -v;
+            list.RemoveAt(0);
+        }
 
         //次に 演算子の後に"-"あるいは'+'が来る場合に対処
-        if (list.Count > 2)
-            for (int i = 0; i < list.Count - 2; i++)
+        // 261230Cl 変更前 (14 行)
+        //if (list.Count > 2)
+        //    for (int i = 0; i < list.Count - 2; i++)
+        //    {
+        //        if (list[i].GetType() == typeof(char) && list[i + 1].GetType() == typeof(char))//2個演算子が続いているところ
+        //        {
+        //            if (list[i + 2].GetType() != typeof(double))
+        //                return double.NaN;//2個続いたあとのやつが数値でないときはNaNを返す
+        //            if ((char)list[i + 1] == '-')// '-'だったら符号を変える
+        //                list[i + 2] = -(double)list[i + 2];
+        //            else if ((char)list[i + 1] != '+')// '-'でも'+'でもないときはNaNをかえす
+        //                return double.NaN;
+        //            list.RemoveAt(i + 1);
+        //        }
+        //    }
+        // 261230Cl 変更
+        for (int i = 0; i < list.Count - 2; i++)
+            if (list[i] is char && list[i + 1] is char sign)//2個演算子が続いているところ
             {
-                if (list[i].GetType() == typeof(char) && list[i + 1].GetType() == typeof(char))//2個演算子が続いているところ
-                {
-                    if (list[i + 2].GetType() != typeof(double))
-                        return double.NaN;//2個続いたあとのやつが数値でないときはNaNを返す
-
-                    if ((char)list[i + 1] == '-')// '-'だったら符号を変える
-                        list[i + 2] = -(double)list[i + 2];
-                    else if ((char)list[i + 1] != '+')// '-'でも'+'でもないときはNaNをかえす
-                        return double.NaN;
-                    list.RemoveAt(i + 1);
-                }
+                if (list[i + 2] is not double v || sign is not ('-' or '+'))
+                    return double.NaN;//2個続いたあとのやつが数値でないとき、2個目が'-'でも'+'でもないときはNaNを返す
+                if (sign == '-')// '-'だったら符号を変える
+                    list[i + 2] = -v;
+                list.RemoveAt(i + 1);
             }
 
         //ここまでで数値はかならず演算子一つに挟まれるようになっているはずなのでチェック
@@ -211,7 +253,8 @@ public class NumericalFormula
 
         //まず^を後ろから探す
         for (int i = list.Count - 1; i >= 0; i--)
-            if (list[i].GetType() == typeof(char) && (char)list[i] == '^')
+            //if (list[i].GetType() == typeof(char) && (char)list[i] == '^') // 261230Cl 変更前
+            if (list[i] is '^') // 261230Cl 変更
             {
                 double v = Math.Pow((double)list[i - 1], (double)list[i + 1]);
                 list.RemoveRange(i, 2);
@@ -221,18 +264,27 @@ public class NumericalFormula
         //次に*と/を探す
         for (int i = 1; i < list.Count; i++)
         {
-            if (list[i].GetType() == typeof(char) && (char)list[i] == '*')
+            // 261230Cl 変更前 (14 行)
+            //if (list[i].GetType() == typeof(char) && (char)list[i] == '*')
+            //{
+            //    double v = (double)list[i - 1] * (double)list[i + 1];
+            //    list.RemoveRange(i, 2);
+            //    list[i - 1] = v;
+            //    i = 0;
+            //}
+            //else if (list[i].GetType() == typeof(char) && (char)list[i] == '/')
+            //{
+            //    double v = (double)list[i - 1] / (double)list[i + 1];
+            //    list.RemoveRange(i, 2);
+            //    list[i - 1] = v;
+            //    i = 0;
+            //}
+            // 261230Cl 変更: 同じ形の 2 つをまとめた
+            if (list[i] is '*' or '/')
             {
-                double v = (double)list[i - 1] * (double)list[i + 1];
+                double a = (double)list[i - 1], b = (double)list[i + 1];
+                list[i - 1] = list[i] is '*' ? a * b : a / b;
                 list.RemoveRange(i, 2);
-                list[i - 1] = v;
-                i = 0;
-            }
-            else if (list[i].GetType() == typeof(char) && (char)list[i] == '/')
-            {
-                double v = (double)list[i - 1] / (double)list[i + 1];
-                list.RemoveRange(i, 2);
-                list[i - 1] = v;
                 i = 0;
             }
         }
@@ -240,18 +292,27 @@ public class NumericalFormula
         //最後に+と-を探す
         for (int i = 1; i < list.Count; i++)
         {
-            if (list[i].GetType() == typeof(char) && (char)list[i] == '+')
+            // 261230Cl 変更前 (14 行)
+            //if (list[i].GetType() == typeof(char) && (char)list[i] == '+')
+            //{
+            //    double v = (double)list[i - 1] + (double)list[i + 1];
+            //    list.RemoveRange(i, 2);
+            //    list[i - 1] = v;
+            //    i = 0;
+            //}
+            //else if (list[i].GetType() == typeof(char) && (char)list[i] == '-')
+            //{
+            //    double v = (double)list[i - 1] - (double)list[i + 1];
+            //    list.RemoveRange(i, 2);
+            //    list[i - 1] = v;
+            //    i = 0;
+            //}
+            // 261230Cl 変更: 同じ形の 2 つをまとめた
+            if (list[i] is '+' or '-')
             {
-                double v = (double)list[i - 1] + (double)list[i + 1];
+                double a = (double)list[i - 1], b = (double)list[i + 1];
+                list[i - 1] = list[i] is '+' ? a + b : a - b;
                 list.RemoveRange(i, 2);
-                list[i - 1] = v;
-                i = 0;
-            }
-            else if (list[i].GetType() == typeof(char) && (char)list[i] == '-')
-            {
-                double v = (double)list[i - 1] - (double)list[i + 1];
-                list.RemoveRange(i, 2);
-                list[i - 1] = v;
                 i = 0;
             }
         }

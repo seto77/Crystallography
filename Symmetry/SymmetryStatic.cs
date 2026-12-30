@@ -749,7 +749,7 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     /// <summary>
     ///   0:extra表記 1:SF表記 2	Hall表記 3:HM表記	 4HM表記full 5:主軸 6	:格子タイプ
     ///   7:1軸平行操作 8:1軸垂直操作, 9:2軸平行操作, 10:2軸垂直操作, 11:3軸平行操作, 12:3軸垂直操作
-    ///   13:点群名前HM, 14:点群名前SF, 15:ラウエ, 16:結晶系
+    ///   13:点群名前HM, 14:点群名前SF, 15:ラウエ, 16:結晶系, 17:標準表記の Hall 記号 (261230Cl 訂正)
     /// </summary>
     public static readonly string[][] StrArray = LoadStringJagged2("StrArray"); // 260604Cl 可読 .csv 埋め込みリソース化 (旧: コレクション式リテラル, git 履歴に保存)
 
@@ -772,20 +772,23 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     #endregion
 
     #region static コンストラクタ
-    /// <summary>静的コンストラクタ</summary>
     static SymmetryStatic()
     {
         TotalSpaceGroupNumber = BelongingNumberOfSymmetry.Sum(b1 => b1.Sum(b2 => b2.Length));
 
         // 260429Cl 追加: hex 設定判定の事前計算
-        IsHexBySeries = new bool[NumArray.Length];
-        for (int i = 0; i < NumArray.Length; i++)
-            IsHexBySeries[i] = (NumArray[i][5] == 5 || NumArray[i][5] == 6) && NumArray[i][2] == 1;
+        // 261230Cl 変更前
+        //IsHexBySeries = new bool[NumArray.Length];
+        //for (int i = 0; i < NumArray.Length; i++)
+        //    IsHexBySeries[i] = (NumArray[i][5] == 5 || NumArray[i][5] == 6) && NumArray[i][2] == 1;
+        IsHexBySeries = [.. NumArray.Select(n => n[5] is 5 or 6 && n[2] == 1)]; // 261230Cl 変更
 
         // 261111Cl 追加: 三方晶・六方晶の判定の事前計算 (SymmetryOperation.ConvertPlaneIndex の旧式と同じ条件)
-        IsTrigOrHexBySeries = new bool[NumArray.Length];
-        for (int i = 0; i < NumArray.Length; i++)
-            IsTrigOrHexBySeries[i] = NumArray[i][5] == 5 || NumArray[i][5] == 6;
+        // 261230Cl 変更前
+        //IsTrigOrHexBySeries = new bool[NumArray.Length];
+        //for (int i = 0; i < NumArray.Length; i++)
+        //    IsTrigOrHexBySeries[i] = NumArray[i][5] == 5 || NumArray[i][5] == 6;
+        IsTrigOrHexBySeries = [.. NumArray.Select(n => n[5] is 5 or 6)]; // 261230Cl 変更
 
         #region PositionGeneratorListの仲間たちを初期化
         // 260604Cl: 格子センタリングは AffineGen.AddTranslation で後置併進(base 適用後に最後に加算=旧 f(x,y,z) 後に +併進 の結合順と一致 → bit-exact)。
@@ -884,9 +887,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
 
     #region 空間群のInternationalTable番号とそのサブシリーズ番号をもとに通し番号を返す
     /// <summary>空間群のInternationalTable番号とそのサブシリーズ番号をもとに通し番号を返す</summary>
-    /// <param name="number">InternationalTable番号</param>
-    /// <param name="sub">サブシリーズ番号</param>
-    /// <returns>通し番号</returns>
     public static int GetSeriesNumber(int number, int sub)
     {
         for (int i = 0; i < NumArray.Length; i++)
@@ -899,8 +899,6 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
     #region 面の等価性についてのメソッド
 
     /// <summary>面指数が基底であるかどうか判定する。</summary>
-    /// <param name="index">面指数</param>
-    /// <param name="sym">対称性</param>
     /// <param name="indices">等価な面指数の群</param>
     /// <param name="addInversion">対称心を付与するか。デフォルトはfalse。</param>
     /// <returns>基底のときは true</returns>
@@ -941,7 +939,7 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
             9 or 10 or 11 => 11,// 4, -4, 4/m => 4/m
             12 or 13 or 14 or 15 => 15, // 422, 4mm, -42m, 4/mmm => 4/mmm
             16 or 17 => 17,// 3, -3 => -3
-            18 or 19 or 20 => 20,// 3m, -3m1, -3m2 => -3m1
+            18 or 19 or 20 => 20,// 32, 3m, -3m => -3m (261230Cl 訂正)
             21 or 22 or 23 => 23,// 6, -6, 6/m => 6/m
             24 or 25 or 26 or 27 => 27,// 622, 6mm, -6m2, 6/mmm => 6/mmm
             28 or 29 => 29,// 23, m3 => m3
@@ -1332,7 +1330,7 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
                         indices.Add((-h, -i, +l));
                         indices.Add((-i, -k, +l));
                     }
-                    else//-31mの場合
+                    else//31mの場合 (261230Cl 訂正)
                     {
                         i = -h - k;
                         indices.Add((+h, +k, +l));
@@ -1854,7 +1852,7 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
                 else
                     return b.K.CompareTo(a.K);
             };
-        else if (pgNum >= 3 && pgNum <= 5)//monoclinicかorthorhombicの場合
+        else if (pgNum >= 3 && pgNum <= 5)//monoclinicの場合 (261230Cl 訂正)
         {
             // 主軸が第一ソートキーになるようにする
             if (sym.MainAxis == "a")
@@ -1898,7 +1896,7 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
                 else
                     return b.K.CompareTo(a.K);
             };
-        else//立方晶と三斜晶系の時
+        else//立方晶・直方晶・三斜晶系と、菱面体の設定 (R) の三方晶の時 (261230Cl 訂正)
             return static (a, b) =>
             {
                 if (a.H != b.H)
@@ -1931,23 +1929,25 @@ new(-4,-1,(0,1,0),((3.0/8.0),(1.0/8.0),(3.0/8.0)),(0,0,0)),//487
         if (index == (0, 0, 0)) return [(0, 0, 0)];
 
         #region addInversion がtrueであれば対称心を付与した点群に変換する
-        var pgNum = addInversionCenter ? sym.PointGroupNumber switch
-        {
-
-            0 or 1 or 2 => 2,//　unknown, 1, -1 => -1
-            3 or 4 or 5 => 5,// 2, m, 2/m => 2/m
-            6 or 7 or 8 => 8,// 222, mm2, mmm => mmm
-            9 or 10 or 11 => 11,// 4, -4, 4/m => 4/m
-            12 or 13 or 14 or 15 => 15, // 422, 4mm, -42m, 4/mmm => 4/mmm
-            16 or 17 => 17,// 3, -3 => -3
-            18 or 19 or 20 => 20,// 3m, -3m1, -3m2 => -3m1
-            21 or 22 or 23 => 23,// 6, -6, 6/m => 6/m
-            24 or 25 or 26 or 27 => 27,// 622, 6mm, -6m2, 6/mmm => 6/mmm
-            28 or 29 => 29,// 23, m3 => m3
-            30 or 31 or 32 => 32,// 432, -43m, m3m => m3m
-            _ => 2
-
-        } : sym.PointGroupNumber;
+        // 261230Cl 変更前: 面のほうの EquivalentPlanePointGroup と同じ表を、ここにも書いていた
+        //var pgNum = addInversionCenter ? sym.PointGroupNumber switch
+        //{
+        //
+        //    0 or 1 or 2 => 2,//　unknown, 1, -1 => -1
+        //    3 or 4 or 5 => 5,// 2, m, 2/m => 2/m
+        //    6 or 7 or 8 => 8,// 222, mm2, mmm => mmm
+        //    9 or 10 or 11 => 11,// 4, -4, 4/m => 4/m
+        //    12 or 13 or 14 or 15 => 15, // 422, 4mm, -42m, 4/mmm => 4/mmm
+        //    16 or 17 => 17,// 3, -3 => -3
+        //    18 or 19 or 20 => 20,// 3m, -3m1, -3m2 => -3m1
+        //    21 or 22 or 23 => 23,// 6, -6, 6/m => 6/m
+        //    24 or 25 or 26 or 27 => 27,// 622, 6mm, -6m2, 6/mmm => 6/mmm
+        //    28 or 29 => 29,// 23, m3 => m3
+        //    30 or 31 or 32 => 32,// 432, -43m, m3m => m3m
+        //    _ => 2
+        //
+        //} : sym.PointGroupNumber;
+        var pgNum = EquivalentPlanePointGroup(sym, addInversionCenter); // 261230Cl 変更
         #endregion
 
         #region 点群に従って等価な軸指数を生成する

@@ -369,7 +369,7 @@ public sealed class EbsdMonteCarloDistribution
         bool useEnergyFilter = double.IsFinite(energyFilterMinKeV) && energyFilterMinKeV > 0 && energyFilterMinKeV < beamEnergy;
         EnergyFilterMinKeV = useEnergyFilter ? energyFilterMinKeV : double.NaN;
         double deadKeV = EnergyWeightDeadKeV, filterKeV = EnergyFilterMinKeV;
-        double ElectronWeight(double e) => ElectronEnergyWeight(e, deadKeV, filterKeV); //260922Cl 追加: 電子ごとの重み φ(E)·θ(E − E_min)
+        //double ElectronWeight(double e) => ElectronEnergyWeight(e, deadKeV, filterKeV); //260922Cl 追加: 電子ごとの重み φ(E)·θ(E − E_min) // 261230Cl 変更前 (2 か所の呼び出し側へ展開)
         double totalWeight = 0; // 260919Cl 追加: Σφ(E) (重み無しなら電子数)
 
         //260921Cl 変更: 検出器面との交点ではなく、試料系での射出方向そのものでビニングする
@@ -410,7 +410,8 @@ public sealed class EbsdMonteCarloDistribution
             //260920Cl (/simplify2): 重みの母数は全電子。射出しない電子を落とす continue より前で積む (旧 binFraction の分母 bseList.Length と同義)
             //  (260921Cl: 旧・検出器ビニングでは「検出器を外れる continue」より前、の意味だった)
             //totalWeight += useEnergyWeight ? Math.Max(0, energy - energyWeightDeadKeV) : 1.0; //260922Cl 変更前
-            totalWeight += ElectronWeight(energy); //260922Cl 変更: エネルギーフィルターも掛ける
+            //totalWeight += ElectronWeight(energy); //260922Cl 変更: エネルギーフィルターも掛ける // 261230Cl 変更前
+            totalWeight += ElectronEnergyWeight(energy, deadKeV, filterKeV); //260922Cl 変更: エネルギーフィルターも掛ける // 261230Cl 変更 (ElectronWeight を展開)
             //260921Cl 変更: 検出器面との交点 (px, py) で 8×8 に切っていたのをやめ、試料系の射出方向を
             //  射出半球の等積格子へ写して半球を切る (旧 7f27fa5: Rosca-Lambert 等積正方格子、現: Lambert 等積ディスク。DirectionToBinCoords の doc)。
             //  旧コード (260718Cl / 260723Cl、検出器面との交点) は下にコメントで残す (/simplify2 で復元)。
@@ -441,7 +442,8 @@ public sealed class EbsdMonteCarloDistribution
             int bj = Math.Clamp((int)Math.Round(fby), 0, binCount - 1);
             // binTotals[bi, bj]++; binEnergies[bi, bj].Add(energy); // 260919Cl 変更前
             //double phi = useEnergyWeight ? Math.Max(0, energy - energyWeightDeadKeV) : 1.0; // 260919Cl 追加 (試行): 蛍光体の発光量 ∝ E − E_dead //260922Cl 変更前
-            double phi = ElectronWeight(energy); //260922Cl 変更: 蛍光体の発光量 ∝ E − E_dead × エネルギーフィルター
+            //double phi = ElectronWeight(energy); //260922Cl 変更: 蛍光体の発光量 ∝ E − E_dead × エネルギーフィルター // 261230Cl 変更前
+            double phi = ElectronEnergyWeight(energy, deadKeV, filterKeV); //260922Cl 変更: 蛍光体の発光量 ∝ E − E_dead × エネルギーフィルター // 261230Cl 変更 (ElectronWeight を展開)
             binTotals[bi, bj] += phi; binCounts[bi, bj]++; // 260919Cl 変更
             binOf[n] = bi * binCount + bj; //260921Cl 追加 (2 パス化)
             //260920Cl (/simplify2): totalWeight はループ先頭で全電子ぶん積む。ここで積むと母数が「検出器に当たった電子」になり、
@@ -773,16 +775,19 @@ public sealed class EbsdMonteCarloDistribution
         //var v = MasterPattern.RoscaLambertToSphereSquare(la, lb, MasterPattern.Hemisphere.PositiveZ);
         //double len = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
         //return len > 0 ? Math.Clamp(v.Z / len, 1E-6, 1.0) : 1.0;
-        var (x, y) = BinCenterOnDisk(bi, bj, binCount);
+        //var (x, y) = BinCenterOnDisk(bi, bj, binCount); // 261230Cl 変更前
+        double cell = 2 * DiskRadius / binCount; // 261230Cl 変更 (BinCenterOnDisk を展開)
+        double x = (bi + 0.5) * cell - DiskRadius, y = DiskRadius - (bj + 0.5) * cell; //ビン中心の、円板上の座標 (X, Y)
         return Math.Clamp(1 - (x * x + y * y) / 2, 1E-6, 1.0);
     }
 
-    /// <summary>260921Cl 追加: ビン (bi, bj) の中心の、Lambert 等積ディスク上の座標 (X, Y)。<see cref="DirectionToBinCoords"/> の逆。</summary>
-    static (double X, double Y) BinCenterOnDisk(int bi, int bj, int binCount)
-    {
-        double cell = 2 * DiskRadius / binCount;
-        return ((bi + 0.5) * cell - DiskRadius, DiskRadius - (bj + 0.5) * cell);
-    }
+    // 261230Cl 変更前 (1 か所だけの呼び出し側 LambertBinCenterMu へ展開)
+    ///// <summary>260921Cl 追加: ビン (bi, bj) の中心の、Lambert 等積ディスク上の座標 (X, Y)。<see cref="DirectionToBinCoords"/> の逆。</summary>
+    //static (double X, double Y) BinCenterOnDisk(int bi, int bj, int binCount)
+    //{
+    //    double cell = 2 * DiskRadius / binCount;
+    //    return ((bi + 0.5) * cell - DiskRadius, DiskRadius - (bj + 0.5) * cell);
+    //}
 
     /// <summary>260921Cl 追加 (Lambert 等積ディスク): 場の値を持たないビン (known = false) を、値を持つビンから外へ向かって 1 層ずつ延長する。
     /// <para>各層では、まだ値を持たないビンのうち 8 近傍に値を持つビンがあるものを、その近傍の重み付き平均 (辺で接するもの 1、角で接するもの 1/2) で埋める。
@@ -896,7 +901,8 @@ public sealed class EbsdMonteCarloDistribution
 
     /// <summary>260919Cl 追加 (旧 FitBinDistribution Stage1 前半): 電子のエネルギー分布を左右非対称ガウシアンで近似し、energies 格子上の重み gE を返す。
     /// <para>260921Cl 変更 (深さ写像 A2): 複数の電子リスト (グループ) をまとめて当てはめられるようにした。全ビン合算の分布 (疎なビンの退避先) を
-    /// 1 本のリストへ連結せずに作るため (1000 万本の MC で 160 MB の一時配列を避ける)。ビン単体は 1 要素のグループで呼ぶ。</para></summary>
+    /// 1 本のリストへ連結せずに作るため (1000 万本の MC で 160 MB の一時配列を避ける)。ビン単体は 1 要素のグループで呼んでいた
+    /// (現在はどちらも、ビン順に並べた 1 本の配列かその区間を渡す。下の「再ビニングの 2 パス化」) (261230Cl 訂正)。</para></summary>
     // private static double[] ComputeEnergyGaussian(List<double> electronEnergies, double[] energies) // 260919Cl 変更前のシグネチャ
     //旧: private static double[] ComputeEnergyGaussian(List<double> electronEnergies, double[] energies, List<double> electronWeights = null) // 260919Cl 変更: 重み付き平均・片側分散 (weights=null なら従来と同値)
     //旧: private static double[] ComputeEnergyGaussian(IReadOnlyList<List<double>> energyGroups, double[] energies, IReadOnlyList<List<double>> weightGroups = null) // 260921Cl 変更: グループ化
@@ -1296,9 +1302,9 @@ public sealed class EbsdMonteCarloDistribution
         int idxLoss95 = Math.Min((int)(n * 0.95), n - 1); // 260919Cl 変更: 95 パーセンタイル
         int idxDepth99 = Math.Min((int)(n * 0.99), n - 1); // (260326Ch)
 
-        // 260602Cl 変更: 80%/99% パーセンタイルのためのフルソート 2 回を QuickSelect (nth_element) に置換。
+        // 260602Cl 変更: 95%/99% パーセンタイルのためのフルソート 2 回を QuickSelect (nth_element) に置換。
         //   QuickSelect.Execute(span, k, cmp) は span[k] に sorted index k の値を置く (前は <=, 後は >=) ので、
-        //   Array.Sort 後の losses[idxLoss80]/depths[idxDepth99] と同一値。O(n log n) → 平均 O(n)。
+        //   Array.Sort 後の losses[idxLoss95]/depths[idxDepth99] と同一値。O(n log n) → 平均 O(n)。 (261230Cl 訂正)
         // Array.Sort(losses); Array.Sort(depths); // 260602Cl 変更前
         QuickSelect.Execute(losses.AsSpan(), idxLoss95, static (a, b) => a.CompareTo(b));
         QuickSelect.Execute(depths.AsSpan(), idxDepth99, static (a, b) => a.CompareTo(b));

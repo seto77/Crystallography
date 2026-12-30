@@ -103,7 +103,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         catch { };
 
 
-        System.IO.FileStream? fs = null;
+        //System.IO.FileStream? fs = null; // 261230Cl 変更前: 261105Cl にファイルを開かなくなってから null のまま
         try
         {
             if (version == 2)
@@ -113,10 +113,12 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //DiffractionProfile2[] dp = (DiffractionProfile2[])serializer.Deserialize(fs);
                 //fs.Close();
                 DiffractionProfile2[] dp = (DiffractionProfile2[])serializer.Deserialize(new StringReader(xmlText!))!; // 261105Cl: 置換済みの本文から読む
-                if (dp.Length > 0)
-                    return dp;
-                else
-                    return [];
+                // 261230Cl 変更前
+                //if (dp.Length > 0)
+                //    return dp;
+                //else
+                //    return [];
+                return dp.Length > 0 ? dp : []; // 261230Cl 変更
             }
             else //バージョン1
             {
@@ -126,16 +128,18 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //fs.Close();
                 DiffractionProfile[] dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(xmlText!))!; // 261105Cl: 置換済みの本文から読む
 
-                if (dp.Length > 0)
-                    return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
-                else
-                    return Array.Empty<DiffractionProfile2>();
+                // 261230Cl 変更前
+                //if (dp.Length > 0)
+                //    return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
+                //else
+                //    return Array.Empty<DiffractionProfile2>();
+                return [.. dp.Select(e => e.ConvertToDiffractionProfile2())]; // 261230Cl 変更: 0 個なら空の配列になるので分けない
             }
 
         }
         catch//もしシリアライズできなかったら、name部分に間違った日本語が書かれている可能性あり。
         {
-            fs?.Close();
+            //fs?.Close(); // 261230Cl 変更前
             try
             {
                 var serializer = new System.Xml.Serialization.XmlSerializer(typeof(DiffractionProfile[]));
@@ -164,23 +168,28 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 //  旧コードは先頭の置換を書き戻した後のファイルを読んでいたので、置換済みの xmlText を使えば同じ内容になる。
                 var trimmed = string.Join(Environment.NewLine, xmlText!.Split(Environment.NewLine).Select(s => s.TrimEnd('\0'))); // 261105Cl
                 var dp = (DiffractionProfile[])serializer.Deserialize(new StringReader(trimmed))!; // 261105Cl
-                if (dp.Length > 0)
-                    return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
-                else return Array.Empty<DiffractionProfile2>();
+                // 261230Cl 変更前
+                //if (dp.Length > 0)
+                //    return dp.Select(e => e.ConvertToDiffractionProfile2()).ToArray();
+                //else return Array.Empty<DiffractionProfile2>();
+                return [.. dp.Select(e => e.ConvertToDiffractionProfile2())]; // 261230Cl 変更: 0 個なら空の配列になるので分けない
             }
             catch
             {
                 try
                 {
-                    if (fs != null)
-                        fs.Close();
-                    //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
-                    using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
-                    var strList = new List<string>();
-                    string? tempstr;
-                    while ((tempstr = reader.ReadLine()) != null)
-                        strList.Add(tempstr);
-                    reader.Close();
+                    // 261230Cl 変更前
+                    //if (fs != null)
+                    //    fs.Close();
+                    // 261230Cl 変更前
+                    ////var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
+                    //using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
+                    //var strList = new List<string>();
+                    //string? tempstr;
+                    //while ((tempstr = reader.ReadLine()) != null)
+                    //    strList.Add(tempstr);
+                    //reader.Close();
+                    List<string> strList = [.. File.ReadLines(fileName, Encoding.GetEncoding("UTF-8"))]; // 261230Cl 変更
                     if (strList.Count <= 3)
                         return Array.Empty<DiffractionProfile2>();
 
@@ -204,14 +213,22 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                             diffProf.SrcProperty.WaveLength = (strList[0].Split(':', true))[1].ToDouble() / 10.0;
                     }
 
-                    if ((strList[4].Split(':', true))[1] == "Angle")
-                        diffProf.SrcProperty.AxisMode = HorizontalAxis.Angle;
-                    else if ((strList[4].Split(':', true))[1] == "d-spacing")
-                        diffProf.SrcProperty.AxisMode = HorizontalAxis.d;
-                    else if ((strList[4].Split(':', true))[1] == "Energy")
-                        diffProf.SrcProperty.AxisMode = HorizontalAxis.EnergyXray;
-                    else
-                        return Array.Empty<DiffractionProfile2>();
+                    // 261230Cl 変更前
+                    //if ((strList[4].Split(':', true))[1] == "Angle")
+                    //    diffProf.SrcProperty.AxisMode = HorizontalAxis.Angle;
+                    //else if ((strList[4].Split(':', true))[1] == "d-spacing")
+                    //    diffProf.SrcProperty.AxisMode = HorizontalAxis.d;
+                    //else if ((strList[4].Split(':', true))[1] == "Energy")
+                    //    diffProf.SrcProperty.AxisMode = HorizontalAxis.EnergyXray;
+                    //else
+                    //    return Array.Empty<DiffractionProfile2>();
+                    switch (strList[4].Split(':', true)[1]) // 261230Cl 変更: 同じ行を 3 回区切っていた
+                    {
+                        case "Angle": diffProf.SrcProperty.AxisMode = HorizontalAxis.Angle; break;
+                        case "d-spacing": diffProf.SrcProperty.AxisMode = HorizontalAxis.d; break;
+                        case "Energy": diffProf.SrcProperty.AxisMode = HorizontalAxis.EnergyXray; break;
+                        default: return [];
+                    }
 
                     for (int i = 5; i < strList.Count; i++)
                     {
@@ -229,13 +246,15 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
 
     public static DiffractionProfile2[] ReadRasFile(string fileName)
     {
-        var strArray = new List<string>();
-        //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
-        using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
-        string? tempstr;
-        while ((tempstr = reader.ReadLine()) != null)
-            strArray.Add(tempstr);
-        reader.Close();
+        // 261230Cl 変更前
+        //var strArray = new List<string>();
+        ////var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
+        //using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
+        //string? tempstr;
+        //while ((tempstr = reader.ReadLine()) != null)
+        //    strArray.Add(tempstr);
+        //reader.Close();
+        List<string> strArray = [.. File.ReadLines(fileName, Encoding.GetEncoding("UTF-8"))]; // 261230Cl 変更
         if (strArray.Count <= 3)
             return [];
 
@@ -267,21 +286,25 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
         for (int i = 0; i < dp.Count; i++)
             dp[i].Name = $"{Path.GetFileName(fileName)}{(dp.Count > 1 ? $" -{i}" : "")}";
 
-        if (dp.Count > 0)
-            return [.. dp];
-        else return [];
+        // 261230Cl 変更前
+        //if (dp.Count > 0)
+        //    return [.. dp];
+        //else return [];
+        return [.. dp]; // 261230Cl 変更: 0 個なら空の配列になるので分けない
     }
 
     /// <summary>複数のプロファイルを含むCSV形式(PDI独自形式)</summary>
     public static DiffractionProfile2[] ReadCSVFile(string fileName)
     {
-        var strArray = new List<string>();
-        using (var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")))
-        {
-            string? tempstr;
-            while ((tempstr = reader.ReadLine()) != null)
-                strArray.Add(tempstr);
-        }
+        // 261230Cl 変更前
+        //var strArray = new List<string>();
+        //using (var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")))
+        //{
+        //    string? tempstr;
+        //    while ((tempstr = reader.ReadLine()) != null)
+        //        strArray.Add(tempstr);
+        //}
+        List<string> strArray = [.. File.ReadLines(fileName, Encoding.GetEncoding("UTF-8"))]; // 261230Cl 変更
 
         // 261124Cl 変更 (PDIndexer の査読 C-02): 空欄を消して詰めてから 2 列ずつ読んでいたので、短い試料の後ろの行 (,,,4,40,,) の値が
         //  先頭の試料に入った。見出し行の X・Y の列の位置で各試料を読み、その試料の 2 欄が両方空の行は飛ばす。
@@ -406,36 +429,41 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
     /// <summary>よく分からないファイルを読み込む</summary>
     public static DiffractionProfile2? ConvertUnknownFileToProfileData(string fileName, char separater)
     {
-        var strArray = new List<string>();
-        //var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
-        using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
-        string? tempstr;
-        while ((tempstr = reader.ReadLine()) != null)
-            strArray.Add(tempstr);
-        reader.Close();
+        // 261230Cl 変更前
+        //var strArray = new List<string>();
+        ////var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更前
+        //using var reader = new StreamReader(fileName, Encoding.GetEncoding("UTF-8")); // 261111Cl 変更: 例外でも閉じる
+        //string? tempstr;
+        //while ((tempstr = reader.ReadLine()) != null)
+        //    strArray.Add(tempstr);
+        //reader.Close();
+        List<string> strArray = [.. File.ReadLines(fileName, Encoding.GetEncoding("UTF-8"))]; // 261230Cl 変更
         if (strArray.Count <= 3)
             return null;
 
-        var stringList = new List<string[]>();
-        //まず指定されたセパレータで全てを区切る
-        for (int i = 0; i < strArray.Count; i++)
-            stringList.Add(strArray[i].Split([separater], StringSplitOptions.RemoveEmptyEntries));
-        //その全てを数値に変換する
-        var doubleList = new List<double[]>();
-        for (int i = 0; i < stringList.Count; i++)
-        {
-            var doubleTemp = new List<double>();
-            for (int j = 0; j < stringList[i].Length; j++)
-            {
-                //var str = Miscellaneous.IsDecimalPointComma ? stringList[i][j].Replace('.', ',') : stringList[i][j].Replace(',', '.');
-                //if (double.TryParse(str, out double result))
-                //    doubleTemp.Add(result);
-                var val = stringList[i][j].ToDouble();
-                if(val.IsFinite())
-                    doubleTemp.Add(stringList[i][j].ToDouble());
-            }
-            doubleList.Add([.. doubleTemp]);
-        }
+        // 261230Cl 変更前
+        //var stringList = new List<string[]>();
+        ////まず指定されたセパレータで全てを区切る
+        //for (int i = 0; i < strArray.Count; i++)
+        //    stringList.Add(strArray[i].Split([separater], StringSplitOptions.RemoveEmptyEntries));
+        ////その全てを数値に変換する
+        //var doubleList = new List<double[]>();
+        //for (int i = 0; i < stringList.Count; i++)
+        //{
+        //    var doubleTemp = new List<double>();
+        //    for (int j = 0; j < stringList[i].Length; j++)
+        //    {
+        //        //var str = Miscellaneous.IsDecimalPointComma ? stringList[i][j].Replace('.', ',') : stringList[i][j].Replace(',', '.');
+        //        //if (double.TryParse(str, out double result))
+        //        //    doubleTemp.Add(result);
+        //        var val = stringList[i][j].ToDouble();
+        //        if(val.IsFinite())
+        //            doubleTemp.Add(stringList[i][j].ToDouble());
+        //    }
+        //    doubleList.Add([.. doubleTemp]);
+        //}
+        //各行を指定されたセパレータで区切り、数値に変換できたものだけを残す // 261230Cl 変更: 2 段のループを LINQ に。同じ欄を 2 度変換していたのもやめる
+        var doubleList = strArray.Select(line => line.Split([separater], StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToDouble()).Where(val => val.IsFinite()).ToArray()).ToList();
         int count = 1;
         int beforeLength = 0;
         int countMax = int.MinValue;
@@ -460,13 +488,13 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 i += count - 1;
             }
         }
-        if (countMax < 10) return null;//10以下だったらNullをかえす
+        if (countMax < 10) return null;//10未満だったらNullをかえす (261230Cl 訂正)
 
         if (endColumn + 1 < doubleList.Count)
             doubleList.RemoveRange(endColumn + 1, doubleList.Count - endColumn - 1);
         doubleList.RemoveRange(0, startColumn);
 
-        //X軸をきめる 0.00000001以上のステップで100個以上連続しているものをさがす
+        //X軸をきめる 0.00001より大きいステップで10個以上連続しているものをさがす (261230Cl 訂正)
         int xRow = -1;
         double tempStep;
         countMax = int.MinValue;
@@ -490,7 +518,7 @@ public static partial class XYFile // 261111Cl 変更: [GeneratedRegex] のた�
                 j += count;
             }
         }
-        if (countMax < 10 || xRow == -1) return null;//10以下かXを見つけられなかったらNullをかえす
+        if (countMax < 10 || xRow == -1) return null;//10未満かXを見つけられなかったらNullをかえす (261230Cl 訂正)
 
         if (endColumn + 1 < doubleList.Count)
             doubleList.RemoveRange(endColumn + 1, doubleList.Count - endColumn - 1);

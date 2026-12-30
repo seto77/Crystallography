@@ -97,7 +97,8 @@ internal static unsafe partial class StemLadder
         var species = high < 0 ? new Species { NarrowSize = narrow.Waves.Length } : new Species { NarrowSize = narrow.Waves.Length, WideSize = wide.Waves.Length, WideRows = (wide.Waves.Length + 3) / 4 * 4, NarrowPartner = narrow.Mirrored(), WidePartner = wide.Mirrored(), NarrowWaves = narrow.Waves, WideWaves = wide.Waves };
         // 源の関数 × √(節点の重み) [|M|][番号][動径]、強い順。M = −high 〜 high の順に番号を付ける
         var shape = new Complex[high + 1][][]; for (int M = 0; M <= high; M++) { var (value, vector) = found[M]; shape[M] = [.. Enumerable.Range(0, nr).Where(k => value[k] > limit).OrderByDescending(k => value[k]).Select(k => vector.Column(k).ToArray())]; }
-        int Number(int M) => Math.Abs(M) > high ? 0 : shape[Math.Abs(M)].Length;
+        // 261230Cl 変更前: 1 か所だけなので、使う所 (RoundReader の因数) へ展開
+        //int Number(int M) => Math.Abs(M) > high ? 0 : shape[Math.Abs(M)].Length;
         var first = new Dictionary<int, int>(); var angular = new List<int>(); var functions = new List<Complex[]>();
         for (int M = -high; M <= high; M++) { first[M] = angular.Count; foreach (var v in shape[Math.Abs(M)]) { angular.Add(M); functions.Add([.. v.Select((x, i) => x / Math.Sqrt(wr[i]))]); } }
         Complex[] Shape(int a) => shape[Math.Abs(angular[a])][a - first[angular[a]]];
@@ -134,7 +135,8 @@ internal static unsafe partial class StemLadder
             var single = new Dictionary<Complex[], (float[] Re, float[] Im)>(ReferenceEqualityComparer.Instance);
             return new RoundReader(size, [.. Enumerable.Range(-e.Top, 2 * e.Top + 1).Select(l => t.Waves.Select(b =>
             {
-                int modes = used[Math.Abs(l)], M = l + b.M, many = Number(M); if (modes == 0 || many == 0) return null; var x = Factor(M, l, b.B); if (x.Max(v => v.Magnitude) is var big && big * big < 1e-12 * strongest) return null;
+                //int modes = used[Math.Abs(l)], M = l + b.M, many = Number(M); if (modes == 0 || many == 0) return null; var x = Factor(M, l, b.B); if (x.Max(v => v.Magnitude) is var big && big * big < 1e-12 * strongest) return null; // 261230Cl 変更前
+                int modes = used[Math.Abs(l)], M = l + b.M, many = Math.Abs(M) > high ? 0 : shape[Math.Abs(M)].Length; if (modes == 0 || many == 0) return null; var x = Factor(M, l, b.B); if (x.Max(v => v.Magnitude) is var big && big * big < 1e-12 * strongest) return null; // 261230Cl 変更
                 if (!single.TryGetValue(x, out var y)) single[x] = y = ([.. x.Select(v => (float)v.Real)], [.. x.Select(v => (float)v.Imaginary)]); return new RoundReader.Factor(first[M], many, modes, y.Re, y.Im);
             }).ToArray())]);
         }

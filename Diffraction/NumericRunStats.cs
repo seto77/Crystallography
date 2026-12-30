@@ -47,15 +47,19 @@ public readonly record struct NumericWorstCase(int VoltageIndex, int Direction, 
 public readonly record struct NumericFailure(int VoltageIndex, int Direction, NumericStage Stage, NativeWrapper.NativeSolveStatus Status, NumericQuantity? Quantity = null, int DepthIndex = -1)
 {
     /// <summary>順序に依らない全順序: 電圧 → 方向 → 段 → 源 → 深さ (同じ方向の EVD の失敗が、後の段の失敗に上書きされない)</summary>
-    internal static int Compare(in NumericFailure a, in NumericFailure b)
-    {
-        int c = a.VoltageIndex.CompareTo(b.VoltageIndex); if (c != 0) return c;
-        c = a.Direction.CompareTo(b.Direction); if (c != 0) return c;
-        c = a.Stage.CompareTo(b.Stage); if (c != 0) return c;
-        c = ((int?)a.Quantity ?? -1).CompareTo((int?)b.Quantity ?? -1); if (c != 0) return c;
-        c = a.DepthIndex.CompareTo(b.DepthIndex); if (c != 0) return c;
-        return a.Status.CompareTo(b.Status);
-    }
+    // 261230Cl 変更前
+    //internal static int Compare(in NumericFailure a, in NumericFailure b)
+    //{
+    //    int c = a.VoltageIndex.CompareTo(b.VoltageIndex); if (c != 0) return c;
+    //    c = a.Direction.CompareTo(b.Direction); if (c != 0) return c;
+    //    c = a.Stage.CompareTo(b.Stage); if (c != 0) return c;
+    //    c = ((int?)a.Quantity ?? -1).CompareTo((int?)b.Quantity ?? -1); if (c != 0) return c;
+    //    c = a.DepthIndex.CompareTo(b.DepthIndex); if (c != 0) return c;
+    //    return a.Status.CompareTo(b.Status);
+    //}
+    internal static int Compare(in NumericFailure a, in NumericFailure b) => // 261230Cl 変更: タプルの辞書順の比較
+        (a.VoltageIndex, a.Direction, a.Stage, (int?)a.Quantity ?? -1, a.DepthIndex, a.Status)
+            .CompareTo((b.VoltageIndex, b.Direction, b.Stage, (int?)b.Quantity ?? -1, b.DepthIndex, b.Status));
 
     public override string ToString() =>
         $"voltage #{VoltageIndex}, direction #{Direction}, {Stage} {Status}" + (Quantity is { } q ? $" ({q}, depth #{DepthIndex})" : "");
@@ -128,14 +132,18 @@ internal sealed class NumericQuantityAccumulator
     }
     internal static NumericWorstCase? PickFirst(NumericWorstCase? a, NumericWorstCase? b) => a is null ? b : b is null ? a : Before(a.Value, b.Value) ? a : b;
     /// <summary>(電圧, 方向, 深さ) の辞書順で x が y より前か同じ (同じ場所は同じ値なので、どちらを採っても同じ)</summary>
-    internal static bool Before(in NumericWorstCase x, in NumericWorstCase y) =>
-        x.VoltageIndex != y.VoltageIndex ? x.VoltageIndex < y.VoltageIndex : x.Direction != y.Direction ? x.Direction < y.Direction : x.DepthIndex <= y.DepthIndex;
+    // 261230Cl 変更前
+    //internal static bool Before(in NumericWorstCase x, in NumericWorstCase y) =>
+    //    x.VoltageIndex != y.VoltageIndex ? x.VoltageIndex < y.VoltageIndex : x.Direction != y.Direction ? x.Direction < y.Direction : x.DepthIndex <= y.DepthIndex;
+    internal static bool Before(in NumericWorstCase x, in NumericWorstCase y) => // 261230Cl 変更
+        (x.VoltageIndex, x.Direction, x.DepthIndex).CompareTo((y.VoltageIndex, y.Direction, y.DepthIndex)) <= 0;
 }
 
 /// <summary>261118Cl 追加: worker ごとの集計 (ロックなし。1 つのスレッドだけが書く)</summary>
 internal sealed class NumericStatsAccumulator
 {
-    internal readonly NumericQuantityAccumulator[] Quantities = Enumerable.Range(0, Enum.GetValues<NumericQuantity>().Length).Select(_ => new NumericQuantityAccumulator()).ToArray();
+    //internal readonly NumericQuantityAccumulator[] Quantities = Enumerable.Range(0, Enum.GetValues<NumericQuantity>().Length).Select(_ => new NumericQuantityAccumulator()).ToArray(); // 261230Cl 変更前
+    internal readonly NumericQuantityAccumulator[] Quantities = [.. Enum.GetValues<NumericQuantity>().Select(_ => new NumericQuantityAccumulator())]; // 261230Cl 変更
     internal readonly Dictionary<(NumericStage, NativeWrapper.NativeSolveStatus), long> Statuses = [];
     /// <summary>解きに入った (電圧, 代表方向) の数と、そのうちビームが無くて解かずに戻った数</summary>
     internal long Directions, NoBeamDirections;

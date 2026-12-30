@@ -4,7 +4,6 @@ using System;
 
 namespace Crystallography;
 
-/// <summary>Atoms2クラス</summary>
 //[Serializable()]
 [MemoryPackable]
 public partial class Atoms2
@@ -77,7 +76,7 @@ public partial class Atoms2
     [MemoryPackConstructor]
     public Atoms2() { }
 
-    /// <summary>コンストラクタ. Uの単位はÅ</summary>
+    /// <summary>コンストラクタ. Uの単位はÅ^2 (261230Cl 訂正)</summary>
     public Atoms2(in string label, in int atomNo, in int sfx, in int sfe, string[] pos, in string occ, in bool isIso, in bool isU, in string iso, string[]? aniso)
 
     {

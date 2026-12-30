@@ -47,7 +47,7 @@ public partial class Crystal2
 
     public string? fileName;
 
-    public byte datatype; //DatabaseType (AMCSD, CODなど) の値を格納する
+    public byte datatype; //DataType (AMCSD, CODなど) の値を格納する (261230Cl 訂正)
 
     /// <summary>261201Cl 追加 (cdb4): 粉末回折線の位置 (d の大きい順)。d = <see cref="LineToD"/>(値)。計算していない・線が無いときは null</summary>
     public ushort[]? lineD;
@@ -322,19 +322,26 @@ public partial class Crystal2
                 IsoText = Compose(a.Dsf.Iso * 100, a.Dsf.Iso_err * 100),
             };
 
-            atom2.AnisoTexts = atom2.IsU ?
-                [ Compose(a.Dsf.Aniso11*100, a.Dsf.Aniso11_err*100),
-                            Compose(a.Dsf.Aniso22*100, a.Dsf.Aniso22_err*100),
-                            Compose(a.Dsf.Aniso33*100, a.Dsf.Aniso33_err*100),
-                            Compose(a.Dsf.Aniso12*100, a.Dsf.Aniso12_err*100),
-                            Compose(a.Dsf.Aniso23*100, a.Dsf.Aniso23_err*100),
-                            Compose(a.Dsf.Aniso31*100, a.Dsf.Aniso31_err*100)] :
-                [ Compose(a.Dsf.Aniso11, a.Dsf.Aniso11_err),
-                            Compose(a.Dsf.Aniso22, a.Dsf.Aniso22_err),
-                            Compose(a.Dsf.Aniso33, a.Dsf.Aniso33_err),
-                            Compose(a.Dsf.Aniso12, a.Dsf.Aniso12_err),
-                            Compose(a.Dsf.Aniso23, a.Dsf.Aniso23_err),
-                            Compose(a.Dsf.Aniso31, a.Dsf.Aniso31_err)];
+            // 261230Cl 変更前
+            //atom2.AnisoTexts = atom2.IsU ?
+            //    [ Compose(a.Dsf.Aniso11*100, a.Dsf.Aniso11_err*100),
+            //                Compose(a.Dsf.Aniso22*100, a.Dsf.Aniso22_err*100),
+            //                Compose(a.Dsf.Aniso33*100, a.Dsf.Aniso33_err*100),
+            //                Compose(a.Dsf.Aniso12*100, a.Dsf.Aniso12_err*100),
+            //                Compose(a.Dsf.Aniso23*100, a.Dsf.Aniso23_err*100),
+            //                Compose(a.Dsf.Aniso31*100, a.Dsf.Aniso31_err*100)] :
+            //    [ Compose(a.Dsf.Aniso11, a.Dsf.Aniso11_err),
+            //                Compose(a.Dsf.Aniso22, a.Dsf.Aniso22_err),
+            //                Compose(a.Dsf.Aniso33, a.Dsf.Aniso33_err),
+            //                Compose(a.Dsf.Aniso12, a.Dsf.Aniso12_err),
+            //                Compose(a.Dsf.Aniso23, a.Dsf.Aniso23_err),
+            //                Compose(a.Dsf.Aniso31, a.Dsf.Aniso31_err)];
+            // 261230Cl 変更: U は nm² → Å² で 100 倍、B 型 (無次元) はそのまま
+            double scale = atom2.IsU ? 100 : 1;
+            atom2.AnisoTexts = [
+                Compose(a.Dsf.Aniso11 * scale, a.Dsf.Aniso11_err * scale), Compose(a.Dsf.Aniso22 * scale, a.Dsf.Aniso22_err * scale),
+                Compose(a.Dsf.Aniso33 * scale, a.Dsf.Aniso33_err * scale), Compose(a.Dsf.Aniso12 * scale, a.Dsf.Aniso12_err * scale),
+                Compose(a.Dsf.Aniso23 * scale, a.Dsf.Aniso23_err * scale), Compose(a.Dsf.Aniso31 * scale, a.Dsf.Aniso31_err * scale)];
 
             c2.atoms.Add(atom2);
         }

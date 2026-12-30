@@ -107,7 +107,7 @@ public static class ImageProcess
     /// <summary>GaussianBlurを施す。横方向と縦方向を分離するため、高速。</summary>
     /// <param name="pixels">画像データの一次元配列</param>
     /// <param name="width">画像の幅</param>
-    /// <param name="radius">ピクセル単位でのフィルムにじみ半値半幅　</param>
+    /// <param name="hwhm">ピクセル単位でのフィルムにじみ半値半幅 (261230Cl 訂正)　</param>
     /// <param name="thread">261210Cl 追加: 並列の本数の上限。0 以下 (既定) は全 CPU (STEM は RunSTEM の thread を渡す)</param>
     //static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results) // 261210Cl 旧シグネチャ
     static private void GaussianBlurFast(double[] pixels, int width, double hwhm, double[] results, int thread = 0)
@@ -357,7 +357,7 @@ public static class ImageProcess
 
     private static readonly Lock lockObj = new Lock();
 
-    /// <summary>画像中から、スポットを検出する。戻り値はList<Vector3DBase>. X, Y: スポットのピクセル上の位置,  Int: 強度</summary>
+    /// <summary>画像中から、スポットを検出する。戻り値は (X, Y, Int) のリスト. X, Y: スポットのピクセル上の位置,  Int: 強度 (261230Cl 訂正)</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(pixels))]
     static public List<(double X, double Y, double Int)>? FindSpots(double[]? pixels, int width, double distanceOfNearestSpots = 5, int candidateNum = 500, IEnumerable<(double X, double Y)>? activeSpots = null)
@@ -366,7 +366,7 @@ public static class ImageProcess
         var height = pixels.Length / width;
         var d = Deviate(pixels, width);
 
-        //隣り合っているピクセルより小さな値を持つ場合はtrue
+        //d (2 階差分) が周囲 8 ピクセルより小さく、かつ負のピクセルの位置と d の値 (261230Cl 訂正)
         var mList = new List<(int x, int y, double dev)>();
         #region 261111Cl 変更前: 候補ごとに lock して共有リストへ追加
         //Parallel.For(1, height - 1, y =>
@@ -401,7 +401,7 @@ public static class ImageProcess
         //旧: mList.Sort((a, b) => (a.dev - b.dev > 0) ? 1 : (a.dev - b.dev < 0) ? -1 : 0);
         mList.Sort((a, b) => a.dev != b.dev ? a.dev.CompareTo(b.dev) : a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
 
-        //minimumListの中から候補ピクセルを選出
+        //mList の中から候補ピクセルを選出 (261230Cl 訂正)
         var list = new List<(int x, int y)>();
         var d2 = distanceOfNearestSpots * distanceOfNearestSpots;
         for (int i = 0; i < mList.Count && list.Count < candidateNum; i++)
@@ -488,7 +488,7 @@ public static class ImageProcess
             return pts.Any(p => p.X * parallel1.a + p.Y * parallel1.b >= parallel1.c) && pts.Any(p => p.X * parallel2.a + p.Y * parallel2.b >= parallel2.c);
         }).ToArray();
 
-        var profile = new List<PointD>();
+        //var profile = new List<PointD>(); // 261230Cl 未使用のためコメントアウト
         var profileLength = (end - start).Length;
         var vec = (end - start) / profileLength;
         var center = (start + end) / 2;

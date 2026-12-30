@@ -69,7 +69,7 @@ public class EOS
     /// <summary>Thermal Pressure Approach (T-dependence K0&V0  or Mie-Gruneisen)</summary>
     public ThermalPressure ThermalPressureApproach { get; set; } = ThermalPressure.MieGruneisen;
 
-    /// <summary>IsothermalPressureApproach (Vinet or Birch-Murnaghan)</summary>
+    /// <summary>IsothermalPressureApproach (BM3, BM4, Vinet, Vinet3, AP2 or Keane) (261230Cl 訂正)</summary>
     public IsothermalPressure IsothermalPressureApproach { get; set; } = IsothermalPressure.BM3;
 
     /// <summary>Number of formula in unit cell</summary>
@@ -81,7 +81,6 @@ public class EOS
     /// <summary>atoms per formula</summary>
     public int N { get; set; }
 
-    /// <summary>Note</summary>
     public string? Note { get; set; }
 
     /// <summary>Temperature in Kelvin</summary>
@@ -178,8 +177,8 @@ public class EOS
     /// <param name="gamma0">Grüneisen Parameter at Standard Volume</param>
     /// <param name="q">Volume dependence of Grüneisen parameter</param>
     /// <param name="t0">Standard temperature</param>
-    /// <param name="v0">Standard volume (nm^3)</param>
-    /// <param name="v">Target volume (nm^3)</param>
+    /// <param name="v0">Standard volume (Å^3) (261230Cl 訂正)</param>
+    /// <param name="v">Target volume (Å^3) (261230Cl 訂正)</param>
     /// <param name="t">Target temperature</param>
     public static double MieGruneisen(double z, double n, double theta0, double gamma0, double q, double t0, double v0, double t, double v)
     {
@@ -214,7 +213,7 @@ public class EOS
     {
         double V = v * 6.0221367 / z / 10000;
         double V0 = v0 * 6.0221367 / z / 10000;
-        double V0perV = v0 / v;
+        //double V0perV = v0 / v; // 261230Cl 変更前 (未使用)
 
         //double gamma = gamma0 * Math.Pow(V / V0, q);
         double gamma = gamma0 * (1 + a * (Math.Pow(V / V0, b) - 1));
@@ -340,12 +339,12 @@ public class EOS
     {
         double k0 = 160.63; //= KT0
         double k_prime = 4.367; // = K'T0
-        double theta0 = 761;//= Theta0
-        double gamma0 = 1.442;//= Gamma0
-        double a = 0.138;//= a
-        double b = 5.4;//= b
-        double n = 2;//= n
-        double z = 4;// = Z
+        double theta0 = 761;
+        double gamma0 = 1.442;
+        double a = 0.138;
+        double b = 5.4;
+        double n = 2;
+        double z = 4;
 
         double p_t0 = Vinet(k0, k_prime, v0 / v);
 
@@ -370,12 +369,12 @@ public class EOS
     {
         double k0 = 160.64; //= KT0
         double k_prime = 4.221; // = K'T0
-        double theta0 = 761;//= Theta0
-        double gamma0 = 1.431;//= Gamma0
-        double a = 0.29;//= a
-        double b = 3.5;//= b
-        double n = 2;//= n
-        double z = 4;// = Z
+        double theta0 = 761;
+        double gamma0 = 1.431;
+        double a = 0.29;
+        double b = 3.5;
+        double n = 2;
+        double z = 4;
         double t0 = 300.0;//T0=300K
 
         double gamma = gamma0 * (1 + a * (Math.Pow(v / v0, b) - 1));
@@ -416,7 +415,7 @@ public class EOS
     }
 
     public static double Au_Anderson(double T, double a, double a0)
-    { //Andersonの状態方程式
+    {
         double V = a * a * a;
         double V0 = a0 * a0 * a0;
         double KT = 166.65;
@@ -428,19 +427,18 @@ public class EOS
     }
 
     public static double NaClB2_Sata(double a, double Pr, double Kr)
-    { //SataさんのNaClB2の状態方程式
+    {
         double V = a * a * a;
         return Pr * Math.Pow((V / 27.17), (-2.0 / 3.0)) * Math.Exp(-(3 * Kr / Pr - 2) * (Math.Pow(V / 27.17, 1.0 / 3.0) - 1));
     }
 
     public static double NaClB1_Sata(double a)
-    { //SataさんのNaClB1の状態方程式
+    {
         double V = a * a * a;
         double V0 = 5.6402 * 5.6402 * 5.6402;
         return ((V0 - V) / V0 - 0.2561) / (0.261 - 0.2561) * (15.43 - 14.86) + 14.86;
     }
 
-    //Sakaiさんの状態方程式
     public static double NaClB2_SakaiBM(double a)
     {
         double V = a * a * a;
@@ -459,8 +457,8 @@ public class EOS
         double V = A * A * A;
         double V0 = 24.76 / 6.0221367 * 10;
 
-        double Kt0 = 28.45;//Kt0
-        double KpT0 = 5.16;// K'tO
+        double Kt0 = 28.45;
+        double KpT0 = 5.16;
 
         double Pst = Vinet(Kt0, KpT0, V0 / V);
 
@@ -475,9 +473,9 @@ public class EOS
         double V = A * A * A;
         double V0 = A0 * A0 * A0;
 
-        double Kt0 = 23.7;//Kt0
-        double KpT0 = 5.14;// K'tO
-        double KppT0 = -0.392;// K'tO
+        double Kt0 = 23.7;
+        double KpT0 = 5.14;
+        double KppT0 = -0.392;
 
         double a = 1.5 * (KpT0 - 4);
         double b = (9 * Kt0 * KppT0 + 9 * KpT0 * KpT0 - 63 * KpT0 + 143) / 6.0;
@@ -538,7 +536,6 @@ public class EOS
 
     public static double Corundum_Dubrovinsky(double V0, double V, double T)
     {
-        //Dubrovinskyの状態方程式
         double T0 = 300;
 
         double KTperT = -0.020;

@@ -421,10 +421,13 @@ public partial class Profile : ICloneable
         {
             for (int i = 0; i < Pt.Count - 1; i++)
             {
-                if (double.IsInfinity((Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)) || double.IsNaN((Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)))
-                    p.Pt.Add(new PointD((Pt[i].X + Pt[i + 1].X) / 2.0, 0));
-                else
-                    p.Pt.Add(new PointD((Pt[i].X + Pt[i + 1].X) / 2.0, (Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)));
+                // 261230Cl 変更前 (4 行)
+                //if (double.IsInfinity((Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)) || double.IsNaN((Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)))
+                //    p.Pt.Add(new PointD((Pt[i].X + Pt[i + 1].X) / 2.0, 0));
+                //else
+                //    p.Pt.Add(new PointD((Pt[i].X + Pt[i + 1].X) / 2.0, (Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X)));
+                var slope = (Pt[i + 1].Y - Pt[i].Y) / (Pt[i + 1].X - Pt[i].X); // 261230Cl 変更
+                p.Pt.Add(new PointD((Pt[i].X + Pt[i + 1].X) / 2.0, double.IsFinite(slope) ? slope : 0));
             }
             if (n == 1)
                 return p;
@@ -605,8 +608,10 @@ public partial class DiffractionProfile2 : ICloneable
 
     public void SetMaskRange(int[] index, double x)
     {
-        if (index != null && index.Length == 2 && index[0] >= 0 && index[0] < maskingRanges.Count && index[1] >= 0 && index[1] < 2)
-            maskingRanges[index[0]].X[index[1]] = x;
+        //if (index != null && index.Length == 2 && index[0] >= 0 && index[0] < maskingRanges.Count && index[1] >= 0 && index[1] < 2) // 261230Cl 変更前 (2 行)
+        //    maskingRanges[index[0]].X[index[1]] = x;
+        if (index is [var i and >= 0, var j] && i < maskingRanges.Count && j is 0 or 1) // 261230Cl 変更
+            maskingRanges[i].X[j] = x;
     }
 
     public void DeleteMaskRange(int index)
@@ -707,7 +712,7 @@ public partial class DiffractionProfile2 : ICloneable
     /// <summary>強度のノーマライズをするかどうか</summary>
     public bool DoesNormarizeIntensity = false;
 
-    /// <summary>縦軸にかける係数</summary>
+    /// <summary>ノーマライズに使う横軸の範囲の下限 (261230Cl 訂正)</summary>
     public double NormarizeRangeStart = 0;
 
     public double NormarizeRangeEnd = 180;
@@ -728,7 +733,6 @@ public partial class DiffractionProfile2 : ICloneable
     #endregion
 
     #region Kalpha2除去
-    //Kalpha2除去ここから
     public bool DoesRemoveKalpha2 = false;
     /// <summary>261124Cl 追加: Kα2 の除去を求められたが、表示軸が測定波長の 2θ (度) でないため除去しなかったとき true (アプリが「この軸では除去できない」と示すため)</summary>
     [System.Xml.Serialization.XmlIgnore]
@@ -739,14 +743,12 @@ public partial class DiffractionProfile2 : ICloneable
     #endregion
 
     #region シフト
-    //shift関連
     public bool IsShiftX = false;
 
     public double ShiftX = 0;
     #endregion
 
     #region FFT
-    //FFT関連
     public bool DoesBandpassFilter = false;
 
     public bool DoesLowPath = false, DoesHighPath = false;
@@ -833,7 +835,8 @@ public partial class DiffractionProfile2 : ICloneable
         var profile = new Profile(BgPoints);
 
         PointD newPt = ConvertDestToSrc(pt);
-        if (!double.IsNaN(newPt.X) && !double.IsInfinity(newPt.X))
+        //if (!double.IsNaN(newPt.X) && !double.IsInfinity(newPt.X)) // 261230Cl 変更前
+        if (double.IsFinite(newPt.X)) // 261230Cl 変更
             profile.Pt.Add(newPt);
         profile.Sort();
         BgPoints = [.. profile.Pt];
@@ -847,7 +850,7 @@ public partial class DiffractionProfile2 : ICloneable
     }
     #endregion
 
-    /// <summary>横軸条件はそのままで、縦軸ノーマライズを施しOriginalProfileからConvertedProfileを生成する。</summary>
+    /// <summary>横軸条件はそのままで、縦軸の変換 (CPS・対数) を施しSourceProfileからConvertedProfileを生成する。(261230Cl 訂正)</summary>
     public void SetConvertedProfile()
     {
         SetConvertedProfile(DstProperty);
@@ -855,7 +858,7 @@ public partial class DiffractionProfile2 : ICloneable
 
     #region 一連の変換 SourceProfile => MaskingProfile => SmoothingProfile =>  Kalpha2RemovedProfile => BackgroundProfile & Profile
 
-    /// <summary>横軸変換および縦軸ノーマライズを施しOriginalProfileからConvertedProfileを生成する。最後にSetMaskingProfile()を実行する.</summary>
+    /// <summary>横軸変換および縦軸の変換 (CPS・対数) を施しSourceProfileからConvertedProfileを生成する。最後にSetMaskingProfile()を実行する. (261230Cl 訂正)</summary>
     public void SetConvertedProfile(HorizontalAxisProperty property)
     {
         if (SourceProfile == null)
@@ -883,8 +886,6 @@ public partial class DiffractionProfile2 : ICloneable
         // 261201Cl 変更前 (7 行): IsShiftX のとき、ここで pt・err の X に ShiftX を足していた。今は convertMeasuredX の最後で足し、有限でなくなった点は強度と誤差の組で除く
         // 261201Cl 変更前 (13 行): DoesTwoThetaOffset かつ表示の軸が 2θ のとき、換算とシフトの後の表示の数値に、単位も波長も見ずに補正の式 (測定した波長の度の式) を足していた。
         //  ラジアンでは +1 rad、センチ度では +0.01°、別の波長では換算した後の角度に +1°、d・q では補正が効かなかった (PDIndexer の便り r3)。今は correctTwoTheta で換算の前に補正する
-
-        //ここまで
 
         //ConvertedProfile.Pt.AddRange(pt); // 261124Cl 変更前: 強度と誤差を別々に並べ替えていた
         //ConvertedProfile.Err.AddRange(err);
@@ -1084,7 +1085,7 @@ public partial class DiffractionProfile2 : ICloneable
         SetBackGroundProfile();
     }
 
-    /// <summary>バックグラウンド処理を施しSmoothedProfileからBackGroundProfileおよびProfileを作成する。</summary>
+    /// <summary>ノーマライズとバックグラウンド処理を施しKalpha2RemovedProfileからBackgroundProfileおよびProfileを作成する。(261230Cl 訂正)</summary>
     public void SetBackGroundProfile()
     {
         Profile.Clear();
@@ -1161,7 +1162,7 @@ public partial class DiffractionProfile2 : ICloneable
     #endregion
 
     #region バックグランド制御点の検索
-    /// <summary>SmoothProfileを対象にBgPointsを自動で探す</summary>
+    /// <summary>SmoothedProfileを対象にBgPointsを自動で探す (261230Cl 訂正)</summary>
     public void getBgPointsAuto()
     {
         int i;
@@ -1188,7 +1189,7 @@ public partial class DiffractionProfile2 : ICloneable
         for (i = 0; i < p2.Pt.Count; i++)
             y[i] /= d;
 
-        //30ポイント以上小さな値が続いて、かつ前後100ポイント以上はなれているポイントをさがす、
+        //30ポイント以上小さな値が続いて、かつ前後rangeポイント以上はなれているポイントをさがす、(261230Cl 訂正)
         double temp = 1;
         double tempMax = double.PositiveInfinity;
         int tempXindex = 0;
@@ -1260,10 +1261,11 @@ public partial class DiffractionProfile2 : ICloneable
                 }
             }
 
-            double minimum = double.PositiveInfinity;
-            for (i = 0; i < bgPoints.Count; i++)
-                if (minimum > bgPoints[i].Y)
-                    minimum = bgPoints[i].Y;
+            // 261230Cl 変更前 (4 行): 求めた minimum をどこにも使っていない
+            //double minimum = double.PositiveInfinity;
+            //for (i = 0; i < bgPoints.Count; i++)
+            //    if (minimum > bgPoints[i].Y)
+            //        minimum = bgPoints[i].Y;
 
             BgPoints = ConvertDestToSrc([.. bgPoints]);
         }
@@ -1450,7 +1452,8 @@ public partial class DiffractionProfile2 : ICloneable
             }
             else
                 p = convertSrcToDest(pt[i]);
-            if (!double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y))
+            //if (!double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y)) // 261230Cl 変更前
+            if (double.IsFinite(p.X) && double.IsFinite(p.Y)) // 261230Cl 変更
                 dest.Add(p);
         }
         #region お蔵?
@@ -1525,7 +1528,8 @@ public partial class DiffractionProfile2 : ICloneable
             }
             else
                 p = ConvertDestToSrc(pt[i]);
-            if (!double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y))
+            //if (!double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y)) // 261230Cl 変更前
+            if (double.IsFinite(p.X) && double.IsFinite(p.Y)) // 261230Cl 変更
                 dest.Add(p);
         }
         return [.. dest];
@@ -1972,9 +1976,9 @@ public static class HorizontalAxisConverter
     public static double[] DToXrayEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WavelengthToXrayEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0))).ToArray();
 
 
-    /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(keV)を返す</summary>
+    /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(eV)を返す (261230Cl 訂正)</summary>
     public static double DToElectronEnergy(double d, double takeoffAngle) => UniversalConstants.Convert.WaveLengthToElectronEnergy(2.0 * d * Math.Sin(takeoffAngle / 2.0)) * 1000;
-    /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(keV)を返す</summary>
+    /// <summary>d -> E   面間隔d(nm)と仮想的な取り出し角(2Θ)を与えるとブラッグ条件を満たす仮想的な電子のエネルギー(eV)を返す (261230Cl 訂正)</summary>
     public static double[] DToElectronEnergy(IEnumerable<double> d, double takeoffAngle) => d.Select(e => UniversalConstants.Convert.WaveLengthToElectronEnergy(2.0 * e * Math.Sin(takeoffAngle / 2.0)) * 1000).ToArray();
 
 
@@ -2011,9 +2015,9 @@ public static class HorizontalAxisConverter
     public static double[] XrayEnergyToTwoTheta(IEnumerable<double> energy, double takeoffAngle, double waveLength) => energy.Select(e => 2 * Math.Asin(waveLength / 2.0 / XrayEnergyToD(e, takeoffAngle))).ToArray();
 
 
-    /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波波長(nm)をかえす</summary>
+    /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波のエネルギー(eV)をかえす (261230Cl 訂正)</summary>
     public static double TwoThetaToXrayEnergy(double twoTheta, double waveLength, double takeoffAngle) => DToXrayEnergy(waveLength / 2.0 / Math.Sin(twoTheta / 2.0), takeoffAngle);
-    /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波波長(nm)をかえす</summary>
+    /// <summary>2θ -> E  ブラッグ角と、入射線波長(nm)、仮想的なEDX取り出し角(takeoffAngle)からブラッグ条件を満たす仮想的な電磁波のエネルギー(eV)をかえす (261230Cl 訂正)</summary>
     public static double[] TwoThetaToXrayEnergy(IEnumerable<double> twoTheta, double waveLength, double takeoffAngle) => twoTheta.Select(e => DToXrayEnergy(waveLength / 2.0 / Math.Sin(e / 2.0), takeoffAngle)).ToArray();
 
     /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
@@ -2022,7 +2026,7 @@ public static class HorizontalAxisConverter
     /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
     public static double[] TwoThetaInRadianToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 2.0) / 2.0)];
 
-    /// <summary>2θ(rad) -> d(nm)   ブラッグ角(radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
+    /// <summary>2θ(mrad) -> d(nm)   ブラッグ角(milli-radian)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す (261230Cl 訂正)</summary>
     public static double[] TwoThetaInMilliRadianToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 1000 / 2.0) / 2.0)];
 
     /// <summary>2θ(deg) -> d(nm)   ブラッグ角(degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
@@ -2032,7 +2036,7 @@ public static class HorizontalAxisConverter
     public static double[] TwoThetaInDegreeToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 180.0 * Math.PI / 2.0) / 2.0)];
 
 
-    /// <summary>2θ(deg) -> d(nm)   ブラッグ角(centi-degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す</summary>
+    /// <summary>2θ(centi-deg) -> d(nm)   ブラッグ角(centi-degree)と入射線波長からブラッグ条件を満たす面間隔d(nm)を返す (261230Cl 訂正)</summary>
     public static double[] TwoThetaInCentiDegreeToD(IEnumerable<double> twoTheta, double waveLength) => [.. twoTheta.Select(e => waveLength / Math.Sin(e / 100.0 / 180.0 * Math.PI / 2.0) / 2.0)];
 
 
@@ -2124,13 +2128,13 @@ public class DiffractionProfile : ICloneable
     public Profile ConvertedProfile;//軸変換後のプロファイル
 
     [XmlIgnore]
-    public Profile InterpolatedProfile;//
+    public Profile InterpolatedProfile;
 
     [XmlIgnore]
-    public Profile SmoothedProfile;//
+    public Profile SmoothedProfile;
 
     [XmlIgnore]
-    public Profile Kalpha2RemovedProfile;//
+    public Profile Kalpha2RemovedProfile;
 
     [XmlIgnore]
     public Profile BackgroundProfile;
@@ -2158,7 +2162,7 @@ public class DiffractionProfile : ICloneable
     /// <summary>強度のノーマライズをするかどうか</summary>
     public bool DoesNormarizeIntensity = false;
 
-    /// <summary>縦軸にかける係数</summary>
+    /// <summary>ノーマライズに使う横軸の範囲の下限 (261230Cl 訂正)</summary>
     public double NormarizeRangeStart = 0;
 
     public double NormarizeRangeEnd = 180;

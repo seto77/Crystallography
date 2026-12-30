@@ -7,8 +7,8 @@
 // (ロードマップの「solver 本体は新規ファイルに置き、BetheMethod.cs は薄い結線のみ」)。
 //
 // 既存 CBED / STEM / EBSD の worker・バッファ・総和順序には一切触れない (設計 §8 の別パス方式)。
-// 骨格は cbed_DoWork (:289-576) から流用するが、**円形マスク・√N 正方格子の前提は持たない**
-// (ALCHEMI は表面固定・入射傾斜・任意の 1D 配列)。
+// 骨格は cbed_DoWork から流用するが、**円形マスク・√N 正方格子の前提は持たない**
+// (ALCHEMI は表面固定・入射傾斜・任意の 1D 配列)。(261230Cl 訂正)
 //
 // 流れ:
 //   1. チャネル解決 (IonizationDataProvider)               … run 中は immutable
@@ -46,7 +46,6 @@ public partial class BetheMethod
     /// GUI のように計算を別のスレッドへ渡すときは、渡す前に UI のスレッドで <see cref="PrepareAlchemi"/> を呼ぶこと</summary>
     /// <param name="request">run 要求 (呼び出し後に書き換えても影響しないよう内部で必要分をコピーする)</param>
     /// <param name="progress">進捗通知 (null 可)。呼ばれるスレッドは不定</param>
-    /// <param name="cancel">キャンセル</param>
     public AlchemiResult RunAlchemi(AlchemiRequest request, Action<AlchemiProgress>? progress = null, CancellationToken cancel = default)
         => PrepareAlchemi(request).Run(progress, cancel);
 

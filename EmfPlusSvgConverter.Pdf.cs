@@ -61,7 +61,8 @@ namespace Crystallography
                 }
             }
 
-            public override void BeginTransform(Matrix3x2 m) => c.Append($"q\n{Mx(m)} cm\n");
+            //public override void BeginTransform(Matrix3x2 m) => c.Append($"q\n{Mx(m)} cm\n"); // 261230Cl 変更前
+            public override void BeginTransform(Matrix3x2 m) => c.Append($"q\n{M(m.M11)} {M(m.M12)} {M(m.M21)} {M(m.M22)} {M(m.M31)} {M(m.M32)} cm\n"); // 261230Cl 変更: Mx を展開
 
             public override void EndGroup() => c.Append("Q\n");
 
@@ -356,7 +357,7 @@ namespace Crystallography
                 c.Append('/').Append(name).Append(" gs\n");
             }
 
-            private static string Mx(Matrix3x2 m) => $"{M(m.M11)} {M(m.M12)} {M(m.M21)} {M(m.M22)} {M(m.M31)} {M(m.M32)}";
+            //private static string Mx(Matrix3x2 m) => $"{M(m.M11)} {M(m.M12)} {M(m.M21)} {M(m.M22)} {M(m.M31)} {M(m.M32)}"; // 261230Cl 変更前 (BeginTransform へ展開)
 
             private static string P(PointF q, Matrix3x2 m)
             {

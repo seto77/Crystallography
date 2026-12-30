@@ -50,7 +50,7 @@ public sealed class EbsdRadonMap
         double ft = tb - t0;
         // 数値誤差ガード (θ≈180)。⚠260725Cl 注記: ここは ρ 反転をしていないので、到達すると継ぎ目の規約を破る。
         // 現状 Fold 後は thetaDeg < 180 が厳密に成り立ち ThetaStepDeg=0.5 (2 の冪) で除算も厳密なため tb < NTheta = 到達不能。
-        // θ 刻みを 0.5 以外 (例 0.3) に変える場合は SampleDilatedNearest と同じ「t -= NTheta; r = NRho-1-r」を入れること。
+        // θ 刻みを 0.5 以外 (例 0.3) に変える場合は EbsdDilatedRadonMap.SampleNearest と同じ「t -= NTheta; r = NRho-1-r」を入れること。(261230Cl 訂正)
         if (t0 >= NTheta) { t0 = 0; }
         int t1 = t0 + 1;
         bool wrap = t1 >= NTheta; //θ=180 の継ぎ目: 行 0 を ρ 反転で参照
@@ -474,7 +474,8 @@ public static class EbsdRadonIndexer
 
         double mu0 = map.Mu0, sigma0 = map.Sigma0;
         double xm = geometry.XMirror, pix = geometry.PixelSize;
-        var ey = geometry.Ey; var center = geometry.Center;
+        //var ey = geometry.Ey; var center = geometry.Center; // 261230Cl 変更前 (center は zGeoms の Center を使うようになってから未使用)
+        var ey = geometry.Ey; // 261230Cl 変更
         double sinSmp = Math.Sin(geometry.SampleTilt), cosSmp = Math.Cos(geometry.SampleTilt);
         double rhoLimit = map.RhoOffset - 2;
 
@@ -654,8 +655,9 @@ public static class EbsdRadonIndexer
         #region 粗 seed の重複除去 → NelderMead 局所精密化 (非膨張マップ・全ノード)
         //260725Cl (/simplify): 球点部を EbsdIndexer.FibonacciSphereRotation へ統合 (EbsdDictionaryIndexer と重複していた。同一演算・ビット一致)
         //旧: Matrix3D SeedRotation(int di, int pi) { ...(z/rxy/az/nHat/axis から r0 生成)... return r0 * Matrix3D.Rot(new V3(0, 0, 1), pi * 2 * Math.PI / nPhi); }
-        Matrix3D SeedRotation(int di, int pi)
-            => EbsdIndexer.FibonacciSphereRotation(di, nSphere) * Matrix3D.Rot(new V3(0, 0, 1), pi * 2 * Math.PI / nPhi);
+        // 261230Cl 変更前 (使うのは下の ② の 1 か所だけなので、そこへ展開)
+        //Matrix3D SeedRotation(int di, int pi)
+        //    => EbsdIndexer.FibonacciSphereRotation(di, nSphere) * Matrix3D.Rot(new V3(0, 0, 1), pi * 2 * Math.PI / nPhi);
 
         //var seeds = new List<(double S, Matrix3D R)>(); //260922Cl 変更前
         var seeds = new List<(double S, Matrix3D R, double X, double Z)>(); //260922Cl: シードごとの検出器 X・Z のずれ [mm] も持つ
@@ -696,7 +698,8 @@ public static class EbsdRadonIndexer
         int gridSeeds = 0;
         foreach (var s in survivors)
         {
-            var r = SeedRotation(s.Di, s.Pi);
+            //var r = SeedRotation(s.Di, s.Pi); // 261230Cl 変更前
+            var r = EbsdIndexer.FibonacciSphereRotation(s.Di, nSphere) * Matrix3D.Rot(new V3(0, 0, 1), s.Pi * 2 * Math.PI / nPhi); // 261230Cl 変更: 格子点 (球点 Di・面内角 Pi) の方位
             var (x0g, z) = gOffsets[s.Zi];
             //if (seeds.All(x => EbsdIndexer.MisorientationDeg(x.R, r) > coarseStepDeg * 0.8)) //260922Cl 変更前
             //    seeds.Add((s.S, r));
@@ -743,10 +746,13 @@ public static class EbsdRadonIndexer
             else
             {
                 //回転 3 + (Z) + (X) + (Y) の可変次元。v の並び: [ωx, ωy, ωz, (dz), (dx), (dy)]
-                int iz = searchZ ? 3 : -1;
-                int ix = fitX ? 3 + (searchZ ? 1 : 0) : -1;
-                int iy = fitY ? 3 + (searchZ ? 1 : 0) + (fitX ? 1 : 0) : -1;
-                int dim = 3 + (searchZ ? 1 : 0) + (fitX ? 1 : 0) + (fitY ? 1 : 0);
+                // 261230Cl 変更前
+                //int iz = searchZ ? 3 : -1;
+                //int ix = fitX ? 3 + (searchZ ? 1 : 0) : -1;
+                //int iy = fitY ? 3 + (searchZ ? 1 : 0) + (fitX ? 1 : 0) : -1;
+                //int dim = 3 + (searchZ ? 1 : 0) + (fitX ? 1 : 0) + (fitY ? 1 : 0);
+                int dim = 3; // 261230Cl 変更: 使う変数だけに、この順で番号を振る (使わないものは -1)
+                int iz = searchZ ? dim++ : -1, ix = fitX ? dim++ : -1, iy = fitY ? dim++ : -1;
                 double Z(double[] v) => z0 + (iz >= 0 ? v[iz] : 0);
                 double X(double[] v) => x0 + (ix >= 0 ? v[ix] : 0);
                 double Y(double[] v) => iy >= 0 ? v[iy] : 0;

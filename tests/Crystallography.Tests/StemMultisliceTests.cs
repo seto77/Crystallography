@@ -304,7 +304,9 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
             foreach (double tilt in new[] { 0, 0.001, 0.035 })
             {
                 var s = StemStack.Create(c, Zone(c, zone, tilt), 200, average: true); output.WriteLine($"{zone} tilt {tilt}: plane {s.Plane}, column {s.Column}"); if (tilt == 0 || zone != (1, 3, 7)) Assert.Equal(layers, s.Column.N);
-                for (int h = -4; h <= 4; h++) for (int k = -4; k <= 4; k++) { var ((u, v, n), x, y) = (s.Column, h * s.B1.X + k * s.B2.X, h * s.B1.Y + k * s.B2.Y); double turns = x * s.Shift.X + y * s.Shift.Y; if (tilt == 0) Assert.Equal(s.Common(h, k), Math.Abs(turns - Math.Round(turns)) < 1e-6); }
+                // 261230Cl 変更前
+                //for (int h = -4; h <= 4; h++) for (int k = -4; k <= 4; k++) { var ((u, v, n), x, y) = (s.Column, h * s.B1.X + k * s.B2.X, h * s.B1.Y + k * s.B2.Y); double turns = x * s.Shift.X + y * s.Shift.Y; if (tilt == 0) Assert.Equal(s.Common(h, k), Math.Abs(turns - Math.Round(turns)) < 1e-6); }
+                for (int h = -4; h <= 4; h++) for (int k = -4; k <= 4; k++) { double x = h * s.B1.X + k * s.B2.X, y = h * s.B1.Y + k * s.B2.Y, turns = x * s.Shift.X + y * s.Shift.Y; if (tilt == 0) Assert.Equal(s.Common(h, k), Math.Abs(turns - Math.Round(turns)) < 1e-6); } // 261230Cl 変更: 使っていない u・v・n (s.Column の分解) を除いた
             }
     }
 
@@ -419,7 +421,7 @@ public unsafe class StemMultisliceTests(ITestOutputHelper output)
         for (int i = 1; i < 3; i++) for (int d = 0; d < 4; d++) { double mean = images[0][d].Average(); output.WriteLine($"turn {i}, image {d}: " + string.Join(" ", images[i][d].Zip(images[0][d], (a, b) => ((a - b) / mean).ToString("e1", IC)))); Assert.All(images[i][d].Zip(images[0][d]), v => Assert.Equal(v.Second, v.First, (d < 2 ? 1e-3 : 0.07) * mean)); }
     }
 
-    /// <summary>厚さは、隣り合う 2 つの出口の重みつきの平均で表す。出口は、どの元素の数も厚さに比例する所 (1 周期ごと。らせん・映進があればその途中も) だけ。その間が 1.5 nm より広いときは、約 1 nm ごとの層も使う</summary>
+    /// <summary>厚さは、隣り合う 2 つの出口の重みつきの平均で表す。出口は、どの元素の数も厚さに比例する所 (1 周期ごと。らせん・映進があればその途中も) だけ。その間が 3 nm を超えるときは、約 2 nm ごとの層も使う (261230Cl 訂正)</summary>
     [Fact] public void Exits_KeepTheThicknessAndTheComposition()
     {
         var sto = Cubic("P m -3 m", 3.905, STO); var rutile = Make("P 42/m n m", [4.594, 4.594, 2.959], "Ti 0 0 0 1 0.4|O 0.305 0.305 0 1 0.5"); var enstatite = Make("P b c a", [18.2, 8.8, 5.2], "Mg 0.376 0.654 0.866 1 0.5|Si 0.272 0.342 0.05 1 0.4|O 0.183 0.34 0.035 1 0.5"); var layered = Make("P 1", [4, 4, 31], "Pb 0 0 0.05 1 0.5|O 0.5 0.5 0.15 1 0.5|Ti 0 0.5 0.3 1 0.5|O 0.5 0 0.5 1 0.5|O 0 0 0.62 1 0.5|Ti 0.5 0.5 0.74 1 0.5|O 0.5 0 0.88 1 0.5");

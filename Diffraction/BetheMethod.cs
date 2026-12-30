@@ -76,11 +76,6 @@ public enum AbsorptionElasticModel
     TemariHybrid,
 }
 
-/// <summary>
-/// 261028Cl 追加: <see cref="BetheMethod.Find_gVectors(Matrix3D, Vector3DBase, Vector3DBase, int)"/> が Rating (= |g|·Q²) の小さい順に選んだ
-/// maxNumOfBloch + 1 本の、末尾の同点の組 (Rating の隣どうしの差が 1e-6 以下でつながる組 = ふつうは対称で等価なビーム) の扱い。
-/// グローバル設定 <see cref="BetheMethod.BeamBoundaryTieMode"/> で選ぶ (M1 の N の診断用)。
-/// </summary>
 /// <summary>261118Cl 追加 (codex2 第 7・8 回、N64 の非対称の直し): Find_gVectors の候補 (エワルドと前方の条件を通った点) の打ち切り方</summary>
 public enum BeamCandidateCutMode
 {
@@ -94,6 +89,11 @@ public enum BeamCandidateCutMode
     Shell,
 }
 
+/// <summary>
+/// 261028Cl 追加: <see cref="BetheMethod.Find_gVectors(Matrix3D, Vector3DBase, Vector3DBase, int)"/> が Rating (= |g|·Q²) の小さい順に選んだ
+/// maxNumOfBloch + 1 本の、末尾の同点の組 (Rating の隣どうしの差が 1e-6 以下でつながる組 = ふつうは対称で等価なビーム) の扱い。
+/// グローバル設定 <see cref="BetheMethod.BeamBoundaryTieMode"/> で選ぶ (M1 の N の診断用)。 (261230Cl 訂正)
+/// </summary>
 public enum BeamBoundaryTieMode
 {
     // /// <summary>従来 (既定): 末尾の組を丸ごと落とす。N+1 本目は境を見るための番兵で、N 本目と同点ならその組ごと外れる (結果は N 本以下)。</summary> // 261112Cl 変更前
@@ -314,7 +314,7 @@ public partial class BetheMethod
     /// 集める候補がキャッシュの大きさに依らないので、結果は呼び出しの順やキャッシュの使い回しに依らない。解に使うビームの数 N と候補の範囲 (N × 倍率) を
     /// 別々に変えて、方向ごとの選び直しの影響を診断するために使う (従来は N を上げると候補の範囲 8N も広がった)。
     /// 倍率 8 は、従来のキャッシュで候補が尽きない N では従来とビット単位で同じ。1 は番兵 (N+1 本目) が無くなるので不可。
-    /// 大きい単位胞で hkl が BFS キャッシュの鍵の範囲 (k, l は −255〜256) を越えたら例外を投げる (従来は検査しない)。</para>
+    /// 大きい単位胞で hkl が BFS キャッシュの鍵の範囲 (各成分 −2²⁰〜2²⁰−1) を越えたら例外を投げる (従来も同じ)。(261230Cl 訂正)</para>
     /// <para>尽きたかどうかは <see cref="LastBeamCandidateScan"/>・<see cref="BeamCandidateExhaustedCount"/> で見る。従来と診断は BFS キャッシュを共有しない。
     /// プロセス全体で共有 (static)。Find_gVectors は呼び出しの冒頭で 1 回だけ読むので、並列の呼び出しが読むだけなら安全。
     /// ⚠ 計算の走行中には変えないこと (方向ごとに違う設定で選んだビームが混ざる)。
@@ -784,7 +784,7 @@ public partial class BetheMethod
     }
     private long _stemRunCounter;
 
-    /// <summary>Result_STEM_TDS[thickness][defocus]</summary>
+    /// <summary>HRTEM の像。Image[thickness][defocus][pixel] (261230Cl 訂正)</summary>
     public (Size Size, double Resolution, double[]? Thicknesses, double[]? Defocusses, Matrix3D? rot, double[][][]? Image) ResultHRTEM;
 
     public (int Width, int Height, double Resolution, double[][][]? Image) Result_Potential;
@@ -938,7 +938,7 @@ public partial class BetheMethod
     /// <param name="voltage">加速電圧(kV)</param>
     /// <param name="rotation">基準となる方位</param>
     /// <param name="thickness">厚みの配列</param>
-    /// <param name="beamRotations">基準となる方位に乗算する方位配列</param>
+    /// <param name="beamDirections">入射ビームの方向の配列 (正方格子の並び) (261230Cl 訂正)</param>
     /// <param name="beamSelection">261118Cl 追加: ビーム選択の方式 (null なら所有元の <see cref="CbedBeamSelection"/>)</param>
     /// <param name="dressedTail">261118Cl 追加: 着衣の設定 (null なら所有元の <see cref="CbedDressedTail"/>)</param>
     /// <param name="releasePreviousResult">261118Cl 追加: true なら受理の時点で前回の結果 (<see cref="ResultCbed"/>・<see cref="Disks"/>) を手放す
@@ -1043,7 +1043,6 @@ public partial class BetheMethod
         return direct;
     }
 
-    /// <summary>CBED計算</summary>
     private unsafe void cbed_DoWork(object? sender, DoWorkEventArgs e)
     {
         // var (LACBED, solver, thread) = ((bool, Solver, int))e.Argument; // 261118Cl 変更前
@@ -1060,12 +1059,9 @@ public partial class BetheMethod
         var numeric = new NumericRunStatsCollector("CBED") { RawCapable = false };
         var threadLocalNumeric = new ThreadLocal<NumericStatsAccumulator>(() => new NumericStatsAccumulator(), true);
 
-        //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(AccVoltage);
-        //U0を計算
         uDictionary.Clear(); // 261014Cl 追加: getU は電圧に依らない鍵で貯めるので、U0 を読む前に空にする (前の電圧・MeanAbsorptionLengthNm の最後のエネルギーの値を使わない)
         var u0 = getU(AccVoltage).Real.Real;
-        //k0ベクトルを計算
         var vecK0 = getVecK0(kvac, u0);
         // 261110Cl 移動 (codex2 第 37 回): 従来の準備 (Find_gVectors・ポテンシャル行列・進捗の刻み) は、新方式を試した後、従来で解くときだけ行う (下の「従来の準備」)
 
@@ -1411,7 +1407,6 @@ public partial class BetheMethod
             threadLocalNumeric.Dispose();
             directionPotential?.Dispose(); // 261202Cl 追加
         }
-        // 261111Cl 追加: 対称で残りの方向へ写す。ψ_{Tg}(Td) = ψ_g(d) exp(+2πi h_{Tg}·w) (新方式と同じ規約。出射面の位相は T で変わらない)
         if (scores != null) // 261221Ch 追加: 同点なら厚さの添字、次に元の画素番号の小さい方 (完了順によらない)。
         {
             if (bwCBED.CancellationPending) { e.Cancel = true; return; }
@@ -1429,6 +1424,7 @@ public partial class BetheMethod
             return;
         }
 
+        // 261111Cl 追加: 対称で残りの方向へ写す。ψ_{Tg}(Td) = ψ_g(d) exp(+2πi h_{Tg}·w) (新方式と同じ規約。出射面の位相は T で変わらない) (261230Cl 訂正)
         if (legRep != null) // 取り消しで代表の解が null なら写した先も null
         {
             // 261221Ch 変更前
@@ -1594,7 +1590,7 @@ public partial class BetheMethod
                     }
                     // Disks[t][g1].Amplitudes = [.. intensities[t].Select(intensity => new Complex(Math.Sqrt(intensity), 0))]; // 260420Cl 旧実装
                 }
-                bwCBED.ReportProgress(Interlocked.Increment(ref count) * 1000 / Beams.Length, "Compiling disks");//進捗状況を報告
+                bwCBED.ReportProgress(Interlocked.Increment(ref count) * 1000 / Beams.Length, "Compiling disks");
             });
         }
 
@@ -1628,7 +1624,7 @@ public partial class BetheMethod
     }
 
     private static readonly int[] pow = [4, 1]; 
-    //与えられたposに最も近いインデックスを返す
+    //与えられた(x, y)に最も近いインデックスを返す。最外周なら-1 (261230Cl 訂正)
     static int getIndex(in double x, double y, in PointD[] pts, int w)
     {
         var w2 = (uint)(w * w);
@@ -1771,9 +1767,9 @@ public partial class BetheMethod
     /// <summary>261118Cl 追加: 直前の EBSD の構築で後方 TDS 源に使った軸の方式 (<see cref="BackSourceAxisIncident"/> か <see cref="BackSourceAxisCrystalZ"/>。後方源を使わなければ "")</summary>
     public string EbsdBackSourceAxisUsed { get; private set; } = "";
     /// <summary>261118Cl 追加 (殻 v2 の決定的な測定の後): 直前の EBSD の構築で従来のビーム選択 (Find_gVectors) が使った候補の打ち切り方
-    /// (<see cref="BeamCandidateCutMode"/> の名前)。着衣の裾 (Find_gVectors を通らない) なら ""。261118Cl 追加 (codex2 第 15 回): 研究用の口
+    /// (<see cref="BeamCandidateCutMode"/> の名前。列挙 C (<see cref="QuadraticBeamEnumeration"/>) なら前に "Quadratic/" が付く)。着衣の裾 (Find_gVectors を通らない) なら ""。261118Cl 追加 (codex2 第 15 回): 研究用の口
     /// (<see cref="EbsdBeamSelectionResearchHook"/>) で選んだら <see cref="BeamCandidateCutResearchHook"/>、診断の倍率 (BeamCandidateMultiplier ≠ 0、
-    /// 殻の分岐を通らない) なら "Diagnostic xM"。実際に通った分岐を書く</summary>
+    /// 殻の分岐を通らない) なら "Diagnostic xM"。実際に通った分岐を書く (261230Cl 訂正)</summary>
     public string EbsdBeamCandidateCutUsed { get; private set; } = "";
     /// <summary>261118Cl 追加 (codex2 第 15 回): <see cref="EbsdBeamCandidateCutUsed"/> の値 = 研究用の口で選んだ</summary>
     public const string BeamCandidateCutResearchHook = "ResearchHook";
@@ -3454,7 +3450,7 @@ public partial class BetheMethod
         //   ロピタルの定理より F → t
         //
         // I(t) は S の Hermitian 性から理論的に実数。
-        // 数値誤差で微小な負値が出ることがあるため、0 でクランプする。
+        // 数値誤差で微小な負値が出ることがあるため、呼び出し側が 0 でクランプする (ここでは生値を返す)。(261230Cl 訂正)
         // ================================================================
         var intensity = new double[tLen];
         for (int t = 0; t < tLen; t++)
@@ -3712,9 +3708,7 @@ public partial class BetheMethod
             || settings.StructureVersion != prevSettings.StructureVersion) // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版が違えば U も作り直す
             uDictionary.Clear();
 
-        //波数を計算
         var k_vac = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage);
-        //U0を計算
         var u0 = getU(voltage).Real.Real;
         var vecK0 = getVecK0(k_vac, u0);
 
@@ -3832,16 +3826,13 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加: PED の全方位の反射の和集合 (最初に現れた順。g・Q・P は基準の方位、U′ は Tensor のとき歳差の軸での値)、その反射が最初に現れた方位の Beam、方位 k の i 番目の反射の番号。EigenValuesPED と同じ寿命</summary>
     private (List<Beam> First, List<Beam> Owner, int[][] Slot) pedUnion;
 
-    /// <summary>PEDの計算</summary>
     public Beam[] GetPrecessionElectronDiffraction(int maxNumOfBloch, double voltage, Matrix3D baseRotation, double thickness, double semiangle, int step)
     {
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
         //     ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode); // 261106Ch 追加 // 261118Cl 変更前
         // var settings = new DiffractionEigenSettings(… 5 行。吸収の形を除いて CaptureDiffractionSettings と同じ); // 261201Cl 変更前
         var settings = CaptureDiffractionSettings(maxNumOfBloch, voltage, baseRotation); // 261201Cl 変更 (B1、作者の決定 12-01): 異方性の原子の吸収の形も (PED の全部の半角で SAED と同じ式)
-        //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(voltage);
-        //U0を計算
         uDictionary.Clear(); // 261014Cl 追加: getU は電圧に依らない鍵で貯めるので、U0 を読む前に空にする (前の電圧・MeanAbsorptionLengthNm の最後のエネルギーの値を使わない)
         var u0 = getU(voltage).Real.Real;
 
@@ -3996,7 +3987,7 @@ public partial class BetheMethod
                 sum[slot[i]] += psiK[i].MagnitudeSquared() / step;
         }
 
-        //基準の方位でP,Q,Sなどを再セット
+        //返すビームを作る。強度は全方位の平均、g・Q・P は基準の方位での値 (union.First が持つ) (261230Cl 訂正)
         var beams = new List<Beam>(sum.Length);
         for (int n = 0; n < sum.Length; n++)
         {
@@ -4350,7 +4341,7 @@ public partial class BetheMethod
     private double stemRequestedStep = double.NaN;
 
     // 261221Ch 変更前
-    /// <summary>261105Cl 追加: STEM 専用の複製 (RunSTEM で作る) のとき、結果を公開する元のインスタンス。それ以外は null</summary>
+    // /// <summary>261105Cl 追加: STEM 専用の複製 (RunSTEM で作る) のとき、結果を公開する元のインスタンス。それ以外は null</summary> (261230Cl 訂正: 下の StemInput の説明になっていたので、旧コードの stemOwner と一緒にコメントへ)
     // private BetheMethod? stemOwner;
     // 261221Ch 追加: 受理した計算だけの値。Worker に結晶・方向・基準方位と実際の基底の選択を固定済み。
     internal sealed record StemInput(BetheMethod Worker, long RunId, Solver Solver, int Threads, double Cs, double Delta, double Slice,
@@ -4521,12 +4512,9 @@ public partial class BetheMethod
         bool inside(int i) => latticeGrid != null // 261222Cl 変更: そろえた格子の点は、どれも入射の方向 (StemDirectionGrid の extraRadius = 0)
             || (i % diameterPix - radiusPix + 0.5) * (i % diameterPix - radiusPix + 0.5) + (i / diameterPix - radiusPix + 0.5) * (i / diameterPix - radiusPix + 0.5) <= radiusPix * radiusPix;
 
-        //波数を計算
         var kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(AccVoltage);
-        //U0を計算
         uDictionary.Clear(); // 261014Cl 追加: getU は電圧に依らない鍵で貯めるので、U0 を読む前に空にする (前の電圧・MeanAbsorptionLengthNm の最後のエネルギーの値を使わない)
         var u0 = getU(AccVoltage).Real.Real;
-        //k0ベクトルを計算
         var vecK0 = getVecK0(kvac, u0);
         //計算対象のg-Vectorsを決める。indexが小さく、かつsg(励起誤差)の小さいg-vectorを抽出する
         // Beams = [.. Find_gVectors(BaseRotation, vecK0).OrderBy(e => e.Vec.Length2)]; // 261111Cl 変更前 (CBED と同じ選び方 = エワルド球の近くの候補から |g| × Q² の小さい順)
@@ -4559,7 +4547,7 @@ public partial class BetheMethod
             var selList = ordered.ToList();
             if (stemBeamSel is not ("q" or "gxy" or "gd")) stemClosePool = selList; // 261210Cl 追加
             int take = Math.Min(MaxNumOfBloch + 1, selList.Count);
-            // 既定 (|g| の順) は、同じ |g| の殻を途中で切らない (切ると像の対称が崩れる。CBED と同じ選び方も末尾の同点の組は丸ごと落とす)
+            // 既定 (|g| の順) は、同じ |g| の殻を途中で切らない (切ると像の対称が崩れる。CBED と同じ選び方も、末尾の同点の組を BeamBoundaryTieMode に従って丸ごと扱う) (261230Cl 訂正)
             // if (stemBeamSel is not ("q" or "gxy") && take < selList.Count) // 261112Cl 変更前
             // {
             //     double cut = selList[take].Vec.Length2;
@@ -5038,7 +5026,7 @@ public partial class BetheMethod
         //  幾何 (k_xy・qList・絞り A・レンズ関数・方向の格子) だけで決まるので、固有値の計算の後から前へ移し、使う方向だけを解く (下の needDir)。
         //  旧は固有値の後で「tc が null でない」方向を有効とした (tcPArray と flag) が、tc が null になるのは円の外 (inside が偽) と取り消しだけ
         //  (数値の失敗は例外で抜ける) なので、円の中かどうかで同じ集合になる。中身 (近傍・比・レンズ関数) は変えない
-        //必要な情報だけを追加してParallelにしたtcP
+        //絞りの中の入射方向 (そろえた格子ではレンズの重みが正の方向) の番号 tcPArray と、それを並列に回す問い合わせ tcP (261230Cl 訂正)
         // var tcPArray = Enumerable.Range(0, BeamDirections.Length).Where(i => inside(i) && A(k_xy[i])).ToArray(); // 261222Cl 変更前
         var tcPArray = Enumerable.Range(0, BeamDirections.Length).Where(i => latticeGrid != null ? latticeWeight![i] > 0 : inside(i) && A(k_xy[i])).ToArray(); // 261222Cl 変更 (③): そろえた格子は格子の判定 (q の組と同じ)
         var tcP = tcPArray.AsParallel().WithDegreeOfParallelism(thread);
@@ -5782,7 +5770,7 @@ public partial class BetheMethod
         //  エントリ (k、k+q の 4 近傍と比率、レンズ関数) は q_xy だけで決まり (list の K+Q は ToPointD)、像は q_xy のフーリエ成分しか見ない
         //  (Σ_q I(q) e^{2πi q_xy·r})。スライスごとの寄与は U について線形なので、U_eff = Σ_l w_l U_l で行列積 1 回にまとめられる
         //  (Si [001] で行列積の数は片側の HOLZ で約 1/1.5、両側で約 1/2.5)。和の順が変わるだけで、像は丸めの範囲で同じ。
-        //  まとめた和は群の代表 (番号の最小) の I_Inel に入れ、残りの q は 0 (±q の残差は面内の成分の和 F(q_xy) で見る。下の MeasureHermitian)。
+        //  まとめた和は群の代表 (番号の最小) の I_Inel に入れ、残りの q は 0 (±q の残差は面内の成分の和 F(q_xy) で見る。下の MeasureProjectedHermitian (261230Cl 訂正))。
         //  群の全員は、採るエントリの k が同じで、補間 (近傍の番号 → 比率) とレンズ関数が 1e-12 で同じで、像の位相の差 2π|δq_xy|·|r| が画素の範囲で 1e-10 以下
         //  (codex2 第 14 回: 格子の線の上で Floor の側が変わると、比率 0 の近傍の番号は変わりうる。番号の列で比べると両側の HOLZ で 1/2.0 しか取れない)。
         //  作業域は q-major で 1 スレッドあたり (群の大きさ)·N² 増えるので、全スレッド (AccumulateInelasticQ の並列の上限) で物理メモリの 1/8 を超えるならまとめない。
@@ -5926,7 +5914,8 @@ public partial class BetheMethod
                 double mx = 0;
                 for (int i = 0; i < bLen2; i++)
                 {
-                    if (!double.IsFinite(u1[i].Real) || !double.IsFinite(u1[i].Imaginary) || !double.IsFinite(u2[i].Real) || !double.IsFinite(u2[i].Imaginary)) return false;
+                    // if (!double.IsFinite(u1[i].Real) || !double.IsFinite(u1[i].Imaginary) || !double.IsFinite(u2[i].Real) || !double.IsFinite(u2[i].Imaginary)) return false; // 261230Cl 変更前
+                    if (!IsFinite(u1[i]) || !IsFinite(u2[i])) return false; // 261230Cl 変更 (Complex.IsFinite = 実部と虚部の両方が有限)
                     mx = Math.Max(mx, u1[i].Magnitude);
                 }
                 var bm = symOps[o].BeamMap; var ph = beamPh[o];
@@ -6268,10 +6257,12 @@ public partial class BetheMethod
                             {
                                 stemRegeneratedSliceHook?.Invoke(tc_k!, t, si);
                                 //261210Cl 追加 (codex2 第 16 回 (b)): 検査は並列で異常の有無だけを見て、あるときだけ下の逐次のループで最初の失敗を報告する (単スレッドの検査が N80 で約 0.2 s)
-                                if (validTc!.Any(kIndex => { for (int b = 0; b < bLen; b++) if (!double.IsFinite(tc_k![kIndex * bLen + b].Real) || !double.IsFinite(tc_k[kIndex * bLen + b].Imaginary)) return true; return false; }))
+                                // if (validTc!.Any(kIndex => { for (int b = 0; b < bLen; b++) if (!double.IsFinite(tc_k![kIndex * bLen + b].Real) || !double.IsFinite(tc_k[kIndex * bLen + b].Imaginary)) return true; return false; })) // 261230Cl 変更前
+                                if (validTc!.Any(kIndex => { for (int b = 0; b < bLen; b++) if (!IsFinite(tc_k![kIndex * bLen + b])) return true; return false; })) // 261230Cl 変更 (Complex.IsFinite)
                                 foreach (var kIndex in validTc!)
                                     for (int b = 0; b < bLen; b++)
-                                        if (!double.IsFinite(tc_k![kIndex * bLen + b].Real) || !double.IsFinite(tc_k[kIndex * bLen + b].Imaginary))
+                                        // if (!double.IsFinite(tc_k![kIndex * bLen + b].Real) || !double.IsFinite(tc_k[kIndex * bLen + b].Imaginary)) // 261230Cl 変更前
+                                        if (!IsFinite(tc_k![kIndex * bLen + b])) // 261230Cl 変更
                                             throw StemFailed(new NumericFailure(0, kIndex, NumericStage.ValueCheck, NativeWrapper.NativeSolveStatus.NonFiniteOutput, null, t), BeamDirections[kIndex]!,
                                                 $"non-finite regenerated transmission coefficient of beam #{b} at slice #{si} of thickness #{t}; ");
                             }
@@ -6377,7 +6368,7 @@ public partial class BetheMethod
                                         if (Interlocked.Increment(ref count) % 100 == 0) report(StemStage.InelasticQ, (double)count / total);
                                     });
                             }
-                            else // 260610Cl: 非 Eigen (managed fallback) は従来経路のまま (内側の if (EigenEnabled) 分岐は到達しない)
+                            else // 260610Cl: 非 Eigen (managed fallback) は従来経路のまま (内側の if (nativeHelpersEnabled) 分岐は到達しない。261230Cl 訂正)
                             tcP.ForAll(kIndex =>
                             {
                                 var sumTmpLength = list[kIndex].Count * dLen;
@@ -6598,7 +6589,6 @@ public partial class BetheMethod
         var (tdsHerm, tdsQ0) = MeasureProjectedHermitian(I_Inel, qList, tLen, dLen);
 
         #region 各ピクセルの計算
-        //imagesを初期化
         int width = imageSize.Width, height = imageSize.Height;
         var image_ela = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
         var image_tds = Thicknesses.Select(e => defocusses.Select(e2 => GC.AllocateUninitializedArray<double>(width * height)).ToArray()).ToArray();
@@ -7111,9 +7101,7 @@ public partial class BetheMethod
     public double[][] GetPotentialImage(IEnumerable<Beam> beams, Size size, double res, bool phase = true, Matrix3D? rot = null)
     {
         int width = size.Width, height = size.Height;
-        //gList[gNUm]を全て計算
         var gList = beams.Select(b => (b.Ureal, b.Uimag, b.Vec!.ToPointD)).ToList();
-        //imagesを初期化
 
         // var images = ValueEnumerable.Range(0, 4).Select(d => new double[width * height]).ToArray(); // 261111Cl 変更前
         var images = Enumerable.Range(0, 4).Select(d => new double[width * height]).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
@@ -7216,7 +7204,6 @@ public partial class BetheMethod
             var beams = GetDiffractedBeams(settings, rot, thicknesses[t]);//2回目以降は固有値計算済みなので高速
             beams = ExtractInsideBeams(beams, AccVol, aperture.R, aperture.X, aperture.Y);
 
-            //gList[gNUm]を全て計算
             var gList = new List<(Complex Psi, PointD Vec, Complex[] Lenz)>();
             if (quasiMode)//Quasi-coherent modeの時
                 foreach (var g in beams)
@@ -7293,14 +7280,12 @@ public partial class BetheMethod
                         }
                     }
             }
-            //gListを並び替え
             gList.Sort((g1, g2) =>
             {
                 double x = g1.Vec.X - g2.Vec.X, y = g1.Vec.Y - g2.Vec.Y;
                 return (y > 0 || (y == 0 && x > 0)) ? 1 : (y < 0 || (y == 0 && x < 0)) ? -1 : 0;
             });
 
-            //imagesを初期化
             _images[t] = [.. defocusses.Select(d => new double[width * height])];
             // 261106Ch: 絞りを通る反射がなければ強度は全画素で 0。native wrapper は空の係数配列では
             // defocus 数を復元できず 0/0 になるため、初期化したゼロ像をそのまま保持する。
@@ -7374,7 +7359,7 @@ public partial class BetheMethod
 
     #region ポテンシャル U
 
-    /// <summary>260811Cl 追加: <see cref="getU(in double, in Beam, in Beam, double, double, int, int)"/> が組む
+    /// <summary>260811Cl 追加: <see cref="getU(in double, in Beam, in Beam, double, double, int, int, bool)"/> (261230Cl 訂正) が組む
     /// **虚部の出所**。現状は熱散漫散乱 (TDS) だけ — 虚部は <c>es.FactorImaginary*</c> (Debye-Waller に基づく
     /// TDS 吸収形状因子) からしか作られておらず、mean absorption も経験的 damping も足していない。
     /// <para>
@@ -7434,7 +7419,7 @@ public partial class BetheMethod
 
             var s2 = h is null ? g.Vec!.Length2 / 4 : (g.Vec! - h.Vec!).Length2 / 4;
             //var k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV);
-            double a = Crystal.A, b = Crystal.B, c = Crystal.C;
+            //double a = Crystal.A, b = Crystal.B, c = Crystal.C; // 261230Cl 変更前 (使っていない)
 
             //260614Cl IonFull で単位胞が非中性 (Σq≠0) のときは単極子を足さず IonScreened (有限部分のみ) にフォールバックする。
             //  g≠0 の裸単極子は単位胞電荷中性 Σq=0 を前提とし、非中性では周期格子の正味電荷で ill-defined になるため。
@@ -7565,7 +7550,7 @@ public partial class BetheMethod
 
     /// <summary>g=0 のuの値を得る</summary>
     // public (Complex Real, Complex Imag) getU(double voltage) => getU(voltage, new Beam((0, 0, 0), new Vector3DBase(0, 0, 0))); // 261118Cl 変更前
-    // 261118Cl 変更 (codex2 第 2 回の単位 2): uDictionary の鍵には電圧が入らないので、キャッシュから読むと前の計算の電圧の U0 を返しうる。
+    // 261118Cl 変更 (codex2 第 2 回の単位 2): uDictionary の鍵には当時は電圧が入らず (今は UContext で入る。261230Cl 訂正)、キャッシュから読むと前の計算の電圧の U0 を返しえた。
     //   RunAlchemi は読む前に Clear していなかったので、同じ BetheMethod で先に別の電圧の SAED を計算すると U0 が 14 % 違い、
     //   ALCHEMI の結果が相対 4.6e-6 ずれた (tools/AlchemiCheck staleu0)。U0 は 1 回の計算で 1 度しか読まないので、常にその電圧で評価する
     public (Complex Real, Complex Imag) getU(double voltage) => getU(voltage, new Beam((0, 0, 0), new Vector3DBase(0, 0, 0)), cache: false);
@@ -7589,7 +7574,7 @@ public partial class BetheMethod
         for (int i = 0; i < energiesKeV.Length; i++)
         {
             double kvac = UniversalConstants.Convert.EnergyToElectronWaveNumber(energiesKeV[i]);
-            uDictionary.Clear(); // getU はエネルギーに依らないキーでキャッシュするので、エネルギーごとに空にする
+            uDictionary.Clear(); // 以前の鍵は電圧を含まず、エネルギーごとに空にする必要があった。今は電圧も鍵 (UContext) に入り、下の getU はキャッシュを使わない (261230Cl 訂正)
             double uPrime0 = getU(energiesKeV[i]).Imag.Real;
             result[i] = uPrime0 > 0 ? kvac / (2 * Math.PI * uPrime0) : double.PositiveInfinity;
         }
@@ -7682,7 +7667,7 @@ public partial class BetheMethod
             pinned?.Ion ?? _elasticIonModel, pinned?.Absorption ?? AbsorptionElasticModel, pinned?.FactorTable ?? ElasticFactorTable, elasticOnly); // 261128Cl 変更: 表も
     }
 
-    /// <summary>261118Cl 追加: getU のキャッシュ。条件 (<see cref="UContext"/>) ごとの入れ物の中を、従来どおり index の組 (int 2 つ) で引く。
+    /// <summary>261118Cl 追加: getU のキャッシュ。条件 (<see cref="UContext"/>) ごとの入れ物の中を、従来どおり index の組 (UKey = long 2 つ。261230Cl 訂正) で引く。
     /// 1 回の計算の中では条件が変わらないので、直前に使った入れ物を覚えて条件の比較だけで済ませる (ハッシュは入れ物を替えるときだけ)。
     /// 9 つの欄の鍵を毎回ハッシュする形では、キャッシュに当たる getU が 5.2 → 8.4 ns に遅くなった (BenchmarkDotNet、UCacheKeyBenchmark)。
     /// <para>261118Cl 変更 (codex2 第 3 回): 入れ物の一覧と「直前の入れ物」をまとめて 1 つの世代 (<see cref="Generation"/>) にし、Clear は世代の参照を
@@ -7731,7 +7716,7 @@ public partial class BetheMethod
     {
         if (data.Shape is CoherentPathShape) return index == (0, 0, 0) ? kvac / (2 * Math.PI) : 0; // 261222Cl 追加: どこでも同じ確率の電離
         var vec = mat * index;      //正準 G ベクトル (qList 構築と同じ mat = BaseRotation * MatrixInverseTransposed)
-        var s2 = vec.Length2 / 4;   //(|G|/2)² [nm⁻²] (getU:3143 と同一定義)
+        var s2 = vec.Length2 / 4;   //(|G|/2)² [nm⁻²] (GetUCore の s2 と同一定義。261230Cl 訂正)
         Span<double> sv = stackalloc double[1], fv = stackalloc double[1];
         sv[0] = Math.Sqrt(s2);      //s = |G|/2 [nm⁻¹]
         data.Shape.Evaluate(sv, fv);
@@ -7739,7 +7724,7 @@ public partial class BetheMethod
         foreach (var atoms in Crystal.Atoms)
         {
             if (atoms.AtomicNumber != data.Target.Z) continue;//元素フィルタ付き独立実装 (設計書 §2)
-            //DWF exp(−M_a(G)) は getU:3167-3186 と同一の m 算出 (等方 Biso / 非等方 B11..B31)。
+            //DWF exp(−M_a(G)) は GetUCore (261230Cl 訂正) と同一の m 算出 (等方 Biso / 非等方 B11..B31)。
             //TDS の (1−exp) 構造や m==0 → imag=0 の分岐は持ち込まない (§3.2: G=0 で 1、総断面積は熱振動で消えない)
             var dsf = atoms.Dsf;
             var zero = dsf.IsZero;
@@ -7797,17 +7782,15 @@ public partial class BetheMethod
     #endregion
 
     #region ポテンシャルのマトリックス
-    /// <summary>ポテンシャルマトリックスを求める. k0の単位はnm^-1.</summary>
     private Complex[] getPotentialMatrix(Beam[] b)
     {
-        var potentialMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);//A行列確保
+        var potentialMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);
         getPotentialMatrix(b.Length, b, ref potentialMatrix);
         return potentialMatrix;
     }
 
     private void getPotentialMatrix(int dim, Beam[] b, ref Complex[] potentialMatrix)
     {
-        //A行列を決定
         for (int col = 0; col < dim; col++)
             for (int row = 0; row < dim; row++)
             {
@@ -7859,20 +7842,20 @@ public partial class BetheMethod
     #endregion
 
     #region 固有値問題対象のマトリックス
-    /// <summary>固有値問題マトリックスを求める. k0の単位はnm^-1. パフォーマンス上の理由から、一次元配列にしている。</summary>
+    /// <summary>固有値問題マトリックスを求める. パフォーマンス上の理由から、一次元配列にしている。(261230Cl 訂正)</summary>
     private Complex[] getEigenMatrix(Beam[] b, Complex[]? potentialMatrix = null)
     {
-        var eigenMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);//A行列確保
+        var eigenMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);
         getEigenMatrix(b.Length, b, ref eigenMatrix, potentialMatrix);
         return eigenMatrix;
     }
-    /// <summary>固有値問題マトリックスを求める. k0の単位はnm^-1. パフォーマンス上の理由から、一次元配列にしている。メモリ節約したい場合はeigenMatrixをShared.Rentして渡すこと。</summary>
+    /// <summary>固有値問題マトリックスを求める. パフォーマンス上の理由から、一次元配列にしている。メモリ節約したい場合はeigenMatrixをShared.Rentして渡すこと。(261230Cl 訂正)</summary>
     private void getEigenMatrix(int dim, Beam[] b, ref Complex[] eigenMatrix, Complex[]? potentialMatrix = null)
     {
         bool isNull = potentialMatrix is null || potentialMatrix.Length != dim * dim;
         if (isNull)
         {
-            potentialMatrix = Shared.Rent(dim * dim);//potentialMatrixをレンタル
+            potentialMatrix = Shared.Rent(dim * dim);
             getPotentialMatrix(dim, b, ref potentialMatrix);
         }
         //A行列を決定
@@ -7905,7 +7888,7 @@ public partial class BetheMethod
         }
         ArrayPool<double>.Shared.Return(invP);
         if (isNull)
-            Shared.Return(potentialMatrix!);//potentialMatrixを返却
+            Shared.Return(potentialMatrix!);
     }
 
     /// <summary>
@@ -8084,21 +8067,33 @@ public partial class BetheMethod
     // private FrozenSet<(int h, int k, int l)> GetDirection() // 261030Cl 旧シグネチャ
     private (int h, int k, int l)[] GetDirection()
     {
-        if (Crystal.Symmetry.LatticeTypeStr == "F") return directionF;
-        else if (Crystal.Symmetry.LatticeTypeStr == "A") return directionA;
-        else if (Crystal.Symmetry.LatticeTypeStr == "B") return directionB;
-        else if (Crystal.Symmetry.LatticeTypeStr == "C") return directionC;
-        else if (Crystal.Symmetry.LatticeTypeStr == "I") return directionI;
-        else if (Crystal.Symmetry.LatticeTypeStr == "R" && Crystal.Symmetry.SpaceGroupHMsubStr == "H") return directionRH;
-        else if (Crystal.Symmetry.CrystalSystemStr == "trigonal" || Crystal.Symmetry.CrystalSystemStr == "hexagonal") return directionHex;
-        else return directionP;
+        // 261230Cl 変更前
+        //if (Crystal.Symmetry.LatticeTypeStr == "F") return directionF;
+        //else if (Crystal.Symmetry.LatticeTypeStr == "A") return directionA;
+        //else if (Crystal.Symmetry.LatticeTypeStr == "B") return directionB;
+        //else if (Crystal.Symmetry.LatticeTypeStr == "C") return directionC;
+        //else if (Crystal.Symmetry.LatticeTypeStr == "I") return directionI;
+        //else if (Crystal.Symmetry.LatticeTypeStr == "R" && Crystal.Symmetry.SpaceGroupHMsubStr == "H") return directionRH;
+        //else if (Crystal.Symmetry.CrystalSystemStr == "trigonal" || Crystal.Symmetry.CrystalSystemStr == "hexagonal") return directionHex;
+        //else return directionP;
+        return Crystal.Symmetry.LatticeTypeStr switch // 261230Cl 変更
+        {
+            "F" => directionF,
+            "A" => directionA,
+            "B" => directionB,
+            "C" => directionC,
+            "I" => directionI,
+            "R" when Crystal.Symmetry.SpaceGroupHMsubStr == "H" => directionRH,
+            _ when Crystal.Symmetry.CrystalSystemStr is "trigonal" or "hexagonal" => directionHex,
+            _ => directionP,
+        };
     }
 
     /// <summary>
     /// baseRotation に基づく BFS 探索キャッシュを構築する。エワルド球テストは行わず、
     /// 逆格子点の座標 (gX, gY, gZ) と gLen を記録する。260318Cl 追加
     /// 261004Cl 変更: フィールドを直接書き換えず、完成したスナップショットを返す (呼び出し側がロック内で 1 回だけ差し替える)
-    /// 261028Cl 変更 (M1a2 の査読 M1・m2): diagnostic = 診断 (BeamCandidateMultiplier ≠ 0) の呼び出しが作る。このときだけ hkl の鍵の範囲を検査する。
+    /// 261028Cl 変更 (M1a2 の査読 M1・m2): diagnostic = 診断 (BeamCandidateMultiplier ≠ 0) の呼び出しが作る。hkl の鍵の範囲は、今は diagnostic に依らず compose が常に検査する (261230Cl 訂正)。
     /// 覆い切った半径 (CoverRadius) をスナップショットに記録する
     /// </summary>
     // private void Build_gCache(Matrix3D baseRotation, int cacheLimit) // 261004Cl 旧シグネチャ
@@ -8786,15 +8781,11 @@ public partial class BetheMethod
 
     public class Beam
     {
-        /// <summary>指数 h</summary>
         public int H => Index.H;
-        /// <summary>指数 k</summary>
         public int K => Index.K;
 
-        /// <summary>指数 l</summary>
         public int L => Index.L;
 
-        /// <summary>指数 hkl</summary>
         public (int H, int K, int L) Index;
 
         /// <summary>逆格子ベクトル</summary>
@@ -8826,17 +8817,12 @@ public partial class BetheMethod
         /// </summary>
         public Complex Lenz = new(1, 0);
 
-        /// <summary>評価値</summary>
         //public double Rating => Vec!.Length * Q * Q; // 261217Cl 変更前
         public double Rating => VecOrThrow.Length * Q * Q; // 261217Cl 変更 (N1-25)
 
         /// <summary>261217Cl 追加 (N1-25): 逆格子ベクトルを使う計算の入口。Q・P だけで作った Beam (<see cref="Beam(double, double)"/>) では InvalidOperationException (以前は NRE)</summary>
         private Vector3DBase VecOrThrow => Vec ?? throw new InvalidOperationException("The beam has no reciprocal vector (it was made from Q and P only).");
 
-        /// <summary>コンストラクタ</summary>
-        /// <param name="hkl">指数</param>
-        /// <param name="vec">逆格子ベクトル</param>
-        /// <param name="s">励起誤差</param>
         public Beam(in (int H, int K, int L) index, Vector3DBase vec, in (Complex Real, Complex Imag) u, in (double Q, double P) prms)
         {
             Index = index;
@@ -8900,15 +8886,12 @@ public partial class BetheMethod
     #region CBED_Diskクラス
     public class CBED_Disk(int[] hkl, Vector3DBase vec, double thickness, Complex[] amplitudes)
     {
-        /// <summary>指数</summary>
         public readonly int H = hkl[0], K = hkl[1], L = hkl[2];
 
-        /// <summary>厚み</summary>
         public readonly double Thickness = thickness;
 
         public readonly Vector3DBase G = vec;
 
-        /// <summary>振幅を格納した配列</summary>
         public Complex[]? Amplitudes;
 
         public readonly Complex[] RawAmplitudes = amplitudes;

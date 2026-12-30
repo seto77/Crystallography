@@ -4,7 +4,6 @@ using System.Collections.Generic;
 
 namespace Crystallography;
 
-//構造体ZoneAxis
 public struct ZoneAxis
 {
     public Plane plane1, plane2, plane3;
@@ -50,15 +49,16 @@ public struct ZoneAxis
             return false;
     }
 
-    public static bool operator !=(ZoneAxis za1, ZoneAxis za2)
-    {
-        if (za1.u == za2.u && za1.v == za2.v && za1.w == za2.w &&
-            za1.plane1.h == za2.plane1.h && za1.plane1.k == za2.plane1.k && za1.plane1.l == za2.plane1.l &&
-            za1.plane2.h == za2.plane2.h && za1.plane2.k == za2.plane2.k && za1.plane2.l == za2.plane2.l)
-            return false;
-        else
-            return true;
-    }
+    //public static bool operator !=(ZoneAxis za1, ZoneAxis za2) // 261230Cl 変更前 (9 行)
+    //{
+    //    if (za1.u == za2.u && za1.v == za2.v && za1.w == za2.w &&
+    //        za1.plane1.h == za2.plane1.h && za1.plane1.k == za2.plane1.k && za1.plane1.l == za2.plane1.l &&
+    //        za1.plane2.h == za2.plane2.h && za1.plane2.k == za2.plane2.k && za1.plane2.l == za2.plane2.l)
+    //        return false;
+    //    else
+    //        return true;
+    //}
+    public static bool operator !=(ZoneAxis za1, ZoneAxis za2) => !(za1 == za2); // 261230Cl 変更
 
     public override bool Equals(object? obj)
     {
@@ -71,7 +71,6 @@ public struct ZoneAxis
     }
 }
 
-//構造体
 public struct ZoneAxes
 {
     public ZoneAxis Za1, Za2, Za3;
@@ -168,12 +167,13 @@ public class FindZoneAxis
                 double calcAngle = Vector3D.AngleBetVectors(v1, v2);
                 if (angleMax >= calcAngle && angleMin <= calcAngle)
                 {
-                    ZoneAxes temp = new ZoneAxes();
-                    temp.Za1 = zoneAxis1[n];
-                    temp.Za2 = zoneAxis2[m];
-                    temp.AngleBet12 = calcAngle;
-                    temp.IsTwoPhoho = true;
-                    zoneAxes.Add(temp);
+                    //ZoneAxes temp = new ZoneAxes(); // 261230Cl 変更前 (6 行)
+                    //temp.Za1 = zoneAxis1[n];
+                    //temp.Za2 = zoneAxis2[m];
+                    //temp.AngleBet12 = calcAngle;
+                    //temp.IsTwoPhoho = true;
+                    //zoneAxes.Add(temp);
+                    zoneAxes.Add(new ZoneAxes { Za1 = zoneAxis1[n], Za2 = zoneAxis2[m], AngleBet12 = calcAngle, IsTwoPhoho = true }); // 261230Cl 変更
                 }
             }
         //excludeEquivalence==true のとき、zoneAxesの中で等価なものを削除する
@@ -210,15 +210,22 @@ public class FindZoneAxis
                     for (int k = 0; k < z31.Length; k++)
                         if (z23[j].Za2 == z31[k].Za1 && z31[k].Za2 == z12[i].Za1)
                         {
-                            var temp = new ZoneAxes();
-                            temp.Za1 = z12[i].Za1;
-                            temp.Za2 = z23[j].Za1;
-                            temp.Za3 = z31[k].Za1;
-                            temp.AngleBet12 = z12[i].AngleBet12;
-                            temp.AngleBet23 = z23[j].AngleBet12;
-                            temp.AngleBet31 = z31[k].AngleBet12;
-                            temp.IsTwoPhoho = false;
-                            zoneAxes.Add(temp);
+                            //var temp = new ZoneAxes(); // 261230Cl 変更前 (9 行)
+                            //temp.Za1 = z12[i].Za1;
+                            //temp.Za2 = z23[j].Za1;
+                            //temp.Za3 = z31[k].Za1;
+                            //temp.AngleBet12 = z12[i].AngleBet12;
+                            //temp.AngleBet23 = z23[j].AngleBet12;
+                            //temp.AngleBet31 = z31[k].AngleBet12;
+                            //temp.IsTwoPhoho = false;
+                            //zoneAxes.Add(temp);
+                            // 261230Cl 変更
+                            zoneAxes.Add(new ZoneAxes
+                            {
+                                Za1 = z12[i].Za1, Za2 = z23[j].Za1, Za3 = z31[k].Za1,
+                                AngleBet12 = z12[i].AngleBet12, AngleBet23 = z23[j].AngleBet12, AngleBet31 = z31[k].AngleBet12,
+                                IsTwoPhoho = false
+                            });
                         }
         for (int i = 0; i < zoneAxes.Count; i++)
             for (int j = i + 1; j < zoneAxes.Count; j++)

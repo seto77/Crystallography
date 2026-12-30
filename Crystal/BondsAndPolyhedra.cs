@@ -200,17 +200,19 @@ public partial class Bonds
         VestaAnionSet = VestaAnions.ToFrozenSet(StringComparer.Ordinal);
 
         //260317Cl 変更: Enumerable.Range → ValueEnumerable.Range
-        var cationNum = new List<int>();
+        // 261230Cl 変更前 (6 行)
+        //var cationNum = new List<int>();
         // cationNum.AddRange(ValueEnumerable.Range(3, 5).ToArray()); // 261111Cl 変更前
-        cationNum.AddRange(Enumerable.Range(3, 5).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        //cationNum.AddRange(Enumerable.Range(3, 5).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
         // cationNum.AddRange(ValueEnumerable.Range(11, 5).ToArray()); // 261111Cl 変更前
-        cationNum.AddRange(Enumerable.Range(11, 5).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        //cationNum.AddRange(Enumerable.Range(11, 5).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
         // cationNum.AddRange(ValueEnumerable.Range(19, 15).ToArray()); // 261111Cl 変更前
-        cationNum.AddRange(Enumerable.Range(19, 15).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        //cationNum.AddRange(Enumerable.Range(19, 15).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
         // cationNum.AddRange(ValueEnumerable.Range(37, 15).ToArray()); // 261111Cl 変更前
-        cationNum.AddRange(Enumerable.Range(37, 15).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        //cationNum.AddRange(Enumerable.Range(37, 15).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
         // cationNum.AddRange(ValueEnumerable.Range(55, 20).ToArray()); // 261111Cl 変更前
-        cationNum.AddRange(Enumerable.Range(55, 20).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        //cationNum.AddRange(Enumerable.Range(55, 20).ToArray()); // 261111Cl 変更: ZLinq を外したので標準 LINQ
+        int[] cationNum = [.. Enumerable.Range(3, 5), .. Enumerable.Range(11, 5), .. Enumerable.Range(19, 15), .. Enumerable.Range(37, 15), .. Enumerable.Range(55, 20)]; // 261230Cl 変更
         VestaCations = [.. cationNum.Select(n => $"{n}: {AtomStatic.AtomicName(n)}")];
         VestaCationSet = VestaCations.ToFrozenSet(StringComparer.Ordinal);
     }

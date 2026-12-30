@@ -93,8 +93,6 @@ Si1 Si 0 0 0 0.46
         return bethe;
     }
 
-    /// <summary>Si [110] 200 kV (2mm、鏡映は画面の斜め): 対称を使うと 4 分の 1 近くの方向だけを解き、振幅 (位相込み) は全方向を解いた値と 1e−10 で一致する。
-    /// N200 は FOLZ のビーム (|g| ≈ 44 nm⁻¹) を含み、並進のビーム軸方向の成分による HOLZ の層の位相を確かめる (照合の組がビームの組の ZOLZ だけだった頃は e^{−i 105°} ずれた)</summary>
     // 261221Ch 追加: 厚さ 0 の行列指数では 000 だけが 1。重なりの片側だけが物理的なゼロになる。
     [NativeNumericFact]
     public void Overlap_ZeroFirstThicknessDoesNotMaskEitherDiskOrChangeLaterThicknesses()
@@ -173,6 +171,8 @@ Si1 Si 0 0 0 0.46
         Assert.True(overlaps > 0 && excluded > 0 && edge > 0);
     }
 
+    /// <summary>Si [110] 200 kV (2mm、鏡映は画面の斜め): 対称を使うと 4 分の 1 近くの方向だけを解き、振幅 (位相込み) は全方向を解いた値と 1e−10 で一致する。
+    /// N200 は FOLZ のビーム (|g| ≈ 44 nm⁻¹) を含み、並進のビーム軸方向の成分による HOLZ の層の位相を確かめる (照合の組がビームの組の ZOLZ だけだった頃は e^{−i 105°} ずれた) (261230Cl 訂正)</summary>
     [Theory]
     [InlineData(32, 10, false)]
     [InlineData(200, 6, false)]

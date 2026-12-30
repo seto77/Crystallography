@@ -54,7 +54,7 @@ public class Crystallite
     /// <summary>[n][] n番目の結晶方位について、エワルド球に近い逆格子ベクトルの番号</summary>
     public int[]?[]? ValidIndex;
 
-    /// <summary>[n][m][] n番目の結晶方位の、m番目の逆格子ベクトルが、考慮すべきSubRotation番号</summary>
+    ///// <summary>[n][m][] n番目の結晶方位の、m番目の逆格子ベクトルが、考慮すべきSubRotation番号 (261230Cl 訂正)</summary>
     //public ushort[][][] ValidSubRotNum;
 
     /// <summary>
@@ -99,7 +99,7 @@ public class Crystallite
 
     /// <summary>
     /// Vec: 逆格子ベクトル
-    /// Hk1, Hk2, Hk3: 逆格子ベクトルの半値幅
+    /// Hk1, Hk2, Hk3: 逆格子ベクトルの半値半幅 (HWHM) の 2 乗 (261230Cl 訂正)
     /// Intensity: 逆格子ベクトルの強度
     /// </summary>
     public (double X, double Y, double Z, double Hk1, double Hk2, double Hk3, double Intensity, double Intensity2)[]? G;
@@ -134,14 +134,16 @@ public class Crystallite
         BaseCrystal = baseCrystal;
         setCrystallineRotation();
         setCrystallineSolidAngle();
-        if (TotalCrystalline == density.Length)
-            Density = density;
-        else
-        {
-            Density = new double[TotalCrystalline];
-            for (int i = 0; i < TotalCrystalline; i++)
-                Density[i] = 1;
-        }
+        // 261230Cl 変更前
+        //if (TotalCrystalline == density.Length)
+        //    Density = density;
+        //else
+        //{
+        //    Density = new double[TotalCrystalline];
+        //    for (int i = 0; i < TotalCrystalline; i++)
+        //        Density[i] = 1;
+        //}
+        Density = density.Length == TotalCrystalline ? density : Enumerable.Repeat(1.0, TotalCrystalline).ToArray(); // 261230Cl 変更
         if (vec == null || vec[0].Length != SquareDiv)
             initializeVec();
     }
@@ -258,7 +260,7 @@ public class Crystallite
             setSpotShapes(detector);
     }
 
-    /// <summary>各結晶子が受け持つ</summary>
+    /// <summary>各逆格子ベクトルの、エワルド球に一致したときのスポットの形 (SpotShapesSortedIndex) を、回転角ごとに計算する (261230Cl 訂正)</summary>
     public void setSpotShapes(AreaDetector detector)
     {
         if (G == null) throw new InvalidOperationException("Call SetGVector before setSpotShapes."); // 261217Cl 追加 (N2-32)
@@ -499,7 +501,7 @@ public class Crystallite
         return plane * SquareDiv * SquareDiv * RotationDiv + y * SquareDiv * RotationDiv + x * RotationDiv + rot;
     }
 
-    /// <summary>指定した角度分解能で、全球を分割し、角度情報をRotations, SubRotationsに格納</summary>
+    /// <summary>指定した角度分解能で、全球を分割し、角度情報をRotations, SubRot1, SubRot2に格納 (261230Cl 訂正)</summary>
     public void setCrystallineRotation()
     {
 
@@ -630,8 +632,7 @@ public class Crystallite
         });
     }
 
-    /// <summary>各Crystallineの回折が寄与するピクセルのindexと指数を計算し、PixelIndexとPixelIntensityに格納する</summary>
-    /// <param name="detector">AreaDetectorクラスの情報を与える</param>
+    /// <summary>各Crystallineの回折が寄与するピクセルのindexと強度を計算し、Pixelに格納する (261230Cl 訂正)</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetDiffractedPixels(AreaDetector detector)
     {
@@ -885,7 +886,7 @@ public class Crystallite
 
     /// <summary>
     /// 与えられた密度から、回折パターンを計算.
-    /// 予め、PixelIndexやPixelIntnsityをSetDiffractedPixels()で設定しておく必要があり。
+    /// 予め、PixelをSetDiffractedPixels()で設定しておく必要があり。 (261230Cl 訂正)
     /// </summary>
     public double[] GetSimulatedPattern(AreaDetector detector, double[]? density = null)
     {
@@ -903,7 +904,7 @@ public class Crystallite
 
     /// <summary>
     /// 与えられた密度から、回折パターンを計算.
-    /// 予め、PixelIndexやPixelIntnsityをSetDiffractedPixels()で設定しておく必要があり。
+    /// 予め、PixelをSetDiffractedPixels()で設定しておく必要があり。 (261230Cl 訂正)
     /// </summary>
     public double[] GetSimulatedPattern(AreaDetector detector, int[] densityIndex, double[] densityValue)
     {

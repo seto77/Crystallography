@@ -47,7 +47,7 @@ namespace Crystallography
             }
         }
 
-        /// <summary>一枚の写真中の2つのピークの位置とd値からd1に対するSin(2θ)を返す関数</summary>
+        /// <summary>一枚の写真中の2つのピークの位置とd値からd1に対するSin(θ)を返す関数 (261230Cl 訂正)</summary>
         public static double GetSinTheta(double L1, double L2, double d1, double d2, double WaveLength)
         {
             double Y = L2 / L1;
@@ -327,11 +327,12 @@ namespace Crystallography
 
         public double GetAverageRadius()
         {
-            var temp = new List<double>();
-            for (int i = 0; i < millimeters.Count; i++)
-                if (!double.IsNaN(millimeters[i]))
-                    temp.Add(millimeters[i]);
-            return temp.Average();
+            //var temp = new List<double>(); // 261230Cl 変更前 (5 行)
+            //for (int i = 0; i < millimeters.Count; i++)
+            //    if (!double.IsNaN(millimeters[i]))
+            //        temp.Add(millimeters[i]);
+            //return temp.Average();
+            return millimeters.Where(v => !double.IsNaN(v)).Average(); // 261230Cl 変更
         }
 
         public void Add(double MilliMeter, double Angle)

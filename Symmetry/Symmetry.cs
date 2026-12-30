@@ -5,7 +5,6 @@ using System.Linq;
 
 namespace Crystallography;
 
-/// <summary>Symmetry の概要の説明です。</summary>
 [Serializable()]
 public readonly struct Symmetry
 {

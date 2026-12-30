@@ -12,9 +12,11 @@ public class BeamSentinelDuplicateTests
 {
     private static Crystal Orthorhombic()
     {
-        int series = 0;
-        for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
-            if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 47) { series = i; break; }
+        // 261230Cl 変更前
+        //int series = 0;
+        //for (var i = 1; i < SymmetryStatic.TotalSpaceGroupNumber; i++)
+        //    if (SymmetryStatic.Symmetries[i].SpaceGroupNumber == 47) { series = i; break; }
+        int series = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupNumber == 47); // 261230Cl 変更
         var cell = (1.8228, 0.8805, 0.5185, Math.PI / 2, Math.PI / 2, Math.PI / 2);
         Atoms[] atoms = [new("Mg1", 12, 0, 0, null, series, new Vector3DBase(0.1, 0.2, 0.3), 1,
             new DiffuseScatteringFactor(DiffuseScatteringFactor.Type.B, true, 0.5 / 100.0, 0, new double[6], new double[6], cell))];

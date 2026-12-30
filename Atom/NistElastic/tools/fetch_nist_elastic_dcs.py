@@ -30,7 +30,7 @@ from playwright.sync_api import Page, TimeoutError as PWTimeout, sync_playwright
 BASE_URL = "https://srdata.nist.gov/srd64/Elastic/SelInitEnergy/{Z}"
 
 # 座標系。20 keV 超は "dσ/dΩ vs θ" のみ選択可 (NIST 仕様)。
-COORD_DSIGMA_DOMEGA = "dσ/dΩ vs θ"
+# COORD_DSIGMA_DOMEGA = "dσ/dΩ vs θ"  # 261230Cl 変更前: どこにも使っていない (fetch_one の (3) は "dσ/dΩ" で探す)
 
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "DCS"  # Atom/NistElastic/DCS/
 

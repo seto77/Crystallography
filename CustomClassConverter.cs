@@ -4,17 +4,16 @@ using System.ComponentModel;
 
 namespace Crystallography
 {
-    /// <summary>変換を行う</summary>
     public class ConverterBase : ExpandableObjectConverter
     {
         public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
         {
-            return sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);// stringからなら変換可能
+            return sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
         }
 
         public override bool CanConvertTo(ITypeDescriptorContext? context, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Type? destinationType)
         {
-            return destinationType == typeof(string) || base.CanConvertTo(context, destinationType);// stringへなら変換可能
+            return destinationType == typeof(string) || base.CanConvertTo(context, destinationType);
         }
 
         /// <summary>261111Cl 追加: 値を、引数の culture (null なら現在のカルチャ) の区切り (TextInfo.ListSeparator + 空白) と数値の書式で並べる
@@ -23,10 +22,11 @@ namespace Crystallography
         protected static string JoinValues(System.Globalization.CultureInfo? culture, params double[] values)
         {
             culture ??= System.Globalization.CultureInfo.CurrentCulture;
-            var texts = new string[values.Length];
-            for (int i = 0; i < values.Length; i++)
-                texts[i] = values[i].ToString(culture);
-            return string.Join(culture.TextInfo.ListSeparator + " ", texts);
+            //var texts = new string[values.Length]; // 261230Cl 変更前 (4 行)
+            //for (int i = 0; i < values.Length; i++)
+            //    texts[i] = values[i].ToString(culture);
+            //return string.Join(culture.TextInfo.ListSeparator + " ", texts);
+            return string.Join(culture.TextInfo.ListSeparator + " ", values.Select(v => v.ToString(culture))); // 261230Cl 変更
         }
 
         /// <summary>261111Cl 追加: JoinValues の逆。culture (null なら現在のカルチャ) の区切りの最初の文字で最大 maxParts 個に切り、先頭の count 個を

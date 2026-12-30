@@ -1,7 +1,7 @@
 ﻿// 261217Cl 変更: null 許容の注釈
 // 261109Cl 新規作成 (研究用): 新しいビーム選択の「方式の核」(仕様書 ReciPro_ビーム選択_新方式_仕様書_261108.md §11) の C# 版の試作。
 //   作者 11-09「速さを先に」→ 本体へ入れる前に、方式の核を C# で実装し、Python (tools/BeamSelStudy/py/e1_stage_b_261109.py の wc_variant) と照合して
-//   1 方向・1 エネルギーあたりの時間を測る。既定の経路 (Find_gVectors・RunEBSDNew・他の手法) は変えない。研究用の道具だけが呼ぶ。
+//   1 方向・1 エネルギーあたりの時間を測る。既定の経路 (Find_gVectors・RunEBSDNew・他の手法) は変えない。作った時点では研究用の道具だけが呼んでいたが、今は本番の着衣の経路 (BetheMethod.DressedTail.cs・BetheMethod.CbedDressedTail.cs) もここの部品を使う (261230Cl 訂正)
 //   方式の核:
 //     (1) 明示 S = E1 の選択 (SelectIndicesResearch) + 遅い反射 (|Q/P| < ps、裾の半径の中) の繰り上げ。000 が先頭。
 //     (2) 裾 Q = 候補 (|g| ≤ 裾の半径・P > 0) のうち S 以外の全部 (窓なし)。
@@ -330,9 +330,11 @@ public partial class BetheMethod
             for (int r = 0; r < nS; r++) amp[r + c * nAll] = usv[r + c * nS] * (scale * D[sArr[r]]);
             for (int r = 0; r < nQ; r++) amp[nS + r + c * nAll] = uqv[r + c * nQ] * (scale * D[qArr[r]]);
         }
-        var idxAll = new int[nAll];
-        Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
-        return new DressedTailSolution { Pool = pool, PoolIndices = idxAll, NExplicit = nS, NSelected = nSelected, Gamma = gam, Amp = amp };
+        // 261230Cl 変更前
+        //var idxAll = new int[nAll];
+        //Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
+        //return new DressedTailSolution { Pool = pool, PoolIndices = idxAll, NExplicit = nS, NSelected = nSelected, Gamma = gam, Amp = amp };
+        return new DressedTailSolution { Pool = pool, PoolIndices = [.. sArr, .. qArr], NExplicit = nS, NSelected = nSelected, Gamma = gam, Amp = amp }; // 261230Cl 変更
     }
 
     /// <summary>261109Cl 追加: 着衣の中間結果 (中心の方向の流束座標)</summary>
@@ -851,9 +853,12 @@ public partial class BetheMethod
             var Z = Cv * Matrix<Complex>.Build.DiagonalOfDiagonalVector(a);
             if (phiBase != null)
             {
-                var idxAll = new int[nS + nQ];
-                Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
-                result[t] = new DressedTailSolution { Pool = pool, PoolIndices = idxAll, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray(),
+                // 261230Cl 変更前
+                //var idxAll = new int[nS + nQ];
+                //Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
+                //result[t] = new DressedTailSolution { Pool = pool, PoolIndices = idxAll, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray(),
+                //    AtomAmp = (phiBase * Z).ToColumnMajorArray(), AtomCount = atomSites!.Length };
+                result[t] = new DressedTailSolution { Pool = pool, PoolIndices = [.. sArr, .. qArr], NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray(), // 261230Cl 変更
                     AtomAmp = (phiBase * Z).ToColumnMajorArray(), AtomCount = atomSites!.Length };
             }
             else
@@ -1171,10 +1176,12 @@ public partial class BetheMethod
         var Z = Cv * Matrix<Complex>.Build.DiagonalOfDiagonalVector(a);
         if (seconds != null) seconds[0] += sw.Elapsed.TotalSeconds;
         sw.Restart();
-        var sol = new DressedTailSolution { Pool = pool, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() };
-        var idxAll = new int[nS + nQ];
-        Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
-        sol.PoolIndices = idxAll;
+        // 261230Cl 変更前
+        //var sol = new DressedTailSolution { Pool = pool, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() };
+        //var idxAll = new int[nS + nQ];
+        //Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
+        //sol.PoolIndices = idxAll;
+        var sol = new DressedTailSolution { Pool = pool, PoolIndices = [.. sArr, .. qArr], NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() }; // 261230Cl 変更
         if (atomSites != null)
         {
             int na = atomSites.Length;
@@ -1307,10 +1314,12 @@ public partial class BetheMethod
         var a = Cv.Solve(ch.Solve(e0));
         var Z = Cv * Matrix<Complex>.Build.DiagonalOfDiagonalVector(a);
         Lap(1);
-        var sol = new DressedTailSolution { Pool = pool, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() };
-        var idxAll = new int[nS + nQ];
-        Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
-        sol.PoolIndices = idxAll;
+        // 261230Cl 変更前
+        //var sol = new DressedTailSolution { Pool = pool, NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() };
+        //var idxAll = new int[nS + nQ];
+        //Array.Copy(sArr, idxAll, nS); Array.Copy(qArr, 0, idxAll, nS, nQ);
+        //sol.PoolIndices = idxAll;
+        var sol = new DressedTailSolution { Pool = pool, PoolIndices = [.. sArr, .. qArr], NExplicit = nS, NSelected = cr.NSelected, Gamma = evd.EigenValues.ToArray() }; // 261230Cl 変更
         // (2) 原子位置の振幅 (局所源のときだけ): Φ = (Ph_S D_S V_b + Ph_Q D_Q X̃) Z
         if (atomSites != null && !backscatterSource)
         {
@@ -1583,10 +1592,6 @@ public partial class BetheMethod
         return res;
     }
 
-    /// <summary>261109Cl 追加 (研究用): 単精度 (複素 float) の疎な積。X と結合の値を float にし、積和も float (E·X は着衣の補正なので丸め 1e−6 程度は効かない見込み、照合で確かめる)。
-    /// 核は RowStream と同じ順 (非零ごとに X の行を流す)、AVX 1 本に複素 4 個。</summary>
-    // private static Matrix<Complex> SpMMTailSingle(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel) // 261109Cl 旧シグネチャ
-    // private static Matrix<Complex> SpMMTailSingle(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel, bool source = false) // 261109Cl 旧シグネチャ
     /// <summary>261109Cl 追加 (研究用、速さ): 単精度の疎な積で、実部と虚部を別の並び (SoA) にした形。非零ごとに X の行を流し、複素 8 個を FMA 4 回で積む
     /// (AoS の並べ替え・AddSubtract が要らない)。DressedSpMMKernel = 2 で選ぶ (源の表には使わない)。値は SpMMTailSingle と丸めの範囲で同じ。</summary>
     private static Matrix<Complex> SpMMTailSingleSoA(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool[]? rowKeep)
@@ -1664,6 +1669,10 @@ public partial class BetheMethod
         return res;
     }
 
+    /// <summary>261109Cl 追加 (研究用): 単精度 (複素 float) の疎な積。X と結合の値を float にし、積和も float (E·X は着衣の補正なので丸め 1e−6 程度は効かない見込み、照合で確かめる)。
+    /// 核は RowStream と同じ順 (非零ごとに X の行を流す)、AVX 1 本に複素 4 個。(261230Cl 訂正: 説明の位置)</summary>
+    // private static Matrix<Complex> SpMMTailSingle(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel) // 261109Cl 旧シグネチャ
+    // private static Matrix<Complex> SpMMTailSingle(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel, bool source = false) // 261109Cl 旧シグネチャ
     private static Matrix<Complex> SpMMTailSingle(DressedTailTable table, int[] qArr, int[] map, double[] D, Matrix<Complex> X, bool parallel, bool source = false, bool[]? rowKeep = null) // 261109Cl source・rowKeep 追加
     {
         var sw = Stopwatch.StartNew();
@@ -1833,7 +1842,6 @@ public partial class BetheMethod
     public static CDense DressedTailSpMMResearch(DressedTailTable table, DressedTailBlocks b, CDense X)
         => (CDense)SpMMTail(table, b.QArr, b.Map, b.D, X, false);
 
-    /// <summary>261109Cl 追加 (研究用、native の試作): 裾どうしの結合の表 (CSR、単精度の値)。行・列は候補の番号、要素 (i, j) = U(g_j − g_i)</summary>
     /// <summary>261110Cl 追加 (研究用、配布の設計の試作): 裾どうしの結合は差 d = g_v − g_w だけの関数 U(d) (流束座標の D は前後で掛ける) なので、E·X は逆格子の上の畳み込み (stencil)。
     /// |U(d)| ≥ η max|U| (d ≠ 0、表の CSR と同じ条件) の差の一覧 (h, k, l の 3 つ組) と U(d) (単精度) を返す。CSR を持たずに疎な積ができる (表のメモリがほぼ要らない)</summary>
     // public static (int[] dHkl, float[] re, float[] im) DressedTailStencilResearch(DressedTailTable table) // 261110Cl 旧シグネチャ
@@ -1870,6 +1878,7 @@ public partial class BetheMethod
         return (rowHkl, map3D, H, K, L, Dq);
     }
 
+    /// <summary>261109Cl 追加 (研究用、native の試作): 裾どうしの結合の表 (CSR、単精度の値)。行・列は候補の番号、要素 (i, j) = U(g_j − g_i) (261230Cl 訂正)</summary>
     public static (int[] rowPtr, int[] col, float[] re, float[] im) DressedTailCsrResearch(DressedTailTable table)
     {
         lock (table)
@@ -2092,7 +2101,7 @@ public partial class BetheMethod
 
     /// <summary>261109Cl 追加 (研究用): 疎な積を単精度にする (既定 false)</summary>
     public static bool DressedSpMMSingle { get; set; } = false;
-    /// <summary>261109Cl 追加 (研究用): 疎な積の核の選択 (0 = 列の塊をレジスタに置く、1 = 非零ごとに行を流す)</summary>
+    /// <summary>261109Cl 追加 (研究用): 疎な積の核の選択 (0 = 列の塊をレジスタに置く、1 = 非零ごとに行を流す、2 = 単精度の SoA。2 が効くのは、単精度で、源の表でも並列でもないときだけ) (261230Cl 訂正)</summary>
     public static int DressedSpMMKernel { get; set; } = 1;
     /// <summary>261109Cl 追加 (研究用): 疎な積の内訳の積算 [s] (並べ替え・核・戻し)</summary>
     public static double[] DressedSpMMSeconds { get; } = new double[3];
@@ -2372,13 +2381,13 @@ public partial class BetheMethod
     /// <summary>261109Cl 追加 (研究用の口。既定 null = 従来の経路): MasterPattern の経路 (RunEBSDNew) を着衣つきの裾の方式で解く。研究用の道具だけが設定する。</summary>
     public EbsdDressedTailOptions? EbsdDressedTailResearch { get; set; } = null;
 
-    /// <summary>261109Cl 追加 (研究用): RunEBSDNew の 1 エネルギー分を着衣つきの裾の方式で解き、代表方向ごとの厚さの強度を返す (従来の ebsdIntensity と同じ形)。
-    /// 代表方向を元の半球の格子の BlockSize × BlockSize の升目でまとめ、升目の中心 (有効な画素の方向の平均を正規化) で着衣を作って共有する。
-    /// 各方向の k0・表面は従来と同じ式 (GetCrystalFixedMasterEquivalentBeamAndSurface → getVecK0)。ブロックの中に後ろ向きのビームがあれば方向ごとに解き直す。</summary>
     /// <summary>261110Cl 追加 (codex2 第 31 回): 新方式の前計算 (候補のプール・電圧ごとの表・求積の表) の並列の上限。構築 (SolveEbsdDressedTailVoltage) が
     /// 要求のスレッドの数に合わせる (既定 −1 = 上限なし、研究の直接の呼び出し)。結果は並列の数に依らない (各添字が自分の場所だけ書く)</summary>
     internal ParallelOptions DressedTailPrecomputeOptions { get; private set; } = new();
 
+    /// <summary>261109Cl 追加 (研究用): RunEBSDNew の 1 エネルギー分を着衣つきの裾の方式で解き、代表方向ごとの厚さの強度を返す (従来の ebsdIntensity と同じ形)。
+    /// 代表方向を元の半球の格子の BlockSize × BlockSize の升目でまとめ、升目の中心 (有効な画素の方向の平均を正規化) で着衣を作って共有する。
+    /// 各方向の k0・表面は従来と同じ式 (GetCrystalFixedMasterEquivalentBeamAndSurface → getVecK0)。ブロックの中に後ろ向きのビームがあれば方向ごとに解き直す。 (261230Cl 訂正)</summary>
     private double[][] SolveEbsdDressedTailVoltage(EbsdDressedTailOptions opt, ref BeamSelectionPool? pool, double kvac, double u0,
         Vector3DBase referenceSurface, Vector3DBase referenceBeamDirection, Vector3DBase referenceAxisU, Vector3DBase referenceAxisV,
         List<int> representatives, int[] symmetryMapping, int hemisphereLength, int gridSize,

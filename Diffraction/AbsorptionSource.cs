@@ -31,7 +31,7 @@ public enum AbsorptionSource
 
     /// <summary>熱散漫散乱 (TDS)。電子はほぼ全エネルギーを保ったまま試料内に残り、方向だけを失う。
     /// **非チャネリング電子として再注入してよい唯一の出所**。
-    /// 現行 ReciPro の虚部はここだけ (<see cref="AtomStatic.ES.FactorImaginary(double, double, double, bool)"/> 系)。</summary>
+    /// 現行 ReciPro の虚部はここだけ (<see cref="AtomStatic.ES.FactorImaginary(double, double, double, bool, AbsorptionElasticModel?)"/> 系)。(261230Cl 訂正)</summary>
     TdsRedistributable = 1,
 
     /// <summary>真の非弾性損失 (プラズモン励起・内殻イオン化に伴う損失など)。

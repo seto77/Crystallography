@@ -2,8 +2,8 @@
 
 namespace Crystallography;
 
+/// <summary>Seitz表記によるSymmetry operationを表現する構造体 SymmetryStaticで初期化される (261230Cl 訂正)</summary>
 [Serializable()]
-/// <summary>Seitz表記によるSymmetry operationを表現するクラス SymmatryStaticで初期化される</summary>
 public readonly struct SymmetryOperation
 {
     #region フィールド、プロパティ

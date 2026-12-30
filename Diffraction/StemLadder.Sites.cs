@@ -35,7 +35,7 @@ internal static unsafe partial class StemLadder
         public readonly Complex[][][] Radial = [];
         /// <summary>等方でない席のモード [番号][l + Top][動径]。強い順で、はじめの Main 個は源の関数で運び、残りの弱いモードは自由に飛ぶ分 (Rest) だけに入れる</summary>
         public readonly Complex[][][] General = []; public readonly int Main;
-        public int Modes => Round ? Enumerable.Range(0, Top + 1).Sum(l => (l == 0 ? 1 : 2) * Radial[l].Length) : General.Length;
+        //public int Modes => Round ? Enumerable.Range(0, Top + 1).Sum(l => (l == 0 ? 1 : 2) * Radial[l].Length) : General.Length; // 261230Cl 変更前: 使われていない
         public Emitter(StemSiteTable t, StemSiteSettings set, ParallelOptions options)
         {
             double[] r = t.R, wr = t.WR; int nr = r.Length; Round = t.Occupants.All(o => o.X == 0 && o.Y == 0 && Math.Abs(o.Uxx - o.Uyy) + 2 * Math.Abs(o.Uxy) <= 1e-3 * (o.Uxx + o.Uyy));

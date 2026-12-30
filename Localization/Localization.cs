@@ -43,7 +43,7 @@ public static class Localization
     // 260621Cl 追加 (§2.5 横展開): Localizable=false のフォーム/UC が Designer.cs に英語直書きしている
     // 可視ラベル (.Text / DataGridView 列の .HeaderText / ToolStripItem の .Text) を、型名単位の中央テーブルで
     // 多言語化する。FormBase / UserControlBase の OnLoad から CodeLocalizer.Apply(this) が実行時に差し替える。
-    // データ本体は自動生成の LocalizationData.cs (tools/i18n_s25_gen_data.py)。詳細は方針 §3-B/§12.7。
+    // データ本体は LocalizationData.cs (初めは tools/i18n_s25_gen_data.py で生成したが、今は LocalizationData.cs 自体が正本で、手で直す)。詳細は方針 §3-B/§12.7。(261230Cl 訂正)
     /// <summary>1 コントロール (またはメニュー項目・列) の 1 プロパティぶんの 11 言語訳。</summary>
     public sealed class Entry
     {

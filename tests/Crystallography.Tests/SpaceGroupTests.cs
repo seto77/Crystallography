@@ -116,7 +116,8 @@ public class SpaceGroupTests
     private static string NormHmFull(string s) => s.Replace("Hex", "").Replace("Rho", "").Replace("sub", "_").Replace(" ", "");
 
     private static int CrystalSystemOf(int number)
-        => number <= 2 ? 1 : number <= 15 ? 2 : number <= 74 ? 3 : number <= 142 ? 4 : number <= 167 ? 5 : number <= 194 ? 6 : 7;
+        //=> number <= 2 ? 1 : number <= 15 ? 2 : number <= 74 ? 3 : number <= 142 ? 4 : number <= 167 ? 5 : number <= 194 ? 6 : 7; // 261230Cl 変更前
+        => number switch { <= 2 => 1, <= 15 => 2, <= 74 => 3, <= 142 => 4, <= 167 => 5, <= 194 => 6, _ => 7 }; // 261230Cl 変更
 
     private static readonly string[] CrystalSystemNames = ["", "triclinic", "monoclinic", "orthorhombic", "tetragonal", "trigonal", "hexagonal", "cubic"];
 
@@ -200,15 +201,15 @@ public class SpaceGroupTests
         return s switch { "2mm" or "m2m" => "mm2", "-4m2" => "-42m", "-6m2" => "-62m", _ => s };
     }
 
+    /// <summary>cctbx の Wyckoff 文字が ITA と異なる設定。522 (Pn-3m 原点選択 2) は 24i (1/2,y,y+1/2) と 24j (1/2,y,-y) が逆
+    /// (ReciPro・spglib・pyxtal (Bilbao WYCKPOS 由来) は ITA どおり)。これらの設定では文字を比べない。</summary>
+    private static readonly HashSet<int> CctbxLetterErrata = [522];
+
     /// <summary>Wyckoff 位置の表が基準 (cctbx) と一致する: 位置の数、各位置の多重度とサイト対称の型。
     /// さらに本番の判定 (WyckoffPosition.GetEquivalentAtomsPosition) に、各 Wyckoff 位置上の点を
     /// 対称操作と格子並進で動かしてから渡し、多重度・サイト対称・文字が正しく返るかを確かめる。
     /// 文字は cctbx の参照設定 (基底変換が恒等) のときだけ比べる。非標準設定の文字は基底変換の取り方に依存し、
     /// cctbx と spglib でも一致しない場合があるため。cctbx の '@' (ITA の α) は ReciPro では 'A'。</summary>
-    /// <summary>cctbx の Wyckoff 文字が ITA と異なる設定。522 (Pn-3m 原点選択 2) は 24i (1/2,y,y+1/2) と 24j (1/2,y,-y) が逆
-    /// (ReciPro・spglib・pyxtal (Bilbao WYCKPOS 由来) は ITA どおり)。これらの設定では文字を比べない。</summary>
-    private static readonly HashSet<int> CctbxLetterErrata = [522];
-
     [Theory, MemberData(nameof(AllSeries), MemberType = typeof(SymmetryReference))]
     public void WyckoffPositions_MatchCctbx(int series)
     {

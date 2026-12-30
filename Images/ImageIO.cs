@@ -53,11 +53,13 @@ public static partial class ImageIO
         {
             var filterString = "FujiBAS2000/2500; R-AXIS4/5; ITEX; Bruker CCD; IP Display; IPAimage; Fuji FDL; Rayonix; Marresearch; Perkin Elmer; ADSC; RadIcon; general image |";
 
-            for (int i = 0; i < ListOfExtension.Length; i++)
-                if (i < ListOfExtension.Length - 1)
-                    filterString += "*." + ListOfExtension[i] + ";";
-                else
-                    filterString += "*." + ListOfExtension[i];
+            // 261230Cl 変更前
+            //for (int i = 0; i < ListOfExtension.Length; i++)
+            //    if (i < ListOfExtension.Length - 1)
+            //        filterString += "*." + ListOfExtension[i] + ";";
+            //    else
+            //        filterString += "*." + ListOfExtension[i];
+            filterString += string.Join(";", ListOfExtension.Select(e => "*." + e)); // 261230Cl 変更
             
             return filterString;
         }
@@ -315,14 +317,18 @@ public static partial class ImageIO
     {
         if (File.Exists(str[..^3] + "inf"))
         {
-            using var reader = new StreamReader(str[..^3] + "inf");
-            var lines = new List<string>();
-            string? line;
-            while ((line = reader.ReadLine()) != null)
-                lines.Add(line);
-            if (lines.Count == 0 || !lines[0].Contains("BAS_IMAGE_FILE", StringComparison.Ordinal))
+            // 261230Cl 変更前
+            //using var reader = new StreamReader(str[..^3] + "inf");
+            //var lines = new List<string>();
+            //string? line;
+            //while ((line = reader.ReadLine()) != null)
+            //    lines.Add(line);
+            //if (lines.Count == 0 || !lines[0].Contains("BAS_IMAGE_FILE", StringComparison.Ordinal))
+            var lines = File.ReadAllLines(str[..^3] + "inf"); // 261230Cl 変更
+            if (lines.Length == 0 || !lines[0].Contains("BAS_IMAGE_FILE", StringComparison.Ordinal))
                 return null; // 不正な .inf が存在する場合は .tem / ヘッダーへフォールバックしない。
-            return BAS2000or2500(str, [.. lines]);
+            //return BAS2000or2500(str, [.. lines]); // 261230Cl 変更前
+            return BAS2000or2500(str, lines); // 261230Cl 変更
         }
         if (File.Exists(str[..^3] + "tem"))
             return FujiFDL(str);
@@ -867,13 +873,21 @@ public static partial class ImageIO
 
             var temp = t.Tag["ImageList"].Tag["1"].Tag["ImageData"].Tag["Calibrations"].Tag["Dimension"].Tag["0"].Tag["Units"].Values!.Select(c => (ushort)c!).ToArray();
             var units = new string([.. temp.Select(c => (char)c)]);
-            var unit = LengthUnitEnum.None;
-            if (units == "1/nm")
-                unit = LengthUnitEnum.NanoMeterInverse;
-            else if (units == "µm")
-                unit = LengthUnitEnum.MicroMeter;
-            else if (units == "nm")
-                unit = LengthUnitEnum.NanoMeter;
+            // 261230Cl 変更前
+            //var unit = LengthUnitEnum.None;
+            //if (units == "1/nm")
+            //    unit = LengthUnitEnum.NanoMeterInverse;
+            //else if (units == "µm")
+            //    unit = LengthUnitEnum.MicroMeter;
+            //else if (units == "nm")
+            //    unit = LengthUnitEnum.NanoMeter;
+            var unit = units switch // 261230Cl 変更
+            {
+                "1/nm" => LengthUnitEnum.NanoMeterInverse,
+                "µm" => LengthUnitEnum.MicroMeter,
+                "nm" => LengthUnitEnum.NanoMeter,
+                _ => LengthUnitEnum.None
+            };
 
             Ring.DigitalMicrographProperty = new DigitalMicrograph.Property(accVol, pixelSize, pixelScale, unit);
 
@@ -1547,7 +1561,7 @@ public static partial class ImageIO
     {
         try
         {
-            var img = Array.Empty<uint>();
+            //var img = Array.Empty<uint>(); // 261230Cl 未使用のためコメントアウト
             //BinaryReader br = new(new FileStream(str, FileMode.Open, FileAccess.Read));
             using BinaryReader br = new(new FileStream(str, FileMode.Open, FileAccess.Read));// 261111Cl 変更 (F8): 例外時もファイルを閉じる
 
@@ -1696,7 +1710,7 @@ public static partial class ImageIO
             int fileType = 1, length = 0;
             Ring.Comments = "";
 
-            var readData = new Func<double>(() => 0);
+            //var readData = new Func<double>(() => 0); // 261230Cl 未使用のためコメントアウト (代入と呼び出しは 261111Cl に一括読みへ置き換え済み)
             var readHeader = new Func<bool>(() =>
             {
                 if (br.BaseStream.Length - br.BaseStream.Position < 64 || new string(br.ReadChars(2)) != "IM")
@@ -1949,22 +1963,24 @@ public static partial class ImageIO
 
             //ヘッダ部分読み込み
             Ring.Comments = "";
-            br.BaseStream.Position = 0; // 初期位置にセット
+            br.BaseStream.Position = 0;
             string headerText = new(br.ReadChars(17408)); // HEADER_BYTES 分読み取る
-                                                                 // 正規表現で検索
             //260317Cl 変更: Regex.Match → GeneratedRegex
-            Match matchMemo = RxMemo().Match(headerText); // Device
-            Ring.Comments += "\r\n" + matchMemo.Groups[1].Value;
-            Match matchVersion = RxDtrekVersion().Match(headerText); // Version
-            Ring.Comments += "\r\n" + matchVersion.Groups[1].Value;
-            Match matchSample = RxSampleName().Match(headerText); // Sample
-            Ring.Comments += "\r\n" + matchSample.Groups[1].Value;
-            Match matchDate = RxCreateDate().Match(headerText); // Date
-            Ring.Comments += "\r\n" + matchDate.Groups[1].Value;
-            Match matchOperator = RxOperatorName().Match(headerText); // Operator
-            Ring.Comments += "\r\n" + matchOperator.Groups[1].Value;
-            Match matchTarget = RxSourceTarget().Match(headerText); // Target
-            Ring.Comments += "\r\n" + matchTarget.Groups[1].Value;
+            // 261230Cl 変更前
+            //Match matchMemo = RxMemo().Match(headerText); // Device
+            //Ring.Comments += "\r\n" + matchMemo.Groups[1].Value;
+            //Match matchVersion = RxDtrekVersion().Match(headerText); // Version
+            //Ring.Comments += "\r\n" + matchVersion.Groups[1].Value;
+            //Match matchSample = RxSampleName().Match(headerText); // Sample
+            //Ring.Comments += "\r\n" + matchSample.Groups[1].Value;
+            //Match matchDate = RxCreateDate().Match(headerText); // Date
+            //Ring.Comments += "\r\n" + matchDate.Groups[1].Value;
+            //Match matchOperator = RxOperatorName().Match(headerText); // Operator
+            //Ring.Comments += "\r\n" + matchOperator.Groups[1].Value;
+            //Match matchTarget = RxSourceTarget().Match(headerText); // Target
+            //Ring.Comments += "\r\n" + matchTarget.Groups[1].Value;
+            foreach (var rx in (Regex[])[RxMemo(), RxDtrekVersion(), RxSampleName(), RxCreateDate(), RxOperatorName(), RxSourceTarget()]) // 261230Cl 変更: Device, Version, Sample, Date, Operator, Target の順
+                Ring.Comments += "\r\n" + rx.Match(headerText).Groups[1].Value;
 
             Match matchSize1 = RxSize1().Match(headerText);
             Match matchSize2 = RxSize2().Match(headerText);
@@ -2257,7 +2273,6 @@ public static partial class ImageIO
     {
         try
         {
-            //BAS2000
             #region BAS2000
             /*******************************************************************
                          inf file format for standard BAS2000
@@ -2368,13 +2383,14 @@ public static partial class ImageIO
     {
         try
         {
-            //FujiFDL
             //var reader = new StreamReader(str[..^3] + "tem");// (260715Ch) 旧: 正常終了・例外のどちらでもテンプレートファイルを解放しない
-            using var reader = new StreamReader(str[..^3] + "tem");// (260715Ch)
-            var strList = new List<string>();
-            string? tempstr;
-            while ((tempstr = reader.ReadLine()) != null)
-                strList.Add(tempstr);
+            // 261230Cl 変更前
+            //using var reader = new StreamReader(str[..^3] + "tem");// (260715Ch)
+            //var strList = new List<string>();
+            //string? tempstr;
+            //while ((tempstr = reader.ReadLine()) != null)
+            //    strList.Add(tempstr);
+            List<string> strList = [.. File.ReadLines(str[..^3] + "tem")]; // 261230Cl 変更
 
             double pixelSizeX = Convert.ToDouble(strList[3]) / 1000.0;
             double pixelSizeY = Convert.ToDouble(strList[4]) / 1000.0;
@@ -2544,8 +2560,8 @@ public static partial class ImageIO
         var ipa = IPAImageGenerator(data, size.Width, size.Height, center, resolution, cameralength, waveProperty);
         var serializer = new XmlSerializer(typeof(IPAImage));
         using var fs = new FileStream(fileName, FileMode.Create);
-        serializer.Serialize(fs, ipa);//シリアル化し、バイナリファイルに保存する
-        fs.Close();//閉じる
+        serializer.Serialize(fs, ipa);//シリアル化し、XML ファイルに保存する (261230Cl 訂正)
+        fs.Close();
     }
 
     public static bool IPA(string fileName)

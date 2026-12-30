@@ -3,7 +3,7 @@ using C4 = OpenTK.Mathematics.Color4;
 
 namespace Crystallography;
 
-/// <summary>OpenGL用の色と材質を表すクラス Crystal.OpenGLで頻繁に使われるので、仕様変更は注意</summary>
+/// <summary>OpenGL用の色と材質を表すクラス Crystallography.OpenGLで頻繁に使われるので、仕様変更は注意 (261230Cl 訂正)</summary>
 public class Material
 {
     static byte toByte(in float val) => (byte)Math.Min(Math.Max(val * 255f, 0f), 255f);
@@ -17,7 +17,7 @@ public class Material
     #endregion
 
     #region プロパティ、フィールド
-    /// <summary>Materialの色. OpenTK.Graphics.Color4 構造体.</summary>
+    /// <summary>Materialの色. OpenTK.Mathematics.Color4 構造体. (261230Cl 訂正)</summary>
     public C4 Color { get => new((byte)(argb >> 16 & 0xff), (byte)(argb >> 8 & 0xff), (byte)(argb & 0xff), (byte)(argb >> 24 & 0xff)); set => argb = value.ToArgb(); }
     /// <summary>Materialの色を表す Argb (読み取り専用)</summary>
     public int Argb { get => argb; }

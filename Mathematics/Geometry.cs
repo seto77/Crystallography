@@ -18,10 +18,10 @@ public static class Geometry
     //    MathNet.Numerics.Control.TryUseNativeMKL();
     //}
 
-    /// <summary>楕円をとおる5点以上の点pt[]が与えられたとき最小2乗法から中心位置を返す関数</summary>
+    /// <summary>楕円をとおる8点以上の点pt[]が与えられたとき最小2乗法から中心位置を返す関数 (261230Cl 訂正)</summary>
     public static PointD GetEllipseCenter(PointD[] pt)
     {
-        //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1 という a,b,c,d,eの5つのパラメータを最小２乗法から求める
+        //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 という a,b,c,d,eの5つのパラメータを最小２乗法から求める (261230Cl 訂正)
         if (pt.Length < 8) return new PointD(double.NaN, double.NaN);
         var Q = new DenseMatrix(pt.Length, 5);
         for (int i = 0; i < pt.Length; i++)
@@ -49,10 +49,12 @@ public static class Geometry
     public static double[]? GetParameterOfCurveOfSecondaryDegree(PointD[] point)
     {
         //まず a*x^2 + b*x*y + c*y^2 + d*x + e*y = 1000000 という a,b,c,d,eの5つのパラメータを最小２乗法から求める
-        var pt = new List<PointD>();
-        for (int i = 0; i < point.Length; i++)
-            if (!double.IsNaN(point[i].X))
-                pt.Add(point[i]);
+        // 261230Cl 変更前
+        //var pt = new List<PointD>();
+        //for (int i = 0; i < point.Length; i++)
+        //    if (!double.IsNaN(point[i].X))
+        //        pt.Add(point[i]);
+        List<PointD> pt = [.. point.Where(p => !double.IsNaN(p.X))]; // 261230Cl 変更
 
         if (pt.Count < 5) return null;
         var Q = new DenseMatrix(pt.Count, 5);
@@ -74,13 +76,15 @@ public static class Geometry
         var C = inv * Q.Transpose() * A;
 
         //catch { return null; }
-        double a = C[0];
-        double b = C[1];
-        double c = C[2];
-        double d = C[3];
-        double e = C[4];
+        // 261230Cl 変更前
+        //double a = C[0];
+        //double b = C[1];
+        //double c = C[2];
+        //double d = C[3];
+        //double e = C[4];
 
-        return [a, b, c, d, e];
+        //return [a, b, c, d, e];
+        return C.ToArray(); // 261230Cl 変更: 並びは a, b, c, d, e
     }
 
     /// <summary>半径Rの円がカメラ長FD, 傾きphi と　tau　のときどのような矩形(offset, width, height, cos, sin)になるかを返す</summary>
@@ -101,7 +105,7 @@ public static class Geometry
         double e = -10000 * 2 * CosPhi * SinTau / FD;
 
         //次に a*x^2 + b*x*y + c*y^2 + d*x + e*y = 10000 を　a * x^2 + b *x*y + c * y^2 = f という形に変換する
-        //このときの平行移動量(つまり中心位置)はX= -d / 2a, Y= -e / 2c
+        //このときの平行移動量(つまり中心位置)はX= (2cd - be) / (b^2 - 4ac), Y= (2ae - bd) / (b^2 - 4ac) (261230Cl 訂正)
         //OffSet = new PointD(-d / 2 / a, -e / 2 / c);
         OffSet = new PointD(-(b * e - 2 * c * d) / (b * b - 4 * a * c), -(b * d - 2 * a * e) / (b * b - 4 * a * c));
         //またfは
@@ -299,7 +303,7 @@ public static class Geometry
 
         offset = new PointD(BestX, BestY);
 
-        //無条件に270°引いて
+        //無条件に810° (= 9π/2) 引いて (261230Cl 訂正)
         phi1 -= 9 * Math.PI / 2;
 
         //xModeが真かつtauが正のとき. このとき回転軸は-135°～-45°になるべき
@@ -582,7 +586,7 @@ public static class Geometry
 
         //まず与えられた直線の条件 (ax+by>cあるいはax+by<c)と各点を比べる
 
-        //ptのx,y値を格納しさらにZに範囲内(1)か範囲外(0)かを記録する一時的な変数
+        //ptのx,y値を格納しさらにFlagに範囲内(true)か範囲外(false)かを記録する一時的な変数 (261230Cl 訂正)
         var ptAlpha = new List<(double X, double Y, bool Flag)>();
         bool flag1 = true, flag2 = true;
         for (int i = 0; i < pt.Length; i++)
@@ -605,7 +609,7 @@ public static class Geometry
 
         //範囲外点がある場合
 
-        //すべてが範囲外ならnullを返す
+        //すべてが範囲外なら空の配列を返す (261230Cl 訂正)
         if (flag2)
             return [];
 
@@ -684,8 +688,8 @@ public static class Geometry
     }
 
 
-    // <summary>
-    /// 3次元において、平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点(0,0,0)とptを結ぶ直線と交わる交点を返す.  平面方程式がa x + b y + c z + d = 0 ではないことに注意
+    /// <summary>
+    /// 3次元において、平面 a x + b y + c z = d (法線ベクトル(a,b,c))が、点(0,0,0)とpを結ぶ直線と交わる交点を返す.  平面方程式がa x + b y + c z + d = 0 ではないことに注意 (261230Cl 訂正)
     /// </summary>
     public static Vector3DBase GetCrossPoint(in double a, in double b, in double c, in double d, Vector3DBase p)
     {
@@ -1068,7 +1072,6 @@ public static class Geometry
     /// <summary>ベクトルa1 => ベクトルb1 かつ ベクトルa2 => ベクトルb2に写すような回転行列を求める. a1,a2,b1,b2の長さは1でなくても構わない（関数中で規格化する）</summary>
     public static Matrix3D GetRotation(Vector3DBase a1, Vector3DBase a2, Vector3DBase b1, Vector3DBase b2)
     {
-        //まず規格化
         var v1 = new Vector3DBase(a1).Normarize();
         var v2 = new Vector3DBase(a2).Normarize();
         var w1 = new Vector3DBase(b1).Normarize();
@@ -1082,13 +1085,13 @@ public static class Geometry
 
     /// <summary>
     /// 円錐と平面との交点(断面座標系)の集合を得る。
-    /// 円錐は頂点(0,0,0), 円錐半角(alpha), 円錐中心軸は(cosPhi*sinTau, -sinPhi*sinTau, cosTau)で定義される。
-    /// 断面はZ=Lを満たし、左上の点がupperLeft(断面座標系)、右上の点がlowerRight(断面座標系)で定義される矩形平面である。
+    /// 円錐は頂点(0,0,0), 円錐半角(alpha), 円錐中心軸は(-sinPhi*sinTau, cosPhi*sinTau, cosTau)で定義される。(261230Cl 訂正)
+    /// 断面はZ=Lを満たし、左上の点がupperLeft(断面座標系)、右下の点がlowerRight(断面座標系)で定義される矩形平面である。(261230Cl 訂正)
     /// 断面座標系とは、交点(X,Y,L)について、(X,Y)の部分のことである(断面の中心は(0,0,L)である))。
     /// </summary>
     /// <param name="alpha">円錐半角(alpha)</param>
-    /// <param name="phi"> 円錐中心軸のパラメータ. 円錐中心軸方向は(cosPhi*sinTau, -sinPhi*sinTau, cosTau)で定義される</param>
-    /// <param name="tau">円錐中心軸のパラメータ. 円錐中心軸方向は(cosPhi*sinTau, -sinPhi*sinTau, cosTau)で定義される</param>
+    /// <param name="phi"> 円錐中心軸のパラメータ. 円錐中心軸方向は(-sinPhi*sinTau, cosPhi*sinTau, cosTau)で定義される (261230Cl 訂正)</param>
+    /// <param name="tau">円錐中心軸のパラメータ. 円錐中心軸方向は(-sinPhi*sinTau, cosPhi*sinTau, cosTau)で定義される (261230Cl 訂正)</param>
     /// <param name="l">断面のパラメータ. 断面はZ=Lで定義される. </param>
     /// <param name="upperLeft">矩形平面の左上座標</param>
     /// <param name="lowerRight">矩形平面の右下座標</param>
@@ -1157,13 +1160,14 @@ public static class Geometry
         var result = new List<List<PointD>>();
 
         double xMin = upperLeft.X, yMin = upperLeft.Y, xMax = lowerRight.X, yMax = lowerRight.Y;
-        bool inside(in PointD pt) => xMin <= pt.X && pt.X <= xMax && yMin <= pt.Y && pt.Y <= yMax;
+        //bool inside(in PointD pt) => xMin <= pt.X && pt.X <= xMax && yMin <= pt.Y && pt.Y <= yMax; // 261230Cl 変更前: 1 か所でしか使わないので下へ展開
 
         var n = tempResult.Count;
         for (int i = 0; i < n; i++)
         {
             var pts = tempResult[i];
-            var flags = pts.Select(p => inside(p)).ToList();
+            //var flags = pts.Select(p => inside(p)).ToList(); // 261230Cl 変更前
+            var flags = pts.Select(p => xMin <= p.X && p.X <= xMax && yMin <= p.Y && p.Y <= yMax).ToList(); // 261230Cl 変更
             for (int j = 0; j < pts.Count - 1; j++)
             {
                 if (flags[j] ^ flags[j + 1])//どちらか一方がtrueでもう一方がfalseの時

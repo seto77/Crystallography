@@ -17,7 +17,7 @@ public class WaveProperty
     /// <summary>特性X線の場合の線種</summary>
     public XrayLine XrayLine;
 
-    /// <summary>エネルギー　(eV)</summary>
+    /// <summary>エネルギー。このクラスが求めるときは X 線・電子線が eV、中性子が neV。WaveLengthControl などの画面が渡すものは X 線・電子線が keV、中性子が meV (多結晶回折の .ipa は 0) (261230Cl 訂正)</summary>
     public double Energy;
 
     /// <summary>単色性</summary>

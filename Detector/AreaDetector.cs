@@ -136,7 +136,7 @@ namespace Crystallography
             }
         }
 
-        /// <summary>ピクセルが対応する逆空間の面積およびベクトルを計算し、ReciprocalAreasにセットする</summary>
+        /// <summary>ピクセルが対応する逆空間の面積およびベクトルを計算し、Reciprocalにセットする (261230Cl 訂正)</summary>
         private void SetReciporocalAreaAndVectors()
         {
             Reciprocal = new ((double X, double Y, double Z) Vec, double Area)[ImageWidth * ImageHeight];

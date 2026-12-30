@@ -12,19 +12,19 @@ public class StemSymmetryTests(ITestOutputHelper output)
 {
     private const double KV = 200, Conv = 0.010;
 
-    /// <summary>BetheBench と同じ形の入射方向 (収束角の 1.05 倍の正方格子)</summary>
-    private static Vector3DBase[] Directions(int div)
-    {
-        var sin = Math.Sin(Conv * 1.05);
-        var dirs = new Vector3DBase[div * div];
-        for (int h = 0; h < div; h++)
-            for (int w = 0; w < div; w++)
-            {
-                double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
-                dirs[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
-            }
-        return dirs;
-    }
+    // /// <summary>BetheBench と同じ形の入射方向 (収束角の 1.05 倍の正方格子)</summary> // 261230Cl 変更前 (DynamicalRuns.Grid と同じ計算)
+    // private static Vector3DBase[] Directions(int div)
+    // {
+    //     var sin = Math.Sin(Conv * 1.05);
+    //     var dirs = new Vector3DBase[div * div];
+    //     for (int h = 0; h < div; h++)
+    //         for (int w = 0; w < div; w++)
+    //         {
+    //             double x = (w - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin, y = -(h - div / 2.0 + 0.5) / (div / 2.0 - 0.5) * sin;
+    //             dirs[h * div + w] = new Vector3DBase(x, y, -Math.Sqrt(1 - x * x - y * y));
+    //         }
+    //     return dirs;
+    // }
 
     /// <summary>Si、200 kV、4×4 画素の STEM (4 スレッド)。useSymmetry で <see cref="BetheMethod.StemUseSymmetry"/> を切り替える。
     /// edx は EDX のチャネル、depthPhase は深さの位相をこの走行だけで固定 (null = 既定)、resolution は画素の幅 (nm)、mergeLayers は TDS の層のまとめ、
@@ -53,7 +53,8 @@ public class StemSymmetryTests(ITestOutputHelper output)
         SynchronizationContext.SetSynchronizationContext(null); // 完了通知をスレッドプールへ
         try
         {
-            bethe.RunSTEM(n, KV, 5e5, 3, slice, new System.Drawing.Size(4, 4), resolution, 0, rot, thicknesses, defocus ?? [0.0], Directions(div), Conv, inner, outer,
+            // bethe.RunSTEM(n, KV, 5e5, 3, slice, new System.Drawing.Size(4, 4), resolution, 0, rot, thicknesses, defocus ?? [0.0], Directions(div), Conv, inner, outer, // 261230Cl 変更前
+            bethe.RunSTEM(n, KV, 5e5, 3, slice, new System.Drawing.Size(4, 4), resolution, 0, rot, thicknesses, defocus ?? [0.0], DynamicalRuns.Grid(div, Math.Sin(Conv * 1.05)), Conv, inner, outer, // 261230Cl 変更: 収束角の 1.05 倍の正方格子
                 thread: thread, ionizations: edx, holzBothSides: holzBothSides, tdsKernel: tdsKernel); //261210Cl 変更 (旧 thread: 4)
         }
         finally { SynchronizationContext.SetSynchronizationContext(context); }

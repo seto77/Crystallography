@@ -56,13 +56,15 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                 return false;
         return true;
     }
-    public override bool Equals(object? obj)
-    {
-        if (obj is Crystal o)
-            return Equals(o);
-        else
-            return false;
-    }
+    // 261230Cl 変更前
+    //public override bool Equals(object? obj)
+    //{
+    //    if (obj is Crystal o)
+    //        return Equals(o);
+    //    else
+    //        return false;
+    //}
+    public override bool Equals(object? obj) => obj is Crystal o && Equals(o); // 261230Cl 変更
 
     public override int GetHashCode()
     {
@@ -276,7 +278,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     /// <summary>空間群の通し番号</summary>
     public int SymmetrySeriesNumber = 0;
 
-    /// <summary>対称性</summary>
     [NonSerialized]
     [XmlIgnore]
     public Symmetry Symmetry;
@@ -287,7 +288,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #endregion
 
     #region 結晶の名称、色、文献情報
-    /// <summary>結晶の名称</summary>
     public string Name = "";
     /// <summary>結晶の色</summary>
     public int Argb;
@@ -337,7 +337,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     [XmlIgnore]
     public string[]? ElementName;
 
-    /// <summary>元素番号配列</summary>
+    /// <summary>元素ごとの、単位胞あたりの原子数 (多重度 × 占有率 の和)。並びは ElementName と同じ (261230Cl 訂正)</summary>
     [NonSerialized]
     [XmlIgnore]
     public double[]? ElementNum;
@@ -446,27 +446,32 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         {
             var mtx = new double[6, 6];
             if (ElasticStiffnessArray is not { Length: 21 }) return mtx; // 261217Cl 追加 (N2-18・N2-48): 配列が無いときは 0 (既定の値と同じ。以前は NRE)
-            mtx[0, 0] = ElasticStiffnessArray[0];
-            mtx[0, 1] = mtx[1, 0] = ElasticStiffnessArray[1];
-            mtx[0, 2] = mtx[2, 0] = ElasticStiffnessArray[2];
-            mtx[0, 3] = mtx[3, 0] = ElasticStiffnessArray[3];
-            mtx[0, 4] = mtx[4, 0] = ElasticStiffnessArray[4];
-            mtx[0, 5] = mtx[5, 0] = ElasticStiffnessArray[5];
-            mtx[1, 1] = ElasticStiffnessArray[6];
-            mtx[1, 2] = mtx[2, 1] = ElasticStiffnessArray[7];
-            mtx[1, 3] = mtx[3, 1] = ElasticStiffnessArray[8];
-            mtx[1, 4] = mtx[4, 1] = ElasticStiffnessArray[9];
-            mtx[1, 5] = mtx[5, 1] = ElasticStiffnessArray[10];
-            mtx[2, 2] = ElasticStiffnessArray[11];
-            mtx[2, 3] = mtx[3, 2] = ElasticStiffnessArray[12];
-            mtx[2, 4] = mtx[4, 2] = ElasticStiffnessArray[13];
-            mtx[2, 5] = mtx[5, 2] = ElasticStiffnessArray[14];
-            mtx[3, 3] = ElasticStiffnessArray[15];
-            mtx[3, 4] = mtx[4, 3] = ElasticStiffnessArray[16];
-            mtx[3, 5] = mtx[5, 3] = ElasticStiffnessArray[17];
-            mtx[4, 4] = ElasticStiffnessArray[18];
-            mtx[4, 5] = mtx[5, 4] = ElasticStiffnessArray[19];
-            mtx[5, 5] = ElasticStiffnessArray[20];
+            // 261230Cl 変更前 (21 行)
+            //mtx[0, 0] = ElasticStiffnessArray[0];
+            //mtx[0, 1] = mtx[1, 0] = ElasticStiffnessArray[1];
+            //mtx[0, 2] = mtx[2, 0] = ElasticStiffnessArray[2];
+            //mtx[0, 3] = mtx[3, 0] = ElasticStiffnessArray[3];
+            //mtx[0, 4] = mtx[4, 0] = ElasticStiffnessArray[4];
+            //mtx[0, 5] = mtx[5, 0] = ElasticStiffnessArray[5];
+            //mtx[1, 1] = ElasticStiffnessArray[6];
+            //mtx[1, 2] = mtx[2, 1] = ElasticStiffnessArray[7];
+            //mtx[1, 3] = mtx[3, 1] = ElasticStiffnessArray[8];
+            //mtx[1, 4] = mtx[4, 1] = ElasticStiffnessArray[9];
+            //mtx[1, 5] = mtx[5, 1] = ElasticStiffnessArray[10];
+            //mtx[2, 2] = ElasticStiffnessArray[11];
+            //mtx[2, 3] = mtx[3, 2] = ElasticStiffnessArray[12];
+            //mtx[2, 4] = mtx[4, 2] = ElasticStiffnessArray[13];
+            //mtx[2, 5] = mtx[5, 2] = ElasticStiffnessArray[14];
+            //mtx[3, 3] = ElasticStiffnessArray[15];
+            //mtx[3, 4] = mtx[4, 3] = ElasticStiffnessArray[16];
+            //mtx[3, 5] = mtx[5, 3] = ElasticStiffnessArray[17];
+            //mtx[4, 4] = ElasticStiffnessArray[18];
+            //mtx[4, 5] = mtx[5, 4] = ElasticStiffnessArray[19];
+            //mtx[5, 5] = ElasticStiffnessArray[20];
+            // 261230Cl 変更: 上三角を行の順に並べた 21 成分 (ElasticCompliance と同じ順)
+            for (int i = 0, n = 0; i < 6; i++)
+                for (int j = i; j < 6; j++, n++)
+                    mtx[i, j] = mtx[j, i] = ElasticStiffnessArray[n];
             return mtx;
         }
     }
@@ -569,10 +574,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         Color col)
         : this(cell, symmetrySeriesNumber, name, col)
     {
-        if (err != null)
-        {
-            A_err = err.Value.A; B_err = err.Value.B; C_err = err.Value.C; Alpha_err = err.Value.Alpha; Beta_err = err.Value.Beta; Gamma_err = err.Value.Gamma;
-        }
+        // 261230Cl 変更前
+        //if (err != null)
+        //{
+        //    A_err = err.Value.A; B_err = err.Value.B; C_err = err.Value.C; Alpha_err = err.Value.Alpha; Beta_err = err.Value.Beta; Gamma_err = err.Value.Gamma;
+        //}
+        if (err is { } e) (A_err, B_err, C_err, Alpha_err, Beta_err, Gamma_err) = e; // 261230Cl 変更
     }
 
     public Crystal(
@@ -680,7 +687,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     #endregion コンストラクタ
 
     #region Crystal2クラスに変換
-    /// <summary>Crystal2クラスに変換します。</summary>
     public Crystal2 ToCrystal2() => Crystal2.FromCrystal(this);
     #endregion
 
@@ -1004,7 +1010,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
  
 
-    /// <summary>引数で指定されたhMax,kMax,lMaxの範囲で軸ベクトルを計算し、VectorOfAxisに格納</summary>
+    /// <summary>引数で指定されたhMax,kMax,lMaxの範囲を起点に面ベクトルを計算し、VectorOfPlaneに格納 (等価な面は範囲の外も入る) (261230Cl 訂正)</summary>
     public void SetVectorOfPlane(int hMax, int kMax, int lMax, WaveSource waveSource, bool IncludeEquivalentPlanes = true)
     {
         var indices = new HashSet<(int h, int k, int l)>(); 
@@ -1023,8 +1029,6 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     }
 
 
-    /// <summary>261111Cl 追加: 要素数の見積もり count から HashSet / List の初期容量を決める。見積もりを 2 割増し + 64 とし、upper (従来の固定値) を上限にする。
-    /// double のまま比べてから int にするので、count が NaN・∞ のときは upper になる</summary>
     /// <summary>261124Cl 追加 (C1-03): 逆格子 G = h a* + k b* + l c* のうち |G| &lt; gMax の点を、原点を除いて全部返す (|G| の昇順)。
     /// |h| ≤ gMax·a (a は実格子の軸長。G·a = h より) などで h, k の範囲を決め、各 (h, k) で |G|² &lt; gMax² を l の二次不等式として解く。
     /// 範囲は丸めに備えて 1 ずつ広げ、最後に |G| &lt; gMax で確かめる。halfSpace なら h &gt; 0、または h = 0 で k &gt; 0、または h = k = 0 で l &gt; 0 の半分だけ</summary>
@@ -1114,16 +1118,18 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return r > 0 && double.IsFinite(r) ? r : double.PositiveInfinity;
     }
 
+    /// <summary>261111Cl 追加: 要素数の見積もり count から HashSet / List の初期容量を決める。見積もりを 2 割増し + 64 とし、upper (従来の固定値) を上限にする。
+    /// double のまま比べてから int にするので、count が NaN・∞ のときは upper になる (261230Cl: 説明の位置を訂正)</summary>
     private static int EstimateCapacity(double count, double upper) => (int)(count * 1.2 + 64 < upper ? count * 1.2 + 64 : upper);
 
     //readonly FrozenSet<(int h, int k, int l)> directions = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]; // 261111Cl 変更前
     // 261111Cl 変更: 結晶ごとに FrozenSet を作らず static readonly 配列にする。foreach で回すだけなので、列挙順はこの並びに決まる (旧の FrozenSet も同じ順だった)
-    static readonly (int h, int k, int l)[] directions = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
-    /// <summary>261111Cl 追加: SetVectorOfG の探索方向 ((-1, 0, 0) を除いた 5 方向)。旧は呼ぶたびにローカルで ToFrozenSet していた</summary>
-    static readonly (int h, int k, int l)[] directionsWithoutMinusH = [(1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
-    /// <summary>面間隔d_limit以上の面を検索、ソートする。</summary>
-    /// <param name="dMax">この値以上の面を検索する</param>
-    /// <param name="dMin">この値以下の面を検索する</param>
+    //static readonly (int h, int k, int l)[] directions = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]; // 261230Cl: 使用箇所なし (SetPlanes は 261124Cl に幅優先の探索をやめ、最後に使っていた GetDspacingList も 261201Cl に廃止してから、コメントの中だけ)
+    ///// <summary>261111Cl 追加: SetVectorOfG の探索方向 ((-1, 0, 0) を除いた 5 方向)。旧は呼ぶたびにローカルで ToFrozenSet していた</summary>
+    //static readonly (int h, int k, int l)[] directionsWithoutMinusH = [(1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]; // 261230Cl: 使用箇所なし (SetVectorOfG が幅優先の探索をやめた 261124Cl から、コメントの中だけ)
+    /// <summary>面間隔が dMin より大きく dMax より小さい面を検索、ソートする。</summary>
+    /// <param name="dMax">この値より小さい面間隔の面を検索する</param>
+    /// <param name="dMin">この値より大きい面間隔の面を検索する (261230Cl 訂正)</param>
     /// <param name="excludeEquivalentPlane">trueのときは結晶学的に等価な面を排除する</param>
     /// <param name="excludeForbiddenPlane">trueのときは消滅則に引っかかる面を排除する</param>
     /// <param name="excludeSameDistance">trueのときは結晶学的には非等価だが、面間隔がまったく同じ面を排除する</param>
@@ -1296,10 +1302,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
                     {
                         listPlane[k].d = (listPlane[k].d + listPlane[k + 1].d) / 2.0;
                         listPlane[k].strHKL += " + " + listPlane[k + 1].strHKL;
-                        int[] multiplisity = new int[listPlane[k].Multi.Length + listPlane[k + 1].Multi.Length];
-                        listPlane[k].Multi.CopyTo(multiplisity, 0);
-                        listPlane[k + 1].Multi.CopyTo(multiplisity, listPlane[k].Multi.Length);
-                        listPlane[k].Multi = multiplisity;
+                        // 261230Cl 変更前
+                        //int[] multiplisity = new int[listPlane[k].Multi.Length + listPlane[k + 1].Multi.Length];
+                        //listPlane[k].Multi.CopyTo(multiplisity, 0);
+                        //listPlane[k + 1].Multi.CopyTo(multiplisity, listPlane[k].Multi.Length);
+                        //listPlane[k].Multi = multiplisity;
+                        listPlane[k].Multi = [.. listPlane[k].Multi, .. listPlane[k + 1].Multi]; // 261230Cl 変更
 
                         listPlane.RemoveAt(k + 1);
 
@@ -1403,9 +1411,9 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #region 逆格子ベクトルの計算
 
-    /// <summary>h, k, l の指数をIntひとつに変換する。(hkl) & h>0 あるいは (0kl) & k > 0 あるいは (00l) & l > 0 の指数しか取り扱わないことに注意</summary>
-    static int composeKey(in int h, in int k, in int l) => ((h > 0) || (h == 0 && k > 0) || (h == 0 && k == 0 && l > 0)) ? ((h + 255) << 20) + ((k + 255) << 10) + l + 255 : -1;
-    static (int h, int k, int l) decomposeKey(in int key) => (((key << 2) >> 22) - 255, ((key << 12) >> 22) - 255, ((key << 22) >> 22) - 255);
+    ///// <summary>h, k, l の指数をIntひとつに変換する。(hkl) & h>0 あるいは (0kl) & k > 0 あるいは (00l) & l > 0 の指数しか取り扱わないことに注意</summary>
+    //static int composeKey(in int h, in int k, in int l) => ((h > 0) || (h == 0 && k > 0) || (h == 0 && k == 0 && l > 0)) ? ((h + 255) << 20) + ((k + 255) << 10) + l + 255 : -1; // 261230Cl: 使用箇所なし (指数を鍵に詰めるのをやめた 261124Cl から、コメントの中だけ)
+    //static (int h, int k, int l) decomposeKey(in int key) => (((key << 2) >> 22) - 255, ((key << 12) >> 22) - 255, ((key << 22) >> 22) - 255); // 261230Cl: 使用箇所なし (同上)
 
     private readonly Lock lockObj = new();
 
@@ -1424,7 +1432,8 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         double bX = B_Star!.X, bY = B_Star.Y, bZ = B_Star.Z;
         double cX = C_Star!.X, cY = C_Star.Y, cZ = C_Star.Z;
 
-        double gMax = 1 / dMin, gMax2 = gMax * gMax;
+        //double gMax = 1 / dMin, gMax2 = gMax * gMax; // 261230Cl 変更前: gMax2 は下のコメントアウトした探索だけが使う
+        double gMax = 1 / dMin; // 261230Cl 変更
 
         //#region directionを初期化
         ////var directions = new[] { (1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1) }.ToFrozenSet();//(-1, 0, 0)は除いておく // 261111Cl 変更前
@@ -1811,31 +1820,37 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
 
     #region 原子の追加/削除
 
-    //引数の原子を加える
-
     public bool AddAtoms(Atoms atoms, bool RenewFormulaAndDensity = true)
     {
-        if (Atoms.Length > 0)
-        {
-            Atoms[] temp = new Atoms[Atoms.Length + 1];
-            Array.Copy(Atoms, temp, Atoms.Length);
-            temp[Atoms.Length] = atoms;
-            temp[Atoms.Length].ID = Atoms[^1].ID + 1;
-            Atoms = temp;
-            if (RenewFormulaAndDensity)
-                GetFormulaAndDensity();
-            NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
-            return true;
-        }
-        else
-        {
-            Atoms = new Atoms[1];
-            Atoms[0] = atoms;
-            if (RenewFormulaAndDensity)
-                GetFormulaAndDensity();
-            NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
-            return true;
-        }
+        // 261230Cl 変更前
+        //if (Atoms.Length > 0)
+        //{
+        //    Atoms[] temp = new Atoms[Atoms.Length + 1];
+        //    Array.Copy(Atoms, temp, Atoms.Length);
+        //    temp[Atoms.Length] = atoms;
+        //    temp[Atoms.Length].ID = Atoms[^1].ID + 1;
+        //    Atoms = temp;
+        //    if (RenewFormulaAndDensity)
+        //        GetFormulaAndDensity();
+        //    NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
+        //    return true;
+        //}
+        //else
+        //{
+        //    Atoms = new Atoms[1];
+        //    Atoms[0] = atoms;
+        //    if (RenewFormulaAndDensity)
+        //        GetFormulaAndDensity();
+        //    NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
+        //    return true;
+        //}
+        // 261230Cl 変更: 原子の有無で分かれていた、同じ処理の 2 つの枝をまとめた (番号は最後の原子の次。最初の原子の番号は変えない)
+        if (Atoms.Length > 0) atoms.ID = Atoms[^1].ID + 1;
+        Atoms = [.. Atoms, atoms];
+        if (RenewFormulaAndDensity)
+            GetFormulaAndDensity();
+        NotifyStructureChanged(); // 261129Cl 追加 (コード 8)
+        return true;
     }
 
     public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf)
@@ -1843,14 +1858,12 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
         return AddAtoms(label, atomicNumber, subXray, subElectron, isotope, x, y, z, occ, dsf, true);
     }
 
-    //引数の原子を加える
     public bool AddAtoms(string label, int atomicNumber, int subXray, int subElectron, double[]? isotope, double x, double y, double z, double occ, DiffuseScatteringFactor dsf, bool RenewFormulaAndDensity)
     {
         Atoms atoms = new(label, atomicNumber, subXray, subElectron, isotope, SymmetrySeriesNumber, new Vector3D(x, y, z), occ, dsf);
         return AddAtoms(atoms, RenewFormulaAndDensity);
     }
 
-    //引数の原子を削除する
     public bool DeleteAtoms(Atoms atoms)
     {
         for (int i = 0; i < Atoms.Length; i++)
@@ -1936,7 +1949,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     private static bool IsXrayDispersionActive(WaveSource wave, double xrayEnergyKeV, bool anomalousDispersion)
         => anomalousDispersion && wave == WaveSource.Xray && double.IsFinite(xrayEnergyKeV) && xrayEnergyKeV > 0 && Xraylib.Enabled;
 
-    //(h,k,l)の構造散乱因子(熱散漫散乱込み)のF (複素数) を計算する (h, k, lが非整数の場合に対応させたテストコード)
+    //(h,k,l)の構造散乱因子(熱散漫散乱込み)のF (複素数) を計算する (h, k, lが非整数の場合にも対応した版。もとはテストコード。クラスの外からの静的な呼び出しはこちらに来る) (261230Cl 訂正)
     /// <summary>構造因子を求める s2の単位はnm^-2</summary>
     /// <param name="s2">単位はnm^-2</param>
     public static Complex GetStructureFactor(WaveSource wave, Atoms[] atomsArray, (double h, double k, double l) index, double s2, double xrayEnergyKeV = double.NaN, bool anomalousDispersion = true)//260606Cl xrayEnergyKeV 追加(X線異常分散用, NaN=分散なし) / anomalousDispersion 追加(既定ON。false で従来動作)

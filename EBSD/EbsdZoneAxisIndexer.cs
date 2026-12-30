@@ -139,7 +139,6 @@ public static class EbsdZoneAxisIndexer
     /// <param name="maxIndex">カタログに載せる晶帯軸指数の上限。
     ///   ⚠ <b>ここを緩めると偽解が上位に来る。</b> 高指数の軸はどんな点でも説明できてしまうため
     ///   (実測で [10 -2 5] が割り当たった)。既定 4 より上げるときは必ずオーバーレイで目視確認すること</param>
-    /// <param name="cancel">中止トークン</param>
     public static List<EbsdZoneAxisSolution> Index(
         IReadOnlyList<EbsdZoneAxisPick> picks, EbsdDetectorGeometry geometry, Crystal crystal,
         double toleranceDeg = 2.0, int maxNodes = 300, int maxCandidates = 10,
@@ -188,12 +187,14 @@ public static class EbsdZoneAxisIndexer
         }
 
         //③ 対の角度で総当たり。手入力が 2 点以上あればその組だけを種にする
-        var fixedIdx = Enumerable.Range(0, picks.Count).Where(i => allowed[i] != null).ToArray();
+        //var fixedIdx = Enumerable.Range(0, picks.Count).Where(i => allowed[i] != null).ToArray(); // 261230Cl 変更前
+        int fixedCount = allowed.Count(a => a != null); // 261230Cl 変更: 使うのは個数だけ
         var seedPairs = new List<(int I, int J)>();
         for (int i = 0; i < picks.Count - 1; i++)
             for (int j = i + 1; j < picks.Count; j++)
             {
-                if (fixedIdx.Length >= 2 && !(allowed[i] != null && allowed[j] != null)) continue;
+                //if (fixedIdx.Length >= 2 && !(allowed[i] != null && allowed[j] != null)) continue; // 261230Cl 変更前
+                if (fixedCount >= 2 && (allowed[i] == null || allowed[j] == null)) continue; // 261230Cl 変更
                 double a = Angle(obs[i], obs[j]);
                 if (a < MinPairAngle || a > MaxPairAngle) continue;
                 seedPairs.Add((i, j));
@@ -372,11 +373,13 @@ public static class EbsdZoneAxisIndexer
         {
             var r = EbsdIndexer.PerturbRotation(s.Rotation, p[0], p[1], p[2]);
             EbsdDetectorGeometry g;
-            try
-            {
-                g = new EbsdDetectorGeometry(geom0.DetTilt, geom0.DetX + p[3], geom0.DetY + p[4], geom0.DetZ + p[5],
-                    geom0.PixelSize, geom0.WidthPx, geom0.HeightPx, geom0.XMirror, geom0.SampleTilt);
-            }
+            // 261230Cl 変更前
+            //try
+            //{
+            //    g = new EbsdDetectorGeometry(geom0.DetTilt, geom0.DetX + p[3], geom0.DetY + p[4], geom0.DetZ + p[5],
+            //        geom0.PixelSize, geom0.WidthPx, geom0.HeightPx, geom0.XMirror, geom0.SampleTilt);
+            //}
+            try { g = geom0.WithOffset(p[3], p[4], p[5]); } // 261230Cl 変更: 中身は同じ (260922Cl に追加された WithOffset)
             catch { return 1E9; }
             double sum = 0;
             foreach (var (gv, col, row) in pairs)
@@ -395,11 +398,13 @@ public static class EbsdZoneAxisIndexer
 
         var rot = EbsdIndexer.PerturbRotation(s.Rotation, best[0], best[1], best[2]);
         EbsdDetectorGeometry geom;
-        try
-        {
-            geom = new EbsdDetectorGeometry(geom0.DetTilt, geom0.DetX + best[3], geom0.DetY + best[4], geom0.DetZ + best[5],
-                geom0.PixelSize, geom0.WidthPx, geom0.HeightPx, geom0.XMirror, geom0.SampleTilt);
-        }
+        // 261230Cl 変更前
+        //try
+        //{
+        //    geom = new EbsdDetectorGeometry(geom0.DetTilt, geom0.DetX + best[3], geom0.DetY + best[4], geom0.DetZ + best[5],
+        //        geom0.PixelSize, geom0.WidthPx, geom0.HeightPx, geom0.XMirror, geom0.SampleTilt);
+        //}
+        try { geom = geom0.WithOffset(best[3], best[4], best[5]); } // 261230Cl 変更
         catch { return null; }
 
         double sumSqDeg = 0; int n = 0;

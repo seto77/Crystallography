@@ -11,15 +11,18 @@ public class StemRunConditionsTests(ITestOutputHelper output)
     [Fact]
     public void EditingTheCrystalWhileRunning_DoesNotChangeTheImage()
     {
-        static (Crystal C, BetheMethod B) Make()
-        {
-            var c = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
-            return (c, new BetheMethod(c));
-        }
+        // 261230Cl 変更前
+        //static (Crystal C, BetheMethod B) Make()
+        //{
+        //    var c = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
+        //    return (c, new BetheMethod(c));
+        //}
         var rot = new Matrix3D();
-        var expected = DynamicalRuns.Stem(Make().B, rot);
+        //var expected = DynamicalRuns.Stem(Make().B, rot); // 261230Cl 変更前
+        var expected = DynamicalRuns.Stem(Si(), rot); // 261230Cl 変更
 
-        var (crystal, bethe) = Make();
+        //var (crystal, bethe) = Make(); // 261230Cl 変更前
+        var crystal = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal(); var bethe = new BetheMethod(crystal); // 261230Cl 変更
         bool edited = false;
         var actual = DynamicalRuns.Stem(bethe, rot, afterStart: () =>
         {

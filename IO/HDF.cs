@@ -48,7 +48,6 @@ public class HDF : IDisposable// (260715Ch)
             };
         }
 
-        /// <summary>Datasetの名前</summary>
         public string Name => dataset.Name;
 
         /// <summary>Datasetの次元など</summary>
@@ -57,7 +56,6 @@ public class HDF : IDisposable// (260715Ch)
         /// <summary>データセットのデータ型など</summary>
         public IH5DataType Type => dataset.Type;
 
-        /// <summary>データ読み込み</summary>
         public T Read<T>() => dataset.Read<T>();
 
         /// <summary>データ読み込み (多次元配列の一部を読み込むときに使用)</summary>
@@ -140,57 +138,87 @@ public class HDF : IDisposable// (260715Ch)
 
         /// <summary>数値配列(1次元)データを読み込み、double配列に変換して返す</summary>
         public double[]? ReadAsDoubleArray()// 261111Cl 変更: 変換を ToDouble に一本化
-        {
-            if (DataType == typeof(sbyte))
-                return ToDouble(Read<sbyte[]>());
-            else if (DataType == typeof(byte))
-                return ToDouble(Read<byte[]>());
-            else if (DataType == typeof(short))
-                return ToDouble(Read<short[]>());
-            else if (DataType == typeof(ushort))
-                return ToDouble(Read<ushort[]>());
-            else if (DataType == typeof(int))
-                return ToDouble(Read<int[]>());
-            else if (DataType == typeof(uint))
-                return ToDouble(Read<uint[]>());
-            else if (DataType == typeof(long))
-                return ToDouble(Read<long[]>());
-            else if (DataType == typeof(ulong))
-                return ToDouble(Read<ulong[]>());
-            else if (DataType == typeof(float))
-                return ToDouble(Read<float[]>());
-            else if (DataType == typeof(double))
-                return Read<double[]>();
-            else
-                return null;
-        }
+            => System.Type.GetTypeCode(DataType) switch // 261230Cl 変更: if の連なりを switch 式に
+            {
+                TypeCode.SByte => ToDouble(Read<sbyte[]>()),
+                TypeCode.Byte => ToDouble(Read<byte[]>()),
+                TypeCode.Int16 => ToDouble(Read<short[]>()),
+                TypeCode.UInt16 => ToDouble(Read<ushort[]>()),
+                TypeCode.Int32 => ToDouble(Read<int[]>()),
+                TypeCode.UInt32 => ToDouble(Read<uint[]>()),
+                TypeCode.Int64 => ToDouble(Read<long[]>()),
+                TypeCode.UInt64 => ToDouble(Read<ulong[]>()),
+                TypeCode.Single => ToDouble(Read<float[]>()),
+                TypeCode.Double => Read<double[]>(),
+                _ => null,
+            };
+        // 261230Cl 変更前
+        //{
+        //    if (DataType == typeof(sbyte))
+        //        return ToDouble(Read<sbyte[]>());
+        //    else if (DataType == typeof(byte))
+        //        return ToDouble(Read<byte[]>());
+        //    else if (DataType == typeof(short))
+        //        return ToDouble(Read<short[]>());
+        //    else if (DataType == typeof(ushort))
+        //        return ToDouble(Read<ushort[]>());
+        //    else if (DataType == typeof(int))
+        //        return ToDouble(Read<int[]>());
+        //    else if (DataType == typeof(uint))
+        //        return ToDouble(Read<uint[]>());
+        //    else if (DataType == typeof(long))
+        //        return ToDouble(Read<long[]>());
+        //    else if (DataType == typeof(ulong))
+        //        return ToDouble(Read<ulong[]>());
+        //    else if (DataType == typeof(float))
+        //        return ToDouble(Read<float[]>());
+        //    else if (DataType == typeof(double))
+        //        return Read<double[]>();
+        //    else
+        //        return null;
+        //}
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
         public double[]? ReadAsDoubleArray(ulong[] starts, ulong[] blocks)// 261111Cl 変更: 変換を ToDouble に一本化
-        {
-            if (DataType == typeof(sbyte))
-                return ToDouble(Read<sbyte[]>(starts, blocks));
-            else if (DataType == typeof(byte))
-                return ToDouble(Read<byte[]>(starts, blocks));
-            else if (DataType == typeof(short))
-                return ToDouble(Read<short[]>(starts, blocks));
-            else if (DataType == typeof(ushort))
-                return ToDouble(Read<ushort[]>(starts, blocks));
-            else if (DataType == typeof(int))
-                return ToDouble(Read<int[]>(starts, blocks));
-            else if (DataType == typeof(uint))
-                return ToDouble(Read<uint[]>(starts, blocks));
-            else if (DataType == typeof(long))
-                return ToDouble(Read<long[]>(starts, blocks));
-            else if (DataType == typeof(ulong))
-                return ToDouble(Read<ulong[]>(starts, blocks));
-            else if (DataType == typeof(float))
-                return ToDouble(Read<float[]>(starts, blocks));
-            else if (DataType == typeof(double))
-                return Read<double[]>(starts, blocks);
-            else
-                return null;
-        }
+            => System.Type.GetTypeCode(DataType) switch // 261230Cl 変更: if の連なりを switch 式に
+            {
+                TypeCode.SByte => ToDouble(Read<sbyte[]>(starts, blocks)),
+                TypeCode.Byte => ToDouble(Read<byte[]>(starts, blocks)),
+                TypeCode.Int16 => ToDouble(Read<short[]>(starts, blocks)),
+                TypeCode.UInt16 => ToDouble(Read<ushort[]>(starts, blocks)),
+                TypeCode.Int32 => ToDouble(Read<int[]>(starts, blocks)),
+                TypeCode.UInt32 => ToDouble(Read<uint[]>(starts, blocks)),
+                TypeCode.Int64 => ToDouble(Read<long[]>(starts, blocks)),
+                TypeCode.UInt64 => ToDouble(Read<ulong[]>(starts, blocks)),
+                TypeCode.Single => ToDouble(Read<float[]>(starts, blocks)),
+                TypeCode.Double => Read<double[]>(starts, blocks),
+                _ => null,
+            };
+        // 261230Cl 変更前
+        //{
+        //    if (DataType == typeof(sbyte))
+        //        return ToDouble(Read<sbyte[]>(starts, blocks));
+        //    else if (DataType == typeof(byte))
+        //        return ToDouble(Read<byte[]>(starts, blocks));
+        //    else if (DataType == typeof(short))
+        //        return ToDouble(Read<short[]>(starts, blocks));
+        //    else if (DataType == typeof(ushort))
+        //        return ToDouble(Read<ushort[]>(starts, blocks));
+        //    else if (DataType == typeof(int))
+        //        return ToDouble(Read<int[]>(starts, blocks));
+        //    else if (DataType == typeof(uint))
+        //        return ToDouble(Read<uint[]>(starts, blocks));
+        //    else if (DataType == typeof(long))
+        //        return ToDouble(Read<long[]>(starts, blocks));
+        //    else if (DataType == typeof(ulong))
+        //        return ToDouble(Read<ulong[]>(starts, blocks));
+        //    else if (DataType == typeof(float))
+        //        return ToDouble(Read<float[]>(starts, blocks));
+        //    else if (DataType == typeof(double))
+        //        return Read<double[]>(starts, blocks);
+        //    else
+        //        return null;
+        //}
 
         /// <summary>数値配列(2次元以上)データを読み込み、double配列(1次元)に変換して返す</summary>
         public double[]? ReadAsDoubleArray(int[] starts, int[] blocks)
@@ -201,62 +229,84 @@ public class HDF : IDisposable// (260715Ch)
 
         /// <summary>データ(形式は問わないが、配列はNG)を読み込み文字列として返す</summary>
         public string ReadAsStr()
-        {
-            if (DataType == typeof(string))
-                return Read<string>();
-            else if (DataType == typeof(sbyte))
-                return Read<sbyte>().ToString();
-            else if (DataType == typeof(byte))
-                return Read<byte>().ToString();
-            else if (DataType == typeof(short))
-                return Read<short>().ToString();
-            else if (DataType == typeof(ushort))
-                return Read<ushort>().ToString();
-            else if (DataType == typeof(int))
-                return Read<int>().ToString();
-            else if (DataType == typeof(uint))
-                return Read<uint>().ToString();
-            else if (DataType == typeof(long))
-                return Read<long>().ToString();
-            else if (DataType == typeof(ulong))
-                return Read<ulong>().ToString();
-            else if (DataType == typeof(float))
-                return Read<float>().ToString();
-            else if (DataType == typeof(double))
-                return Read<double>().ToString();
-            else
-                return "";
-        }
+            => System.Type.GetTypeCode(DataType) switch // 261230Cl 変更: if の連なりを switch 式に
+            {
+                TypeCode.String => Read<string>(),
+                TypeCode.SByte => Read<sbyte>().ToString(),
+                TypeCode.Byte => Read<byte>().ToString(),
+                TypeCode.Int16 => Read<short>().ToString(),
+                TypeCode.UInt16 => Read<ushort>().ToString(),
+                TypeCode.Int32 => Read<int>().ToString(),
+                TypeCode.UInt32 => Read<uint>().ToString(),
+                TypeCode.Int64 => Read<long>().ToString(),
+                TypeCode.UInt64 => Read<ulong>().ToString(),
+                TypeCode.Single => Read<float>().ToString(),
+                TypeCode.Double => Read<double>().ToString(),
+                _ => "",
+            };
+        // 261230Cl 変更前
+        //{
+        //    if (DataType == typeof(string))
+        //        return Read<string>();
+        //    else if (DataType == typeof(sbyte))
+        //        return Read<sbyte>().ToString();
+        //    else if (DataType == typeof(byte))
+        //        return Read<byte>().ToString();
+        //    else if (DataType == typeof(short))
+        //        return Read<short>().ToString();
+        //    else if (DataType == typeof(ushort))
+        //        return Read<ushort>().ToString();
+        //    else if (DataType == typeof(int))
+        //        return Read<int>().ToString();
+        //    else if (DataType == typeof(uint))
+        //        return Read<uint>().ToString();
+        //    else if (DataType == typeof(long))
+        //        return Read<long>().ToString();
+        //    else if (DataType == typeof(ulong))
+        //        return Read<ulong>().ToString();
+        //    else if (DataType == typeof(float))
+        //        return Read<float>().ToString();
+        //    else if (DataType == typeof(double))
+        //        return Read<double>().ToString();
+        //    else
+        //        return "";
+        //}
     }
 
     /// <summary>HDFファイルに含まれるDatasetのリスト</summary>
     public List<H5DatasetAdv> Datasets = [];
 
     /// <summary>pathで指定したデータセットを取得する</summary>
-    public H5DatasetAdv? GetDataset(string path)
-    {
-        var dataset = Datasets.FirstOrDefault(d => d.Path == path);
-        return (dataset!=null && path == dataset.Path) ? dataset : null;
-    }
+    public H5DatasetAdv? GetDataset(string path) => Datasets.FirstOrDefault(d => d.Path == path); // 261230Cl 変更: 同じ条件を 2 度確かめていた
+    // 261230Cl 変更前
+    //public H5DatasetAdv? GetDataset(string path)
+    //{
+    //    var dataset = Datasets.FirstOrDefault(d => d.Path == path);
+    //    return (dataset!=null && path == dataset.Path) ? dataset : null;
+    //}
 
-    /// <summary>HDFクラスのコンストラクタ</summary>
     public HDF(string filename)
     {
         // 全てのデータセットを再帰的に取得するためのローカル関数
         void addDatasetRecursively (IH5Group group, string path)
         {
-            List<IH5Dataset> datasets = [];
-            List<IH5Group> groups = [];
-            foreach (var obj in group.Children())
-            {
-                if (obj is IH5Group childGroup)
-                    groups.Add(childGroup);
-                else if (obj is IH5Dataset childDataset)
-                    datasets.Add(childDataset);
-            }
-            Datasets.AddRange(datasets.Select(d => new H5DatasetAdv(d, $"{path}/{d.Name}")));
-            
-            foreach (var childGroup in groups)
+            // 261230Cl 変更前
+            //List<IH5Dataset> datasets = [];
+            //List<IH5Group> groups = [];
+            //foreach (var obj in group.Children())
+            //{
+            //    if (obj is IH5Group childGroup)
+            //        groups.Add(childGroup);
+            //    else if (obj is IH5Dataset childDataset)
+            //        datasets.Add(childDataset);
+            //}
+            //Datasets.AddRange(datasets.Select(d => new H5DatasetAdv(d, $"{path}/{d.Name}")));
+            //
+            //foreach (var childGroup in groups)
+            //    addDatasetRecursively(childGroup, $"{path}/{childGroup.Name}");
+            var children = group.Children().ToArray(); // 261230Cl 変更: グループとデータセットの振り分けを OfType に
+            Datasets.AddRange(children.OfType<IH5Dataset>().Select(d => new H5DatasetAdv(d, $"{path}/{d.Name}")));
+            foreach (var childGroup in children.OfType<IH5Group>())
                 addDatasetRecursively(childGroup, $"{path}/{childGroup.Name}");
         }
 

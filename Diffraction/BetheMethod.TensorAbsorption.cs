@@ -17,7 +17,7 @@ public enum AnisotropicAbsorptionModel
     /// <summary>従来: 反射 g の方向の B を、積分の全部の散乱ベクトルにも使う (g ごとに別のガウス分布を使うことになり、吸収が熱で揺れる投影ポテンシャルの分散の形にならない)</summary>
     DirectionalB,
     // /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM) と PED だけで有効</summary> // 261202Cl 変更前
-    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM)・PED・CBED (LACBED と Spot ID の動力学の精密化を含む) で有効 (261202Cl 変更: CBED を足した)</summary>
+    /// <summary>サイトごとの変位テンソルを、積分の全部の散乱ベクトルにそのまま使う (入射の向きで値が変わる)。平行ビーム (SAED・HRTEM)・PED・CBED (LACBED と Spot ID の動力学の精密化を含む)・STEM の入射方向別の方法で有効 (261202Cl 変更: CBED を足した) (261230Cl 訂正)</summary>
     Tensor
 }
 
@@ -27,7 +27,7 @@ public partial class BetheMethod
     /// 平行ビーム (<see cref="GetDifractedBeamAmpriltudes"/>・<see cref="GetHRTEMImage"/>) と PED (<see cref="GetPrecessionElectronDiffraction"/>) は計算の開始時に、
     /// CBED (<see cref="RunCBED"/>。LACBED と Spot ID の動力学の精密化を含む) は受理のときに 1 度読む (261202Cl 変更: CBED を足した。CBED は内部入射方向の節点の表 <see cref="CbedAbsorptionNodes"/> から補間)。
     /// 平行ビーム・PED では固有解の使い回しの条件に入る。公開の getU・EBSD・ALCHEMI・菊池は、どちらでも従来の値
-    /// (261207Cl・261222Cl 追記: STEM (<see cref="RunSTEM"/>) も受理のときに 1 度読み、プローブの伝播の吸収と、検出器の TDS の局所の核に使う)
+    /// (261207Cl・261222Cl 追記: STEM (<see cref="RunSTEM"/>) も受理のときに 1 度読み、プローブの伝播の吸収と、検出器の TDS の局所の核に使う。ただし行列共有の層ごとの計算 (<see cref="StemMultislice"/>) は、この指定によらず席ごとの変位テンソルを使う (261230Cl 訂正))
     /// (261202Cl 変更前の 2 行: 「平行ビームと PED だけが、計算の開始時に 1 度読む。固有解の使い回しの条件に入る。公開の getU・CBED・STEM・EBSD・ALCHEMI・菊池は、どちらでも従来の値」)
     /// <para>既定は Tensor (作者の決定 2026-12-01。保留した 18 条件の採点に全部合格)。従来の値を再現するときは DirectionalB</para></summary>
     // public static AnisotropicAbsorptionModel AnisotropicAbsorption { get; set; } = AnisotropicAbsorptionModel.DirectionalB; // 261201Cl 変更前

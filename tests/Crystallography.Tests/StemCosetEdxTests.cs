@@ -295,7 +295,7 @@ O1 O 0.5 0.5 0 1
         var split = Load(SrTiO3.Replace("Sr1 Sr 0 0 0 1", "Sr1 Sr 0 0 0 0.35\nSr2 Sr 0 0 0 0.65"), 0.5);
         Assert.True(MaxDiff(Solve(split, ions, 14, [6.0]).ImageIonByChannel, whole.ImageIonByChannel) < 1e-10);
 
-        // 3 × 3 画素、刻み a/4。原点を +a/4 だけ x へ移した P 1 の結晶の像は、1 画素だけ右へ動く
+        // 4 × 4 画素、刻み a/4。原点を +a/4 だけ x へ移した P 1 の結晶の像は、1 画素だけ右へ動く (261230Cl 訂正)
         double a = crystal.A; var before = Solve(crystal, ions, 14, [6.0], size: 4, resolution: a / 4).ImageIonByChannel[0][0][0];
         var after = Solve(Load(Shifted(0.25, 0, 0), 0.5), ions, 14, [6.0], size: 4, resolution: a / 4).ImageIonByChannel[0][0][0];
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) Assert.Equal(1, after[y * 4 + (x + 1) % 4] / before[y * 4 + x], 1e-8);
