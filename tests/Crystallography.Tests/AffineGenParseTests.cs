@@ -9,7 +9,8 @@ public class AffineGenParseTests
     private static Exception ParseWithin(string a, string b, string c, out AffineGen result)
     {
         AffineGen r = default;
-        var task = Task.Run(() => Record.Exception(() => { r = AffineGen.Parse(a, b, c); }));
+        // var task = Task.Run(() => Record.Exception(() => { r = AffineGen.Parse(a, b, c); })); // 261230Cl 変更: 全試験で混むと共用のスレッドの空き待ちだけで 10 秒を超え、偽の失敗になった → 専用のスレッドで走らせる
+        var task = Task.Factory.StartNew(() => Record.Exception(() => { r = AffineGen.Parse(a, b, c); }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Assert.True(task.Wait(TimeSpan.FromSeconds(10)), $"AffineGen.Parse(\"{a}\", \"{b}\", \"{c}\") が終わらない (無限ループ)");
         result = r;
         return task.Result;
