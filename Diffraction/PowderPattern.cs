@@ -43,7 +43,9 @@ public static class PowderPattern
     /// 強度を計算する X 線と電子では、d が <see cref="MinDNm"/> (散乱因子の当てはめの範囲) より小さければ誤り。中性子 (散乱長は s によらない) と位置だけの計算には掛けない。
     /// 反射の数が上限に届いたら、末尾のピーク (等価な反射が欠けているかもしれない) を除き、そこまでで打ち切る (Truncated)。
     /// intensities が false なら位置・指数・多重度だけ (強度は NaN、強度 0 のピークも除かない)。原子が無い結晶・散乱の全く無い結晶でも位置だけ</summary>
-    public static Result Compute(Crystal crystal, WaveSource source, double lambdaNm, double dMinNm, double dMaxNm = double.PositiveInfinity, bool anomalousDispersion = true, bool intensities = true)
+    // public static Result Compute(Crystal crystal, WaveSource source, double lambdaNm, double dMinNm, double dMaxNm = double.PositiveInfinity, bool anomalousDispersion = true, bool intensities = true) // 261231Cl 旧シグネチャ
+    public static Result Compute(Crystal crystal, WaveSource source, double lambdaNm, double dMinNm, double dMaxNm = double.PositiveInfinity, bool anomalousDispersion = true, bool intensities = true,
+        CancellationToken ct = default) // 261231Cl 変更: 取り消しを追加 (AI 連携)
     {
         if (!(lambdaNm >= MinLambdaNm) || !double.IsFinite(lambdaNm)) throw new ArgumentException($"The wavelength must be at least {MinLambdaNm * 10} angstroms.");
         if (double.IsNaN(dMinNm) || double.IsNaN(dMaxNm)) throw new ArgumentException("The d-spacing range must be numbers.");
@@ -59,6 +61,7 @@ public static class PowderPattern
         c.Plane = null!; // 複製は元の一覧を共有している。SetPlanes が元の設定を引き継がないように切る
         c.SetPlanes(dMaxNm * (1 + 1e-9), Math.Max(dMinNm * (1 - 1e-9), lambdaNm / 2 * (1 + 1e-10)), excludeEquivalentPlane: true, excludeForbiddenPlane: true, excludeSameDistance: false, combineAdjacentPeak: false,
             HorizontalAxis.d, 0, lambdaNm, MaxPlanes); // 核は両端を開区間で扱うので、相対 1e-9 だけ広げて両端を含める
+        ct.ThrowIfCancellationRequested(); // 261231Cl 追加
         var sorted = (c.Plane ?? []).OrderByDescending(p => p.d).ToList();
         var truncated = sorted.Count >= MaxPlanes;
         if (truncated)
@@ -77,6 +80,7 @@ public static class PowderPattern
         var raw = new List<(double D, List<(Reflection R, double Raw)> Refl)>();
         foreach (var p in sorted)
         {
+            ct.ThrowIfCancellationRequested(); // 261231Cl 追加
             if (raw.Count == 0 || Math.Abs(raw[^1].D - p.d) > 1e-9 * p.d) raw.Add((p.d, []));
             var key = SymmetryStatic.GenerateEquivalentPlanes((p.h, p.k, p.l), c.Symmetry, addInversionCenter: true, sort: true)[0];
             var list = raw[^1].Refl;

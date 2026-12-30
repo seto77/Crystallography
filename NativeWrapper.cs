@@ -998,6 +998,9 @@ public static partial class NativeWrapper
             throw new ArgumentException("rVecLength must be even.", nameof(rVecLength)); // (260403Ch)
         // var rDim = rVec.Length / 2; // (260403Ch) 変更前
         var rDim = validRVecLength / 2; // (260403Ch)
+        // 261231Cl 追加: HRTEM_SolverGrid と同じ検査 (native は長さを確かめない)
+        RequireLength(gVec, gPsi.Length, nameof(gVec));
+        if (gLenz.Length % gPsi.Length != 0) throw new ArgumentException($"gLenz must be a multiple of {gPsi.Length} elements (has {gLenz.Length})", nameof(gLenz));
 
         var results = new double[lDim * rDim];
 
