@@ -15,7 +15,8 @@ public static class CrystalGeometry
 
         var mQ = new DenseMatrix(plane.Length, 6);
         var mA = new DenseMatrix(plane.Length, 1);
-        var mW = new DenseMatrix(plane.Length, plane.Length);
+        //var mW = new DenseMatrix(plane.Length, plane.Length); // 261230Cl 変更前: 対角だけの重みに、反射の数の二乗の大きさの行列を確保していた
+        var mQtW = new DenseMatrix(6, plane.Length); // 261230Cl 追加: Qᵀ·W (W は重みを対角に置いた行列)。重みを各列に直接掛けて作る
         for (int i = 0; i < plane.Length; i++)
         {
             mQ[i, 0] = plane[i].h * plane[i].h;
@@ -25,9 +26,13 @@ public static class CrystalGeometry
             mQ[i, 4] = plane[i].l * plane[i].h;
             mQ[i, 5] = plane[i].h * plane[i].k;
             mA[i, 0] = 1 / plane[i].dObs / plane[i].dObs;
-            mW[i, i] = plane[i].Weight;
+            //mW[i, i] = plane[i].Weight; // 261230Cl 変更前
+            for (int j = 0; j < 6; j++) // 261230Cl 変更
+                mQtW[j, i] = mQ[i, j] * plane[i].Weight;
         }
-        var mC = (mQ.Transpose() * mW * mQ).Inverse() * mQ.Transpose() * mW * mA;
+        //var mC = (mQ.Transpose() * mW * mQ).Inverse() * mQ.Transpose() * mW * mA; // 261230Cl 変更前
+        var mNInverse = (mQtW * mQ).Inverse(); // 261230Cl 追加: (Qᵀ·W·Q)⁻¹。下の誤差の計算でも使う
+        var mC = mNInverse * mQtW * mA; // 261230Cl 変更
         //if (mC.E.GetLength(0) == 0 || double.IsNaN(mC.E[0, 0]))
         //    return new double[0];
 
@@ -59,9 +64,11 @@ public static class CrystalGeometry
             for (int i = 0; i < plane.Length; i++)
                 sum += Dev[i, 0] * Dev[i, 0] * plane[i].Weight;
             //本当の重み行列は
-            for (int i = 0; i < plane.Length; i++)
-                mW[i, i] = plane[i].Weight * (plane.Length - 6) / sum;
-            var AlphaInverse = (mQ.Transpose() * mW * mQ).Inverse();//この行列の対角成分がパラメータCの誤差の２乗になる
+            //for (int i = 0; i < plane.Length; i++) // 261230Cl 変更前 (3 行)
+            //    mW[i, i] = plane[i].Weight * (plane.Length - 6) / sum;
+            //var AlphaInverse = (mQ.Transpose() * mW * mQ).Inverse();//この行列の対角成分がパラメータCの誤差の２乗になる
+            // 261230Cl 変更: 重みを (点数 − 6)/sum 倍した行列の逆行列は、上の逆行列の sum/(点数 − 6) 倍。残差の和が 0 でも 0 で割らず、誤差は 0 になる
+            var AlphaInverse = mNInverse * (sum / (plane.Length - 6));//この行列の対角成分がパラメータCの誤差の２乗になる
 
             double Av = AlphaInverse[0, 0], Bv = AlphaInverse[1, 1], Cv = AlphaInverse[2, 2], Uv = AlphaInverse[3, 3], Vv = AlphaInverse[4, 4], Wv = AlphaInverse[5, 5];
             // 261105Cl 1 次の誤差伝播を C = (A, B, C, U, V, W) の分散共分散行列 AlphaInverse (非対角も含む) で行うように変更。旧式は対角成分だけを使っていた。

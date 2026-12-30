@@ -1208,8 +1208,8 @@ public static partial class AtomStatic // (260401Ch) generated NIST elastic samp
     ];
 
     /// <summary>
-    /// Mott-Bethe 単極子係数 [nm]。イオン (正味電荷 ΔZ) の弾性電子散乱因子に加える裸単極子テール ΔZ·<see cref="MottBetheMonopoleCoefficient"/>/s² の係数
-    /// (s² = (sinθ/λ)² [Å⁻²]、f は [nm])。Peng イオンパラメータ化の有限部分に重畳する。260614Cl 追加: BetheMethod の動力学計算と
+    /// Mott-Bethe 単極子係数 [nm⁻¹]。イオン (正味電荷 ΔZ) の弾性電子散乱因子に加える裸単極子テール ΔZ·<see cref="MottBetheMonopoleCoefficient"/>/s² の係数
+    /// (s² = (sinθ/λ)² [nm⁻²]、f は [nm]。261230Cl 訂正: 係数と s² の単位)。Peng イオンパラメータ化の有限部分に重畳する。260614Cl 追加: BetheMethod の動力学計算と
     /// FormBeamInteraction の表示で同一値を共有するため定数化 (以前は両所に 0.2393366 をリテラル直書きしていた)。
     /// </summary>
     public const double MottBetheMonopoleCoefficient = 0.2393366;
@@ -3097,7 +3097,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// <param name="s2">S2 (単位: nm^-2, S = sinθ/λ = 1/2d)</param>
         /// <param name="m">温度因子 m (単位: nm^2), NaNの場合はゼロにして計算</param>
         /// <param name="useTail">false にすると高 s テールを使わず旧来の Gauss だけの弾性散乱因子で積分する (数値積分そのものの検証用)。260811Cl 追加</param>
-        /// <returns> 戻り値が無次元量</returns>
+        /// <returns> 電子散乱因子と同じ単位 [nm] (261230Cl 訂正)</returns>
         /// <param name="model">261118Cl 追加: 弾性散乱因子の模型。null なら <see cref="BetheMethod.AbsorptionElasticModel"/> を入口で 1 度だけ読む
         /// (求積点ごとに読み直さないので、積分の途中で設定が変わっても 1 つの値の中で模型が混ざらない)</param>
         //260811Cl シグネチャ変更 (useTail 追加)。旧: public double FactorImaginary(double kV, double s2, double m)
@@ -3220,7 +3220,7 @@ new(4.86738014,0.319974401,4.58872425,
         /// <param name="kV">kV(電子のエネルギー)</param>
         /// <param name="s2">S2 (単位: nm^-2, S = sinθ/λ = 1/2d)</param>
         /// <param name="m">温度因子 m (単位: nm^2), NaNの場合はゼロにして計算</param>
-        /// <returns> 戻り値が無次元量</returns>
+        /// <returns> 電子散乱因子と同じ単位 [nm] (261230Cl 訂正)</returns>
         public double FactorImaginaryGaussianAnalytic(double kV, double s2, double m)
         {
             if (double.IsNaN(m) || m == 0)

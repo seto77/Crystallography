@@ -45,7 +45,7 @@ public static class AlchemiAngularSpread
         if (fwhmRad <= 0 || curve.Length < 2) return curve;
 
         var a = FourLn2 / (fwhmRad * fwhmRad);
-        //4σ (≈1.7 FWHM) より外は重み <1e-7 なので切る。O(N²) でも数百点なら十分速いが、
+        //4σ (≈1.7 FWHM) より外は、中心に対する重みが約 3.4e-4 より小さいので切る (261230Cl 訂正)。O(N²) でも数百点なら十分速いが、
         //1001 点 × 全厚み × 全サイト × 全チャネルを毎回描き直すので効かせておく
         var cutoff = 1.7 * fwhmRad;
         var result = new double[curve.Length];

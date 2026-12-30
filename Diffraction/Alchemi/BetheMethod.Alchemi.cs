@@ -249,8 +249,9 @@ public partial class BetheMethod
 
         //この基底が F(s) に要求する s の上限。G = g_h − g_g なので max s = max|g| (両端が対向するペア)。
         //⚠小さい単位胞 × 系統反射列では Find_gVectors が長い 1 次元の列を選ぶので、ビーム数が
-        //  穏やかでも |g| が線形に伸びてテーブル上限 (s ≤ 8 Å⁻¹) を越え得る。実測: β-AlCo (a=0.286nm)
+        //  穏やかでも |g| が線形に伸びてテーブル上限 (dataset v5 以後は s ≤ 16 Å⁻¹) を越え得る。実測: β-AlCo (a=0.286nm)
         //  250 keV の h00 列は 250 beams で s = 8.00 Å⁻¹ に達し、tail 未収録の Co-L2 が hard fail した
+        //  (上限が 8 Å⁻¹ だった旧い表のときの例。今は上限を超えた分を 0 とし、打ち切りの上界を示す。261230Cl 訂正)
         var maxSAngstrom = union.Max(b => b.Vec!.Length) * 0.1;
 
         var tiltSpan = orientations.Max(o => o.TiltRad) - orientations.Min(o => o.TiltRad);

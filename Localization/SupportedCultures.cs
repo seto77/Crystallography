@@ -95,7 +95,9 @@ public static class SupportedCultures
                 return c;
 
         foreach (var c in byNameLengthDesc)
-            if (name.StartsWith(c.Name, StringComparison.OrdinalIgnoreCase))
+            //if (name.StartsWith(c.Name, StringComparison.OrdinalIgnoreCase)) // 261230Cl 変更前
+            // 261230Cl 変更: 言語名の切れ目 (英数字以外) で終わる一致だけを採る ("jafoo" を日本語、"kok-IN" (コンカニ語) を韓国語としていた)。長さが同じなら上の完全一致で返っている
+            if (name.StartsWith(c.Name, StringComparison.OrdinalIgnoreCase) && !char.IsLetterOrDigit(name[c.Name.Length]))
                 return c;
 
         // 260617Cl: script を含まない OS ロケール (例 "zh-TW"→親"zh-Hant"、"zh-CN"→親"zh-Hans") を

@@ -7124,7 +7124,9 @@ public partial class BetheMethod
 
     #region ポテンシャルイメージ
 
-    public double[][] GetPotentialImage(IEnumerable<Beam> beams, Size size, double res, bool phase = true)
+    // public double[][] GetPotentialImage(IEnumerable<Beam> beams, Size size, double res, bool phase = true) // 261230Cl 変更前
+    /// <param name="rot">261230Cl 追加: beams を求めたときの方位。像の原点を決める。省略すると結晶の今の方位 (従来と同じ)</param>
+    public double[][] GetPotentialImage(IEnumerable<Beam> beams, Size size, double res, bool phase = true, Matrix3D? rot = null)
     {
         int width = size.Width, height = size.Height;
         //gList[gNUm]を全て計算
@@ -7135,7 +7137,8 @@ public partial class BetheMethod
         var images = Enumerable.Range(0, 4).Select(d => new double[width * height]).ToArray(); // 261111Cl 変更: ZLinq を外したので標準 LINQ
 
         if (Crystal.A_Axis == null) Crystal.SetAxis(); // 261217Cl 追加 (N1-46): 軸の無い結晶では作る (Crystal.SetPlanes などと同じ。以前は NRE)
-        var shift = Crystal.RotationMatrix * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2;
+        // var shift = Crystal.RotationMatrix * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2; // 261230Cl 変更前
+        var shift = (rot ?? Crystal.RotationMatrix) * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2; // 261230Cl 変更: 方位を渡されたら、像の原点もその方位で決める
         double cX = width / 2.0, cY = height / 2.0;
         // 260610Cl 変更: 行方向は等間隔 (x が 1 進むと Δr.X = -res) なので位相回転再帰 (複素乗算1回/画素/g) に置換。
         //   Exp は行頭と 256 画素ごとの再アンカーのみ (位相ドリフト ~1e-13 オーダー)。行単位の並列化に変更
@@ -7326,7 +7329,8 @@ public partial class BetheMethod
 
             //各ピクセルの計算
             double cX = width / 2.0, cY = height / 2.0;
-            var shift = Crystal.RotationMatrix * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2;
+            // var shift = Crystal.RotationMatrix * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2; // 261230Cl 変更前
+            var shift = rot * (Crystal.A_Axis! + Crystal.B_Axis! + Crystal.C_Axis!) / 2; // 261230Cl 変更: 像の原点も引数の方位で決める (結晶の今の方位と違う rot を渡すと、像がずれていた)
             // if (native && EigenEnabled)//ネイティブC++で実行 3倍速い // 261212Cl 変更前
             if (nativeImaging)//ネイティブC++で実行 3倍速い // 261212Cl 変更: 入口で読んだ値 (記録と同じ)
             {

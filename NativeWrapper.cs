@@ -820,7 +820,12 @@ public static partial class NativeWrapper
 
     #region 行列指数関数
     static public DenseMatrix MatrixExponential(DenseMatrix mat)
-        => new(mat.ColumnCount, mat.ColumnCount, MatrixExponential(mat.ColumnCount, mat.Values));
+    //    => new(mat.ColumnCount, mat.ColumnCount, MatrixExponential(mat.ColumnCount, mat.Values)); // 261230Cl 変更前
+    {
+        // 261230Cl 追加: 正方でない行列は断る (列の数だけを native へ渡していたので、行が少ないと配列の外を読んだ)
+        if (mat.RowCount != mat.ColumnCount) throw new ArgumentException($"mat must be square (is {mat.RowCount} x {mat.ColumnCount})", nameof(mat));
+        return new(mat.ColumnCount, mat.ColumnCount, MatrixExponential(mat.ColumnCount, mat.Values));
+    }
 
     static unsafe public Complex[] MatrixExponential(in int dim, Complex[] mat)
     {
@@ -831,6 +836,7 @@ public static partial class NativeWrapper
 
     static unsafe public void MatrixExponential(in int dim, Complex[] mat, ref Complex[] result)
     {
+        RequireLength(mat, (long)dim * dim, nameof(mat)); RequireLength(result, (long)dim * dim, nameof(result)); // 261230Cl 追加: native は長さを確かめずに dim² 個を読み書きする
         fixed (Complex* _result = result, _mat = mat)
             _MatrixExponential(dim, (double*)_mat, (double*)_result);
     }
@@ -1063,6 +1069,9 @@ public static partial class NativeWrapper
     {
         var gDim = gPsi.Length / 2;
         var lDim = gLenz.Length / gPsi.Length;
+        // 261230Cl 追加: native は長さを確かめずに gVec を gPsi と同じ数、gLenz を gPsi の lDim 倍だけ読む
+        RequireLength(gVec, gPsi.Length, nameof(gVec));
+        if (gLenz.Length % gPsi.Length != 0) throw new ArgumentException($"gLenz must be a multiple of {gPsi.Length} elements (has {gLenz.Length})", nameof(gLenz));
         var results = new double[(long)lDim * width * rowCount];
 
         if (quasiMode)

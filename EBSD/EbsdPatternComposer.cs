@@ -264,6 +264,15 @@ public sealed class EbsdPatternComposer
                 nameof(dist));
     }
 
+    /// <summary>261230Cl 追加: 出力の配列と参照テーブルが、描く画素の数だけあるかを確かめる。合成は unsafe で書くので、足りないと配列の外を読み書きする。</summary>
+    void RequireRasterLength(double[] values, int totalPixels)
+    {
+        if (values.Length < totalPixels)
+            throw new ArgumentException($"values must have at least {totalPixels} elements (has {values.Length}).", nameof(values));
+        if (lookupPosZ.Length < totalPixels)
+            throw new InvalidOperationException($"The lookup table was built for {lookupPosZ.Length} pixels, but {totalPixels} pixels are requested. Call {nameof(BuildLookupTable)} first.");
+    }
+
     /// <summary>260718Cl 追加: 全 energy×depth の plane 参照をピクセルループ外で一括取得する (Weighted 3 モデル共通)。
     /// 旧実装はピクセル×energy×depth 回 GetPlane を呼んでいた。</summary>
     static (float[]?[] pos, float[]?[] neg) GetAllPlanes(MasterPattern mp, int eLen, int dLen)
@@ -914,6 +923,7 @@ public sealed class EbsdPatternComposer
     public unsafe void ApplyWeightedModel0(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view)
     {
         EnsureGridMatches(mp, dist); //260727Cl
+        RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
         double xm = view.XMirror; // 260718Cl: 左右反転。Parallel.For 前に UI スレッドで捕捉 (ワーカーから checkbox 直読は不可)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount, gs = lookupGridSize;
@@ -1130,6 +1140,7 @@ public sealed class EbsdPatternComposer
         int requiredPlaneLength = checked(gs * gs); //260725Ch
         //if (posPlane == null && negPlane == null) return; //260725Ch 変更前: 欠損スライスで古い values を保持
         if ((posPlane?.Length ?? 0) < requiredPlaneLength && (negPlane?.Length ?? 0) < requiredPlaneLength) { Array.Clear(values); return; } //260725Ch
+        RequireRasterLength(values, totalPixels); // 261230Cl 追加
         var scaleFactor = planeScaleFactor;
         var isHexGrid = lookupGridType == MasterPattern.Types.Hexagonal; // 260331Cl
 
@@ -1224,6 +1235,7 @@ public sealed class EbsdPatternComposer
     public unsafe void ApplyWeightedModel1(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view)
     {
         EnsureGridMatches(mp, dist); //260727Cl
+        RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
         double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount;
@@ -1392,6 +1404,7 @@ public sealed class EbsdPatternComposer
         int requiredPlaneLength = checked(gs * gs); //260725Ch
         //if (posPlane == null && negPlane == null) return; //260725Ch 変更前: 欠損スライスで古い values を保持
         if ((posPlane?.Length ?? 0) < requiredPlaneLength && (negPlane?.Length ?? 0) < requiredPlaneLength) { Array.Clear(values); return; } //260725Ch
+        RequireRasterLength(values, totalPixels); // 261230Cl 追加
         var isHexGrid = lookupGridType == MasterPattern.Types.Hexagonal; // 260331Cl
 
         fixed (int* pIdx = lookupIdx)
@@ -1535,6 +1548,7 @@ public sealed class EbsdPatternComposer
     public unsafe void ApplyWeightedModel2(double[] values, int width, int height, MasterPattern mp, EbsdMonteCarloDistribution dist, in EbsdRasterView view, double[]? background = null)
     {
         EnsureGridMatches(mp, dist); //260727Cl
+        RequireRasterLength(values, checked(width * height)); // 261230Cl 追加
         double xm = view.XMirror; // 260718Cl: 左右反転 (UI スレッドで捕捉)
         int eLen = mp.Energies.Length, dLen = mp.Depths.Length;
         int binCount = dist.BinCount;

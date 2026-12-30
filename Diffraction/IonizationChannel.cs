@@ -251,7 +251,7 @@ public sealed class StemSignalMap
     /// <summary>261220Cl 追加: 知らせる大きさの負の値 (最大の画素の 5 % より深いか、0 にしたことで平均が 1 % より増えた) のうち、最も深いもの。無ければ null。
     /// 電離の数は弾性・TDS の割合よりずっと小さいので、<see cref="StemClampStats.Significant"/> の絶対値の条件は使わない</summary>
     public StemClampStats? WorstNegative => ClampStats.Where(c => c.MinBeforeClamp < -0.05 * c.MaxBeforeClamp || c.MeanIncrement > 0.01 * c.Mean).MaxBy(c => c.RelativeDepth);
-    /// <summary>形状評価が s>4 Å⁻¹ の tail 外挿を使ったか (診断フラグ、silent extrapolation 禁止の契約)。
+    /// <summary>形状評価が s>s_max の tail 外挿を使ったか (旧形式 (formatVersion 3 以前) の表だけで使う。261230Cl 訂正) (診断フラグ、silent extrapolation 禁止の契約)。
     /// ⚠ dataset v5 (formatVersion 4) 以降は外挿しないので常に false。
     /// 代わりに <see cref="TruncatedBeyondSMax"/> を見ること</summary>
     public bool UsedTailExtrapolation { get; init; }
@@ -1785,7 +1785,7 @@ public sealed class IonizationChannelTable
         return true;
     }
 
-    /// <summary>s>4 tail の減衰係数 b̂(E0) (連続性アンカー方式、codex 16巡)。取得不能なら false。
+    /// <summary>s>s_max の tail の減衰係数 b̂(E0) (旧形式 (formatVersion 3 以前) の表だけで使う。261230Cl 訂正) (連続性アンカー方式、codex 16巡)。取得不能なら false。
     /// tail≠null の連続 E0 区間内のみで PCHIP。E0 を挟む行に null が絡む場合は不可。exact node はその行の b。
     /// ⚠ **formatVersion ≥ 4 では常に false** — 指数 tail は撤回された
     /// (上界でも近似でもなく、高 l で符号を外していた)。<see cref="TryGetTailModel"/> を使う。</summary>
@@ -1813,8 +1813,8 @@ public sealed class IonizationChannelTable
 }
 
 /// <summary>260801Cl 追加: E0 解決済みの単一殻形状。s 方向は符号付き F 直接 PCHIP、
-/// s>s_max (=8 Å⁻¹, 260805Cl に 4→8 へ延長) は連続性アンカー tail F(s_max)e^{−b̂(s−s_max)}
-/// (b̂ 不能なら hard fail)。入力 s の単位は nm⁻¹。</summary>
+/// s>s_cert (行ごとの保証上限。最大は s_max = 16 Å⁻¹) は、dataset v5 以後 (formatVersion ≥ 4) では外挿せず 0 とし、打ち切りの上界 ε を示す (261230Cl 訂正)。
+/// 旧形式 (formatVersion 3 以前) だけは、s>s_max を連続性アンカー tail F(s_max)e^{−b̂(s−s_max)} で外挿する (b̂ 不能なら hard fail)。入力 s の単位は nm⁻¹。</summary>
 public sealed class IonizationTableShape : INormalizedIonizationShape
 {
     private readonly double[] _sGrid, _grid, _deriv;
@@ -1848,7 +1848,7 @@ public sealed class IonizationTableShape : INormalizedIonizationShape
         _z = table.Z; _shellCode = table.ShellCode;
     }
 
-    /// <summary>s>4 Å⁻¹ の tail 外挿を使ったか (診断)。
+    /// <summary>s>s_max の tail 外挿を使ったか (旧形式 (formatVersion 3 以前) の表だけで使う。261230Cl 訂正) (診断)。
     /// ⚠ formatVersion ≥ 4 では外挿しないので常に false。代わりに
     /// <see cref="TruncatedBeyondSMax"/> を見る。</summary>
     public bool UsedTailExtrapolation => _usedTail;

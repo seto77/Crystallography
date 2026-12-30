@@ -276,7 +276,7 @@ public class Marquardt
     /// <summary>静的メソッド. Marquardt法によるフィッティングを実行する.</summary>
     /// <param name="obsValues">観測値. x は座標, y は強度、 wは重み(分散の逆数)</param>
     /// <param name="functions">Functinクラスの配列.</param>
-    /// <returns>Prms[i][j]はi番目のFunctionのj番目の最適パラメータ. Errorはまだ未実装. Rは残差</returns>
+    /// <returns>Prms[i][j]はi番目のFunctionのj番目の最適パラメータ. Error は未実装で、常に null を返す. R は残差 (261230Cl 訂正)</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (double[][]? Prms, double[][]? Error, double R)
         Solve(in (double[] x, double y, double w)[] obsValues, Function[] functions, in Precision precision = Precision.Medium)

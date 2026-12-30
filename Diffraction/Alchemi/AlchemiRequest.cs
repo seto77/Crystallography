@@ -146,7 +146,7 @@ public enum AlchemiFitEligibility
 /// <param name="MaxShapeArgumentAngstromInv">この基底が F(s) に要求する s = |G|/2 の最大値 [Å⁻¹]
 /// (G = g_h − g_g なので max|g| に等しい)。260807Cl 追加: 小さい単位胞を系統反射列条件で解くと
 /// Find_gVectors が**長い 1 次元の列**を選ぶため、ビーム数が穏やかでも |g| が線形に伸びて
-/// F(s) テーブルの収録上限 (s ≤ 8 Å⁻¹) を超え得る。**run 前に警告できる唯一の量**</param>
+/// F(s) テーブルの収録上限 (s ≤ 16 Å⁻¹。低い E0 では行ごとにさらに狭い。261230Cl 訂正) を超え得る。**run 前に警告できる唯一の量**</param>
 /// <param name="BasisHash">sorted hkl の SHA-256 先頭 16 桁 (基底が同一かの照合用)</param>
 /// <param name="ExpandedBasisMaxRelDiff">1.25 倍基底との Total 最大相対差 (NaN = 診断未実施)</param>
 /// <param name="AcceptedForFit">expanded-basis 診断が閾値内に収まったか (**生の診断結果**。
