@@ -176,6 +176,7 @@ public class Crystallite
         double angle(Vector3DBase u, Vector3DBase v) => Math.Acos(Math.Clamp(u * v / u.Length / v.Length, -1, 1)) / Math.PI * 180;
         var cell = string.Create(inv, $"{a.Length * 10:0.####};{b.Length * 10:0.####};{c.Length * 10:0.####}\t{angle(b, c):0.###};{angle(c, a):0.###};{angle(a, b):0.###}");
         var name = string.Join(' ', (crystal.Name ?? "").Split(['\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+        if (string.IsNullOrWhiteSpace(name)) name = "Unknown"; // 空の欄を詰めて読むソフト (MTEX) で、後ろの欄がずれるため
 
         writer.WriteLine("Channel Text File");
         writer.WriteLine("Prj\t OutPut from Recipro");

@@ -40,6 +40,7 @@ public class ChannelTextFileTests
         var phase = lines[10].Split('\t');
         Assert.Equal(8, phase.Length); // 名前の中のタブで列がずれない
         Assert.Equal("My phase", phase[2]);
+        Assert.Equal("Unknown", Write(Series(spaceGroup), (0.5, 0.6, 0.7, 90, 90, 90), set: c => c.Name = "").Lines[10].Split('\t')[2]); // 空の欄を作らない
         Assert.Equal(laue.ToString(), phase[3]);
         Assert.Equal(spaceGroup.ToString(), phase[4]);
         Assert.Equal(20, lines.Length - 12);
