@@ -69,6 +69,10 @@ public class ReciprocalLatticeTests
                 var center = RandomDirection(random) * radius;
                 Assert.Equal(table.Where(g => g.Length < gMax * 0.8 && Math.Abs((g - center).Length - radius) <= width).Select(g => g.Index).Order(),
                     lattice.NearSphere(center.X, center.Y, center.Z, width, gMax * 0.8, int.MaxValue).Select(p => (p.H, p.K, p.L)).Order());
+                // 数の上限: 球面から遠いほうを除き、長さの範囲は狭めない
+                double limit = Math.PI * Math.Pow(gMax * 0.8, 2) * width * crystal.Volume; // 幅が半分になる数
+                Assert.Equal(table.Where(g => g.Length < gMax * 0.8 && Math.Abs((g - center).Length - radius) <= (int)limit / limit * width / 2).Select(g => g.Index).Order(),
+                    lattice.NearSphere(center.X, center.Y, center.Z, width, gMax * 0.8, (int)limit).Select(p => (p.H, p.K, p.L)).Order());
             }
 
             // 最も近い反射。長さ・角度・使用済みの条件に外れた反射は飛ばして、その次に近いものを返す
@@ -103,5 +107,17 @@ public class ReciprocalLatticeTests
         var o = new Vector3DBase(16.90, 12.46, 0);
         Assert.True(new ReciprocalLattice(crystal, false).TryFindNearest(o.X, o.Y, o.Z, o.Length / 1.02, o.Length / 0.98, Math.Cos(0.02), null, out var p, out _));
         Assert.Equal((17, 13, 0), (p.H, p.K, p.L));
+    }
+
+    /// <summary>範囲の境界ちょうどの反射は含まない。球の半径より広い幅では、球の中の反射も落とさない</summary>
+    [Fact]
+    public void BoundariesAndWideShells()
+    {
+        var lattice = new ReciprocalLattice(new Crystal((1, 1, 1, Math.PI / 2, Math.PI / 2, Math.PI / 2), 1, "cube", Color.Gray), false);
+        double one = lattice.InShells([(0.9, 1.1)], 1000, out _).Max(p => p.Length); // 1 nm⁻¹ (丸めを含む)
+        Assert.Equal(6, lattice.InShells([(0.5, one * 1.1)], 1000, out _).Length);
+        Assert.DoesNotContain(lattice.InShells([(0.5, one), (one, one * 1.1)], 1000, out _), p => p.Length == one);
+        var all = lattice.InShells([(0, 6)], 100_000, out _);
+        Assert.Equal(all.Count(p => Math.Abs(Math.Sqrt(p.X * p.X + p.Y * p.Y + (p.Z - 1) * (p.Z - 1)) - 1) <= 4), lattice.NearSphere(0, 0, 1, 4, 6, 100_000).Count);
     }
 }

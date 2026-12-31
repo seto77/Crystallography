@@ -49,7 +49,7 @@ public sealed class ReciprocalLattice
         limited = false;
         var shells = new List<(double Min, double Max)>(); // 重なる範囲はまとめる
         foreach (var (min, max) in ranges.Where(r => r.Min >= 0 && r.Max > r.Min && double.IsFinite(r.Max)).OrderBy(r => r.Min))
-            if (shells.Count > 0 && min <= shells[^1].Max)
+            if (shells.Count > 0 && min < shells[^1].Max)
                 shells[^1] = (shells[^1].Min, Math.Max(shells[^1].Max, max));
             else
                 shells.Add((min, max));
@@ -78,8 +78,8 @@ public sealed class ReciprocalLattice
                     // |G|² = m33 l² + 2 q l + r。外側の球の中で、内側の球の外にある l だけを調べる (範囲は丸めに備えて広げ、長さで確かめる)
                     double q = m13 * h + m23 * k, r = m11 * h * h + 2 * m12 * h * k + m22 * k * k, center = -q / m33;
                     double outer = center * center - (r - max * max) / m33, inner = center * center - (r - min * min) / m33;
-                    if (outer < 0) continue;
-                    outer = Math.Sqrt(outer);
+                    if (outer < -1E-9) continue;
+                    outer = Math.Sqrt(Math.Max(0, outer));
                     inner = inner > 0 ? Math.Sqrt(inner) : -1;
                     int l1 = (int)Math.Floor(center - outer), l2 = (int)Math.Ceiling(center + outer);
                     int skip1 = inner < 0 ? int.MaxValue : (int)Math.Ceiling(center - inner) + 1, skip2 = inner < 0 ? int.MinValue : (int)Math.Floor(center + inner) - 1;
@@ -101,11 +101,11 @@ public sealed class ReciprocalLattice
     }
 
     /// <summary>原点を通る球面 (中心 center、エワルド球) から width 以内にあり、長さが maxLength 未満の反射を返す</summary>
-    /// <param name="maxCount">反射の数の目安。これを超えそうなら、長いほうの反射を除く</param>
+    /// <param name="maxCount">反射の数の目安。これを超えそうなら、球面から遠いほうの反射を除く (width を狭める)</param>
     public List<Point> NearSphere(double centerX, double centerY, double centerZ, double width, double maxLength, int maxCount)
     {
         double radius = Math.Sqrt(centerX * centerX + centerY * centerY + centerZ * centerZ);
-        maxLength = Math.Min(maxLength, Math.Sqrt(maxCount / (2 * Math.PI * width * volume))); // 球面のうち原点から g までの部分の面積は πg²
+        width = Math.Min(width, maxCount / (2 * Math.PI * maxLength * maxLength * volume)); // 球面のうち原点から g までの部分の面積は πg²
         var points = new List<Point>();
         int hMax = (int)Math.Ceiling(maxLength * a), kMax = (int)Math.Ceiling(maxLength * b);
         double cc = centerX * cX + centerY * cY + centerZ * cZ;
@@ -114,14 +114,14 @@ public sealed class ReciprocalLattice
             {
                 double q = m13 * h + m23 * k, r = m11 * h * h + 2 * m12 * h * k + m22 * k * k, center = -q / m33;
                 double range = center * center - (r - maxLength * maxLength) / m33;
-                if (range < 0) continue;
-                range = Math.Sqrt(range);
+                if (range < -1E-9) continue;
+                range = Math.Sqrt(Math.Max(0, range));
                 // |G - C|² = m33 l² + 2 (q - cc) l + r - 2 C·(h a* + k b*) + R²。半径 R + width の球の中で、R - width の球の外にある l
                 double p = q - cc, s = r - 2 * (h * (centerX * aX + centerY * aY + centerZ * aZ) + k * (centerX * bX + centerY * bY + centerZ * bZ)), middle = -p / m33;
                 double outer = middle * middle - (s - width * (2 * radius + width)) / m33, inner = middle * middle - (s + width * (2 * radius - width)) / m33;
-                if (outer < 0) continue;
-                outer = Math.Sqrt(outer);
-                inner = inner > 0 ? Math.Sqrt(inner) : -1;
+                if (outer < -1E-9) continue;
+                outer = Math.Sqrt(Math.Max(0, outer));
+                inner = inner > 0 && width < radius ? Math.Sqrt(inner) : -1;
                 int l1 = (int)Math.Floor(Math.Max(center - range, middle - outer)), l2 = (int)Math.Ceiling(Math.Min(center + range, middle + outer));
                 int skip1 = inner < 0 ? int.MaxValue : (int)Math.Ceiling(middle - inner) + 1, skip2 = inner < 0 ? int.MinValue : (int)Math.Floor(middle + inner) - 1;
                 for (int l = l1; l <= l2; l++)
