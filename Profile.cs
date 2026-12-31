@@ -1029,7 +1029,8 @@ public partial class DiffractionProfile2 : ICloneable
             for (int i = 0; i < src.Length; i++) // 261231Cl 変更
             {
                 // SmoothedProfile.Pt[i].Y = src[i].Magnitude;
-                SmoothedProfile.Pt[i] = new PointD(SmoothedProfile.Pt[i].X, src[i].Magnitude);
+                //SmoothedProfile.Pt[i] = new PointD(SmoothedProfile.Pt[i].X, src[i].Magnitude); // 261231Cl 変更前: 負の値が正に折り返していた
+                SmoothedProfile.Pt[i] = new PointD(SmoothedProfile.Pt[i].X, src[i].Real); // 261231Cl 変更 (作者の決定)
             }
         }
         SetKalpha2RemovedProfile();

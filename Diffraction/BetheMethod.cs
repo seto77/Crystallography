@@ -7125,7 +7125,8 @@ public partial class BetheMethod
             var phasor = Shared.Rent(gLen);
             try
             {
-                double rY = -(height - 1 - y - cY) * res + shift.Y;//単位格子軸の0.5倍だけシフトさせておく
+                //double rY = -(height - 1 - y - cY) * res + shift.Y;//単位格子軸の0.5倍だけシフトさせておく // 261231Cl 変更前: HRTEM 像より 1 画素上にずれていた
+                double rY = (y - cY) * res + shift.Y;//単位格子軸の0.5倍だけシフトさせておく // 261231Cl 変更 (作者の決定): HRTEM 像と同じ位置
                 for (int x = 0; x < width; x++)
                 {
                     if (x % PhaseReanchor == 0)//行頭と PhaseReanchor 画素ごとに Exp で位相を再アンカー (ドリフト抑制)

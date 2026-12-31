@@ -60,6 +60,10 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
     [GeneratedRegex(@"^([+-]?(?:\d+\.?\d*|\.\d+))(?:\((\d+)\))?(?:[eE]([+-]?\d+))?(?:\((\d+)\))?$")]
     private static partial Regex CifNumberWithUncertaintyRegex();
 
+    /// <summary>261231Cl 追加: 空白の無い H-M 記号 ("P12sub1/c1"、"Fd-3m") を要素に分ける</summary>
+    [GeneratedRegex(@"-?\d(?:sub\d)?(?:/[a-z])?|[A-Za-z]")]
+    private static partial Regex HMSymbolElementRegex();
+
     #region 文字列操作の高速化を狙った関数群
 
     //static bool Is90(string s) => s == "90" || s == "90.0" || s == "90.00" || s == "90.000" || s == "90.0000"; // 261231Cl 変更前
@@ -2965,7 +2969,12 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         #endregion
 
         #region 格子定数、対称性
-        sb.AppendLine("_chemical_formula_sum '" + crystal.ChemicalFormulaSum + "'");
+        //sb.AppendLine("_chemical_formula_sum '" + crystal.ChemicalFormulaSum + "'"); // 261231Cl 変更前
+        // 261231Cl 変更: CIF に書けない形 ("Fe2 O3  *32/3" と、小数点がカンマの環境の "Fe0,5") は、単位胞の中の数で書く
+        var formula = crystal.ChemicalFormulaSum;
+        if (formula != null && formula.AsSpan().ContainsAny('*', ','))
+            formula = string.Join(" ", crystal.ElementName!.Zip(crystal.ElementNum!, (e, n) => n == 1 ? e : string.Create(Inv, $"{e}{n:0.######}")));
+        sb.AppendLine("_chemical_formula_sum '" + formula + "'");
         //sb.AppendLine("_cell_length_a " + (crystal.A * 10).ToString("f6")); // 261105Cl 変更前 (8 行)
         //sb.AppendLine("_cell_length_b " + (crystal.B * 10).ToString("f6"));
         //sb.AppendLine("_cell_length_c " + (crystal.C * 10).ToString("f6"));
@@ -2989,9 +2998,18 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         sb.AppendLine("_space_group_IT_number " + sym.SpaceGroupNumber);
         sb.AppendLine("_symmetry_Int_Tables_number " + sym.SpaceGroupNumber);
         sb.AppendLine("_symmetry_cell_setting '" + sym.CrystalSystemStr + "'");
-        var hm = sym.SpaceGroupHMStr;
-        hm = hm.Replace("Hex", "");
-        hm = hm.Replace("Rho", "");
+        // 261231Cl 変更前 (3 行): "P2sub1/c=P12sub1/c1" や "Fd-3m(2)" のまま書いていて、ほかのソフトで読めなかった
+        //var hm = sym.SpaceGroupHMStr;
+        //hm = hm.Replace("Hex", "");
+        //hm = hm.Replace("Rho", "");
+        // 261231Cl 変更 (作者の決定): 標準の形 ("P 1 21/c 1"、"F d -3 m:2"、"R -3 m:H") で書く。"=" があれば、2 番目が軸の向きまで書いた記号
+        var hm = sym.SpaceGroupHMStr.Split('=') is { Length: > 1 } names ? names[1] : sym.SpaceGroupHMStr;
+        var setting = "";
+        foreach (var (tail, code) in new[] { ("(1)", ":1"), ("(2)", ":2"), ("Hex", ":H"), ("Rho", ":R") })
+            if (hm.EndsWith(tail, Ord))
+                (hm, setting) = (hm[..^tail.Length], code);
+        if (sym.SpaceGroupNumber > 0) // 空間群が決まっていない ("Unknown") ときは分けない
+            hm = string.Join(" ", HMSymbolElementRegex().Matches(hm).Select(m => m.Value.Replace("sub", ""))) + setting;
         sb.AppendLine("_symmetry_space_group_name_H-M '" + hm + "'");
         //sb.AppendLine("_symmetry_space_group_name_Hall '" + sym.SpaceGroupHallStr + "'"); // 261105Cl 変更前
         // 261105Cl 修正: 空白なしの Hall 記号は標準外で、P312 が 'P32' (= P3_2) と読まれるなど他のソフトで誤解釈される。標準表記を書き出す。

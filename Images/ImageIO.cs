@@ -1158,13 +1158,24 @@ public static partial class ImageIO
             #endregion
             //261111Cl 変更 (T23): 先頭 10,017 バイト (開始位置 0〜9999 の 17 文字を含む範囲) を一度に読み、バイト列のまま探す。
             //  見つかればその直後の 1 文字で版を決める (旧式と同じ位置)。見つからなければ旧式の最後の試行の直後 (9999 + 17) から続ける
+            // 261231Cl 追加 (作者の決定): mar345 は、65535 を超える画素の番地 (1 から) と値の組 (int32 × 2) を、見出しと圧縮したデータの間に 8 組ずつ置く。
+            //  組の数は見出しの 3 番目の整数。最初の整数 1234 で、バイトの並びが分かる (1234 でなければ、組の無い形式とみなす)
+            var top = br.ReadBytes(12);
+            br.BaseStream.Position = 0;
+            bool little = BinaryPrimitives.ReadInt32LittleEndian(top) == 1234, big = BinaryPrimitives.ReadInt32BigEndian(top) == 1234;
+            int readInt(ReadOnlySpan<byte> bytes) => little ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : BinaryPrimitives.ReadInt32BigEndian(bytes);
+            int highLength = little || big ? (int)Math.Clamp((readInt(top.AsSpan(8)) + 7L) / 8 * 64, 0, br.BaseStream.Length) : 0;
+            var high = Array.Empty<byte>();
             {
                 var marker = "CCP4 packed image"u8;
-                var head = new byte[10000 - 1 + marker.Length];
+                //var head = new byte[10000 - 1 + marker.Length]; // 261231Cl 変更前
+                var head = new byte[10000 - 1 + marker.Length + highLength]; // 261231Cl 変更: 組の分だけ先まで探す
                 int got = br.BaseStream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
                 int idx = head.AsSpan(0, got).IndexOf(marker);
                 if (idx >= 0)
                 {
+                    if (highLength > 0 && idx > highLength) // 261231Cl 追加: 目印の前の改行の、すぐ前まで
+                        high = head[(idx - 1 - highLength)..(idx - 1)];
                     br.BaseStream.Position = idx + marker.Length;
                     if (br.ReadChar() == ',')
                         ver = 1;
@@ -1186,6 +1197,9 @@ public static partial class ImageIO
                 img = CCP4.unpack(br, imageWidth, imageHeight);
             else
                 img = CCP4.v2unpack(br, imageWidth, imageHeight);
+            for (int k = 0; k + 8 <= high.Length; k += 8) // 261231Cl 追加
+                if (readInt(high.AsSpan(k)) is int address && address > 0 && address <= img.Length)
+                    img[address - 1] = (uint)readInt(high.AsSpan(k + 4));
 
             br.Close();
             int length = imageWidth * imageHeight;
@@ -2005,6 +2019,9 @@ public static partial class ImageIO
             //    Ring.Intensity[i] = br.ReadUInt16();
             ReadPixels<ushort>(br.BaseStream, Ring.Intensity.AsSpan(0, length));// 261111Cl 変更: 一括で読む
 
+            // 261231Cl 追加 (2 行。作者の決定): 以前は設定せず、直前に読んだ画像の種類とビット数が残っていた
+            Ring.BitsPerPixels = 16;
+            Ring.ImageType = Ring.ImageTypeEnum.Rigaku_RINT_RAPID_II;
         }
         catch (Exception e)
         {
