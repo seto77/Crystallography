@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization; // 261231Cl 追加
+using System.IO; // 261231Cl 追加
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices; // 261111Cl 追加: CollectionsMarshal
@@ -146,6 +148,77 @@ public class Crystallite
         Density = density.Length == TotalCrystalline ? density : Enumerable.Repeat(1.0, TotalCrystalline).ToArray(); // 261230Cl 変更
         if (vec == null || vec[0].Length != SquareDiv)
             initializeVec();
+    }
+
+    /// <summary>261231Cl 追加: n 番目の結晶子の向き (結晶の直交座標 → 試料の座標)。
+    /// 回折の計算は逆格子ベクトルを TiltMatrix で傾けてから回すので、向きは Rotations[n] だけでなく TiltMatrix も掛けたものになる</summary>
+    public Matrix3D GetOrientation(int n) => Rotations![n] * TiltMatrix;
+
+    /// <summary>261231Cl 追加: 結晶子の方位を、濃度に比例した行数で Channel Text File (.ctf、EBSD の方位データの形式) に書き出す。
+    /// CHANNEL5 の結晶の直交座標は x∥a*・z∥c で、ReciPro と同じ。ただし三方晶は六方の軸、単斜晶は b が主軸の格子で表すので、ほかの設定では軸を取り直す</summary>
+    public void WriteChannelTextFile(TextWriter writer, Crystal crystal, int count = 499900)
+    {
+        if (Rotations == null || Density == null || SolidAngle == null) return;
+        if (crystal.A_Axis == null || crystal.B_Axis == null || crystal.C_Axis == null) crystal.SetAxis();
+
+        var inv = CultureInfo.InvariantCulture; // 小数点は地域の設定によらず "."
+        var sym = crystal.Symmetry;
+        var (a, b, c) = (crystal.A_Axis, crystal.B_Axis, crystal.C_Axis);
+        if (sym.CrystalSystemStr == "monoclinic" && sym.MainAxis == "c") (a, b, c) = (b, c, a);
+        else if (sym.CrystalSystemStr == "monoclinic" && sym.MainAxis == "a") (a, b, c) = (c, a, b);
+        else if (sym.CrystalSystemStr == "trigonal" && sym.SpaceGroupHMStr.Contains("Rho") && sym.SpaceGroupHMStr.Contains('R')) (a, b, c) = (a - b, b - c, a + b + c);
+
+        // CHANNEL5 の結晶の直交座標 → ReciPro の結晶の直交座標 (軸を取り直さなければ単位行列)
+        var x = Vector3DBase.Normarize(Vector3DBase.VectorProduct(b, c));
+        var z = Vector3DBase.Normarize(c);
+        var axes = new Matrix3D(x, Vector3DBase.VectorProduct(z, x), z);
+
+        double angle(Vector3DBase u, Vector3DBase v) => Math.Acos(Math.Clamp(u * v / u.Length / v.Length, -1, 1)) / Math.PI * 180;
+        var cell = string.Create(inv, $"{a.Length * 10:0.####};{b.Length * 10:0.####};{c.Length * 10:0.####}\t{angle(b, c):0.###};{angle(c, a):0.###};{angle(a, b):0.###}");
+        var name = string.Join(' ', (crystal.Name ?? "").Split(['\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+
+        writer.WriteLine("Channel Text File");
+        writer.WriteLine("Prj\t OutPut from Recipro");
+        writer.WriteLine("Author\t[Unknown]");
+        writer.WriteLine("JobMode\tInteractive");
+        writer.WriteLine(string.Create(inv, $"NoMeas\t{count}"));
+        writer.WriteLine("AcqE1\t0");
+        writer.WriteLine("AcqE2\t0");
+        writer.WriteLine("AcqE3\t0");
+        writer.WriteLine("Euler angles refer to Sample Coordinate system (CS0)!\tMag\t0\tCoverage\t0\tDevice\t0\tKV\t0\tTiltAngle\t0\tTiltAxis\t0");
+        writer.WriteLine("Phases\t1");
+        // ラウエ群の番号は ReciPro も CHANNEL5 も同じ順 (1: -1, 2: 2/m, 3: mmm, 4: 4/m, 5: 4/mmm, 6: -3, 7: -3m, 8: 6/m, 9: 6/mmm, 10: m-3, 11: m-3m)。空間群が Unknown のときは 1 とする。
+        // 続く 2 つは CHANNEL5 の相の ID。先頭の 0 は利用者が作った相 (以前は Forsterite の ID を書いていた)
+        writer.WriteLine(string.Create(inv, $"{cell}\t{name}\t{Math.Max((byte)1, sym.LaueGroupNumber)}\t{sym.SpaceGroupNumber}\t0_5.0.6.3\t0\t[{name}]"));
+        writer.WriteLine("Phase\tX\tY\tBands\tError\tEuler1\tEuler2\tEuler3\tMAD\tBC\tBS");
+
+        // 角度は 0° 以上 360° 未満、有効数字 5 桁 (CHANNEL5 の書き出しと同じ)
+        string format(double rad)
+        {
+            double d = rad / Math.PI * 180;
+            if (d < 0) d += 360;
+            return d >= 359.995 ? "0.0000" : d.ToString(d >= 99.9995 ? "000.00" : d >= 9.99995 ? "00.000" : "0.0000", inv);
+        }
+
+        double sum = 0;
+        for (int i = 0; i < TotalCrystalline; i++)
+            sum += Density[i] * SolidAngle[i];
+
+        double tempSum = 0;
+        string line = "";
+        for (int i = 0, seed = 0, written = -1; i < count; i++)
+        {
+            double partialSum = (i + 0.5) / count * sum;
+            while (seed < TotalCrystalline - 1 && tempSum + Density[seed] * SolidAngle[seed] < partialSum)
+                tempSum += Density[seed] * SolidAngle[seed++];
+            if (written != seed)
+            {
+                var (phi1, phi, phi2) = Euler.FromMatrix(GetOrientation(seed) * axes); // Z-X-Z。Bunge の (φ1, Φ, φ2) と同じ
+                line = $"1\t0\t0\t0\t0\t{format(phi1)}\t{format(phi)}\t{format(phi2)}\t0\t0\t0";
+                written = seed;
+            }
+            writer.WriteLine(line);
+        }
     }
 
     //public void SetGVector(AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true) // 261231Cl 旧シグネチャ
