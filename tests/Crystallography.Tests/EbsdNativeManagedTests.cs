@@ -10,7 +10,7 @@ namespace Crystallography.Tests;
 [Collection("Bethe global settings")]
 public class EbsdNativeManagedTests(ITestOutputHelper output)
 {
-    private static double[] Run(bool native, int thread, out string label)
+    private static double[] Run(bool native, int? thread, out string label)
     {
         bool saved = BetheMethod.EigenEnabled;
         BetheMethod.EigenEnabled = native;
@@ -22,7 +22,8 @@ public class EbsdNativeManagedTests(ITestOutputHelper output)
             Exception error = null; string text = null;
             bethe.EBSD_ProgressChanged += (_, e) => text = e.UserState as string ?? text;
             bethe.EBSD_Completed += (_, e) => { error = e.Error; done.Set(); };
-            bethe.RunEBSDNew(24, [20], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Auto, thread, includeTDSBackground: true);
+            if (thread is { } count) bethe.RunEBSDNew(24, [20], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Auto, count, includeTDSBackground: true);
+            else bethe.RunEBSDNew(24, [20], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Auto, includeTDSBackground: true);
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
             Assert.Null(error);
             label = text;
@@ -33,14 +34,25 @@ public class EbsdNativeManagedTests(ITestOutputHelper output)
 
     /// <summary>並列の本数は、省略・0 なら論理プロセッサの数、正の数ならその数 (Auto でも)。native の無い環境でも走る</summary>
     [Theory]
+    [InlineData(null)]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(3)]
-    public void ThreadCount_IsKept(int thread)
+    public void ThreadCount_IsKept(int? thread)
     {
         var x = Run(false, thread, out var label);
         Assert.All(x, v => Assert.True(double.IsFinite(v) && v > 0));
-        Assert.Equal($"Eigen_Managed{(thread == 0 ? Environment.ProcessorCount : thread)}", label);
+        Assert.Equal($"Eigen_Managed{(thread is null or 0 ? Environment.ProcessorCount : thread)}", label);
+    }
+
+    /// <summary>画面からの構築の条件も、並列の本数を省くと 0 (全部の論理プロセッサ) で、写しに引き継ぐ</summary>
+    [Fact]
+    public void BuildRequest_KeepsTheThreadCount()
+    {
+        var crystal = EbsdMemoOrderTests.RockSalt("MgO", 0.42, 12, 8, 0.004, 0.005);
+        var omitted = new EBSD.MasterPatternBuildRequest(crystal, 24, [20], [10], 9);
+        var given = new EBSD.MasterPatternBuildRequest(crystal, 24, [20], [10], 9, thread: 3);
+        Assert.Equal((0, 0, 3, 3), (omitted.Thread, omitted.Clone().Thread, given.Thread, given.Clone().Thread));
     }
 
     [NativeStemFact]

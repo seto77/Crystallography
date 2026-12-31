@@ -44,9 +44,9 @@ public class NonLocalAbsorptionAxisTests
     [Fact]
     public void EbsdMasterPattern_NonLocalAbsorptionIsCloseToLocal()
     {
-        double[] Run(bool nonLocal)
+        double[] Run(bool nonLocal, int block = 1)
         {
-            var bethe = new BetheMethod(EbsdMemoOrderTests.RockSalt("Au2", 0.55, 79, 79, 0.005, 0.005));
+            var bethe = new BetheMethod(EbsdMemoOrderTests.RockSalt("Au2", 0.55, 79, 79, 0.005, 0.005)) { EbsdRepresentativeDirectionBlockSize = block };
             Vector3DBase[] dirs = [.. MasterPattern.CreateDirectionsSquare(11, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(11, MasterPattern.Hemisphere.NegativeZ)];
             using var done = new ManualResetEventSlim();
             Exception error = null;
@@ -54,12 +54,17 @@ public class NonLocalAbsorptionAxisTests
             bethe.RunEBSDNew(32, [20], Matrix3D.IdentityMatrix, [10.0, 50.0], dirs, BetheMethod.Solver.Auto, 4, useNonLocalAbsorption: nonLocal);
             Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
             Assert.Null(error);
-            return [.. bethe.Disks[0].SelectMany(x => x.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
+            double[] result = [.. bethe.Disks[0].SelectMany(x => x.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
+            Assert.Equal(2 * dirs.Length, result.Length);
+            Assert.All(result, x => Assert.True(double.IsFinite(x) && x > 0));
+            return result;
         }
         double[] local = Run(false), nonLocal = Run(true);
-        Assert.All(nonLocal, x => Assert.True(double.IsFinite(x)));
         double worst = local.Zip(nonLocal, (x, y) => Math.Abs(y / x - 1)).Max();
-        Assert.True(worst is > 0 and < 0.01, $"non-local / local - 1 = {worst:e2}");
+        Assert.True(worst is > 0 and < 0.005, $"non-local / local - 1 = {worst:e2}");
+        // 近くの画素でポテンシャル行列を共有する設定でも、入射方向ごとに積分する (局所の吸収では、共有で値が変わる)
+        Assert.True(nonLocal.Zip(Run(true, 3), (x, y) => Math.Abs(y / x - 1)).Max() < 1e-10);
+        Assert.True(local.Zip(Run(false, 3), (x, y) => Math.Abs(y / x - 1)).Max() > 1e-6);
     }
 
     [Theory]

@@ -19,7 +19,7 @@ public class Crystallite
 
     public static Matrix3D TiltMatrix = Matrix3D.Rot(new Vector3DBase(0.2, 0.1, 0), Math.PI / 180 * 5);//適当に傾ける行列を作成
 
-    /// <summary>261105Cl 追加: <see cref="SetGVector(Crystal, AreaDetector, bool, bool, bool, int)"/> が G に掛けた傾き (TiltMatrix か単位行列)。
+    /// <summary>261105Cl 追加: <see cref="SetGVector(Crystal, AreaDetector, bool, bool, bool, Vector3D[])"/> が G に掛けた傾き (TiltMatrix か単位行列)。
     /// 弾性定数は傾ける前の結晶の直交座標で表されているので、応力から歪みを出すときは結晶子の回転にこれを掛けた向きを使う</summary>
     [XmlIgnoreAttribute]
     private Matrix3D gTilt = Matrix3D.IdentityMatrix;
@@ -149,17 +149,17 @@ public class Crystallite
     }
 
     //public void SetGVector(AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true) // 261231Cl 旧シグネチャ
-    public void SetGVector(AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true, int maxNum = 25000) // 261231Cl maxNum 追加
+    public void SetGVector(AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true, Vector3D[]? reflections = null) // 261231Cl reflections 追加
     {
         if (BaseCrystal != null)
-            SetGVector(BaseCrystal, detector, applyTiltMatrix, removeZeroIntensity, calcSpotShape, maxNum); // 261231Cl maxNum 追加
+            SetGVector(BaseCrystal, detector, applyTiltMatrix, removeZeroIntensity, calcSpotShape, reflections); // 261231Cl reflections 追加
     }
 
     /// <summary>結晶の逆格子ベクトルを初期化</summary>
     /// <remarks>261217Cl 追記 (N2-94): crystal には BaseCrystal と同じ結晶を渡すこと。後の SetDiffractedPixels・GetSpotPosition は BaseCrystal (粒径・VectorOfG の指数) を使う</remarks>
     //public void SetGVector(Crystal crystal, AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true) // 261231Cl 旧シグネチャ
-    /// <param name="maxNum">261231Cl 追加: 反射の数の上限 (半空間。短いほうから)</param>
-    public void SetGVector(Crystal crystal, AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true, int maxNum = 25000)
+    /// <param name="reflections">261231Cl 追加: 使う逆格子ベクトル。省略したときは、検出器の範囲の反射を短いほうから 25000 個 (半空間) まで作る</param>
+    public void SetGVector(Crystal crystal, AreaDetector detector, bool applyTiltMatrix = true, bool removeZeroIntensity = true, bool calcSpotShape = true, Vector3D[]? reflections = null)
     {
         // 261217Cl 追加 (N2-90・N2-91): 前の G に従う配列を捨てる。以前は ValidIndex (G の番号)・Pixel (前の画像)・スポットの形が残り、
         //   G が変わった後の SetDiffractedPixels が前の番号で範囲外を読んだり、GetSimulatedPattern が前の画像を返したりした。
@@ -189,7 +189,9 @@ public class Crystallite
                         max = Math.Max(Math.Sqrt((h - detector.Center.Y) * (h - detector.Center.Y) + (w - detector.Center.X) * (w - detector.Center.X)) * detector.Resolution, max);
             length = max;
         }
-        crystal.SetVectorOfG(detector.WaveLength / 2 / Math.Sin(Math.Atan(length / detector.CameraLength) / 2.0), detector.WaveSource, maxNum); // 261231Cl maxNum 追加
+        if (reflections != null) crystal.VectorOfG = reflections; // 261231Cl 追加
+        else // 261231Cl
+            crystal.SetVectorOfG(detector.WaveLength / 2 / Math.Sin(Math.Atan(length / detector.CameraLength) / 2.0), detector.WaveSource);
         if (crystal.VectorOfG.Length == 0)
         {
             G = []; DeviationThreshold = []; SpotShapesSortedIndex = []; // 261217Cl 追加 (N2-32): 逆格子ベクトルが無いときは空にそろえる (以前は前の計算の G などが残った)

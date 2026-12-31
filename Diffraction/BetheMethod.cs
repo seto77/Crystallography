@@ -2763,7 +2763,9 @@ public partial class BetheMethod
             var referenceBeamDirection = Vector3DBase.Normarize(-referenceSurface); // (260321Ch) 固定表面に対する法線出射方向
             var (referenceAxisU, referenceAxisV) = GetSurfaceTangentialAxes(referenceSurface); // (260321Ch) 接平面の方位も含めて局所座標系を固定する
 
-            var blockSize = Math.Max(1, EbsdRepresentativeDirectionBlockSize); // (260321Ch) MasterPattern 用の代表方向共有サイズ
+            //var blockSize = Math.Max(1, EbsdRepresentativeDirectionBlockSize); // (260321Ch) MasterPattern 用の代表方向共有サイズ // 261231Cl 変更前
+            // 261231Cl 変更: 非局所の吸収は入射方向ごとに積分するので、ポテンシャル行列を近くの画素と共有しない
+            var blockSize = UseNonLocalAbsorption ? 1 : Math.Max(1, EbsdRepresentativeDirectionBlockSize);
             if (IncludeTDSBackground)
                 ebsdBackground = new double[BeamDirections.Length][];
             double tdsCoeff = IncludeTDSBackground ? 2 * Math.PI / kvac : 0; // (260321Ch)
