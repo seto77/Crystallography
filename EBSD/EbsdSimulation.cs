@@ -101,8 +101,8 @@ public sealed class EbsdSimulation
         // ② マスターパターン
         progress?.Invoke(stageMaster, 0);
         var request = new EBSD.MasterPatternBuildRequest(crystal, conditions.Beams, grid.energies, grid.depths, conditions.GridSize,
-            // Auto は並列の本数を全 CPU に書き換えるので、解き方を名指しする (native が無ければ managed)
-            BetheMethod.EigenEnabled ? BetheMethod.Solver.Eigen_Eigen : BetheMethod.Solver.Eigen_MKL, threads,
+            // BetheMethod.EigenEnabled ? BetheMethod.Solver.Eigen_Eigen : BetheMethod.Solver.Eigen_MKL, threads, // 261231Cl 変更前 (Auto が並列の本数を全 CPU に書き換えていたので、解き方を名指ししていた)
+            BetheMethod.Solver.Auto, threads, // 261231Cl 変更
             conditions.UseNonLocalAbsorption, conditions.IncludeTDSBackground);
         var master = BuildMasterPattern(request, progress == null ? null : p => progress(stageMaster, p), cancellationToken);
         var info = MasterPatternFileInfo.FromBuildRequest(request, conditions.VoltageKeV, creator, master);

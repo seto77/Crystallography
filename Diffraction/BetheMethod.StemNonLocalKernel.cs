@@ -197,8 +197,9 @@ public partial class BetheMethod
             for (int i = 0; i < n; i++)
             {
                 var g = beams[i].Vec!;
-                ab[i] = g.X + hx; ab[n + i] = g.Y + hy; ab[2 * n + i] = g.Z + hz; // a_i = g_i + q/2
-                ab[3 * n + i] = g.X - hx; ab[4 * n + i] = g.Y - hy; ab[5 * n + i] = g.Z - hz; // b_j = g_j − q/2
+                // 261231Cl 変更: 節点の z は入射の向き (実験室の −z) に測るので、z の符号を替える (以前は逆で、高次ラウエ帯の反射の核が誤っていた)
+                ab[i] = g.X + hx; ab[n + i] = g.Y + hy; ab[2 * n + i] = -(g.Z + hz); // a_i = g_i + q/2
+                ab[3 * n + i] = g.X - hx; ab[4 * n + i] = g.Y - hy; ab[5 * n + i] = -(g.Z - hz); // b_j = g_j − q/2
             }
             for (int si = 0; si < plan.SpeciesList.Length; si++)
             {

@@ -22,7 +22,7 @@ public class EBSD
             double[] depths,
             int gridSize,
             BetheMethod.Solver solver = BetheMethod.Solver.Auto,
-            int thread = 1,
+            int thread = 0, // 261231Cl 変更: 1 → 0 (並列の本数の上限。0 以下は全 CPU)
             bool useNonLocalAbsorption = false,
             bool includeTDSBackground = false,
             // bool includeAbsorbedFluxBackground = false) // 260919Cl 追加 // 261110Cl 旧シグネチャの末尾

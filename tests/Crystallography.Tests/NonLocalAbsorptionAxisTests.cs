@@ -32,4 +32,22 @@ public class NonLocalAbsorptionAxisTests
         Assert.True(Math.Abs(relOn) < 1e-5, $"{kV} kV |g_t| {gt}: on-shell U'(g,g)/U'(0,0) − 1 = {relOn:e2}");
         Assert.True(Math.Abs(relMirror) > 1e-3, $"{kV} kV |g_t| {gt}: mirrored U'(g,g)/U'(0,0) − 1 = {relMirror:e2} (z の符号で区別できない)");
     }
+
+    /// <summary>261231Cl 追加: 製品の 2 つの入口 (getU の 2 ビームの形と、STEM の中点の核の行列積) は、実験室の座標 (電子は −z へ進む) のビームを受け取る。
+    /// 殻の上のビームの全球の対角 U′(g,g) が U′(0,0) に等しいこと (z の符号を取り違えると 1e-3 より大きく外れる)</summary>
+    [Fact]
+    public void LaboratoryBeams_OnShellDiagonal_EqualsForwardValue()
+    {
+        const double kV = 20, gt = 20;
+        var c = ConvertCrystalData.ConvertFromCifText(StemDepthPhaseTests.SiCifText).ToCrystal();
+        double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV), gz = k0 - Math.Sqrt(k0 * k0 - gt * gt); // |(0, 0, −k₀) + g| = k₀
+        BetheMethod.Beam[] beams = [new((0, 0, 0), new Vector3DBase(0, 0, 0)), new((1, 2, 3), new Vector3DBase(gt * Math.Cos(0.3), gt * Math.Sin(0.3), gz))]; // 対角では指数 (位相) は効かない
+        var b = new BetheMethod(c);
+        double[] u = [.. beams.Select(x => b.getU(kV, x, x, 0, Math.PI, 256, 128, cache: false).Imag.Magnitude)];
+        Assert.True(Math.Abs(u[1] / u[0] - 1) < 1e-5, $"getU: U'(g,g)/U'(0,0) − 1 = {u[1] / u[0] - 1:e2}");
+        var dest = new System.Numerics.Complex[4];
+        b.FillStemNonLocalUq(b.CreateStemNonLocalKernelPlan(kV, 0, Math.PI, 256, 128)!, beams, (0, 0, 0), new Vector3DBase(0, 0, 0), dest, 0);
+        Assert.True(Math.Abs(dest[3].Magnitude / dest[0].Magnitude - 1) < 1e-5, $"GEMM: U'(g,g)/U'(0,0) − 1 = {dest[3].Magnitude / dest[0].Magnitude - 1:e2}");
+        Assert.True(Math.Abs(dest[0].Magnitude / u[0] - 1) < 1e-10);
+    }
 }

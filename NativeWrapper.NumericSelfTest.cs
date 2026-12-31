@@ -20,7 +20,7 @@ public static partial class NativeWrapper
         var failures = new List<string>();
         void Check(bool ok, string what) { if (!ok) failures.Add(what); }
         static bool AllNaN(Complex[] a, int n) { for (int i = 0; i < n; i++) if (!double.IsNaN(a[i].Real) || !double.IsNaN(a[i].Imaginary)) return false; return true; }
-        double evdResidual = double.NaN, ebsdRel = double.NaN, cbedRel = double.NaN;
+        double evdResidual = double.NaN, ebsdRel = double.NaN, cbedRel = double.NaN, matExpRel = 0; // 261231Cl 変更: matExpRel を追加
         double evdBigResidual = double.NaN, gemmErr64 = double.NaN, gemmErr32 = double.NaN; string evdBigBackend = "?"; // 261203Cl 追加: 項目 8・9
         try
         {
@@ -98,6 +98,19 @@ public static partial class NativeWrapper
             double max = legacy.Max(z => z.Magnitude);
             cbedRel = Enumerable.Range(0, result.Length).Max(i => (legacy[i] - result[i]).Magnitude) / max;
             Check(cbedRel < 1e-11, $"CBED differs from the legacy entry point (rel {cbedRel:e2})");
+
+            // 3b. 261231Cl 追加: 行列指数 (CBED の既定の解き方) が、等間隔の厚さで固有値解と同じ値。刻みの小さい例から、2 乗を繰り返す大きい例まで
+            foreach (var (scale, step) in new[] { (1.0, 0.05), (1.0, 12.5), (20.0, 40.0) })
+            {
+                var m = Array.ConvertAll(a, z => scale * z); double[] tExp = [step, 2 * step, 3 * step];
+                var byEvd = CBEDSolver_Eigen(m, psi0, tExp); var byExp = CBEDSolver_MatExp(m, psi0, tExp);
+                for (int i = 0; i < byEvd.Length; i++)
+                {
+                    double d = (byEvd[i] - byExp[i]).Magnitude / byEvd.AsSpan(i / b * b, b).ToArray().Max(z => z.Magnitude); // 厚さごとの最大で割る
+                    matExpRel = double.IsNaN(d) ? double.PositiveInfinity : Math.Max(matExpRel, d);
+                }
+            }
+            Check(matExpRel < 1e-9, $"CBED by the matrix exponential differs from the eigenvalue solution (rel {matExpRel:e2})");
 
             // 4. 非有限の入力: 状態 NonFiniteInput、出力は NaN
             var bad = (Complex[])a.Clone(); bad[7] = new Complex(double.NaN, 0);
@@ -225,7 +238,7 @@ public static partial class NativeWrapper
         return failures.Count == 0
             // ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1})") // 261203Cl 変更前
             // ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD384 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9
-            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, EVD320 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9。境目 384 → 320 で表示も EVD320
+            ? (true, $"ok (EVD residual {evdResidual:e1}, EBSD rel {ebsdRel:e1}, CBED rel {cbedRel:e1}, matrix exponential rel {matExpRel:e1}, EVD320 {evdBigBackend} residual {evdBigResidual:e1}, GEMM err {gemmErr64:e1}/{gemmErr32:e1})") // 261203Cl 変更: 項目 8・9。境目 384 → 320 で表示も EVD320
             : (false, string.Join("; ", failures));
     }
 }

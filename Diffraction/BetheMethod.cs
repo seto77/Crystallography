@@ -1669,7 +1669,7 @@ public partial class BetheMethod
     /// ebsdNew が本命になったので、以後はこちらを使う。
     /// </summary>
     // public void RunEBSDNew(int maxNumOfBloch, double[] voltages, Matrix3D rotation, double[] thickness, Vector3DBase[] beamDirections, Solver solver = Solver.Auto, int thread = 1, bool useNonLocalAbsorption = false, bool includeTDSBackground = false) // 260919Cl 変更前
-    public void RunEBSDNew(int maxNumOfBloch, double[] voltages, Matrix3D rotation, double[] thickness, Vector3DBase?[] beamDirections, Solver solver = Solver.Auto, int thread = 1, bool useNonLocalAbsorption = false, bool includeTDSBackground = false, bool includeAbsorbedFluxBackground = false) // 260919Cl includeAbsorbedFluxBackground 追加
+    public void RunEBSDNew(int maxNumOfBloch, double[] voltages, Matrix3D rotation, double[] thickness, Vector3DBase?[] beamDirections, Solver solver = Solver.Auto, int thread = 0, bool useNonLocalAbsorption = false, bool includeTDSBackground = false, bool includeAbsorbedFluxBackground = false) // 260919Cl includeAbsorbedFluxBackground 追加 // 261231Cl 変更: thread の既定を 1 → 0。STEM と同じく、並列の本数の上限 (0 以下は全 CPU) で、Auto でも指定を守る
     {
         MaxNumOfBloch = maxNumOfBloch;
         UseNonLocalAbsorption = useNonLocalAbsorption;
@@ -2542,11 +2542,14 @@ public partial class BetheMethod
         {
             // if (EigenEnabled) // 261118Cl 変更前
             if (eigenEnabled) // 261118Cl 変更
-                (solver, thread) = (Solver.Eigen_Eigen, ProcessorCount);
+                // (solver, thread) = (Solver.Eigen_Eigen, ProcessorCount); // 261231Cl 変更前
+                solver = Solver.Eigen_Eigen; // 261231Cl 変更: 指定した並列の本数を守る (下で決める)
             else
                 //(solver, thread) = (Solver.Eigen_MKL, MklEnabled ? Math.Max(1, ProcessorCount / 4) : ProcessorCount);//260712Cl 変更前: PC/4 は MKL 内側スレッド無制限時代のオーバーサブスクリプション対策の名残
-                (solver, thread) = (Solver.Eigen_MKL, ProcessorCount);//260712Cl 変更 (codex 助言): 内側=1 保証後は外側=PC が正。EBSD は N が小さく EVD scratch のメモリ増も軽微
+                // (solver, thread) = (Solver.Eigen_MKL, ProcessorCount);//260712Cl 変更 (codex 助言): 内側=1 保証後は外側=PC が正。EBSD は N が小さく EVD scratch のメモリ増も軽微 // 261231Cl 変更前
+                solver = Solver.Eigen_MKL; // 261231Cl 変更
         }
+        if (thread <= 0) thread = ProcessorCount; // 261231Cl 追加
         var reportString = $"{SolverLabel(solver)}{thread}"; //260611Cl 旧: $"{solver}{thread}" (MKL 不在時の managed 実行を可視化)
         // 261118Cl 追加 (codex2 の単位 6・7 の第 1 段): 数値の検査の backend は構築の開始時に固定する。新しい DLL なら EVD・α は検査つき、積分は生値で受けて
         //   源ごとに集計し、旧い意味の丸め (NativeWrapper.LegacyEbsdClamp) を当てて使う (見える値は従来と同じ)。旧い DLL なら従来の入口のまま (生値は見えない)
@@ -7485,7 +7488,7 @@ public partial class BetheMethod
                             // 261225Cl 変更: es・sub → esAbs・0 (以下 3 行)
                             imag = m == 0 || elasticOnly ? 0 : !annular ? FactorImaginaryMemo(esAbs, atoms.AtomicNumber, 0, kV, s2, m, uCtx.Absorption) :
                                 h is null && !cache ? FactorImaginaryAnnularMemo(esAbs, atoms.AtomicNumber, 0, kV, g.Vec!, m, inner, outer, nTheta, nPhi, uCtx.Absorption) : // 261219Cl 追加: 指数の鍵で記憶しない呼び出し (後方源の 3 点) は、長さの等しい G をまとめて記憶する
-                                h is null ? esAbs.FactorImaginaryAnnular(kV, g.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : esAbs.FactorImaginaryAnnular(kV, g.Vec!, h.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元
+                                h is null ? esAbs.FactorImaginaryAnnular(kV, g.Vec!, m, inner, outer, nTheta, nPhi, model: uCtx.Absorption) : esAbs.FactorImaginaryAnnular(kV, new(g.Vec!.X, g.Vec.Y, -g.Vec.Z), new(h.Vec!.X, h.Vec.Y, -h.Vec.Z), m, inner, outer, nTheta, nPhi, model: uCtx.Absorption);//非弾性散乱因子 答えは無次元 // 261231Cl 変更: 2 ベクトルの積分は z を入射の向きに測る (実験室の −z)。以前は z の符号が逆で、高次ラウエ帯の反射の核が誤っていた
                             if (researchScale != null && annular) // 261107Cl 追加 (研究用の口、既定 null): annular の分だけ元素ごとの倍率
                                 imag *= researchScale(atoms.AtomicNumber, kV);
                         }
