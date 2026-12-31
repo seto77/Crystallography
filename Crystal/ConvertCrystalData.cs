@@ -1523,13 +1523,19 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         return sb.ToString();
     }
 
+    /// <summary>261231Cl 追加: ConvertFromCIF が読む項目のうち、標準の名前に大文字があるもの (ほかの項目名は小文字にそろえる)</summary>
+    private static readonly HashSet<string> MixedCaseTags = new([
+        "_journal_coden_ASTM", "_atom_site_U_iso_or_equiv", "_atom_site_B_iso_or_equiv",
+        .. from type in "UB" from ij in new[] { "11", "22", "33", "12", "13", "23" } select $"_atom_site_aniso_{type}_{ij}"], StringComparer.OrdinalIgnoreCase);
+
     /// <summary>261227Cl 追加: CIF の行から注釈を除き、囲まれた値 (; と ; の間の複数行、' '、" ") を 1 つの語にする。
     /// 不要な項目を消す処理や表を読む処理より先に行うので、値の中の _ や loop_ で始まる行を項目と取り違えない
     /// (COD 7037876 は、吸収補正の説明に貼られた _platon_squeeze_details のために、原子の表が全部捨てられていた)。
     /// ; の書き損じ (閉じ忘れ・余分な ;) があっても、格子や原子の表を文章に含めない</summary>
     private static List<string> JoinValues(string[] str)
     {
-        static bool isTag(string s) => s.StartsWith('_') || s.StartsWith("loop_", Ord);
+        //static bool isTag(string s) => s.StartsWith('_') || s.StartsWith("loop_", Ord); // 261231Cl 変更前
+        static bool isTag(string s) => s.StartsWith('_') || s.StartsWith("loop_", StringComparison.OrdinalIgnoreCase); // 261231Cl 変更
         // n 行目から後ろで最初の、注釈でも空白でもない行 (無ければ null)
         string? find(int n)
         {
@@ -1543,8 +1549,15 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         var alone = false; // 直前が、値のまだ無い項目 1 語だけの行 (表の外)
         void add(string line)
         {
-            lines.Add(line);
             var s = line.TrimStart();
+            // 261231Cl 追加 (codex2): CIF の項目名・loop_・data_ は大文字と小文字を区別しないので、後の比較に使う綴りにそろえる。以前は _atom_site_Occupancy などを黙って読み飛ばし、占有率が 1 になった
+            if (isTag(s) || s.StartsWith("data_", StringComparison.OrdinalIgnoreCase))
+            {
+                var tag = s[0] == '_' ? s.Split([' ', '\t'], 2)[0] : s[..5];
+                s = (MixedCaseTags.TryGetValue(tag, out var spelling) ? spelling : tag.ToLowerInvariant()) + s[tag.Length..];
+                line = line[..^s.Length] + s;
+            }
+            lines.Add(line);
             var words = s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
             if (s.StartsWith("loop_", Ord)) (columns, values, alone) = (0, 0, false);
             else if (s.StartsWith('_') && columns >= 0 && values == 0) (columns, values) = (columns + 1, words - 1);
@@ -1567,7 +1580,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             var first = str[n][1..].Trim() is var head && head == "\\" ? "" : head;
             var end = Array.FindIndex(str, n + 1, s => s.StartsWith(';')); // 閉じの ;
             // 閉じの ; の後に、項目・loop_・ファイルの終わりでないものが来るか。表の外では起きないので、そのときは ; の書き損じがある
-            var broken = end > 0 && (JoinQuotedWords(str[end][1..]).Trim() is { Length: > 0 } rest ? rest : find(end + 1)?.TrimStart()) is { } after && !isTag(after) && !after.StartsWith("data_", Ord);
+            var broken = end > 0 && (JoinQuotedWords(str[end][1..]).Trim() is { Length: > 0 } rest ? rest : find(end + 1)?.TrimStart()) is { } after && !isTag(after) && !after.StartsWith("data_", StringComparison.OrdinalIgnoreCase); // 261231Cl 変更: data_ も大文字小文字を問わない
             // 値の要る所 (項目 1 語の後か、表の行の途中) でなければ、余分な ; かもしれない。閉じが無いときと、次に項目が続くときは、その行を捨てる
             if (!alone && !(columns > 0 && values % columns != 0)
                 && (end < 0 || str[n].Trim() == ";" && isTag(find(n + 1) ?? "") && (columns < 0 || broken))) continue;
@@ -2127,26 +2140,18 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         // 261227Cl 追加: 原子の表があるのに読めなかったとき (表が空か、値の数が列の数で割り切れない) は、原子の無い結晶を黙って作らない
         var atomNote = atomCIF.Count == 0 && str.Any(s => s == "_atom_site_label" || s.StartsWith("_atom_site_label ", Ord))
             ? "ReciPro: no atoms were read, because the table of atoms is empty or the number of its values does not fit the number of columns." : null;
-        // 261231Cl 追加 (積み残し B01): 占有率が「不明」(?) の席は 1 として読むので、そう書く。「.」は規約どおりの 1 なので書かない
-        var unknownOccupancy = atomCIF.Count(row => row.Any(item => item.Label == "_atom_site_occupancy" && item.Data == "?"));
-        var occupancyNote = unknownOccupancy == 0 ? null : $"ReciPro: the occupancy of {unknownOccupancy} of the {atomCIF.Count} atom sites is unknown ('?') in this CIF file; 1 was used.";
         if (report != null) // 261231Cl 追加: 画面と AI にも知らせる
         {
             report.SymmetryMissing = symmetryNote != null && sgnum == 0;
             if (symmetryNote != null && sgnum != 0) report.PartlyConfirmedSymmetry = (found, tempAtom.Length);
             report.AtomTableUnreadable = atomNote != null;
-            if (occupancyNote != null) report.UnknownOccupancy = (unknownOccupancy, atomCIF.Count);
         }
-        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
-        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更 // 261228Cl 変更前
-        // 261228Cl 変更: 測定についての項目も。理論計算の構造では、測定したようには書かない (線源の欄に、書式のひな形の Mo Kα などが残っていることもある)
-        var isTheoretical = measured.TryGetValue("_cod_struct_determination_method", out var method) && method[0].Equals("theoretical", StringComparison.OrdinalIgnoreCase);
-        var notes = (isTheoretical ? ["Theoretical structure (not measured)."] : temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Concat(MeasurementNotes(measured, isPowder))).Prepend(occupancyNote).Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray();
         #endregion
 
         #endregion
 
         var atoms = new List<Atoms2>();
+        int unknownOccupancy = 0, skipped = 0; // 261231Cl 追加: 占有率が不明の席と、元素を決められずに落とした席の数
         // 261211Cl 追加: 異方性の温度因子の行をラベルで引く表 (同じラベルが複数あれば最初の行。下の旧い走査と同じ)。席ごとに全行を走査すると、席の多い CIF で席の数の 2 乗に比例して遅くなる
         var anisoByLabel = new Dictionary<string, List<(string Label, string Data)>>();
         foreach (var g in CIF)
@@ -2304,6 +2309,7 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
             if (iso.Length == 0)
                 iso = "0";
 
+            if (atomicNumber != 0 && cif.Contains(("_atom_site_occupancy", "?"))) unknownOccupancy++; // 261231Cl 追加
             if (atomicNumber > 0)
                 atoms.Add(new Atoms2(atomLabel, atomicNumber, 0, 0, [x, y, z], occ, isIso, isU, iso, aniso));
             else if (atomicNumber == -1)//"OH"のときの対処
@@ -2311,8 +2317,22 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
                 atoms.Add(new Atoms2(atomLabel, 1, 0, 0, [x, y, z], occ, isIso, isU, iso, aniso));
                 atoms.Add(new Atoms2(atomLabel, 8, 0, 0, [x, y, z], occ, isIso, isU, iso, aniso));
             }
-            else skippedSites?.Add(atomLabel); // 261211Cl 追加: 元素を決められなかった席
+            //else skippedSites?.Add(atomLabel); // 261211Cl 追加: 元素を決められなかった席 // 261231Cl 変更前
+            else // 261231Cl 変更
+            {
+                skippedSites?.Add(atomLabel);
+                skipped++;
+            }
         }
+
+        // 261231Cl 追加 (積み残し B01): 占有率が「不明」(?) の席は 1 として読むので、そう書く。「.」は規約どおりの 1 なので書かない。元素を決められずに落とした席は数えない
+        var occupancyNote = unknownOccupancy == 0 ? null : $"ReciPro: the occupancy of {unknownOccupancy} of the {atomCIF.Count - skipped} atom sites is unknown ('?') in this CIF file; 1 was used.";
+        if (report != null && unknownOccupancy > 0) report.UnknownOccupancy = (unknownOccupancy, atomCIF.Count - skipped);
+        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
+        //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更 // 261228Cl 変更前
+        // 261228Cl 変更: 測定についての項目も。理論計算の構造では、測定したようには書かない (線源の欄に、書式のひな形の Mo Kα などが残っていることもある)
+        var isTheoretical = measured.TryGetValue("_cod_struct_determination_method", out var method) && method[0].Equals("theoretical", StringComparison.OrdinalIgnoreCase);
+        var notes = (isTheoretical ? ["Theoretical structure (not measured)."] : temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Concat(MeasurementNotes(measured, isPowder))).Prepend(occupancyNote).Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray();
 
         if (journalNameFull != "" || journalCodenASTM != "") journal.Append(journalNameFull).Append(' ').Append(journalCodenASTM);
         if (issue != "") journal.Append(", ").Append(issue);
