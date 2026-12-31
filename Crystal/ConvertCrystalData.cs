@@ -2114,11 +2114,14 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         // 261227Cl 追加: 原子の表があるのに読めなかったとき (表が空か、値の数が列の数で割り切れない) は、原子の無い結晶を黙って作らない
         var atomNote = atomCIF.Count == 0 && str.Any(s => s == "_atom_site_label" || s.StartsWith("_atom_site_label ", Ord))
             ? "ReciPro: no atoms were read, because the table of atoms is empty or the number of its values does not fit the number of columns." : null;
+        // 261231Cl 追加 (積み残し B01): 占有率が「不明」(?) の席は 1 として読むので、そう書く。「.」は規約どおりの 1 なので書かない
+        var unknownOccupancy = atomCIF.Count(row => row.Any(item => item.Label == "_atom_site_occupancy" && item.Data == "?"));
+        var occupancyNote = unknownOccupancy == 0 ? null : $"ReciPro: the occupancy of {unknownOccupancy} of the {atomCIF.Count} atom sites is unknown ('?') in this CIF file; 1 was used.";
         //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
         //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更 // 261228Cl 変更前
         // 261228Cl 変更: 測定についての項目も。理論計算の構造では、測定したようには書かない (線源の欄に、書式のひな形の Mo Kα などが残っていることもある)
         var isTheoretical = measured.TryGetValue("_cod_struct_determination_method", out var method) && method[0].Equals("theoretical", StringComparison.OrdinalIgnoreCase);
-        var notes = (isTheoretical ? ["Theoretical structure (not measured)."] : temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Concat(MeasurementNotes(measured, isPowder))).Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray();
+        var notes = (isTheoretical ? ["Theoretical structure (not measured)."] : temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Concat(MeasurementNotes(measured, isPowder))).Prepend(occupancyNote).Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray();
         #endregion
 
         #endregion
