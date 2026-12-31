@@ -29,7 +29,9 @@ public class EBSD
             bool includeAbsorbedFluxBackground = false, // 260919Cl 追加
             // BetheMethod.EbsdBeamSelectionMethod beamSelection = BetheMethod.EbsdBeamSelectionMethod.Legacy) // 261110Cl 追加: ビーム選択の方式 (既定 = 従来) // 261110Cl 旧シグネチャの末尾
             BetheMethod.EbsdBeamSelectionMethod beamSelection = BetheMethod.EbsdBeamSelectionMethod.Legacy, // 261110Cl 追加: ビーム選択の方式 (既定 = 従来)
-            BetheMethod.DressedTailProductionSettings? dressedTailSettings = null) // 261110Cl 追加: 新方式の設定 (null = 既定の設定で N だけ要求の本数、軽量なら BetheMethod.DressedTailLight)
+            // BetheMethod.DressedTailProductionSettings? dressedTailSettings = null) // 261110Cl 追加 // 261231Cl 旧シグネチャの末尾
+            BetheMethod.DressedTailProductionSettings? dressedTailSettings = null, // 261110Cl 追加: 新方式の設定 (null = 既定の設定で N だけ要求の本数、軽量なら BetheMethod.DressedTailLight)
+            int legacyMaxNumOfBloch = 0) // 261231Cl 追加: 新方式が使えず従来へ戻ったときの最大の Bloch 波の数 (0 以下なら maxNumOfBloch)
         {
             Crystal = crystal ?? throw new ArgumentNullException(nameof(crystal));
             MaxNumOfBloch = maxNumOfBloch;
@@ -44,6 +46,7 @@ public class EBSD
             IncludeAbsorbedFluxBackground = includeAbsorbedFluxBackground; // 260919Cl 追加
             BeamSelection = beamSelection; // 261110Cl 追加
             DressedTailSettings = dressedTailSettings; // 261110Cl 追加
+            LegacyMaxNumOfBloch = beamSelection == BetheMethod.EbsdBeamSelectionMethod.Legacy || legacyMaxNumOfBloch <= 0 ? maxNumOfBloch : legacyMaxNumOfBloch; // 261231Cl 追加
         }
 
         // 261220Ch 追加: MC 前処理が始まる時点の散乱モデルを Clone でも引き継ぐ。
@@ -54,6 +57,9 @@ public class EBSD
 
         /// <summary>Bethe 計算で使うブロッホ波の最大数。</summary>
         public int MaxNumOfBloch { get; }
+
+        /// <summary>261231Cl 追加: 従来のビーム選択で解くときの最大の Bloch 波の数。新方式の本数 (既定 300) は意味が違うので、戻ったときはこちらを使う</summary>
+        public int LegacyMaxNumOfBloch { get; }
 
         /// <summary>計算対象のエネルギー列。</summary>
         public double[] Energies { get; }
@@ -94,7 +100,8 @@ public class EBSD
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground); // 260919Cl // 261110Cl 変更前
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection); // 261110Cl: 方式も写す // 261110Cl 変更前
             // => new(Crystal, MaxNumOfBloch, Energies, Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings); // 261110Cl: 新方式の設定も 変更前
-            => new(Crystal, MaxNumOfBloch, energies ?? Energies, depths ?? Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings) { Settings = Settings }; // 261220Ch
+            // => new(Crystal, MaxNumOfBloch, energies ?? Energies, depths ?? Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings) { Settings = Settings }; // 261220Ch // 261231Cl 変更前
+            => new(Crystal, MaxNumOfBloch, energies ?? Energies, depths ?? Depths, GridSize, Solver, Thread, UseNonLocalAbsorption, IncludeTDSBackground, IncludeAbsorbedFluxBackground, BeamSelection, DressedTailSettings, LegacyMaxNumOfBloch) { Settings = Settings }; // 261231Cl 変更
     }
 
     /// <summary>MasterPattern 作成中の進捗情報。</summary>
@@ -250,7 +257,7 @@ public class EBSD
 
         try
         {
-            masterPatternBethe.RunEBSDNew(currentMasterPatternBuildRequest.MaxNumOfBloch, currentMasterPatternBuildRequest.Energies, Matrix3D.IdentityMatrix, currentMasterPatternBuildRequest.Depths, directions, currentMasterPatternBuildRequest.Solver, currentMasterPatternBuildRequest.Thread, currentMasterPatternBuildRequest.UseNonLocalAbsorption, currentMasterPatternBuildRequest.IncludeTDSBackground, currentMasterPatternBuildRequest.IncludeAbsorbedFluxBackground); // 260919Cl includeAbsorbedFluxBackground 追加
+            masterPatternBethe.RunEBSDNew(currentMasterPatternBuildRequest.LegacyMaxNumOfBloch, currentMasterPatternBuildRequest.Energies, Matrix3D.IdentityMatrix, currentMasterPatternBuildRequest.Depths, directions, currentMasterPatternBuildRequest.Solver, currentMasterPatternBuildRequest.Thread, currentMasterPatternBuildRequest.UseNonLocalAbsorption, currentMasterPatternBuildRequest.IncludeTDSBackground, currentMasterPatternBuildRequest.IncludeAbsorbedFluxBackground); // 260919Cl includeAbsorbedFluxBackground 追加
             return true;
         }
         catch

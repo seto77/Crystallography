@@ -151,10 +151,10 @@ public partial class BetheMethod
         CbedBeamSelectionFallbackReason = null;
         Array.Clear(CbedDressedTailStageSeconds);
         threads = Math.Max(1, threads);
-        if (UseNonLocalAbsorption) { CbedBeamSelectionFallbackReason = "non-local absorption is not supported by the dressed-tail method"; return (null, null); }
+        if (UseNonLocalAbsorption) { CbedBeamSelectionFallbackReason = "non-local absorption is not supported by the weak-beam correction"; return (null, null); }
         if (cancelled?.Invoke() == true) return (null, null); // 261110Cl (codex2 第 37 回): 取り消し (呼び出し側は CancellationPending で区別する)
         if (thicknesses == null || thicknesses.Length == 0 || directions == null || directions.Count == 0 || !(set.PatchRadiusMrad > 0) || !(set.RegDepthNm > 0))
-        { CbedBeamSelectionFallbackReason = "invalid input for the dressed-tail method (thicknesses, directions, patch radius or regularization depth)"; return (null, null); }
+        { CbedBeamSelectionFallbackReason = "invalid input for the weak-beam correction (thicknesses, directions, patch radius or regularization depth)"; return (null, null); }
         var swAll = Stopwatch.StartNew();
         // 厚さへの伝播の形: 0 = native の固有分解、1 = native の行列指数 (等間隔の厚さ)、2 = MathNet の固有分解
         int prop = !EigenEnabled ? 2 : solver == Solver.Eigen_Eigen ? 0 : solver == Solver.MtxExp_Eigen && NativeWrapper.IsUniformThickness(thicknesses) ? 1
@@ -171,7 +171,7 @@ public partial class BetheMethod
         const double poolLimit = 150_000;
         if (poolEst > poolLimit && CbedMemoryBudgetOverride <= 0)
         {
-            CbedBeamSelectionFallbackReason = $"the unit cell is too large for the dressed-tail method (about {poolEst:f0} candidate beams within {set.PoolRadiusNm} nm⁻¹; the limit is {poolLimit:f0})";
+            CbedBeamSelectionFallbackReason = $"the unit cell is too large for the weak-beam correction (about {poolEst:f0} candidate beams within {set.PoolRadiusNm} nm⁻¹; the limit is {poolLimit:f0})";
             return (null, null);
         }
         double nSEst = Math.Min(poolEst, set.N + 150);
@@ -204,7 +204,7 @@ public partial class BetheMethod
         try { table = CreateDressedTailTable(pool, set.Eta, buildCsr: true); }
         catch (DressedTailTableLimitException ex) // 261121Cl 追加 (codex2 第 30 回 §5): 結合の表が配列の上限を超えるときだけ、理由を残して従来へ (本物のメモリ不足・取り消し・数値の失敗はここで受けない)
         {
-            CbedBeamSelectionFallbackReason = $"the coupling table is too large for the dressed-tail method ({ex.Message})";
+            CbedBeamSelectionFallbackReason = $"the coupling table is too large for the weak-beam correction ({ex.Message})";
             return (null, null);
         }
         CbedDressedTailStageSeconds[0] = swAll.Elapsed.TotalSeconds;
@@ -1003,7 +1003,7 @@ public partial class BetheMethod
             stage[7] = swAll.Elapsed.TotalSeconds; // 261111Cl 追加: 全体の時間は写しの後で (codex2 第 38 回)
         }
         string[] propName = ["native eigen", "native matrix exponential", "MathNet eigen"];
-        CbedBeamSelectionDetail = $"dressed tail {CbedDressedTailSettings.Version}: N {set.N}, pool {pool.Count} within {set.PoolRadiusNm} nm⁻¹, eta {set.Eta}" +
+        CbedBeamSelectionDetail = $"weak-beam correction {CbedDressedTailSettings.Version}: N {set.N}, pool {pool.Count} within {set.PoolRadiusNm} nm⁻¹, eta {set.Eta}" +
             (double.IsNaN(set.NeighborRadiusNm) ? "" : $", core {set.CoreRadiusNm} + neighbours {set.NeighborRadiusNm} nm⁻¹") + (set.OneProduct ? ", one product" : "") + "; " +
             (adaptive ? $"adaptive patches (radius {set.AdaptiveMaxRadiusMrad} down to {set.PatchRadiusMrad} mrad, indicator limit {set.AdaptiveIndicatorLimit}): {nSolvedPatches} solved, {nSplit} split, {nLevels} rounds" : $"{nSolvedPatches} patches (radius {set.PatchRadiusMrad} mrad)") + $" for {nDir} directions, {nBackward} re-solved alone; explicit {minS}-{maxS} (mean {(nPatchesDone > 0 ? sumS / nPatchesDone : 0)}), tail mean {(nPatchesDone > 0 ? sumQ / nPatchesDone : 0)}, dressed modes mean {(nPatchesDone > 0 ? sumNb / nPatchesDone : 0)}, basis mean {(nPatchesDone > 0 ? sumB / nPatchesDone : 0)} (mode tau {set.ModeTau}{(double.IsFinite(set.ModeReduceTau) ? $", reduced by {set.ModeReduceTau}" : "")}), indicator {etaMin:e2}-{etaMax:e2}{(set.PromoteOverPatch ? ", promoted over patch edges" : "")}, reduction skipped in {nReduceSkipped} patches, modes kept for crossings {nCrossKept}, modes kept for slow beams {nSlowKept}, probe check max |dI| {maxProbeDiff:e1}, directions re-solved by the guard {nGuardResolved}; " +
             // 261203Cl 変更前: $"output beams {nOut}; propagation {propName[prop]}, dense products {(MathNetProviderManager.MklActive ? "MKL" : "managed (MKL not loaded: about 4 times slower)")}; time (patch-s = sum of patch wall times, includes inner parallel work): tables {stage[0]:f1} s, output-beam selection {stage[1]:f1} s, dressing {stage[2]:f1} patch-s (select {stage[11]:f1}, blocks {stage[12]:f1}, X0 {stage[13]:f1}, eig {stage[14]:f1}, rest {stage[15]:f1}, spmm {stage[16]:f1}+{stage[17]:f1}), basis {stage[3]:f1} patch-s (Gram {stage[8]:f1}, pencil {stage[9]:f1}, reduction {stage[10]:f1}), " +

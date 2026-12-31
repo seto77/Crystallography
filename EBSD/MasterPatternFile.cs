@@ -106,7 +106,8 @@ public sealed class MasterPatternFileInfo
             CrystalName = request.Crystal.Name ?? "",
             CrystalFingerprint = MasterPatternFile.CrystalFingerprint(request.Crystal),
             BeamEnergyKeV = beamEnergyKeV,
-            MaxNumOfBloch = request.MaxNumOfBloch,
+            // MaxNumOfBloch = request.MaxNumOfBloch, // 261231Cl 変更前
+            MaxNumOfBloch = result?.BeamSelectionUsed == nameof(BetheMethod.EbsdBeamSelectionMethod.Legacy) ? request.LegacyMaxNumOfBloch : request.MaxNumOfBloch, // 261231Cl 変更: 従来へ戻ったときは、実際に使った本数
             UseNonLocalAbsorption = request.UseNonLocalAbsorption,
             NonLocalAbsorptionAxis = request.UseNonLocalAbsorption ? "incident" : "", // 261231Cl 追加
             IncludeTDSBackground = request.IncludeTDSBackground,

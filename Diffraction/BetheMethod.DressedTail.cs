@@ -94,10 +94,10 @@ public partial class BetheMethod
     {
         var set = EbsdDressedTailSettings ?? DressedTailDefaults;
         if (!NativeWrapper.DressedTailAvailable) return (null, null, "native: " + NativeWrapper.DressedTailUnavailableReason);
-        if (!tds) return (null, null, "the dressed-tail method supports only the TDS backscatter source (IncludeTDSBackground)");
-        if (UseNonLocalAbsorption) return (null, null, "non-local absorption is not supported by the dressed-tail method");
-        if (IncludeAbsorbedFluxBackground) return (null, null, "absorbed-flux reinjection is not supported by the dressed-tail method");
-        if (double.IsFinite(SourceSmearingSigmaNm)) return (null, null, "source smearing is not supported by the dressed-tail method");
+        if (!tds) return (null, null, "the weak-beam correction supports only the TDS backscatter source (IncludeTDSBackground)");
+        if (UseNonLocalAbsorption) return (null, null, "non-local absorption is not supported by the weak-beam correction");
+        if (IncludeAbsorbedFluxBackground) return (null, null, "absorbed-flux reinjection is not supported by the weak-beam correction");
+        if (double.IsFinite(SourceSmearingSigmaNm)) return (null, null, "source smearing is not supported by the weak-beam correction");
         var (shared, perWorker) = EstimateDressedTailMemory(set);
         // var info = GC.GetGCMemoryInfo(); // 261110Cl 変更前 (GC の値はヒープの上限 (GCHeapHardLimit) を反映し、機械のメモリではない)
         // long total = info.TotalAvailableMemoryBytes, free = Math.Max(0, total - info.MemoryLoadBytes);

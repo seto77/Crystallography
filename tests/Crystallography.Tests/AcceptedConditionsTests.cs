@@ -13,6 +13,16 @@ public sealed class DressedTailTheoryAttribute : TheoryAttribute
     }
 }
 
+/// <summary>270101Cl 追加: 上の Fact 版</summary>
+public sealed class DressedTailFactAttribute : FactAttribute
+{
+    public DressedTailFactAttribute()
+    {
+        if (!NativeWrapper.DressedTailAvailable)
+            Skip = "The native dressed-tail functions are required: " + NativeWrapper.DressedTailUnavailableReason;
+    }
+}
+
 /// <summary>261212Cl 新規 (束 S1.4): 菊池のプロファイルと EBSD のマスターは、受理した時点の結晶と模型で計算し、
 /// 計算中の編集・模型の切り替えは、完了までに元へ戻しても (A→B→A) 混ざらないこと</summary>
 [Collection("Bethe global settings")]
@@ -149,7 +159,7 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
         EBSD.MasterPatternCompletedEventArgs result = null;
         ebsd.MasterPatternCompleted += (_, e) => { result = e; done.Set(); };
         var request = new EBSD.MasterPatternBuildRequest(SiIon(), 24, [5.0], [10.0, 20.0], 16, includeTDSBackground: true,
-            beamSelection: BetheMethod.EbsdBeamSelectionMethod.DressedTail);
+            beamSelection: BetheMethod.EbsdBeamSelectionMethod.DressedTail, legacyMaxNumOfBloch: 8); // 261231Cl legacyMaxNumOfBloch 追加
         var context = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
         try
@@ -164,6 +174,24 @@ public class AcceptedConditionsTests(ITestOutputHelper output)
         Assert.Equal("Legacy", pattern.BeamSelectionUsed);
         Assert.Contains("exceeds the budget", pattern.BeamSelectionFallbackReason);
         output.WriteLine(pattern.BeamSelectionFallbackReason);
+
+        // 261231Cl 追加: 戻ったときは新方式の本数 (24) でなく、従来の本数 (8) で解き、記録もそうする
+        Assert.Equal(8, MasterPatternFileInfo.FromBuildRequest(result.Request, 5.0, "", pattern).MaxNumOfBloch);
+        using var done2 = new ManualResetEventSlim();
+        EBSD.MasterPatternCompletedEventArgs legacy = null;
+        var ebsd2 = new EBSD();
+        ebsd2.MasterPatternCompleted += (_, e) => { legacy = e; done2.Set(); };
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            Assert.True(ebsd2.RunMasterPatternBuild(new EBSD.MasterPatternBuildRequest(SiIon(), 8, [5.0], [10.0, 20.0], 16, includeTDSBackground: true)));
+            Assert.True(done2.Wait(TimeSpan.FromMinutes(5)));
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        Assert.Null(legacy.Error);
+        for (int e = 0; e < 1; e++)
+            for (int d = 0; d < 2; d++)
+                Assert.Equal(legacy.MasterPattern.GetPlane(MasterPattern.Hemisphere.PositiveZ, e, d), pattern.GetPlane(MasterPattern.Hemisphere.PositiveZ, e, d));
     }
 
     [Fact] // 261220Ch 追加: MC 待ちの間のモデル変更も、先に受け付けた要求へ混ぜない
