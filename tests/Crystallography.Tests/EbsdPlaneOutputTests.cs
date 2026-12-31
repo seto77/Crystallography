@@ -150,6 +150,37 @@ public class EbsdPlaneOutputTests
         Assert.False(next.Cancelled); Assert.NotNull(next.MasterPattern);
     }
 
+    // 261231Cl 追加: 前のマスターパターンは、新しいものができたときだけ置き換わる。構築の間に捨てたもの (結晶の変更) は戻らず、空きメモリが足りなければ開始時に手放す
+    [Theory]
+    [InlineData("success", 32 << 10, false)]
+    [InlineData("cancel", 32 << 10, true)]
+    [InlineData("failure", 32 << 10, true)]
+    [InlineData("clear", 32 << 10, false)]
+    [InlineData("cancel", 0, false)]
+    public void PreviousMasterPatternSurvivesAnUnfinishedBuild(string end, int freeMiB, bool kept)
+    {
+        var ebsd = new EBSD { DressedTailMemoryForTest = (64L << 30, (long)freeMiB << 20) };
+        var previous = new MasterPattern(16, [20.0], [10.0], [new float[256]], [new float[256]], MasterPattern.Types.Square);
+        Assert.True(ebsd.SetMasterPattern(previous));
+        EBSD.MasterPatternCompletedEventArgs result = null; ebsd.MasterPatternCompleted += (_, e) => result = e;
+        using var queued = new QueuedContext();
+        var context = SynchronizationContext.Current; SynchronizationContext.SetSynchronizationContext(queued);
+        try
+        {
+            Assert.True(ebsd.RunMasterPatternBuild(new(Silicon(), 16, [20.0], [10.0], 16, thread: 4)));
+            Assert.Same(freeMiB > 0 ? previous : null, ebsd.MasterPattern); // 構築の間
+            queued.WaitForWorker();
+            if (end == "cancel") ebsd.CancelMasterPatternBuild();
+            if (end == "clear") { ebsd.CancelMasterPatternBuild(); ebsd.ClearMasterPattern(); }
+            if (end == "failure") ((BetheMethod)typeof(EBSD).GetField("masterPatternBethe", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ebsd)).EbsdPlaneOutput.Value.Negative[0] = null;
+            queued.Pump();
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+        Assert.Equal(end == "failure", result.Error != null); Assert.Equal(end is "cancel" or "clear", result.Cancelled);
+        Assert.Equal(end == "success", result.MasterPattern != null); // 終わらなかった構築の知らせに、前のものを入れない
+        Assert.Same(kept ? previous : result.MasterPattern, ebsd.MasterPattern);
+    }
+
     [Theory] // 平面が欠けた・大きさが違うのに「成功」にしない
     [InlineData(true)]
     [InlineData(false)]

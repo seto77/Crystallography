@@ -142,7 +142,7 @@ public class EBSD
     private BetheMethod? masterPatternBethe = null; // (260321Ch) MasterPattern 専用の Bethe solver
     private string masterPatternAssumedB = ""; // 261212Cl 追加 (Q3): この構築で B 未設定の席に補った値の記録
 
-    /// <summary>最後に正常終了した MasterPattern。</summary>
+    /// <summary>最後に正常終了した MasterPattern。261231Cl: 新しい構築の間も残し、成功したときだけ置き換える (空きメモリが足りないときは、構築の開始で手放す)</summary>
     public MasterPattern? MasterPattern { get; private set; } = null;
 
     /// <summary>261118Cl 追加 (codex2 第 7 回): 直前の MasterPattern 作成の動力学計算の数値の集計 (<see cref="BetheMethod.EbsdNumericStats"/> の写し。
@@ -196,7 +196,11 @@ public class EBSD
         masterPatternCancelRequested = false; // 261223Cl 追加
         DetachMasterPatternBetheHandlers(); // (260321Ch) 前回の solver が残っていてもイベント配線を解除してから張り直す
         currentMasterPatternBuildRequest = request.Clone(); // (260327Ch)
-        MasterPattern = null;
+        // MasterPattern = null; // 261231Cl 変更前: 取り消し・失敗で、前の結果まで失っていた
+        // 261231Cl 変更: 前の結果は、新しいものができるまで残す。空きメモリが構築の見積もりに足りないときだけ、先に手放す
+        if (MasterPattern != null && (DressedTailMemoryForTest ?? BetheMethod.PhysicalMemory()).free
+            < EstimateBuildMemory(request.Crystal, request.MaxNumOfBloch, request.GridSize, request.Energies.Length, request.Depths.Length, request.IncludeTDSBackground))
+            MasterPattern = null;
         MasterPatternNumericStats = null; // 261118Cl 追加
 
         // 260331Cl 格子タイプに応じた方向生成
@@ -328,8 +332,11 @@ public class EBSD
         }
 
         bool cancelled = e.Cancelled || error == null && masterPatternCancelRequested; // 計算が終わった後に届いた中断の要求でも、結果は渡さない
-        MasterPattern = cancelled ? null : pattern;
-        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, MasterPattern, error, cancelled));
+        // MasterPattern = cancelled ? null : pattern; // 261231Cl 変更前 (2 行)
+        // MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, MasterPattern, error, cancelled));
+        if (cancelled) pattern = null;
+        if (pattern != null) MasterPattern = pattern; // 261231Cl 変更: 取り消し・失敗では、前の結果を残す
+        MasterPatternCompleted?.Invoke(this, new MasterPatternCompletedEventArgs(request, pattern, error, cancelled));
     }
 
     #region お蔵入り // 261223Cl: Bethe の段が float の平面を直接書くようになったので、平面へ写すための 2 つ目の worker は無くした
