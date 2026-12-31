@@ -10,32 +10,46 @@ namespace Crystallography.Tests;
 [Collection("Bethe global settings")]
 public class EbsdNativeManagedTests(ITestOutputHelper output)
 {
+    private static double[] Run(bool native, int thread, out string label)
+    {
+        bool saved = BetheMethod.EigenEnabled;
+        BetheMethod.EigenEnabled = native;
+        try
+        {
+            var bethe = new BetheMethod(EbsdMemoOrderTests.RockSalt("MgO", 0.42, 12, 8, 0.004, 0.005));
+            Vector3DBase[] dirs = [.. MasterPattern.CreateDirectionsSquare(9, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(9, MasterPattern.Hemisphere.NegativeZ)];
+            using var done = new ManualResetEventSlim();
+            Exception error = null; string text = null;
+            bethe.EBSD_ProgressChanged += (_, e) => text = e.UserState as string ?? text;
+            bethe.EBSD_Completed += (_, e) => { error = e.Error; done.Set(); };
+            bethe.RunEBSDNew(24, [20], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Auto, thread, includeTDSBackground: true);
+            Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
+            Assert.Null(error);
+            label = text;
+            return [.. bethe.Disks[0].SelectMany(d => d.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
+        }
+        finally { BetheMethod.EigenEnabled = saved; }
+    }
+
+    /// <summary>並列の本数は、省略・0 なら論理プロセッサの数、正の数ならその数 (Auto でも)。native の無い環境でも走る</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ThreadCount_IsKept(int thread)
+    {
+        var x = Run(false, thread, out var label);
+        Assert.All(x, v => Assert.True(double.IsFinite(v) && v > 0));
+        Assert.Equal($"Eigen_Managed{(thread == 0 ? Environment.ProcessorCount : thread)}", label);
+    }
+
     [NativeStemFact]
     public void SmallEbsd_NativeAndManagedAgree_AndTheThreadCountIsKept()
     {
-        double[] Run(bool native, int thread, out string label)
-        {
-            bool saved = BetheMethod.EigenEnabled;
-            BetheMethod.EigenEnabled = native;
-            try
-            {
-                var bethe = new BetheMethod(EbsdMemoOrderTests.RockSalt("MgO", 0.42, 12, 8, 0.004, 0.005));
-                Vector3DBase[] dirs = [.. MasterPattern.CreateDirectionsSquare(9, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(9, MasterPattern.Hemisphere.NegativeZ)];
-                using var done = new ManualResetEventSlim();
-                Exception error = null; string text = null;
-                bethe.EBSD_ProgressChanged += (_, e) => text = e.UserState as string ?? text;
-                bethe.EBSD_Completed += (_, e) => { error = e.Error; done.Set(); };
-                bethe.RunEBSDNew(24, [20], Matrix3D.IdentityMatrix, [10.0, 20.0], dirs, BetheMethod.Solver.Auto, thread, includeTDSBackground: true);
-                Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
-                Assert.Null(error);
-                label = text;
-                return [.. bethe.Disks[0].SelectMany(d => d.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
-            }
-            finally { BetheMethod.EigenEnabled = saved; }
-        }
-
         var native = Run(true, 2, out var nativeLabel);
         var managed = Run(false, 3, out var managedLabel);
+        Assert.Equal(native.Length, managed.Length);
+        Assert.All(native.Concat(managed), x => Assert.True(double.IsFinite(x)));
         double worst = native.Zip(managed, (x, y) => Math.Abs(x - y)).Max() / native.Max();
         output.WriteLine($"{NativeWrapper.LoadedNativeLibrary}: native ({nativeLabel}) / managed ({managedLabel}) = {worst:e2}, range {native.Min():g4} - {native.Max():g4}");
         Assert.True(native.Min() > 0 && native.Max() / native.Min() > 1.05, "the pattern has no contrast");
@@ -110,6 +124,8 @@ public class EbsdNativeManagedTests(ITestOutputHelper output)
             var both = NativeWrapper.EBSDSolverWithTDS(n, values, vectors, alpha, phase, sigma, u, tdsCoeff, depths);
             void Compare(string name, double[] x, double[] f)
             {
+                Assert.Equal(depths.Length, x.Length);
+                Assert.All(x, v => Assert.True(double.IsFinite(v)));
                 double e = x.Select((v, i) => Math.Abs(v / Simpson(f, depths[i]) - 1)).Max();
                 worst = Math.Max(worst, e);
                 Assert.True(e < 1e-8, $"{name} [{string.Join(", ", depths)}]: {e:e2}");

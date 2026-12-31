@@ -236,10 +236,9 @@ public partial class BetheMethod
     // 260316Cl 追加
     /// <summary>
     /// EBSD計算で非局所形式の吸収ポテンシャルを使用するかどうか。
-    /// true の場合、U'(g, g') が g と g' の両方に依存する非局所形式で計算される。
+    /// true の場合、U'(g, g') が g と g' の両方に依存する非局所形式で、入射方向ごとに計算される。
     /// false の場合、U'(g-g') のみに依存する従来の局所形式で計算される。
-    /// 重い元素を含む結晶では非局所形式のほうが実験パターンとの一致が良い。
-    /// ただし計算コストは大幅に増加する（各行列要素で2D数値積分が必要）。
+    /// 全立体角の積分なので、2 つの形式の差は励起誤差の分だけ (<see cref="AddNonLocalAbsorption"/>)。計算時間は大幅に増える。(261231Cl 訂正)
     /// </summary>
     public bool UseNonLocalAbsorption { get; set; }
 
@@ -1911,13 +1910,18 @@ public partial class BetheMethod
     // private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams) // 261219Cl 旧シグネチャ
     /// <param name="cache">261219Cl 追加: 局所形式の U を反射の指数の差で引く表 (電圧ごとに 1 つ、方向をまたいで使う)。
     /// getU を対ごとに呼ぶと、値が記憶済みでも差の Beam の確保と条件の照合が要り、既定の 32 波では固有分解よりはるかに長くかかっていた</param>
-    private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams, ConcurrentDictionary<long, Complex>? cache = null)
+    // private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams, ConcurrentDictionary<long, Complex>? cache = null) // 261231Cl 旧シグネチャ
+    /// <param name="vecK0">261231Cl 追加: この方向の入射の波数ベクトル (結晶の座標)。非局所の吸収のときだけ使う</param>
+    /// <param name="nonLocalPlan">261231Cl 追加: 非局所の吸収を行列積で作る準備 (電圧ごとに 1 つ)。異方性の原子があるときは null で、対ごとに積分する</param>
+    private Complex[] RentMasterPatternPotentialMatrix(Beam[] beams, ConcurrentDictionary<long, Complex>? cache = null, Vector3DBase? vecK0 = null, StemNonLocalKernelPlan? nonLocalPlan = null)
     {
         var beamCount = beams?.Length ?? 0;
         var potentialMatrix = Shared.Rent(beamCount * beamCount); // (260321Ch)
-        if (UseNonLocalAbsorption)
-            getPotentialMatrix(beamCount, beams!, ref potentialMatrix, 0, Math.PI); // (260321Ch)
-        else if (cache != null) // 261219Cl 追加 (値は下の getPotentialMatrix と同じ)
+        // if (UseNonLocalAbsorption) // 261231Cl 変更前 (2 行)。結晶の座標の g・h をそのまま渡し、HKL の対の鍵で全方向に使い回していたので、入射の向きが合わず、吸収が前方の値の数十 % もずれていた
+        //     getPotentialMatrix(beamCount, beams!, ref potentialMatrix, 0, Math.PI); // (260321Ch)
+        // else if (cache != null) // 261219Cl 追加 (値は下の getPotentialMatrix と同じ)
+        if (UseNonLocalAbsorption) cache ??= new(); // 261231Cl 追加
+        if (cache != null) // 261231Cl 変更: 非局所の吸収でも、弾性の部分はここで入れる
             for (int col = 0; col < beamCount; col++)
             {
                 var (h, k, l) = beams![col].Index;
@@ -1927,7 +1931,8 @@ public partial class BetheMethod
                     var key = compose(h - b.H, k - b.K, l - b.L);
                     if (!cache.TryGetValue(key, out var u))
                     {
-                        var (real, imag) = getU(beams[col] - b);
+                        // var (real, imag) = getU(beams[col] - b); // 261231Cl 変更前
+                        var (real, imag) = GetUCore(AccVoltage, beams[col] - b, null, double.NaN, double.NaN, 60, 20, cache: true, fixedOrientation: false, elasticOnly: UseNonLocalAbsorption); // 261231Cl 変更: 非局所の吸収では弾性だけ
                         cache.TryAdd(key, u = row == col ? ImaginaryOne * imag : real + ImaginaryOne * imag);
                     }
                     potentialMatrix[row + col * beamCount] = u;
@@ -1935,8 +1940,36 @@ public partial class BetheMethod
             }
         else
             getPotentialMatrix(beamCount, beams!, ref potentialMatrix); // (260321Ch)
+        if (UseNonLocalAbsorption && beamCount > 0) AddNonLocalAbsorption(beams!, vecK0!, nonLocalPlan, potentialMatrix); // 261231Cl 追加
         return potentialMatrix;
     }
+
+    /// <summary>261231Cl 追加: 非局所の吸収 (全立体角の熱散漫散乱) i·U′(g, h) を、1 つの入射方向について足す。積分は電子が実験室の −z へ進む座標で書かれているので、入射を −z へ送る回転を g に掛けてから渡す。
+    /// 殻の上のビームどうしでは局所の式と同じ値になり、差は励起誤差の分だけ (20 kV で前方の値の 0.4 % 以下)。φ は周期則の 64 点 (従来の 20 点の Gauss–Legendre では、20 kV の MgO で前方の値の 12 % ずれた)</summary>
+    internal void AddNonLocalAbsorption(Beam[] beams, Vector3DBase vecK0, StemNonLocalKernelPlan? plan, Complex[] potentialMatrix)
+    {
+        int n = beams.Length;
+        var e3 = -Vector3DBase.Normarize(vecK0);
+        var (e1, e2) = GetSurfaceTangentialAxes(e3);
+        double handed = Vector3DBase.VectorProduct(e1, e2) * e3; // 右手系にそろえる
+        Beam[] rotated = [.. beams.Select(b => new Beam(b.Index, new Vector3DBase(e1 * b.Vec!, handed * (e2 * b.Vec!), e3 * b.Vec!)))];
+        if (plan != null)
+        {
+            var absorption = Shared.Rent(n * n);
+            FillStemNonLocalUq(plan, rotated, (0, 0, 0), new Vector3DBase(0, 0, 0), absorption, 0); // [col·n + row] = conj U′(g_row, g_col) = U′(g_col, g_row)
+            for (int i = 0; i < n * n; i++) potentialMatrix[i] += ImaginaryOne * absorption[i];
+            Shared.Return(absorption);
+        }
+        else // 異方性の原子がある結晶: 減衰が g − h の向きに依るので、対ごとに積分する
+            for (int col = 0; col < n; col++)
+                for (int row = 0; row <= col; row++)
+                {
+                    var u = GetUCore(AccVoltage, rotated[col], rotated[row], 0, Math.PI, NonLocalAbsorptionTheta, NonLocalAbsorptionPhi, cache: false, fixedOrientation: false).Imag;
+                    potentialMatrix[row + col * n] += ImaginaryOne * u;
+                    if (row != col) potentialMatrix[col + row * n] += ImaginaryOne * Conjugate(u);
+                }
+    }
+    private const int NonLocalAbsorptionTheta = 60, NonLocalAbsorptionPhi = -64; // 261231Cl 追加
 
     /// <summary>MasterPattern 前計算で借りた Complex 配列を返却する。</summary>
     private static void ReturnMasterPatternBuffer(Complex[]? buffer)
@@ -2800,6 +2833,7 @@ public partial class BetheMethod
             //var backNodeCacheForVoltage = IncludeTDSBackground && backSourceAxis && !double.IsFinite(SourceSmearingSigmaNm) ? new ConcurrentDictionary<int, Lazy<BackSourceNode>>() : null; // 261118Cl: 値は Lazy (同時の評価の重複を防ぐ) // 261126Cl 変更前
             var backNodeCacheForVoltage = IncludeTDSBackground && backSourceAxis && !double.IsFinite(SourceSmearingSigmaNm) ? new ConcurrentDictionary<long, Lazy<BackSourceNode>>() : null; // 261118Cl: 値は Lazy (同時の評価の重複を防ぐ) // 261126Cl
             var potentialCacheForVoltage = new ConcurrentDictionary<long, Complex>(); // 261219Cl 追加: 局所形式の U の表 (指数の差 → 行列要素)。電圧で値が変わるので電圧ごと
+            var nonLocalPlan = UseNonLocalAbsorption ? CreateStemNonLocalKernelPlan(AccVoltage, 0, Math.PI, NonLocalAbsorptionTheta, NonLocalAbsorptionPhi) : null; // 261231Cl 追加
             ebsdIntensity = new double[BeamDirections.Length][]; // 261107Cl 移動 (旧は解くループの直前)
             int orderedPosition = 0; // 261107Cl 追加: orderedSymmetryRepresentatives の中の、次の塊の先頭
             for (int chunkStart = 0; chunkStart < representativeIndices.Count; chunkStart += chunkSize) // 261107Cl 追加
@@ -2832,7 +2866,8 @@ public partial class BetheMethod
                         : Find_gVectors(BaseRotation!, equivalentVecK0, equivalentSurface, MaxNumOfBloch); // (260321Ch) BaseRotation を固定して gCache を再利用する
                     // var potentialMatrix = UseNonLocalAbsorption ? getPotentialMatrix(beams, 0, Math.PI) : getPotentialMatrix(beams); // (260321Ch) 旧実装
                     // var potentialMatrix = RentMasterPatternPotentialMatrix(beams); // (260321Ch) // 261219Cl 変更前
-                    var potentialMatrix = RentMasterPatternPotentialMatrix(beams, potentialCacheForVoltage); // 261219Cl 変更: 指数の差で引く表を方向をまたいで使う
+                    // var potentialMatrix = RentMasterPatternPotentialMatrix(beams, potentialCacheForVoltage); // 261219Cl 変更: 指数の差で引く表を方向をまたいで使う // 261231Cl 変更前
+                    var potentialMatrix = RentMasterPatternPotentialMatrix(beams, potentialCacheForVoltage, equivalentVecK0, nonLocalPlan); // 261231Cl 変更
                     var phaseNG = CreatePhaseFactors(atomArray, nAtoms, beams); // (260321Ch)
                     beamsPreliminary[denseIndex] = (equivalentSurface, equivalentVecK0, beams, potentialMatrix, phaseNG);
                 });
@@ -7807,46 +7842,28 @@ public partial class BetheMethod
             }
     }
 
-    /// <summary>
-    /// 260316Cl 追加
-    /// 非局所形式のポテンシャルマトリックスを求める。
-    /// 弾性散乱因子(実部)は局所形式と同一 (g-g' のみに依存)。
-    /// 吸収ポテンシャル(虚部)は非局所形式で計算: U'(g, g') は g と g' の絶対位置に依存する。
-    ///
-    /// 物理的背景:
-    ///   局所形式: U'_{gg'} = U'(g-g')  → TDS散乱の角度分布を無視
-    ///   非局所形式: U'_{gg'} = U'(g, g') → TDS散乱の角度分布を正確に反映
-    ///   重い元素では散乱因子が前方に強くピークするため、
-    ///   異なる g, g' ペアでの TDS カップリングが大きく変わる。
-    ///   局所形式ではこの差を捉えられないため、パターンの強度分布が不正確になる。
-    ///
-    /// 計算コスト: 局所形式では Toeplitz 構造により ~N 個のユニークな計算で済むが、
-    ///   非局所形式では N² 個の各要素ごとに2D数値積分 (Gauss-Legendre) が必要。
-    /// </summary>
-    /// <param name="b">ビーム配列</param>
-    /// <param name="nonLocalInner">TDS積分の内角 [rad] (通常 0)</param>
-    /// <param name="nonLocalOuter">TDS積分の外角 [rad] (全球: π)</param>
-    private Complex[] getPotentialMatrix(Beam[] b, double nonLocalInner, double nonLocalOuter)
-    {
-        var potentialMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);
-        getPotentialMatrix(b.Length, b, ref potentialMatrix, nonLocalInner, nonLocalOuter);
-        return potentialMatrix;
-    }
-
-    private void getPotentialMatrix(int dim, Beam[] b, ref Complex[] potentialMatrix,
-        double nonLocalInner, double nonLocalOuter)
-    {
-        for (int col = 0; col < dim; col++)
-            for (int row = 0; row < dim; row++)
-            {
-                // getU(kV, g, h, inner, outer) は h != null のとき非局所形式で虚部を計算:
-                //   実部: f_e(|g-h|²/4) × 位相因子  → 局所形式と同一
-                //   虚部: ∫∫ f(k-g)f(k-h)(1-exp(-2M...)) sinθ dθdφ → g,h の両方に依存
-                // var (Real, Imag) = getU(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter); // 261201Cl 変更前
-                var (Real, Imag) = GetUCore(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter, 60, 20, cache: true, fixedOrientation: true); // 261201Cl 変更 (⑧ A): 呼び出し側 (EBSD の非局所吸収) は BaseRotation を固定して解くので、HKL の対の鍵で引く
-                potentialMatrix[row + col * dim] = row == col ? ImaginaryOne * Imag : Real + ImaginaryOne * Imag;
-            }
-    }
+    // 261231Cl 変更前: 非局所形式のポテンシャルの行列。結晶の座標の g・h をそのまま積分へ渡していて、入射の向きが合わなかった → AddNonLocalAbsorption
+    // private Complex[] getPotentialMatrix(Beam[] b, double nonLocalInner, double nonLocalOuter)
+    // {
+    //     var potentialMatrix = GC.AllocateUninitializedArray<Complex>(b.Length * b.Length);
+    //     getPotentialMatrix(b.Length, b, ref potentialMatrix, nonLocalInner, nonLocalOuter);
+    //     return potentialMatrix;
+    // }
+    //
+    // private void getPotentialMatrix(int dim, Beam[] b, ref Complex[] potentialMatrix,
+    //     double nonLocalInner, double nonLocalOuter)
+    // {
+    //     for (int col = 0; col < dim; col++)
+    //         for (int row = 0; row < dim; row++)
+    //         {
+    //             // getU(kV, g, h, inner, outer) は h != null のとき非局所形式で虚部を計算:
+    //             //   実部: f_e(|g-h|²/4) × 位相因子  → 局所形式と同一
+    //             //   虚部: ∫∫ f(k-g)f(k-h)(1-exp(-2M...)) sinθ dθdφ → g,h の両方に依存
+    //             // var (Real, Imag) = getU(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter); // 261201Cl 変更前
+    //             var (Real, Imag) = GetUCore(AccVoltage, b[col], b[row], nonLocalInner, nonLocalOuter, 60, 20, cache: true, fixedOrientation: true); // 261201Cl 変更 (⑧ A): 呼び出し側 (EBSD の非局所吸収) は BaseRotation を固定して解くので、HKL の対の鍵で引く
+    //             potentialMatrix[row + col * dim] = row == col ? ImaginaryOne * Imag : Real + ImaginaryOne * Imag;
+    //         }
+    // }
     #endregion
 
     #region 固有値問題対象のマトリックス

@@ -61,6 +61,8 @@ public sealed class MasterPatternFileInfo
     public string BeamSelectionNative { get; set; } = ""; // 261110Cl 追加 (codex2 第 32 回): 新方式が使った native の版
     /// <summary>261118Cl 追加 (codex2 第 5 回): 後方 TDS 源の軸の方式。項目の無い古いファイルは "" (従来 = 結晶の z で作ったもの)</summary>
     public string BackSourceAxis { get; set; } = "";
+    /// <summary>261231Cl 追加: 非局所吸収の軸の方式。"incident" = 方向ごとに入射の向きで計算したもの。非局所吸収を使って "" のファイルは、結晶の z で計算した誤ったもの (261231 より前)</summary>
+    public string NonLocalAbsorptionAxis { get; set; } = "";
     /// <summary>261118Cl 追加: 従来のビーム選択の候補の打ち切り方 (Legacy・Shell・ResearchHook・Diagnostic xM)。着衣の裾は "" (対象外)。
     /// 項目の無い古いファイルも "" = 未記録 (当時の既定は Legacy だが、Shell を選んで作っていても区別できない。codex2 第 15 回)。空のまま保持する</summary>
     public string BeamCandidateCut { get; set; } = "";
@@ -106,6 +108,7 @@ public sealed class MasterPatternFileInfo
             BeamEnergyKeV = beamEnergyKeV,
             MaxNumOfBloch = request.MaxNumOfBloch,
             UseNonLocalAbsorption = request.UseNonLocalAbsorption,
+            NonLocalAbsorptionAxis = request.UseNonLocalAbsorption ? "incident" : "", // 261231Cl 追加
             IncludeTDSBackground = request.IncludeTDSBackground,
             IncludeAbsorbedFluxBackground = request.IncludeAbsorbedFluxBackground,
             BeamSelectionRequested = request.BeamSelection.ToString(), // 261110Cl 追加

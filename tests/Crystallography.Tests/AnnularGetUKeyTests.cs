@@ -320,35 +320,35 @@ public class AnnularGetUKeyTests
         return new Crystal(cell, null, sym, "P1 (AnnularGetUKeyTests)", Color.Gray, new Matrix3D(), atoms, ("", "", "", ""), []);
     }
 
-    /// <summary>EBSD の非局所吸収の行列: 向きが固定の走行の中では、同じ HKL の対を再び評価しない。値は (行, 列) の順・共役を含めて直接評価と合う (非対称な三斜晶で、入れ替えると別の値になることも確かめる)</summary>
-    [Fact]
-    public void NonLocalPotential_ReusesTheSamePair_AndMatchesDirect()
-    {
-        var crystal = MakeTriclinic();
-        var mat = crystal.MatrixInverseTransposed;
-        var b = new BetheMethod(crystal);
-        var beams = new[] { (0, 0, 0), (1, 1, 1), (2, 0, 1), (-1, 1, 0) }.Select(i => new BetheMethod.Beam(i, mat * i)).ToArray();
-        typeof(BetheMethod).GetProperty("AccVoltage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(b, 20.0);
-        int n = 0;
-        b.EvaluateUHookForTest = () => n++;
-        var u1 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
-        int first = n; n = 0;
-        var u2 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
-        Assert.True(first >= 12);
-        Assert.Equal(0, n);
-        Assert.Equal(u1, u2);
-        var d = new BetheMethod(crystal);
-        int dim = beams.Length; bool swapped = false;
-        double scale = u1.Max(x => x.Magnitude);
-        for (int col = 0; col < dim; col++)
-            for (int row = 0; row < dim; row++)
-            {
-                Complex Expect(int c, int r) { var (re, im) = d.getU(20.0, beams[c], beams[r], 0, Math.PI, cache: false); return r == c ? Complex.ImaginaryOne * im : re + Complex.ImaginaryOne * im; }
-                Assert.True((u1[row + col * dim] - Expect(col, row)).Magnitude <= 1e-10 * scale, $"({row}, {col})");
-                swapped |= row != col && (Expect(col, row) - Expect(row, col)).Magnitude > 1e-6 * scale;
-            }
-        Assert.True(swapped, "行と列を入れ替えた値が区別できない (試験が鈍い)");
-    }
+    // 261231Cl 変更前: EBSD の非局所吸収の行列を HKL の対の鍵で使い回す試験。入射方向ごとに計算し直すようにした (NonLocalAbsorptionAxisTests.EbsdAbsorption_FollowsTheIncidentDirection)
+    // [Fact]
+    // public void NonLocalPotential_ReusesTheSamePair_AndMatchesDirect()
+    // {
+    //     var crystal = MakeTriclinic();
+    //     var mat = crystal.MatrixInverseTransposed;
+    //     var b = new BetheMethod(crystal);
+    //     var beams = new[] { (0, 0, 0), (1, 1, 1), (2, 0, 1), (-1, 1, 0) }.Select(i => new BetheMethod.Beam(i, mat * i)).ToArray();
+    //     typeof(BetheMethod).GetProperty("AccVoltage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(b, 20.0);
+    //     int n = 0;
+    //     b.EvaluateUHookForTest = () => n++;
+    //     var u1 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
+    //     int first = n; n = 0;
+    //     var u2 = (Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI);
+    //     Assert.True(first >= 12);
+    //     Assert.Equal(0, n);
+    //     Assert.Equal(u1, u2);
+    //     var d = new BetheMethod(crystal);
+    //     int dim = beams.Length; bool swapped = false;
+    //     double scale = u1.Max(x => x.Magnitude);
+    //     for (int col = 0; col < dim; col++)
+    //         for (int row = 0; row < dim; row++)
+    //         {
+    //             Complex Expect(int c, int r) { var (re, im) = d.getU(20.0, beams[c], beams[r], 0, Math.PI, cache: false); return r == c ? Complex.ImaginaryOne * im : re + Complex.ImaginaryOne * im; }
+    //             Assert.True((u1[row + col * dim] - Expect(col, row)).Magnitude <= 1e-10 * scale, $"({row}, {col})");
+    //             swapped |= row != col && (Expect(col, row) - Expect(row, col)).Magnitude > 1e-6 * scale;
+    //         }
+    //     Assert.True(swapped, "行と列を入れ替えた値が区別できない (試験が鈍い)");
+    // }
 
     /// <summary>全立体角の三ベクトル版は、当たれば割り当て 0 (旧版のまま。環状の分岐を入れた後も、STEM の外の呼び出しの当たりを遅くしない)</summary>
     [Fact]
@@ -387,7 +387,7 @@ public class AnnularGetUKeyTests
     /// 次の行列は編集済みの結晶から新しく作った行列と一致する (⑧ B の世代の差し替えが、HKL の鍵の経路にも効く)</summary>
     [Theory]
     [InlineData("後方源")]
-    [InlineData("非局所")]
+    // [InlineData("非局所")] // 261231Cl 変更前 (HKL の鍵の経路ではなくなった)
     [InlineData("STEM")]
     public void StructureEdit_InvalidatesTheFixedOrientationPaths(string path)
     {
@@ -399,7 +399,7 @@ public class AnnularGetUKeyTests
             return path switch
             {
                 "後方源" => ((Complex[])Private(b, "CreateMasterPatternMuBack", 20.0, beams, null, null)).Take(beams.Length * beams.Length).ToArray(),
-                "非局所" => ((Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI)).Take(beams.Length * beams.Length).ToArray(),
+                // "非局所" => ((Complex[])Private(b, "getPotentialMatrix", beams, 0.0, Math.PI)).Take(beams.Length * beams.Length).ToArray(),
                 _ => [.. beams.Select(x => (((Complex, Complex))Private(b, "GetUStemIndexKey", 20.0, x.Index, x.Vec, Zero, Zero, Inner, Outer, 60, 20)).Item2)]
             };
         }

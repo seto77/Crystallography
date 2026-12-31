@@ -1,3 +1,4 @@
+using System.Numerics;
 using Xunit;
 
 namespace Crystallography.Tests;
@@ -7,8 +8,60 @@ namespace Crystallography.Tests;
 /// 平面波 K₀ + g の全散乱断面積は向きに依らないので、全球の対角 U′(g,g) は U′(0,0) に等しい。これが成り立つのは g の z 成分を
 /// 入射の向き (+z) で測ったときだけで、z の符号を逆にすると外れる。EBSD のマスターパターン (結晶の座標系を固定し、方向ごとに入射を変える) で
 /// 非局所の吸収を直すときは、この約束に合わせて −Rg, −Rh (= 入射 K̂₀ を +ẑ へ送る変換) を渡す (ワークフロー wf_axis_261118 の結論)</summary>
+[Collection("Bethe global settings")]
 public class NonLocalAbsorptionAxisTests
 {
+    /// <summary>261231Cl 追加: EBSD の非局所の吸収は、どの入射方向でも局所の吸収とほぼ同じ (全立体角の積分なので、差は励起誤差の分だけ)。
+    /// 入射の向きを取り違えると前方の値の数十 % ずれる。行列積の経路と対ごとの積分 (異方性の原子で使う) も一致する</summary>
+    [Fact]
+    public void EbsdAbsorption_FollowsTheIncidentDirection()
+    {
+        const double kV = 20;
+        var b = new BetheMethod(EbsdBackSourceAxisTests.GaAs(0.5)); // 対称心が無いので、共役の取り違えも分かる
+        typeof(BetheMethod).GetProperty("AccVoltage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(b, kV);
+        double k0 = UniversalConstants.Convert.EnergyToElectronWaveNumber(kV);
+        foreach (var d in new Vector3DBase[] { new(0, 0, -1), new(0, 0, 1), new(0.3, 0.5, -0.8), new(0.9, 0.1, 0.2) })
+        {
+            var k = Vector3DBase.Normarize(d);
+            var beams = b.Find_gVectors(Matrix3D.IdentityMatrix, k0 * k, k, 24);
+            int n = beams.Length;
+            Complex[] product = new Complex[n * n], pairs = new Complex[n * n];
+            b.AddNonLocalAbsorption(beams, k0 * k, b.CreateStemNonLocalKernelPlan(kV, 0, Math.PI, 60, -64), product);
+            b.AddNonLocalAbsorption(beams, k0 * k, null, pairs);
+            double forward = product[0].Magnitude, local = 0, path = 0;
+            for (int col = 0; col < n; col++)
+                for (int row = 0; row < n; row++)
+                {
+                    local = Math.Max(local, (product[row + col * n] - Complex.ImaginaryOne * b.getU(kV, beams[col] - beams[row]).Imag).Magnitude / forward);
+                    path = Math.Max(path, (product[row + col * n] - pairs[row + col * n]).Magnitude / forward);
+                }
+            Assert.True(n > 15 && local is > 0 and < 0.01, $"({d.X}, {d.Y}, {d.Z}) {n} beams: |non-local - local| / U'(0) = {local:e2}");
+            Assert.True(path < 1e-10, $"({d.X}, {d.Y}, {d.Z}): |product - pairs| / U'(0) = {path:e2}");
+        }
+    }
+
+    /// <summary>261231Cl 追加: マスターパターンの計算を通しても、非局所の吸収と局所の吸収の強度の差は小さい (入射の向きを取り違えていたときは 18 % に達した)</summary>
+    [Fact]
+    public void EbsdMasterPattern_NonLocalAbsorptionIsCloseToLocal()
+    {
+        double[] Run(bool nonLocal)
+        {
+            var bethe = new BetheMethod(EbsdMemoOrderTests.RockSalt("Au2", 0.55, 79, 79, 0.005, 0.005));
+            Vector3DBase[] dirs = [.. MasterPattern.CreateDirectionsSquare(11, MasterPattern.Hemisphere.PositiveZ), .. MasterPattern.CreateDirectionsSquare(11, MasterPattern.Hemisphere.NegativeZ)];
+            using var done = new ManualResetEventSlim();
+            Exception error = null;
+            bethe.EBSD_Completed += (_, e) => { error = e.Error; done.Set(); };
+            bethe.RunEBSDNew(32, [20], Matrix3D.IdentityMatrix, [10.0, 50.0], dirs, BetheMethod.Solver.Auto, 4, useNonLocalAbsorption: nonLocal);
+            Assert.True(done.Wait(TimeSpan.FromMinutes(5)), "EBSD did not finish");
+            Assert.Null(error);
+            return [.. bethe.Disks[0].SelectMany(x => x.Amplitudes.Take(dirs.Length)).Select(a => a.Real * a.Real + a.Imaginary * a.Imaginary)];
+        }
+        double[] local = Run(false), nonLocal = Run(true);
+        Assert.All(nonLocal, x => Assert.True(double.IsFinite(x)));
+        double worst = local.Zip(nonLocal, (x, y) => Math.Abs(y / x - 1)).Max();
+        Assert.True(worst is > 0 and < 0.01, $"non-local / local - 1 = {worst:e2}");
+    }
+
     [Theory]
     [InlineData(20.0, 10.0)]
     [InlineData(20.0, 20.0)]
