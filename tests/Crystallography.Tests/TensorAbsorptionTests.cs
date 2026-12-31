@@ -44,7 +44,7 @@ public class TensorAbsorptionTests
     private static Atoms At(string n, int z, double x, double y, double w, double occ, DiffuseScatteringFactor d) => new(n, z, 0, 0, null, P1, new Vector3DBase(x, y, w), new Vector3DBase(0, 0, 0), occ, 0, d);
 
     /// <summary>非中心対称・2 元素・部分占有・異方性 2 サイト + 等方 1 サイト</summary>
-    private static Crystal MakeAniso() => Build(
+    internal static Crystal MakeAniso() => Build( // 270101Cl private → internal (PrecessionStepTests)
         At("Si1", 14, 0.12, 0.21, 0.33, 1.0, Aniso(Rotated(4e-5, 9e-5, 2.2e-4, 1))),
         At("O1", 8, 0.61, 0.07, 0.45, 0.8, Aniso(Rotated(8e-5, 8e-5, 3e-4, 2))),
         At("O2", 8, 0.33, 0.72, 0.81, 1.0, Iso(0.009)));

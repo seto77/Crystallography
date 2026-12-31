@@ -415,6 +415,8 @@ public partial class BetheMethod
     /// <summary>261118Cl 追加: この BetheMethod が run の開始時に固定した設定 (<see cref="RunSettings"/>)。null = 全体の設定を読む</summary>
     // private RunSettings pinnedRunSettings; // 261212Cl 変更前
     internal RunSettings? pinnedRunSettings; // 261212Cl 変更 (束 S1.4): 菊池のスナップショットと EBSD のマスターも、専用の BetheMethod を作るときに固定する
+    /// <summary>270101Cl 追加: 平行ビーム・PED の計算で使う異方性の吸収の形を固定する (<see cref="CreateDetached"/>)。null = 全体の設定を読む</summary>
+    private AnisotropicAbsorptionModel? pinnedAnisotropicAbsorption;
 
     /// <summary>U のキャッシュ (uDictionary) を破棄する。260613Cl 追加: ElasticIonModel 切替後に再計算なしで表示を更新する経路向け。
     /// 261106Ch: U に依存する平行回折・PED の固有解も無効化する。公開 API で原子や ADP を変更した後にも呼ぶ。</summary>
@@ -578,7 +580,7 @@ public partial class BetheMethod
             ElasticIonModel, AbsorptionElasticModel, BeamCandidateMultiplier, BeamBoundaryTieMode, pinnedRunSettings?.CandidateCut ?? BeamCandidateCut, DiffractionEigenPath(), // 261203Cl 変更
             pinnedRunSettings?.FactorTable ?? ElasticFactorTable, // 261118Cl 変更: 打ち切り方・固有解の経路も。261128Cl 追加: 弾性の散乱因子の表も
             Crystal?.StructureVersion ?? 0, // 261130Cl 追加 (コード 8、codex2 第 15 回): 構造の版も
-            AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形
+            pinnedAnisotropicAbsorption ?? AnisotropicAbsorption); // 261201Cl 追加 (B1): 異方性の原子の吸収の形 // 270101Cl 変更: 固定した形があればそれを
 
     /// <summary>261203Cl 変更: 実効次元による Eigen / ZGEEV の選択は選択済みの native 親で行う。</summary>
     // private static string DiffractionEigenPath(int maxNumOfBloch) => // 261203Cl 変更前
@@ -3869,6 +3871,16 @@ public partial class BetheMethod
     /// <summary>261201Cl 追加: PED の全方位の反射の和集合 (最初に現れた順。g・Q・P は基準の方位、U′ は Tensor のとき歳差の軸での値)、その反射が最初に現れた方位の Beam、方位 k の i 番目の反射の番号。EigenValuesPED と同じ寿命</summary>
     private (List<Beam> First, List<Beam> Owner, int[][] Slot) pedUnion;
 
+    /// <summary>270101Cl 追加: PED の固有解 (厚さを変えたときに使い回す。約 16 × 方位の数 × 反射の数² byte) を残す上限の、物理メモリに対する割合。超えるときは方位ごとに振幅だけを残す</summary>
+    internal double PedEigenMemoryShare { get; init; } = 0.25;
+
+    /// <summary>270101Cl 追加: PED の固有解を手放す (次の計算で解き直す)。結晶ごとに持つので、描かなくなった結晶の分を画面が手放す</summary>
+    public void ReleasePrecessionEigen()
+    {
+        pedEigenSettings = null;
+        (EigenValuesPED, EigenVectorsPED, pedBoundaryAlpha) = (null, null, null);
+    }
+
     public Beam[] GetPrecessionElectronDiffraction(int maxNumOfBloch, double voltage, Matrix3D baseRotation, double thickness, double semiangle, int step)
     {
         // var settings = new DiffractionEigenSettings(maxNumOfBloch, voltage, baseRotation.Tuple, Surface.Tuple,
@@ -3899,6 +3911,8 @@ public partial class BetheMethod
         DVec?[] valuesPED = EigenValuesPED!; DMat?[] vectorsPED = EigenVectorsPED!; Complex[]?[] alphaPED = pedBoundaryAlpha!; Beam[][] beamsPED = BeamsPED!; // 261203Cl 変更
         bool rebuilt = false; // 261118Cl 追加: 固有解を作り直したか (作り直したら下で公開する)
         var union = pedUnion; // 261201Cl 追加: 全方位の反射の和集合 (固有解と同じ寿命)
+        var psiPED = new Complex[step][]; // 270101Cl 移動 (下から)
+        var keepEigen = 16.0 * step * maxNumOfBloch * maxNumOfBloch <= PedEigenMemoryShare * GC.GetGCMemoryInfo().TotalAvailableMemoryBytes; // 270101Cl 追加
         if (MaxNumOfBloch != maxNumOfBloch || AccVoltage != voltage || EigenValuesPED == null || EigenValuesPED.Length != step
             || EigenVectorsPED == null || EigenVectorsPED.Length != step || semiangle != SemianglePED || !baseRotation.Equals(BaseRotation!)
             || BeamsPED?.Length != step || pedBoundaryAlpha?.Length != step || settings != pedEigenSettings // 261203Cl: 非直列化の α も再利用の条件
@@ -3947,7 +3961,13 @@ public partial class BetheMethod
                 // var (val, vec, inv) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k); // 261203Cl 変更前
                 var (val, vec, alpha) = DiffractionEigen(settings.EigenPath, dim, potentialK, "PED", voltage, thickness, k); // 261203Cl 変更
                 // (valuesPED[k], vectorsPED[k], inversePED[k]) = (new DVec(val), new DMat(dim, dim, vec), new DMat(dim, dim, inv)); // 261203Cl 変更前
+                if (keepEigen) // 270101Cl 追加
                 (valuesPED[k], vectorsPED[k], alphaPED[k]) = (new DVec(val), new DMat(dim, dim, vec), alpha); // 261203Cl 変更
+                else
+                {
+                    psiPED[k] = BlochAmplitudes(dim, val, vec, alpha, thickness);
+                    RequireFiniteDiffraction(psiPED[k], "PED", voltage, thickness, k, "amplitude of beam", checkIntensity: true);
+                }
             });
             }
             catch (AggregateException ae) when (ae.Flatten().InnerExceptions.All(x => x is NumericFailureException))
@@ -3977,7 +3997,6 @@ public partial class BetheMethod
 
         //各方向でのbeamの振幅を求める
         // 261118Cl 変更 (codex2 第 9 回): 全方位の振幅を一時の配列に作って有限性を確かめ、全部が成功してから BeamsPED の Psi に書く (途中の失敗で一部だけ書き換えない)
-        var psiPED = new Complex[step][];
         try { // 字下げは変えない
         stepP.ForAll(k =>
         {
@@ -4059,7 +4078,8 @@ public partial class BetheMethod
             // (EigenValuesPED, EigenVectorsPED, EigenVectorsInversePED, BeamsPED) = (valuesPED, vectorsPED, inversePED, beamsPED); // 261203Cl 変更前
             (EigenValuesPED, EigenVectorsPED, pedBoundaryAlpha, BeamsPED) = (valuesPED, vectorsPED, alphaPED, beamsPED); // 261203Cl 変更
             pedUnion = union; // 261201Cl 追加
-            pedEigenSettings = settings; // 261106Ch: 全方位の固有値分解に成功してから条件を記録 (261118Cl: 最終の値の検査の後)
+            // pedEigenSettings = settings; // 261106Ch: 全方位の固有値分解に成功してから条件を記録 (261118Cl: 最終の値の検査の後) // 270101Cl 変更前
+            pedEigenSettings = keepEigen ? settings : null; // 270101Cl 変更: 固有解を残さなければ、次は解き直す
         }
         (Thickness, SemianglePED) = (thickness, semiangle); // 261118Cl 追加 (codex2 第 11 回)
         // for (int k = 0; k < step; k++) // 261118Cl 変更前 (第 11 回: 公開の後に Psi を書いていた)
@@ -4077,6 +4097,41 @@ public partial class BetheMethod
         });
         Beams = [.. beams];
         return Beams;
+    }
+
+    /// <summary>261231Cl 追加: 歳差の円錐を分ける数の目安 (36 の倍数、36〜1080)。半頂角 × 厚さに比例させる。係数 0.16 /(mrad・nm) は、Si・金・かんらん石・
+    /// ざくろ石などの 36 条件 (厚さ 10〜100 nm、80〜300 kV) で、1152 方位との回折強度の差の合計が 0.5 % 以内に収まった値 (弱い HOLZ の反射の精度は保証しない)</summary>
+    /// <param name="semiangle">歳差の円錐の半頂角 (rad)</param>
+    /// <param name="thickness">試料の厚さ (nm)</param>
+    public static int RecommendedPrecessionSteps(double semiangle, double thickness)
+        => Math.Max(36, (int)Math.Ceiling(Math.Min(0.16 * semiangle * 1000 * thickness, 1080) / 36 - 1e-9) * 36); // 1e-9: 17.5 mrad・90 nm (ちょうど 252) が丸めで 288 にならないように
+
+    /// <summary>261231Cl 追加: 結晶と今の計算の設定を写した、別の BetheMethod。背景で計算しても、この BetheMethod の結果 (画面の表示に使う) を書き換えない</summary>
+    public BetheMethod CreateDetached() => new(new Crystal(Crystal))
+    {
+        pinnedRunSettings = RunSettings.Capture(), pinnedAnisotropicAbsorption = AnisotropicAbsorption,
+        Surface = new Vector3D(Surface.X, Surface.Y, Surface.Z), UseNonLocalAbsorption = UseNonLocalAbsorption,
+        PedEigenMemoryShare = 0, // 1 回だけ解くので、固有解は残さない
+    };
+
+    /// <summary>261231Cl 追加: 歳差の強度の、方位の数による違い。step 方位で 1 回だけ解き、方位を 3 つおき・1 つおきに間引いた平均 (step/4・step/2 方位の計算と同じ値) と並べる。
+    /// 透過波 (000) は除き、step 方位での強度の大きい順</summary>
+    public ((int H, int K, int L) Index, double Quarter, double Half, double Full)[] ComparePrecessionSteps(int maxNumOfBloch, double voltage, Matrix3D baseRotation, double thickness, double semiangle, int step)
+    {
+        if (step < 8 || step % 4 != 0) throw new ArgumentOutOfRangeException(nameof(step), "A multiple of 4 (8 or more) is required.");
+        GetPrecessionElectronDiffraction(maxNumOfBloch, voltage, baseRotation, thickness, semiangle, step);
+        var (first, _, slot) = pedUnion;
+        var sum = new (double Quarter, double Half, double Full)[first.Count];
+        for (int k = 0; k < step; k++)
+            for (int i = 0; i < slot[k].Length; i++)
+            {
+                var intensity = BeamsPED![k][i].Psi.MagnitudeSquared() / step;
+                ref var s = ref sum[slot[k][i]];
+                s.Full += intensity;
+                if (k % 2 == 0) s.Half += 2 * intensity;
+                if (k % 4 == 0) s.Quarter += 4 * intensity;
+            }
+        return [.. first.Select((b, n) => (b.Index, sum[n].Quarter, sum[n].Half, sum[n].Full)).Where(r => r.Index != (0, 0, 0)).OrderByDescending(r => r.Full)];
     }
 
     #endregion
