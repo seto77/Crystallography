@@ -285,7 +285,8 @@ public partial class BetheMethod
     private (double[] Dyn, double[] Dech, double[] Lcoh, double[] Mu00) SolveOrientations(
         AlchemiRequest request, IonizationData[] chData, Beam[] union, AlchemiOrientation[] orientations,
         AlchemiTensorShape shape, Vector3DBase surface, double kvac, double u0,
-        Action<AlchemiProgress>? progress, CancellationToken cancel)
+        //Action<AlchemiProgress>? progress, CancellationToken cancel) // 261231Cl 変更前
+        Action<AlchemiProgress>? progress, CancellationToken cancel, int[]? enlargedCheckOf = null) // 261231Cl 変更: 広げた基底での確かめのとき、各方位の元の番号 (失敗を知らせるため)
     {
         int bLen = union.Length, tLen = request.ThicknessesNm.Length;
         int nSite = request.Sites.Length, nCh = request.Channels.Length;
@@ -336,8 +337,8 @@ public partial class BetheMethod
         {
             foreach (var v in values)
                 if (!double.IsFinite(v.Real) || !double.IsFinite(v.Imaginary))
-                    throw new NumericFailureException(new NumericFailure(0, oi, stage, status), string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                        $"ALCHEMI numeric failure ({Crystal?.Name?.Trim()}) at {AccVoltage:g6} kV, orientation #{oi} (tilt {orientations[oi].TiltRad * 1000:g4} mrad), {bLen} beams: {stage} {status}"));
+                    throw new NumericFailureException(new NumericFailure(0, enlargedCheckOf?[oi] ?? oi, stage, status), string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                        $"ALCHEMI numeric failure ({Crystal?.Name?.Trim()}) at {AccVoltage:g6} kV, orientation #{enlargedCheckOf?[oi] ?? oi} (tilt {orientations[oi].TiltRad * 1000:g4} mrad), {bLen} beams{(enlargedCheckOf == null ? "" : " (check with more beams)")}: {stage} {status}"));
         }
 
         try // 261231Cl 追加
@@ -399,13 +400,16 @@ public partial class BetheMethod
                             dech[i] = y.Dechannelled[t];
                         }
                     }
+                // 261231Cl 変更 (codex2): finally から移した。失敗した方位では知らせない (知らせる先が例外を投げると、元の失敗が消える)
+                progress?.Invoke(new AlchemiProgress(AlchemiStage.SolvingOrientations,
+                    (double)Interlocked.Increment(ref done) / orientations.Length));
             }
             finally
             {
                 Shared.Return(eigenMatrix);
                 System.Buffers.ArrayPool<Beam>.Shared.Return(beams);
-                progress?.Invoke(new AlchemiProgress(AlchemiStage.SolvingOrientations,
-                    (double)Interlocked.Increment(ref done) / orientations.Length));
+                //progress?.Invoke(new AlchemiProgress(AlchemiStage.SolvingOrientations, // 261231Cl 変更前 (2 行)
+                //    (double)Interlocked.Increment(ref done) / orientations.Length));
             }
         });
         }
@@ -435,7 +439,7 @@ public partial class BetheMethod
         var (expandedUnion, _) = BuildFixedUnion(request, request.Orientations, surface, kvac, u0, expandedMax);
         var subShape = new AlchemiTensorShape(subset.Length, shape.ThicknessCount, shape.SiteCount, shape.ChannelCount);
         var (exDyn, exDech, _, _) = SolveOrientations(request, chData, expandedUnion, subset, subShape,
-            surface, kvac, u0, null, cancel);
+            surface, kvac, u0, null, cancel, enlargedCheckOf: pick); // 261231Cl 変更: enlargedCheckOf を追加
 
         double worst = 0, scale = 0;
         for (int i = 0; i < pick.Length; i++)

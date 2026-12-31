@@ -124,6 +124,25 @@ public class BetheAlchemiIsolationTests
         AssertSameAlchemi(expected, bethe.RunAlchemiCore(request, null, default), "ALCHEMI after a failed run");
     }
 
+    /// <summary>261231Cl 追加 (codex2): 広げた基底での確かめ (両端と中央の 3 方位) で失敗したときも、走査の中の番号を知らせる。失敗した方位では進み具合を知らせない</summary>
+    [Fact]
+    public void EigenFailureInTheEnlargedCheck_ReportsTheOrientationOfTheScan()
+    {
+        var bethe = new BetheMethod(SrTiO3());
+        var request = bethe.PrepareAlchemi(Request() with { ExpandedBasisFactor = 1.25 }).Request;
+        var last = request.Orientations.Length - 1;
+        int calls = 0;
+        bethe.AlchemiEigenHookForTest = (orientation, values, alpha) => { if (Interlocked.Increment(ref calls) > last + 1 && orientation == 2) values[0] = double.NaN; };
+        var ex = Assert.Throws<NumericFailureException>(() => bethe.RunAlchemiCore(request, null, default));
+        Assert.Equal((last, NumericStage.Evd), (ex.Failure.Direction, ex.Failure.Stage));
+        Assert.Contains($"orientation #{last} (tilt", ex.Message);
+        Assert.Contains("(check with more beams)", ex.Message);
+
+        // 知らせる先が例外を投げても、元の失敗が届く
+        bethe.AlchemiEigenHookForTest = (orientation, values, alpha) => values[0] = double.NaN;
+        Assert.Throws<NumericFailureException>(() => bethe.RunAlchemiCore(request, p => { if (p.Stage == AlchemiStage.SolvingOrientations) throw new OperationCanceledException(); }, default));
+    }
+
     /// <summary>結晶の写し (<c>new Crystal(source)</c>、PrepareAlchemi が使う) は、非直交の格子・異方性の温度因子・対称操作のある結晶でも、
     /// 逆格子・体積・等価位置・U を元と同じに保つ。所有元の上で本体を直接走らせた結果とも一致する</summary>
     [Fact]
