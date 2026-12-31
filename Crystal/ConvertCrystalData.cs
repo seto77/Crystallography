@@ -37,6 +37,19 @@ public sealed class CifReadReport
 
     /// <summary>空間群 (の設定) を決められなかったので読まなかった</summary>
     public bool SpaceGroupNotFound { get; set; }
+
+    // 261231Cl 追加 (4 つ、作者の決定): 結晶は読めたが、結果に関わるので知らせること (Note にも英語で書く)
+    /// <summary>空間群の記号も対称操作も読めず、書いてある原子だけを置いた</summary>
+    public bool SymmetryMissing { get; set; }
+
+    /// <summary>空間群の対称操作のうち、CIF の並びで確かめた数と全体の数。全部を確かめたときと P1 では (0, 0)</summary>
+    public (int Found, int Total) PartlyConfirmedSymmetry { get; set; }
+
+    /// <summary>原子の表はあるが、空か、値の数が列の数と合わないので、原子を読めなかった</summary>
+    public bool AtomTableUnreadable { get; set; }
+
+    /// <summary>占有率が不明 ('?') なので 1 とした原子の席の数と、席の総数</summary>
+    public (int Unknown, int Total) UnknownOccupancy { get; set; }
 }
 
 //public class ConvertCrystalData // 261111Cl 変更前
@@ -2117,6 +2130,13 @@ public partial class ConvertCrystalData // 261111Cl 変更: [GeneratedRegex] の
         // 261231Cl 追加 (積み残し B01): 占有率が「不明」(?) の席は 1 として読むので、そう書く。「.」は規約どおりの 1 なので書かない
         var unknownOccupancy = atomCIF.Count(row => row.Any(item => item.Label == "_atom_site_occupancy" && item.Data == "?"));
         var occupancyNote = unknownOccupancy == 0 ? null : $"ReciPro: the occupancy of {unknownOccupancy} of the {atomCIF.Count} atom sites is unknown ('?') in this CIF file; 1 was used.";
+        if (report != null) // 261231Cl 追加: 画面と AI にも知らせる
+        {
+            report.SymmetryMissing = symmetryNote != null && sgnum == 0;
+            if (symmetryNote != null && sgnum != 0) report.PartlyConfirmedSymmetry = (found, tempAtom.Length);
+            report.AtomTableUnreadable = atomNote != null;
+            if (occupancyNote != null) report.UnknownOccupancy = (unknownOccupancy, atomCIF.Count);
+        }
         //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更前
         //var notes = temperatures.Select(t => $"{t.Name} measured at {t.Text} K.").Prepend(atomNote).Prepend(symmetryNote).Where(s => s != null).ToArray(); // 261227Cl 変更 // 261228Cl 変更前
         // 261228Cl 変更: 測定についての項目も。理論計算の構造では、測定したようには書かない (線源の欄に、書式のひな形の Mo Kα などが残っていることもある)

@@ -35,4 +35,21 @@ public class CifTemperatureNoteTests
         Assert.Equal(expected, crystal.Note ?? "");
         Assert.Equal(1, crystal.Atoms[0].Occ);
     }
+
+    /// <summary>261231Cl 追加: 結果に関わる注意は CifReadReport にも入る (画面のメッセージと AI の注記が使う)</summary>
+    [Theory]
+    [InlineData("P -1", "x,y,z\n-x,-y,-z", "Si1 0.1 0.2 0.3 0.5", false, 0, 0, false, 0, 0)] // 知らせることは無い
+    [InlineData("P -1", "x,y,z", "Si1 0.1 0.2 0.3 0.5", false, 1, 2, false, 0, 0)]
+    [InlineData("P -1", "x,y,z\n-x,-y,-z", "Si1 0.1 0.2 0.3 ?\nSi2 0.6 0.7 0.8 .", false, 0, 0, false, 1, 2)]
+    [InlineData("P -1", "x,y,z\n-x,-y,-z", "Si1 0.1 0.2 0.3", false, 0, 0, true, 0, 0)] // 値の数が列の数と合わない
+    [InlineData(null, null, "Si1 0.1 0.2 0.3 ?", true, 0, 0, false, 1, 1)]
+    public void ProblemsThatAffectTheResultAreReported(string spaceGroup, string operations, string atoms, bool symmetryMissing, int found, int total, bool unreadable, int unknown, int sites)
+    {
+        var report = new CifReadReport();
+        var crystal = ConvertCrystalData.ConvertFromCifText($"data_test\n_cell_length_a 4\n_cell_length_b 5\n_cell_length_c 6\n_cell_angle_alpha 80\n_cell_angle_beta 85\n_cell_angle_gamma 95\n"
+            + (spaceGroup == null ? "" : $"_symmetry_space_group_name_H-M '{spaceGroup}'\nloop_\n_symmetry_equiv_pos_as_xyz\n{operations}\n") + $"loop_\n_atom_site_label\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\n{atoms}\n", report: report);
+        Assert.NotNull(crystal);
+        Assert.Equal((symmetryMissing, (found, total), unreadable, (unknown, sites)),
+            (report.SymmetryMissing, report.PartlyConfirmedSymmetry, report.AtomTableUnreadable, report.UnknownOccupancy));
+    }
 }
