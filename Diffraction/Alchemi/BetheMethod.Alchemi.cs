@@ -331,6 +331,17 @@ public partial class BetheMethod
         var options = new ParallelOptions { CancellationToken = cancel };
         if (request.MaxDegreeOfParallelism > 0) options.MaxDegreeOfParallelism = request.MaxDegreeOfParallelism;
 
+        // 261231Cl 追加 (作者の決定): 固有値計算の失敗 (NaN・±∞) があれば、欠けた曲線を返さずに計算を止めて、方位と段を知らせる (以前はその方位だけが黙って NaN になった)
+        void RequireFinite(ReadOnlySpan<Complex> values, int oi, NumericStage stage, NativeWrapper.NativeSolveStatus status)
+        {
+            foreach (var v in values)
+                if (!double.IsFinite(v.Real) || !double.IsFinite(v.Imaginary))
+                    throw new NumericFailureException(new NumericFailure(0, oi, stage, status), string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                        $"ALCHEMI numeric failure ({Crystal?.Name?.Trim()}) at {AccVoltage:g6} kV, orientation #{oi} (tilt {orientations[oi].TiltRad * 1000:g4} mrad), {bLen} beams: {stage} {status}"));
+        }
+
+        try // 261231Cl 追加
+        {
         Parallel.For(0, orientations.Length, options, oi =>
         {
             var o = orientations[oi];
@@ -356,6 +367,10 @@ public partial class BetheMethod
                     eigenVectors = ((DMat)evd.EigenVectors).Values;
                     alpha = ((DVec)((DMat)evd.EigenVectors).LU().Solve(new DVec((Complex[])psi0.Clone()))).Values;
                 }
+                AlchemiEigenHookForTest?.Invoke(oi, eigenValues, alpha); // 261231Cl 追加 (試験専用)
+                RequireFinite(eigenValues, oi, NumericStage.Evd, NativeWrapper.NativeSolveStatus.NonFiniteEigen); // 261231Cl 追加 (3 行)
+                RequireFinite(eigenVectors.AsSpan(0, bLen * bLen), oi, NumericStage.Evd, NativeWrapper.NativeSolveStatus.NonFiniteEigen);
+                RequireFinite(alpha.AsSpan(0, bLen), oi, NumericStage.Boundary, NativeWrapper.NativeSolveStatus.NonFiniteSolve);
 
                 //260811Cl: 虚部の出所を明示的に渡す。既定に頼らず毎回引き渡すのは、getU 側の宣言と
                 //再注入側の前提を **1 本の線でつなぐ**ため (宣言が TDS 以外になった瞬間に Yield が落ちる)
@@ -393,8 +408,17 @@ public partial class BetheMethod
                     (double)Interlocked.Increment(ref done) / orientations.Length));
             }
         });
+        }
+        catch (AggregateException ae) when (ae.Flatten().InnerExceptions.All(x => x is NumericFailureException)) // 261231Cl 追加: 並列の包みを外し、番号の一番小さい方位の失敗を渡す
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions.Cast<NumericFailureException>().Aggregate((a, b) => NumericFailure.Compare(b.Failure, a.Failure) < 0 ? b : a));
+            throw;
+        }
         return (dyn, dech, lcoh, mu00);
     }
+
+    /// <summary>261231Cl 追加 (試験専用): 方位ごとの固有値計算の直後に呼ぶ (方位の番号、固有値、α)。失敗を注入する</summary>
+    internal Action<int, Complex[], Complex[]>? AlchemiEigenHookForTest { get; set; }
 
     /// <summary>260807Cl 追加: expanded-basis 診断 (設計 §5.4)。
     /// 中心・両端の 3 方位を <see cref="AlchemiRequest.ExpandedBasisFactor"/> 倍の基底で解き直し、

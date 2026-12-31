@@ -102,6 +102,28 @@ public class BetheAlchemiIsolationTests
         AssertSameAlchemi(expectedAlchemi, owner.RunAlchemi(Request()), "ALCHEMI rerun after cancel");
     }
 
+    /// <summary>261231Cl 追加 (作者の決定): ある方位の固有値計算が失敗したら、欠けた曲線を返さず、方位と段を知らせて計算を止める。
+    /// 同じ BetheMethod の次の計算には影響しない</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void EigenFailureOfOneOrientation_StopsTheRun(bool native, bool failInAlpha)
+    {
+        var bethe = new BetheMethod(SrTiO3());
+        var request = bethe.PrepareAlchemi(Request() with { UseNativeSolver = native }).Request; // native が無ければ managed になる
+        var expected = bethe.RunAlchemiCore(request, null, default);
+
+        bethe.AlchemiEigenHookForTest = (orientation, values, alpha) => { if (orientation == 5) (failInAlpha ? alpha : values)[3] = double.NaN; };
+        var ex = Assert.Throws<NumericFailureException>(() => bethe.RunAlchemiCore(request, null, default));
+        Assert.Equal((5, failInAlpha ? NumericStage.Boundary : NumericStage.Evd), (ex.Failure.Direction, ex.Failure.Stage));
+        Assert.Contains("orientation #5 (tilt 2 mrad)", ex.Message);
+
+        bethe.AlchemiEigenHookForTest = null;
+        AssertSameAlchemi(expected, bethe.RunAlchemiCore(request, null, default), "ALCHEMI after a failed run");
+    }
+
     /// <summary>結晶の写し (<c>new Crystal(source)</c>、PrepareAlchemi が使う) は、非直交の格子・異方性の温度因子・対称操作のある結晶でも、
     /// 逆格子・体積・等価位置・U を元と同じに保つ。所有元の上で本体を直接走らせた結果とも一致する</summary>
     [Fact]
