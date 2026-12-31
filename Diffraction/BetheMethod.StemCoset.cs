@@ -1254,7 +1254,9 @@ public partial class BetheMethod
             }
         int width = imageSize.Width, height = imageSize.Height;
         double cX = width / 2.0, cY = height / 2.0;
-        var shift = (w.Crystal.RotationMatrix * (w.Crystal.A_Axis! + w.Crystal.B_Axis! + w.Crystal.C_Axis!) / 2).ToPointD;
+        // var shift = (w.Crystal.RotationMatrix * (w.Crystal.A_Axis! + w.Crystal.B_Axis! + w.Crystal.C_Axis!) / 2).ToPointD; // 261231Cl 変更前
+        // 261231Cl 変更: 計算に使う引数の方位にそろえる (結晶の今の方位と違うと、像の原点だけがずれた。RunSTEM・ポテンシャルと同じ)
+        var shift = (w.BaseRotation! * (w.Crystal.A_Axis! + w.Crystal.B_Axis! + w.Crystal.C_Axis!) / 2).ToPointD;
         var image = Enumerable.Range(0, cLen).Select(_ => thicknesses.Select(_ => defocusses.Select(_ => new double[width * height]).ToArray()).ToArray()).ToArray(); // [k][t][d]
         double maxIm = 0, maxRe = 0; var imLock = new object();
         // 261219Cl 変更: e^{2πi q·r} = e^{2πi i e₁·r} e^{2πi j e₂·r} の 2 つの表から作る (指数関数は画素ごとに表の分だけ)

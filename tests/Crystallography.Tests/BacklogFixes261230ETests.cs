@@ -182,6 +182,8 @@ public class BacklogFixes261230ETests
     {
         Assert.Throws<ArgumentException>(() => NativeWrapper.HRTEM_SolverGrid(new double[4], new double[3], new double[8], 2, 2, 0, 0, 1, 1, true));
         Assert.Throws<ArgumentException>(() => NativeWrapper.HRTEM_SolverGrid(new double[4], new double[4], new double[6], 2, 2, 0, 0, 1, 1, true));
+        Assert.Throws<ArgumentException>(() => NativeWrapper.HRTEM_Solver(new double[4], new double[3], new double[8], new double[8], true)); // 261231Cl 追加
+        Assert.Throws<ArgumentException>(() => NativeWrapper.HRTEM_Solver(new double[4], new double[4], new double[6], new double[8], true));
     }
 
     /// <summary>I77: EBSD の単一スライスの合成は、出力の配列や参照テーブルが画素の数より短ければ断る</summary>

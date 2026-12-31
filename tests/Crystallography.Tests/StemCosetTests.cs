@@ -493,4 +493,24 @@ public class StemCosetTests(ITestOutputHelper output)
         }
         public void Dispose() { foreach (var (n, v) in saved) Environment.SetEnvironmentVariable(n, v); }
     }
+
+    /// <summary>261231Cl 追加: 像の原点は、結晶の今の向きではなく、引数の方位で決まる (どの方法でも)。違うと、像が単位胞の中心のずれの分だけ動いた</summary>
+    [NativeStemFact] public void ImageOrigin_FollowsTheGivenOrientation()
+    {
+        double[] Solve(bool rotateCrystal, StemCalculationOptions options)
+        {
+            var c = StemMultisliceTests.Make("P 1", [4.6, 5.3, 4.1, 90, 90, 98], "Pb 0.21 0.34 0.3 1 0.6|O 0.7 0.75 0.6 1 0.8");
+            var rot = new Matrix3D(Matrix3D.RotZ(0.6) * StemMultisliceTests.Zone(c, (0, 0, 1)));
+            c.RotationMatrix = rotateCrystal ? rot : new Matrix3D();
+            return DynamicalRuns.Stem(new BetheMethod(c), rot, directions: options.Method == StemMethod.Coset ? DynamicalRuns.Grid(9, 0.0105) : null, options: options);
+        }
+        foreach (var options in new StemCalculationOptions[] { new() { Method = StemMethod.Conventional }, new() { Method = StemMethod.Coset }, new() { Method = StemMethod.Coset, StructureMatrix = true } })
+        {
+            double[] a = Solve(true, options), b = Solve(false, options);
+            double peak = a.Max(), most = a.Zip(b, (x, y) => Math.Abs(x - y)).Max();
+            output.WriteLine($"{options.Method}{(options.StructureMatrix ? " (structure matrix)" : "")}: contrast {(a.Take(16).Max() - a.Take(16).Min()) / peak:e2}, difference {most / peak:e2}");
+            Assert.True(a.Take(16).Max() - a.Take(16).Min() > 1e-3 * peak); // 像に模様があること (一様なら原点のずれが見えない)
+            Assert.True(most < 1e-6 * peak); // 行列共有は単精度なので、丸めの差が残る
+        }
+    }
 }

@@ -4177,7 +4177,8 @@ public partial class BetheMethod
         defocusses = [.. defocusses];
         stem.Surface = new Vector3D(Surface); // 261105Cl 追加 (Surface は可変のオブジェクト)
         stem.UseLocalSurfacePerBeamDirection = false; // 261111Cl 追加 (codex2 第 41 回): EBSD 用の方向ごとの局所の法線は STEM では使わない (K0 の屈折と P・深さの位相の法線を固定の Surface にそろえる)
-        stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き
+        // stem.CrystalRotation = new Matrix3D(Crystal.RotationMatrix); // 261105Cl 追加: 像の原点のずらし (StemDoWork) に使う結晶の向き // 261231Cl 変更前
+        stem.CrystalRotation = new Matrix3D(baseRotation); // 261231Cl 変更: 計算に使う引数の方位にそろえる (結晶の今の方位と違うと、像の原点だけがずれた。画面と AI 連携からの計算では同じ値)
         stem.stemAnisotropicAbsorption = AnisotropicAbsorption; // 261207Cl 追加 (B1 の STEM、設計書 §9): 異方性の吸収の形を受理のときに固定する (実行中のオプションの切替を拾わない)
         stem.pinnedRunSettings = RunSettings.Capture(); // 261207Cl 追加 (codex2 第 48 回): イオン・吸収の弾性の模型なども受理のときに固定する (節点の Tensor と getU の核が同じ設定を使う。CBED と同じ)
         // 261212Cl 追加 (束 S1.4、C7): 研究用の環境変数は受理のときに 1 度だけ読む。worker の中の読み取りもすべて StemEnv (この値) にした
@@ -4445,7 +4446,7 @@ public partial class BetheMethod
     /// STEM をまだ計算していなければ null</summary>
     public Beam[]? StemBeams { get; private set; }
 
-    /// <summary>261105Cl 追加: STEM 専用の複製が持つ、RunSTEM を呼んだ時点の結晶の向き (Crystal.RotationMatrix)。それ以外は null</summary>
+    /// <summary>261105Cl 追加: STEM 専用の複製が持つ、RunSTEM の引数の方位 (baseRotation)。それ以外は null</summary>
     private Matrix3D? CrystalRotation;
 
     /// <summary>261111Cl 追加 (研究用): STEM の TDS の深さの積分を固有解から解析的に検算するための中身 (codex2 第 40・41 回)。
