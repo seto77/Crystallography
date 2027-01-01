@@ -453,7 +453,10 @@ public static class EbsdRadonIndexer
         var zList = Grid1D(zSearchRangeMm, zStep);
         var xList = Grid1D(xSearchRangeMm, xStepMm > 0 ? xStepMm : zStep); //既定は Z と同じ刻み (どちらも面内の平行移動)
         //(X, Z) の格子。[0] は元の幾何 (0, 0)
-        var gOffsets = (from x in xList from z in zList select (X: x, Z: z)).ToList();
+        // var gOffsets = (from x in xList from z in zList select (X: x, Z: z)).ToList(); // 270101Cl 変更前
+        // 270101Cl 変更: 傾斜が 90° でない検出器は Z を動かすと試料からの距離も変わる。試料を通り越す・近づきすぎる (元の距離の 1/4 未満) 位置は探さない (以前は検出器の面が試料の原点を通ると例外で止まった)
+        bool InFront(double dy, double dz) => 1 + (dy * Math.Sin(geometry.DetTilt) - dz * Math.Cos(geometry.DetTilt)) / geometry.SignedCameraLength >= 0.25;
+        var gOffsets = (from x in xList from z in zList where InFront(0, z) select (X: x, Z: z)).ToList();
         int nZ = gOffsets.Count;
         var zGeoms = gOffsets.Select(o => o.X == 0 && o.Z == 0 ? geometry : geometry.WithOffset(o.X, 0, o.Z)).ToArray();
         bool searchZ = zList.Count > 1, searchX = xList.Count > 1;
@@ -715,6 +718,7 @@ public static class EbsdRadonIndexer
         //260922Cl 変更: Z のずれ z [mm] の幾何で採点する。探索範囲 (+刻み) の外は採らない
         double ScoreExact(Matrix3D rot, double dx, double dy, double z)
             => dx == 0 && dy == 0 && z == 0 ? ScoreExactCore(map, geometry, catalog, rot, saturateCap)
+             : !InFront(dy, z) ? double.MinValue // 270101Cl 追加
              : Math.Abs(z) > zSearchRangeMm + (searchZ ? zStep : 0) || Math.Abs(dx) > Math.Max(xyRefineRangeMm, searchX ? xSearchRangeMm + zStep : 0) || Math.Abs(dy) > xyRefineRangeMm ? double.MinValue
              : ScoreExactCore(map, geometry.WithOffset(dx, dy, z), catalog, rot, saturateCap);
         bool fitXY = xyRefineRangeMm > 0;

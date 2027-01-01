@@ -414,14 +414,19 @@ public class Tiff
             return buffer;
         }
 
-        public Loader(string fileName)
+        // public Loader(string fileName) // 270101Cl 変更前 (1 つのコンストラクターだった)
+        public Loader(string fileName) : this(new FileStream(fileName, FileMode.Open, FileAccess.Read)) { }
+
+        /// <summary>270101Cl 追加: 開いてある流れ (メモリ上のファイルなど) から読む。読み終えると閉じる</summary>
+        public Loader(Stream stream)
         {
             //MDFileTag = 128;
             //MDScaleFactor = 1;
             //bool originalEndian = BitConverter.IsLittleEndian; // 261230Cl 未使用のためコメントアウト
 
             //var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));// (260715Ch) 旧: 不正ヘッダーの早期 return / 例外時にファイルを解放しない
-            using var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));// (260715Ch)
+            //using var br = new BinaryReader(new FileStream(fileName, FileMode.Open, FileAccess.Read));// (260715Ch) // 270101Cl 変更前
+            using var br = new BinaryReader(stream); // 270101Cl 変更
 
             //まず最初の2Byteを読み込んでバイトオーダーを決める
             var temp = new byte[2];

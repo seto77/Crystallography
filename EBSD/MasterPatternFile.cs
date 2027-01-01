@@ -798,7 +798,8 @@ public static class MasterPatternFile
     }).ToArray();
 
     /// <summary>CRC-32 (IEEE 802.3、zlib と同じ多項式)</summary>
-    static uint Crc32(ReadOnlySpan<byte> data)
+    // static uint Crc32(ReadOnlySpan<byte> data) // 270101Cl 変更前
+    public static uint Crc32(ReadOnlySpan<byte> data) // 270101Cl 変更: PNG の照合 (MCP の fit_ebsd_orientation) にも使う
     {
         uint c = 0xFFFFFFFFu;
         foreach (var b in data) c = crcTable[(c ^ b) & 0xFF] ^ (c >> 8);

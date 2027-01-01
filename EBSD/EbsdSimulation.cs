@@ -134,9 +134,14 @@ public sealed class EbsdSimulation
     /// 画面の csv の書き出しと同じ量 (規格化・背景の平坦化なし)</summary>
     /// <param name="flattenFwhmPx">1 以上なら、画面の「背景の平坦化」と同じ手順で背景を差し引いた値を返す (ぼかしの FWHM、検出器の画素)。
     /// 縁が暗くならないように外側まで広げて計算し、菊池の変調を含まない背景を引いてから、ぼかした像を引く。値は負にもなる</param>
-    public double[] Pattern(Matrix3D rotation, double flattenFwhmPx = 0)
+    /// <param name="detector">270101Cl 追加: 条件とは別の位置・大きさの検出器で描く (方位の当てはめで検出器の位置も動かすとき)。電子は試料の傾斜ごとに違うので、傾斜は条件と同じでなければならない</param>
+    /// <param name="background">270101Cl 追加: null でなければ、菊池の変調を含まない滑らかな背景 (方位によらない) を書く。長さは検出器の画素の数。平坦化するときは書かない</param>
+    // public double[] Pattern(Matrix3D rotation, double flattenFwhmPx = 0) // 270101Cl 旧シグネチャ
+    public double[] Pattern(Matrix3D rotation, double flattenFwhmPx = 0, EbsdDetectorGeometry? detector = null, double[]? background = null)
     {
-        var d = Conditions.Detector;
+        // var d = Conditions.Detector; // 270101Cl 変更前
+        var d = detector ?? Conditions.Detector;
+        if (Math.Abs(d.SampleTilt - Conditions.Detector.SampleTilt) > 1E-9) throw new ArgumentException("The electrons were calculated for another sample tilt.", nameof(detector)); // 270101Cl 追加
         var flatten = flattenFwhmPx >= 1;
         var pad = flatten ? Math.Min((int)(flattenFwhmPx / 2 * 3), Math.Min(d.WidthPx, d.HeightPx) / 2) : 0;
         int width = d.WidthPx + 2 * pad, height = d.HeightPx + 2 * pad; // 両側に同じだけ広げるので、内側の画素の位置は変わらない
@@ -146,7 +151,8 @@ public sealed class EbsdSimulation
         composer.BeamEnergyKeV = Conditions.VoltageKeV;
         composer.CoherenceLossDecayKeV = Conditions.CoherenceLossDecayKeV;
         var values = new double[checked(width * height)];
-        var background = flatten ? new double[values.Length] : null;
+        // var background = flatten ? new double[values.Length] : null; // 270101Cl 変更前
+        if (flatten) background = new double[values.Length];
         composer.ApplyWeightedModel2(values, width, height, MasterPattern, Distribution, view, background);
         if (!flatten) return values;
         for (int i = 0; i < values.Length; i++) values[i] -= background![i];
