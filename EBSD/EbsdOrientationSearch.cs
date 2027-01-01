@@ -10,7 +10,7 @@ namespace Crystallography;
 
 /// <summary>
 /// ZNCC 系 (辞書照合・方位仕上げ・幾何較正) が必要とする状態のスナップショット。260726Cl 追加。
-/// GUI 側 (FormEBSD.SnapshotMatchingContext) が UI スレッド上で 1 回だけ作り、以降はワーカースレッドから読み取り専用で使う。
+/// GUI 側 (FormEBSD.SnapshotMatchingContext) は UI スレッドで状態を捕まえ、ワーカースレッドで 1 回だけ作って、読み取り専用で使う (270102Cl 変更)。
 /// Positive/NegativePlane は「MC 重み合成パターン」または単一 energy/depth スライス、Reference は前処理済み実測パターン
 /// (RasterWidth×RasterHeight に縮小済み)、Rotation は現在の結晶方位。
 /// </summary>
@@ -26,6 +26,7 @@ public sealed record EbsdMatchingContext(
     //260920Cl 追加 (幾何較正の高解像度化・前処理の対称化): 表示中の実測値をフル解像度のまま持つ。
     //  Reference は Find 用に縮小 + 強制背景除算済みで、較正には粗すぎる & シミュレーション側と非対称だった。
     //  DisplayReference はユーザーの「背景を平坦化」設定がそのまま反映された値 (生 or 平坦化後)。
+    //  270102Cl: FormEBSD は、表示の設定によらず、滑らかな背景で割った像 (EbsdPatternResidual.Flatten) を渡す
     //  SimFlattenFwhmPx > 0 のとき、較正はシミュレーション側にも同じ半値幅の高域通過を掛けて比べる。
     //  ⚠単位は **DisplayWidth と同じ実測画像 px** (呼び出し側で検出器 px から換算して渡すこと)。
     double[]? DisplayReference = null,
@@ -164,7 +165,7 @@ public static class EbsdOrientationSearch
     //const double GuardMaxZDrop = 0.2;
 
     /// <summary>方位候補を探索する。</summary>
-    /// <param name="image">実測パターンの生強度 (width×height)</param>
+    /// <param name="image">実測パターンの強度 (width×height)。滑らかな背景で割ったもの (<see cref="EbsdPatternResidual.Flatten"/>) を渡す: 背景の明暗が残っていると、Radon の探索がほとんど失敗する (270102Cl)</param>
     /// <param name="geometry">実測画像のピクセルグリッドを基準にした検出器幾何</param>
     /// <param name="reflections">指数付け用の反射リスト (VectorOfG_KikuchiLine)</param>
     /// <param name="waveLength">波長 (nm)。pair-angle シードの幅尤度に使う</param>

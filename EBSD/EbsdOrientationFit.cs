@@ -141,15 +141,21 @@ public sealed class EbsdOrientationFit
             //  ・格子の形は同じで結晶の対称ではない回転 (水晶の c 軸まわり 180° など) の先
             //  ・一番よく合う方位を、像に写る晶帯軸のまわりに 180° 回した先。その晶帯の帯が全部重なるので、使う範囲が狭いと取り違える (立方晶の [111] の近くでの双晶など)。
             //    合わせる前の相関の高いものだけを合わせる
+            // 一番よく合う方位がこれで替わったら、替わった方位の相手も比べる (270102Cl)
             const int finalists = 3;
             bool New(Matrix3D r) => !list.Any(x => EbsdIndexer.MisorientationDeg(x.Rotation, r, symmetry) < 1);
             foreach (var x in list.Take(finalists).ToArray())
                 foreach (var s in lattice)
                     if (New(x.Rotation * s)) list.Add(Refine(coarse, x.Rotation * s, x.Detector, 0.5));
             list = Distinct(list);
-            if (list.Count > 0)
+            // if (list.Count > 0) // 270102Cl 変更前: 1 回だけ。探索が正しい方位も双晶も見落としたとき、回した先の双晶が一番になって、正しい方位まで届かないことがあった
+            EbsdOrientationFitCandidate? compared = null;
+            while (list.Count > 0 && list[0] != compared)
             {
-                var best = list[0];
+                // var best = list[0]; // 270102Cl 変更前
+                var best = compared = list[0];
+                foreach (var s in lattice)
+                    if (New(best.Rotation * s)) list.Add(Refine(coarse, best.Rotation * s, best.Detector, 0.5)); // 270102Cl 追加: 1 周目は上で済んでいる
                 var projector = new EbsdPatternProjector(best.Detector, coarse.Width, coarse.Height);
                 double[] pattern = new double[coarse.Width * coarse.Height], work = new double[pattern.Length];
                 var turned = EbsdSimulation.ZoneAxes(crystal, best.Rotation, best.Detector, int.MaxValue)
@@ -162,8 +168,9 @@ public sealed class EbsdOrientationFit
                         list.Add(Refine(coarse, r, best.Detector, 0.5));
                         if (++count == finalists) break;
                     }
+                list = Distinct(list);
             }
-            list = Distinct(list);
+            // list = Distinct(list); // 270102Cl 変更前 (上のくり返しの中へ)
 
             // ③ 元の解像度。対称で等価な方位は、回転角が一番小さいもので表す
             var final = new List<EbsdOrientationFitCandidate>();

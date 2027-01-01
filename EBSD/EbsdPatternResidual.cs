@@ -1,6 +1,7 @@
 #region using
 using MathNet.Numerics.LinearAlgebra;
 using System;
+using System.Linq; // 270101Cl 追加
 using System.Numerics.Tensors;
 using System.Threading.Tasks;
 #endregion
@@ -203,6 +204,36 @@ public sealed class EbsdPatternResidual
         var (data, w, h) = EbsdPatternScorer.Downsample(filled, Width, Height, longSide);
         var share = EbsdPatternScorer.Downsample(use, Width, Height, longSide).Data;
         return new(data, w, h, Array.ConvertAll(share, x => x > 0.5), shape == null ? null : EbsdPatternScorer.Downsample(shape, Width, Height, longSide).Data, degree);
+    }
+
+    /// <summary>270101Cl 追加: 画面の方位の探索と検出器の位置の較正に渡す、滑らかな背景で割った像 (平均は約 1)。
+    /// 丸いスクリーンの外とその縁 (全面に写った像では、一番暗い所に近い隅や端)、非有限の画素は、背景を決めるのに使わず、1 にする</summary>
+    /// <param name="shape">計算した滑らかな背景の形 (<see cref="EbsdPatternComposer.SmoothBackground"/>)。null なら多項式だけで割る。0 の画素 (計算では電子の届かない所) も、
+    /// 像に写っていれば使う: 探索を始めるときの検出器の位置は正しいとは限らない</param>
+    public static double[] Flatten(double[] image, int width, int height, double[]? shape = null)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        // スクリーンの外は、1 画素ずつでなく区画 (長い辺の約 1/64) の平均で決める。まわりには端の画素を延ばした区画を足す: 像の端に細く残った外側も、そこでは全部暗い
+        int size = Math.Max(4, Math.Max(width, height) / 64), nx = Math.Max(1, width / size), ny = Math.Max(1, height / size), w = nx + 2, h = ny + 2;
+        int Block(int x, int y) => (y < 0 ? 0 : 1 + y * ny / height) * w + (x < 0 ? 0 : 1 + x * nx / width);
+        double[] mean = new double[w * h], count = new double[w * h];
+        for (int y = -1; y <= height; y++)
+            for (int x = -1; x <= width; x++)
+                if (image[Math.Clamp(y, 0, height - 1) * width + Math.Clamp(x, 0, width - 1)] is var v && double.IsFinite(v)) { mean[Block(x, y)] += v; count[Block(x, y)]++; }
+        TensorPrimitives.Divide(mean, count, mean); // 有限の画素の無い区画は NaN (暗いとみなす)
+        double[] sorted = [.. mean.Where((m, b) => double.IsFinite(m) && b % w > 0 && b % w < w - 1 && b / w > 0 && b / w < h - 1).Order()]; // 足した区画は画素が少なく (隅は 1 つ)、死んだ画素や雑音で外れるので、基準には使わない
+        var dark = sorted.Length == 0 ? 0 : 0.92 * sorted[sorted.Length / 100] + 0.08 * sorted[sorted.Length * 9 / 10]; // 暗い所 (下から 1 %。カメラの黒レベル) から明るい所 (上から 10 %) までの 8 %。一番暗い区画は、隅の余白や雑音で外れるので使わない
+        // 行か列で明るい区画に挟まれた所はスクリーンの中 (帯の間の暗い所を除かない)。縁はぼけているので、隣が外の区画も使わない
+        bool[] inside = new bool[w * h];
+        for (int b = 0; b < inside.Length; b++)
+        {
+            bool left = false, right = false, up = false, down = false;
+            for (int x = 0; x < w; x++) if (mean[b / w * w + x] > dark) (left, right) = (left || x <= b % w, right || x >= b % w);
+            for (int y = 0; y < h; y++) if (mean[y * w + b % w] > dark) (up, down) = (up || y <= b / w, down || y >= b / w);
+            inside[b] = left && right || up && down;
+        }
+        bool[] valid = [.. image.Select((_, i) => Block(i % width, i / width) is var b && inside.AsSpan(b - w - 1, 3).IndexOf(false) < 0 && inside.AsSpan(b - 1, 3).IndexOf(false) < 0 && inside.AsSpan(b + w - 1, 3).IndexOf(false) < 0)];
+        return new EbsdPatternResidual(image, width, height, valid, shape).Flattened();
     }
 
     /// <summary>滑らかな背景で割った像 (平均は約 1)。無効な画素は 1。方位の探索 (線の検出) に渡す: 背景の明暗が残っていると、像の縁を帯と取り違える</summary>

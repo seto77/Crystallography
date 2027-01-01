@@ -125,7 +125,7 @@ public static class EbsdGeometryCalibrator
     sealed class Scale { public int W, H; public double[] Reference = null!; public double FlattenFwhm; }
 
     /// <summary>260920Cl 追加 (作者指示): 幾何を固定して方位だけ動かすときの採点器。較正の**最終段とまったく同じ**
-    /// 参照 (表示中の実測値をフル解像度で正規化)・同じ高域通過・同じ ZNCC を使う。
+    /// 参照 (DisplayReference をフル解像度で正規化)・同じ高域通過・同じ ZNCC を使う。
     /// 方位探索の仕上げ段がこれを通ることで Find と Calibrate の目的関数が一致する。
     /// 両者が違うと「Find → トップ選択 → Calibrate → 再び Find」で方位が 2 値を約 1° で往復して収束しない (作者の実機報告)。
     /// DisplayReference が無い旧経路では context.Reference (縮小 + 強制背景除算) の 1 段になるので、従来の採点と同じになる</summary>
@@ -205,7 +205,7 @@ public static class EbsdGeometryCalibrator
         double dd0 = geom0.CameraLength, lnDd0 = Math.Log(dd0);
         double physW = detectorWidthMm, physH = detectorHeightMm;
 
-        //--- 比較スケールを作る。DisplayReference (フル解像度の表示値) があればそれを段ごとに縮小 + 正規化する。
+        //--- 比較スケールを作る。DisplayReference (フル解像度) があればそれを段ごとに縮小 + 正規化する。
         //    無ければ旧来どおり context.Reference (縮小 + 強制背景除算済み) の 1 段だけで動く
         var scales = BuildScales(context);
         if (maxStages > 0 && scales.Length > maxStages) scales = scales[..maxStages]; //260922Cl 追加
@@ -366,7 +366,7 @@ public static class EbsdGeometryCalibrator
             flatU, flatV, flatDd);
     }
 
-    /// <summary>260920Cl 追加: 比較スケールを作る。DisplayReference (表示中の実測値、フル解像度) を各段の長辺へ box 縮小し、
+    /// <summary>260920Cl 追加: 比較スケールを作る。DisplayReference (フル解像度。270102Cl: FormEBSD は滑らかな背景で割った像を渡す) を各段の長辺へ box 縮小し、
     /// ZNCC 用に正規化する。シミュレーション側へ掛ける高域通過の半値幅も同じ縮小率で換算する。
     /// DisplayReference が無い場合 (旧経路) は context.Reference の 1 段だけを返す</summary>
     static Scale[] BuildScales(EbsdMatchingContext context)

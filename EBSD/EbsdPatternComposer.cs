@@ -626,6 +626,21 @@ public sealed class EbsdPatternComposer
         return (w, mu, sx / len, sy / len, sz / len);
     }
 
+    /// <summary>270101Cl 追加: 計算した滑らかな背景 (菊池の変調を含まない強さ。検出器の画素、行優先、左上から)。電子の届かない画素は 0。
+    /// 背景を補正していないカメラの像を割るときの形に使う (<see cref="EbsdPatternResidual"/> の shape)。結晶の方位にも、損失によるコントラストの減り方 A(E) にもよらない</summary>
+    public static double[] SmoothBackground(MasterPattern master, EbsdMonteCarloDistribution distribution, EbsdDetectorGeometry detector)
+    {
+        ArgumentNullException.ThrowIfNull(detector);
+        int width = detector.WidthPx, height = detector.HeightPx;
+        var composer = new EbsdPatternComposer(); // A(E) は無効のまま (背景には効かず、有効にすると表示と共有の distribution を書き換える)
+        var view = new EbsdRasterView(detector.PixelSize / 2, detector.PixelSize / 2, 0, 0, width * detector.PixelSize / 2, height * detector.PixelSize / 2, detector.XMirror, detector.DetX); // EbsdSimulation.Pattern と同じ画素の格子
+        composer.UpdateTiltCoefficients(detector.DetTilt, detector.SampleTilt, detector.DetY, detector.DetZ);
+        composer.BuildLookupTable(master, Matrix3D.IdentityMatrix, width, height, view);
+        var background = new double[checked(width * height)];
+        composer.ApplyWeightedModel2(new double[background.Length], width, height, master, distribution, view, background);
+        return background;
+    }
+
     /// <summary>260921Cl 追加 (深さ写像 A2、段階 4): <b>検出器の画素で平均した</b> model 2 の重み (エネルギー × 深さの区間質量、長さ eLen·dLen)。
     /// <see cref="EbsdMonteCarloDistribution.ComposeGlobalWeightedPattern"/> に渡すと、ZNCC 照合・E_c 較正用の 1 枚の合成が
     /// 「射出半球全体の平均」ではなく「この検出器画像の画素平均」になる。
