@@ -19,7 +19,7 @@ public enum EbsdOrientationFitStatus
 {
     /// <summary>1 つの方位がはっきりよく合う</summary>
     Found,
-    /// <summary>ほぼ同じくらい合う別の方位がある、検出器の位置が範囲の端に達した、または使う範囲が狭くて確かめられない</summary>
+    /// <summary>ほぼ同じくらい合う別の方位がある、検出器の位置が範囲の端に達した、または合い方がはっきりせず確かめられない (使う範囲が狭い、雑音が多い、結晶相が違うなど)</summary>
     Ambiguous,
     /// <summary>任意の方位と比べて、はっきりよく合う方位が無い</summary>
     NotFound,
@@ -44,16 +44,22 @@ public sealed class EbsdOrientationFit
     public double Significance => Candidates.Count == 0 ? 0 : Candidates[0].Residual.Correlation / Chance;
     /// <summary>この倍率の上限の目安: 実測の像が、一番よく合う候補の計算した像そのものだったときの値 (実際の像では、数 % 超えることがある)。見込む角が狭いほど、写る帯の少ない結晶ほど、でたらめな方位とも似るので小さい</summary>
     public double MaxSignificance { get; }
-    /// <summary>確定とみなす、偶然の水準に対する相関の倍率と、次点との差 (同じ単位)。合成像での分布から決めた: 正しい結晶では、
-    /// 間違った方位がこれを超えて残ることは無かった。別の結晶の像に当てはめると、帯の一部が重なる方位で超えることがあるので (雑音の少ない像で約 1 割。同じ像に正しい結晶を当てはめると残差はもっと小さい)、結晶相の確認にはならない</summary>
-    public const double MinSignificance = 15, MinLead = 3;
-    /// <summary><see cref="MaxSignificance"/> が低くて <see cref="MinSignificance"/> に届きにくい像で、そのこの割合を超えれば、合わないとはせず <see cref="EbsdOrientationFitStatus.Ambiguous"/> とする</summary>
+    /// <summary>確定とみなすのに要る、偶然の水準に対する相関の倍率: <see cref="ClearSignificance"/> か、<see cref="MaxSignificance"/> の <see cref="MinShare"/> 倍 (ただし <see cref="MinSignificance"/> 以上) の小さい方</summary>
+    public double RequiredSignificance => Required(MaxSignificance);
+    static double Required(double maxSignificance) => Math.Clamp(MinShare * maxSignificance, MinSignificance, ClearSignificance);
+    /// <summary>倍率の境目。合成像での分布から決めた: 正しい結晶の正しい方位は、広く写った像でほとんどが 22 倍を超える。別の結晶の像に当てはめると、帯の一部が重なる方位で 20 倍ほどになる。
+    /// 構造の似た結晶 (かんらん石とコランダムなど) ではそれも超えることがあるので、結晶相の確認にはならない (同じ像に正しい結晶を当てはめると、残差はもっと小さい)</summary>
+    public const double MinSignificance = 15, ClearSignificance = 22;
+    /// <summary>上限に対する割合。見込む角の狭い像は上限が低いので、そのこの割合を超えれば、合わないとはしない</summary>
     public const double MinShare = 0.7;
+    /// <summary>確定とみなすのに要る、次点との差 (偶然の水準の何倍か)</summary>
+    public const double MinLead = 3;
     /// <summary>一番よく合う方位と次点の、相関の差 (偶然の水準の何倍か)。次点が無ければ正の無限大</summary>
     public double Lead => Candidates.Count > 1 ? (Candidates[0].Residual.Correlation - Candidates[1].Residual.Correlation) / Chance : double.PositiveInfinity;
-    public EbsdOrientationFitStatus Status =>
-        !(Significance > Math.Min(MinSignificance, MinShare * MaxSignificance)) ? EbsdOrientationFitStatus.NotFound
-        : Candidates[0].AtLimit || Lead < MinLead || Significance <= MinSignificance ? EbsdOrientationFitStatus.Ambiguous
+    public EbsdOrientationFitStatus Status => Judge(Significance, MaxSignificance, Lead, Candidates.Count > 0 && Candidates[0].AtLimit);
+    internal static EbsdOrientationFitStatus Judge(double significance, double maxSignificance, double lead, bool atLimit) =>
+        !(significance > Math.Min(MinSignificance, MinShare * maxSignificance)) ? EbsdOrientationFitStatus.NotFound
+        : atLimit || lead < MinLead || significance <= Required(maxSignificance) ? EbsdOrientationFitStatus.Ambiguous
         : EbsdOrientationFitStatus.Found;
     readonly EbsdSimulation simulation;
     readonly float[] positive, negative;

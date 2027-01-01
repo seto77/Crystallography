@@ -286,6 +286,20 @@ public class EbsdOrientationFitTests(ITestOutputHelper output)
         void Report(EbsdOrientationFit f) => output.WriteLine($"{f.Status} chance {f.Chance:g3} x {f.Significance:f1} of {f.MaxSignificance:f1} " + string.Join(" | ", f.Candidates.Select(c => $"{EbsdIndexer.MisorientationDeg(c.Rotation, rotation, symmetry):f3} deg r {c.Residual.Correlation:f4} {c.Detector.PatternCenterMm} {c.Detector.CameraLength:f3}")));
     }
 
+    /// <summary>判定の境目。数は合成像での記録から</summary>
+    [Theory]
+    [InlineData(26.4, 52.8, 14.2, false, EbsdOrientationFitStatus.Found)]      // 正しい結晶の、雑音の多い像
+    [InlineData(16.1, 16.4, 5.8, false, EbsdOrientationFitStatus.Found)]       // 使う範囲が狭く、上限も低い
+    [InlineData(19.7, 38.8, 3.2, false, EbsdOrientationFitStatus.Ambiguous)]   // 違う結晶 (シリコンの像にコランダム)
+    [InlineData(26.4, 52.8, 2.9, false, EbsdOrientationFitStatus.Ambiguous)]   // 次点との差が小さい
+    [InlineData(26.4, 52.8, 14.2, true, EbsdOrientationFitStatus.Ambiguous)]   // 検出器の位置が範囲の端
+    [InlineData(12.6, 12.8, 5.0, false, EbsdOrientationFitStatus.Ambiguous)]   // 範囲が狭すぎて、上限でも 15 倍に届かない
+    [InlineData(13.5, 43.3, 5.0, false, EbsdOrientationFitStatus.NotFound)]
+    [InlineData(0, 0, double.PositiveInfinity, false, EbsdOrientationFitStatus.NotFound)] // 候補が無い
+    [InlineData(double.NaN, double.NaN, double.NaN, false, EbsdOrientationFitStatus.NotFound)]
+    public void Judge_NeedsAClearFit(double significance, double max, double lead, bool atLimit, EbsdOrientationFitStatus expected)
+        => Assert.Equal(expected, EbsdOrientationFit.Judge(significance, max, lead, atLimit));
+
     static Crystal Silicon()
     {
         int sym = Array.FindIndex(SymmetryStatic.Symmetries, s => s.SpaceGroupHMStr == "Fd-3m(1)");
