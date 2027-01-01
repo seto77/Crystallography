@@ -249,6 +249,13 @@ public class EbsdOrientationFitTests(ITestOutputHelper output)
         var ((u, v), (u0, v0)) = (d.PatternCenterMm, t.PatternCenterMm);
         Assert.InRange(Math.Max(Math.Max(Math.Abs(u - u0), Math.Abs(v - v0)), Math.Abs(d.CameraLength - t.CameraLength)), 0, 0.2);
 
+        // マスターパターンを作ったときとは別の検出器を渡す: その検出器のまま合わせる。電子は試料の傾斜ごとに違うので、傾斜の違う検出器は断る
+        fit = EbsdOrientationFit.Run(simulation, crystal, image, detector: t);
+        Report(fit);
+        Assert.Equal((EbsdOrientationFitStatus.Found, t), (fit.Status, fit.Candidates[0].Detector));
+        Assert.InRange(EbsdIndexer.MisorientationDeg(fit.Candidates[0].Rotation, rotation, symmetry), 0, 0.05);
+        Assert.Throws<ArgumentException>(() => EbsdOrientationFit.Run(simulation, crystal, image, detector: new(t.DetTilt, t.DetX, t.DetY, t.DetZ, t.PixelSize, w, h, -1, -60 * Math.PI / 180)));
+
         // 渡した位置が、動かしてよい範囲 (横 4 mm) より大きくずれているとき: 確定しない
         fit = EbsdOrientationFit.Run(simulation, crystal, Camera(simulation.Pattern(rotation, detector: Detector(5, 0, 0))), refineDetector: true);
         Report(fit);

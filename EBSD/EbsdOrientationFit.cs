@@ -26,7 +26,7 @@ public enum EbsdOrientationFitStatus
 }
 
 /// <summary>
-/// 270101Cl 追加: 実測の EBSD 像に最も合う結晶の方位を求める (MCP の fit_ebsd_orientation が使う)。
+/// 270101Cl 追加: 実測の EBSD 像に最も合う結晶の方位を求める (MCP の fit_ebsd_orientation とマクロの EBSD.FitOrientation が使う)。
 /// <para>① 滑らかな背景で割った像で、方位の候補を探す (<see cref="EbsdOrientationSearch"/>)。</para>
 /// <para>② 候補を、縮小した像の生の画素の残差 (<see cref="EbsdPatternResidual"/>) が最小になるように動かし、対称で等価なものをまとめる。</para>
 /// <para>③ 残りの上位を元の解像度で合わせ直し、残差の小さい順に並べる。</para>
@@ -84,12 +84,16 @@ public sealed class EbsdOrientationFit
     /// <param name="valid">使う画素 (null = 全部)</param>
     /// <param name="refineDetector">検出器の位置も合わせるか。1 枚の像では検出器の傾斜は決まらないので、位置 3 成分だけ</param>
     /// <param name="progress">段の名前と進み (0〜100)</param>
+    /// <param name="detector">270101Cl 追加: マスターパターンを作ったときとは別の検出器で合わせる (1 つのマスターパターンで何枚も合わせるとき)。null なら作ったときの検出器。試料の傾斜は同じでなければならない</param>
+    // public static EbsdOrientationFit Run(EbsdSimulation simulation, Crystal crystal, double[] image, bool[]? valid = null, bool refineDetector = false,
+    //     CancellationToken cancel = default, Action<string, int>? progress = null) // 270101Cl 旧シグネチャ
     public static EbsdOrientationFit Run(EbsdSimulation simulation, Crystal crystal, double[] image, bool[]? valid = null, bool refineDetector = false,
-        CancellationToken cancel = default, Action<string, int>? progress = null)
+        CancellationToken cancel = default, Action<string, int>? progress = null, EbsdDetectorGeometry? detector = null)
     {
         ArgumentNullException.ThrowIfNull(simulation);
         ArgumentNullException.ThrowIfNull(crystal);
-        var detector = simulation.Conditions.Detector;
+        // var detector = simulation.Conditions.Detector; // 270101Cl 変更前
+        detector ??= simulation.Conditions.Detector;
         int width = detector.WidthPx, height = detector.HeightPx;
         // 試料の表面の延長面より下の画素には電子が届かないので使わない
         ArgumentNullException.ThrowIfNull(image);
@@ -97,7 +101,8 @@ public sealed class EbsdOrientationFit
         var use = new bool[image.Length];
         for (int i = 0; i < use.Length; i++) use[i] = (valid == null || valid[i]) && detector.PixelToSampleDirection(i % width, i / width).Z < 0;
         var shape = new double[image.Length];
-        simulation.Pattern(Matrix3D.IdentityMatrix, background: shape);
+        // simulation.Pattern(Matrix3D.IdentityMatrix, background: shape); // 270101Cl 変更前
+        simulation.Pattern(Matrix3D.IdentityMatrix, detector: detector, background: shape);
         var residual = new EbsdPatternResidual(image, width, height, use, shape);
 
         var weights = EbsdPatternComposer.ComputeDetectorAverageSliceWeights(simulation.Distribution, detector);
