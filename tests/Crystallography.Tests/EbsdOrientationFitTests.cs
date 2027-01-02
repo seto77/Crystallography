@@ -174,6 +174,7 @@ public class EbsdOrientationFitTests(ITestOutputHelper output)
             (50, 2, i => 20 * Math.Sin(i * i % 97)),   // 暗電流を引いた像: 外は、負の値も混じる雑音
             (50, 2, i => i % w < 8 && i / w < 8 ? 0 : 150 + 20 * Math.Sin(i * i % 97)), // 黒レベルと雑音のあるカメラ。隅に 0 の余白がある
             (34, 2, i => 100 + 5 * Math.Sin(i * i % 97)), // スクリーンが像の 1/4 より小さい
+            (50, 2, i => i % w < 16 ? 0 : 150 + 20 * Math.Sin(i * i % 97)), // 黒レベルの高いカメラの像に、0 の余白を広く足してある
         })
         {
             double[] y = [.. Enumerable.Range(0, w * h).Select(i => outside(i) + (Distance(i) < radius ? (200 + 800 * shape[i]) * (1 + 0.05 * wave[i]) * Math.Min(1, (radius - Distance(i)) / fade) : 0))];

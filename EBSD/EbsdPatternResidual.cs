@@ -221,7 +221,8 @@ public sealed class EbsdPatternResidual
             for (int x = -1; x <= width; x++)
                 if (image[Math.Clamp(y, 0, height - 1) * width + Math.Clamp(x, 0, width - 1)] is var v && double.IsFinite(v)) { mean[Block(x, y)] += v; count[Block(x, y)]++; }
         TensorPrimitives.Divide(mean, count, mean); // 有限の画素の無い区画は NaN (暗いとみなす)
-        double[] sorted = [.. mean.Where((m, b) => double.IsFinite(m) && b % w > 0 && b % w < w - 1 && b / w > 0 && b / w < h - 1).Order()]; // 足した区画は画素が少なく (隅は 1 つ)、死んだ画素や雑音で外れるので、基準には使わない
+        var lowest = image.Where(double.IsFinite).DefaultIfEmpty().Min(); // 全部の画素が最小値の区画は、0 で埋めた余白。広いと、その外の黒レベルを「明るい」と取り違えるので、基準に使わない
+        double[] sorted = [.. mean.Where((m, b) => double.IsFinite(m) && m > lowest && b % w > 0 && b % w < w - 1 && b / w > 0 && b / w < h - 1).Order()]; // 足した区画は画素が少なく (隅は 1 つ)、死んだ画素や雑音で外れるので、基準には使わない
         var dark = sorted.Length == 0 ? 0 : 0.92 * sorted[sorted.Length / 100] + 0.08 * sorted[sorted.Length * 9 / 10]; // 暗い所 (下から 1 %。カメラの黒レベル) から明るい所 (上から 10 %) までの 8 %。一番暗い区画は、隅の余白や雑音で外れるので使わない
         // 行か列で明るい区画に挟まれた所はスクリーンの中 (帯の間の暗い所を除かない)。縁はぼけているので、隣が外の区画も使わない
         bool[] inside = new bool[w * h];

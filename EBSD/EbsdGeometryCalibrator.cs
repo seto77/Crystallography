@@ -23,7 +23,7 @@ namespace Crystallography;
 /// <param name="Converged">収束で打ち切ったか (false = 上限到達)</param>
 /// <param name="JointGain">6 変数同時最適化が交互法の到達点から伸ばした量</param>
 /// <param name="Starts">多点開始の点数</param>
-/// <param name="BestIndex">最良だった開始点の番号</param>
+/// <param name="BestIndex">1 段目 (粗い段) で最良だった開始点の番号。採用した解の開始点とは限らない</param>
 /// <param name="Spread">最良と最悪の ZNCC 差</param>
 /// <param name="NearBest">最良から 1E-3 以内に入った開始点の数 (= 最良解の basin の広さ)</param>
 /// <param name="FlatU">その集団における PC (U) の広がり (半値幅、mm)</param>
