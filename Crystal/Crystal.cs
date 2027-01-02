@@ -1550,8 +1550,10 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
             },
             localMax => { lock (maxLock) { if (localMax > globalMax) globalMax = localMax; } });
 
-        if (calcF && globalMax > 0)//全0(全禁制/全ゼロF)なら正規化スキップ → 旧 0/0=NaN を回避(RelativeIntensity は既定1のまま)
-            Parallel.ForEach(VectorOfG, _g => _g.RelativeIntensity = _g.RawIntensity / globalMax);
+        //if (calcF && globalMax > 0)//全0(全禁制/全ゼロF)なら正規化スキップ → 旧 0/0=NaN を回避(RelativeIntensity は既定1のまま) // 270102Cl 変更前
+        //    Parallel.ForEach(VectorOfG, _g => _g.RelativeIntensity = _g.RawIntensity / globalMax);
+        if (calcF && (globalMax > 0 || Atoms.Length > 0)) // 270102Cl 変更: 範囲内が禁制反射だけなら 0 (旧は既定の 1 のままで、最も強い反射として描かれた)。原子の無い結晶は既定の 1 のまま
+            Parallel.ForEach(VectorOfG, _g => _g.RelativeIntensity = globalMax > 0 ? _g.RawIntensity / globalMax : 0);
         VectorOfG_P = VectorOfG.AsParallel();
     }
 
