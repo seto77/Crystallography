@@ -87,11 +87,14 @@ public class FindZoneAxis
         List<ZoneAxis> za = new List<ZoneAxis>();
         if (!photo.Paintable) return za.ToArray();
 
-        cry.SetPlanes(
+        var copy = (Crystal)cry.Clone(); // 270102Cl 追加: 結晶の面の一覧は回折シミュレータのデバイ環も使うので、写しで作る (書き換えると、環の描画が例外になったり、別の環になったりした)
+        //cry.SetPlanes( // 270102Cl 変更前
+        copy.SetPlanes(
            double.MaxValue, photo.IsTriangleMode ? Math.Min(Math.Min(photo.d1min, photo.d2min), photo.d3min) : Math.Min(photo.d1min, photo.d2min),
             false, false, false, false, 0, 0, 0);
 
-        Plane[] plane = cry.Plane.ToArray();
+        //Plane[] plane = cry.Plane.ToArray(); // 270102Cl 変更前
+        Plane[] plane = copy.Plane.ToArray();
         for (int n1 = 0; n1 < plane.Length; n1++)
             if (!excludeEquivalence || plane[n1].IsRootIndex)
                 if (plane[n1].d > photo.d1min && plane[n1].d < photo.d1max)

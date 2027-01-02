@@ -227,6 +227,20 @@ public class CrystalSearchTests
     }
 
     [Fact]
+    public void ZoneAxisSearchLeavesThePlanesUnchanged() // 270102Cl 追加
+    {
+        var c = Carbonate();
+        c.SetPlanes(1.0, 0.2, true, true, false, false, HorizontalAxis.d, 0, 0.1, 100);
+        var before = c.Plane;
+        // (100)・(010) は d = 0.5 nm、角 90°: 波長 0.0025 nm、カメラ長 1000 mm で 5 mm
+        var photo = new PhotoInformation(5, 5, 0, Math.PI / 2, 0.03, 0.03, 0.03, 0.05, 0, 0, 0, 0, false, 0.0025, 1000);
+        var found = FindZoneAxis.GetZoneAxis(c, photo, true);
+        Assert.NotEmpty(found);
+        Assert.All(found, z => Assert.Same(c, z.Phase));
+        Assert.Same(before, c.Plane);
+    }
+
+    [Fact]
     public void AngleAndRepeatFollowTheLattice()
     {
         var c = Carbonate();
