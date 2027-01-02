@@ -120,6 +120,17 @@ public class IPAnalyzerRequestTests
         Assert.Equal(Color.FromArgb(last.R, last.G, last.B).ToArgb(), bmp.GetPixel(1, 0).ToArgb()); // 最大値 = 色表の最後
     }
 
+    /// <summary>270102Cl 追加: 表示の上限をはるかに超える有限の値は、最も明るい色のまま (int の範囲を超えると黒に戻っていた)。NaN と ±∞ は最も暗い色</summary>
+    [Fact]
+    public void ValuesFarAboveTheMaximumStayBright()
+    {
+        var pb = new PseudoBitmap([1e7, 1e12, 1e300, -1e12, double.NaN, double.PositiveInfinity], 6) { MinValue = 0, MaxValue = 1 };
+        using var bmp = pb.CreateImage(new RectangleD(0, 0, 6, 1), new Size(6, 1));
+        var last = PseudoBitmap.ColorScaleGrayLiner[^1];
+        for (int x = 0; x < 6; x++)
+            Assert.Equal((x < 3 ? Color.FromArgb(last.R, last.G, last.B) : Color.FromArgb(0, 0, 0)).ToArgb(), bmp.GetPixel(x, 0).ToArgb());
+    }
+
     [Fact]
     public void GetImage_AfterDisposeRebuildsCache() // 261125Cl 追加 (codex2 の査読): 共有する画面の片方が破棄しても、残った側の次の GetImage は落ちない
     {

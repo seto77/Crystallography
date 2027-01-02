@@ -737,7 +737,8 @@ public class PseudoBitmap : IDisposable
         static int toIndex(double rawValue, double minValue, double coeff, int length)
         {
             var x = (rawValue - minValue) * coeff + 0.5;
-            var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// .NET 8 以前の (int)x と同じ (NaN・範囲外は添字 0)
+            //var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : int.MinValue;// .NET 8 以前の (int)x と同じ (NaN・範囲外は添字 0) // 270102Cl 変更前
+            var rawIndex = x is >= -2147483648.0 and < 2147483648.0 ? (int)x : double.IsFinite(x) && x > 0 ? int.MaxValue : int.MinValue; // 270102Cl 変更: 有限の大きな値は最明色 (CBED の γ を上げると、白い所が黒に戻っていた)。NaN・±∞ は添字 0 のまま
             return Math.Min(Math.Max(0, rawIndex), length - 1);
         }
         #endregion

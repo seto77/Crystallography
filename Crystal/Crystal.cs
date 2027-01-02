@@ -1142,6 +1142,7 @@ public class Crystal : IEquatable<Crystal>, ICloneable, IComparable<Crystal>
     public void SetPlanes(double dMax, double dMin, bool excludeEquivalentPlane, bool excludeForbiddenPlane, bool excludeSameDistance, bool combineAdjacentPeak,
         HorizontalAxis horizontalAxis, double horizontalThreshold, double horizontalParameter, int _maxNum = 8000)
     {
+        if (double.IsNaN(dMin)) return; // 270102Cl 追加: 下の探索が終わらない (SetVectorOfG と同じ)
         if (A_Star == null) SetAxis();
         if (double.IsNaN(MatrixInverse.Column1.X)) return;
 
