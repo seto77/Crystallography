@@ -40,7 +40,8 @@ public sealed record RunConditions
     internal static RunConditions Create(string method, Crystal crystal, double voltageKv, int requestedBeams, Matrix3D rotation, BetheMethod.RunSettings settings,
         double netCharge, AnisotropicAbsorptionModel anisotropicAbsorption, IEnumerable<string> parameters, IReadOnlyDictionary<string, string>? environment = null, IEnumerable<string>? notDefault = null, bool multislice = false) // 261223Cl 追加: multislice = 実空間の方法 (吸収の模型・ビームの選び方・散乱因子の表の選択を使わない)
     {
-        var (s, r) = (settings, rotation.Tuple);
+        // var (s, r) = (settings, rotation.Tuple); // 270102Cl 変更前
+        var s = settings;
         var differ = new List<string>();
         // イオンの因子・異方性の吸収の形は、それが効く原子がある結晶だけ (無ければ値は既定と同じ)。正味の電荷が 0 でない結晶では IonFull でも単極子を加えない (getU と同じ規則)
         bool ionic = s.Ion != ElasticIonModel.Neutral && crystal.Atoms.Any(a => a.SubNumberElectron != 0), quadratic = BetheMethod.QuadraticBeamEnumeration && s.CandidateMultiplier == 0;
@@ -58,14 +59,14 @@ public sealed record RunConditions
         return new RunConditions
         {
             Method = method,
-            Crystal = FormattableString.Invariant($"{crystal.Name?.Trim()} ({crystal.ChemicalFormulaSum}), {crystal.Symmetry.SpaceGroupHMStr}, a {crystal.A:g6} b {crystal.B:g6} c {crystal.C:g6} nm, ")
-                + FormattableString.Invariant($"alpha {crystal.Alpha * 180 / Math.PI:g6} beta {crystal.Beta * 180 / Math.PI:g6} gamma {crystal.Gamma * 180 / Math.PI:g6} deg"),
+            Crystal = CrystalText(crystal), // 270102Cl 変更: 式は CrystalText へ
             StructureId = Id(MasterPatternFile.CrystalFingerprint(crystal, false) + (ionic ? string.Join(",", crystal.Atoms.Select(a => a.SubNumberElectron)) : "")),
             StaticLattice = crystal.IsStaticLattice, // 261220Cl 追加
             OverfilledSites = crystal.GetOverfilledSites(), // 261225Cl 追加
             VoltageKv = voltageKv,
             RequestedBeams = requestedBeams,
-            Rotation = [r.E11 + 0.0, r.E12 + 0.0, r.E13 + 0.0, r.E21 + 0.0, r.E22 + 0.0, r.E23 + 0.0, r.E31 + 0.0, r.E32 + 0.0, r.E33 + 0.0], // + 0.0 は負のゼロを 0 に直す (文に "-0" と出さない)
+            // Rotation = [r.E11 + 0.0, … r.E33 + 0.0], // 270102Cl 変更前
+            Rotation = RowMajor(rotation),
             Parameters = [.. parameters],
             Models = multislice ? [$"elastic ion model {s.Ion}", $"elastic factor table {ElasticFactorTable.Kirkland}"] : [$"elastic ion model {s.Ion}", $"elastic factor table {s.FactorTable}", $"absorption model {s.Absorption}", $"anisotropic absorption {anisotropicAbsorption}",
                 $"beam boundary ties {s.TieMode}", $"beam candidate cut {(s.CandidateMultiplier == 0 ? s.CandidateCut : "not applied")}", $"beam enumeration {(quadratic ? "quadratic" : "BFS")}"],
@@ -74,12 +75,32 @@ public sealed record RunConditions
         };
     }
 
+    /// <summary>270102Cl 追加 (Create から切り出し): 結晶の名前・組成・空間群・格子の 1 行</summary>
+    public static string CrystalText(Crystal crystal) =>
+        FormattableString.Invariant($"{crystal.Name?.Trim()} ({crystal.ChemicalFormulaSum}), {crystal.Symmetry.SpaceGroupHMStr}, a {crystal.A:g6} b {crystal.B:g6} c {crystal.C:g6} nm, ")
+        + FormattableString.Invariant($"alpha {crystal.Alpha * 180 / Math.PI:g6} beta {crystal.Beta * 180 / Math.PI:g6} gamma {crystal.Gamma * 180 / Math.PI:g6} deg");
+
+    /// <summary>270102Cl 追加 (Create から切り出し): 回転行列の行の順の 9 成分。+ 0.0 は負のゼロを 0 に直す (文に "-0" と出さない)</summary>
+    public static double[] RowMajor(Matrix3D rotation)
+    {
+        var r = rotation.Tuple;
+        return [r.E11 + 0.0, r.E12 + 0.0, r.E13 + 0.0, r.E21 + 0.0, r.E22 + 0.0, r.E23 + 0.0, r.E31 + 0.0, r.E32 + 0.0, r.E33 + 0.0];
+    }
+
+    /// <summary>270102Cl 追加: 結晶の向きの 1 行</summary>
+    public static string RotationText(Matrix3D rotation) => RotationText(RowMajor(rotation));
+    internal static string RotationText(IEnumerable<double> rowMajor) => "crystal rotation (row-major) " + string.Join(" ", rowMajor.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));
+
+    /// <summary>270102Cl 追加 (RunInfo.AsciiText から切り出し): 画像のファイルに書く文 (1 行、ASCII だけ。ASCII でない文字は '?')</summary>
+    public static string ToAscii(IEnumerable<string> lines) => string.Concat(string.Join("; ", lines).Select(c => c is >= ' ' and <= '~' ? c : '?'));
+
     /// <summary>像の厚さ・デフォーカス・大きさの項目 (STEM と HRTEM で共通)</summary>
     internal static IEnumerable<string> ImageParameters(double[] thicknesses, double[] defocusses, System.Drawing.Size size, double resolution)
     {
-        static string list(double[] v) => string.Join(" ", v.Select(x => x.ToString("g6", CultureInfo.InvariantCulture)));
-        return [$"calculated thicknesses {list(thicknesses)} nm", $"calculated defocus values {list(defocusses)} nm", FormattableString.Invariant($"image {size.Width} x {size.Height} pixels of {resolution:g6} nm")];
+        // static string list(double[] v) => string.Join(" ", v.Select(x => x.ToString("g6", CultureInfo.InvariantCulture))); // 270102Cl 変更前 (CBED でも使うので下の List へ)
+        return [$"calculated thicknesses {List(thicknesses)} nm", $"calculated defocus values {List(defocusses)} nm", FormattableString.Invariant($"image {size.Width} x {size.Height} pixels of {resolution:g6} nm")];
     }
+    internal static string List(double[] v) => string.Join(" ", v.Select(x => (x + 0.0).ToString("g6", CultureInfo.InvariantCulture))); // + 0.0 は負のゼロを 0 に直す
 
     /// <summary>文字列の短い識別値 (FNV-1a 64 bit、16 進 16 桁)。記録の照合用で、計算の同一性の判定には使わない</summary>
     internal static string Id(string text)
@@ -112,7 +133,8 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
     }.Where(x => x != ""));
 
     /// <summary>条件の全文 (項目ごと)</summary>
-    private IEnumerable<string> Lines
+    // private IEnumerable<string> Lines // 270102Cl 変更前
+    public IEnumerable<string> Lines // 270102Cl 変更: 回折の図の文に組み込む
     {
         get
         {
@@ -127,7 +149,7 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
             if (c.OverfilledSites.Count > 0) yield return "WARNING: atoms within 0.05 nm of each other have occupancies that add up to more than 1: " + string.Join("; ", c.OverfilledSites).Replace('×', 'x'); // 261225Cl 追加 (AsciiText にもそのまま出るように ASCII で)
             if (c.Parameters.Count > 0) yield return string.Join("; ", c.Parameters);
             if (Basis != "") yield return Basis;
-            yield return "crystal rotation (row-major) " + string.Join(" ", c.Rotation.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));
+            yield return RunConditions.RotationText(c.Rotation); // 270102Cl 変更: 式は RotationText へ
             yield return "models: " + string.Join(", ", c.Models);
             if (Absorption != "") yield return "absorption: " + Absorption;
             yield return "solver: " + Solver;
@@ -141,5 +163,5 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
     public string DetailText => string.Join("\r\n", Lines);
 
     /// <summary>条件の全文 (1 行、ASCII だけ。ASCII でない文字は '?'。TIFF の ImageDescription)</summary>
-    public string AsciiText => string.Concat(string.Join("; ", Lines).Select(c => c is >= ' ' and <= '~' ? c : '?'));
+    public string AsciiText => RunConditions.ToAscii(Lines); // 270102Cl 変更: 式は ToAscii へ
 }

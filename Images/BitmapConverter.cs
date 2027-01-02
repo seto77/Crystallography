@@ -10,6 +10,17 @@ namespace Crystallography;
 
 public static class BitmapConverter
 {
+    /// <summary>270102Cl 追加: 保存する画像に説明の文 (ASCII だけ) を付ける。TIFF では ImageDescription、PNG では Description に入る。画素の値は変わらない</summary>
+    public static void SetDescription(Bitmap bitmap, string ascii)
+    {
+        var item = (PropertyItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PropertyItem)); // 公開のコンストラクタが無い
+        item.Id = 270; // ImageDescription
+        item.Type = 2; // NUL で終わる ASCII
+        item.Value = System.Text.Encoding.ASCII.GetBytes(ascii + '\0');
+        item.Len = item.Value.Length;
+        bitmap.SetPropertyItem(item);
+    }
+
     /// <summary>byte配列を、ビットマップ画像に変換。配列の長さによって、グレースケールか、カラーかを、自動で判別</summary>
     public unsafe static Bitmap FromArrayToBitmap(byte[] rgb, int width, int height)
     {

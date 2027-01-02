@@ -889,6 +889,8 @@ public partial class BetheMethod
         /// Tensor で解いたときは節点の数と刻み、着衣の裾の新方式で解いたときは従来のまま解いた旨</summary>
         public string AbsorptionDetail { get; init; } = "";
         public CbedSymmetrySkipReason SymmetrySkipReason { get; init; } // 261221Ch 追加
+        /// <summary>270102Cl 追加: この run の計算の記録 (保存する図・表に付ける)</summary>
+        public RunInfo Run { get; init; } = null!;
     }
     /// <summary>261202Cl 追加 (B1 の続き): CBED の異方性の吸収の形 (受理のときに全体の設定 <see cref="AnisotropicAbsorption"/> を写す。専用の BetheMethod だけが使う)</summary>
     private AnisotropicAbsorptionModel cbedAnisotropicAbsorption = AnisotropicAbsorptionModel.DirectionalB;
@@ -1618,13 +1620,26 @@ public partial class BetheMethod
             e.Cancel = true;
         // 261118Cl 追加 (単位 5): 成功の結果 (専用の BetheMethod のフィールド。run の後は誰も書かない)。公開は所有元の完了の処理が行う
         else
+        {
+            // 270102Cl 追加: 計算の記録。収束半角は方向の格子の端の画素の中心 (±sin α) から
+            var conditions = RunConditions.Create(LACBED ? "LACBED" : "CBED", Crystal, AccVoltage, MaxNumOfBloch, BaseRotation!, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), cbedAnisotropicAbsorption,
+                [FormattableString.Invariant($"convergence semi-angle {Math.Asin(beamDirectionsValid.Max(d => Math.Abs(d!.X) / d.Length)) * 1E3:g6} mrad"),
+                 $"{width} x {width} beam directions across the disk", $"calculated thicknesses {RunConditions.List(Thicknesses)} nm",
+                 "weak-beam correction " + (CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? $"on ({CbedDressedTailSettings.Version})"
+                    : CbedBeamSelection == CbedBeamSelectionMethod.DressedTail ? $"not used ({CbedBeamSelectionFallbackReason})" : "off")],
+                notDefault: UseNonLocalAbsorption ? ["non-local absorption"] : null);
             e.Result = new CbedSimulationResult(runId, Disks!, Beams, BeamDirections!, Thicknesses, RotationArrayValidLength, LACBED, CbedBeamSelection,
                 CbedBeamSelectionUsed, CbedBeamSelectionFallbackReason, CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? CbedBeamSelectionDetail : "",
                 CbedSymmetryDetail, [.. CbedDressedTailStageSeconds], reportString, AccVoltage, new Matrix3D(BaseRotation))
             // { NumericStats = numeric.Build(NumericRunState.Completed) }; // 261118Cl 追加 // 261202Cl 変更前
             // 261221Ch 変更前
             // { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail }; // 261202Cl 変更 (B1 の続き): 実際に使った吸収の形
-            { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail, SymmetrySkipReason = symmetrySkip }; // 261221Ch
+            // { NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail, SymmetrySkipReason = symmetrySkip }; // 261221Ch // 270102Cl 変更前
+            {
+                NumericStats = numeric.Build(NumericRunState.Completed), AbsorptionDetail = cbedAbsorptionDetail, SymmetrySkipReason = symmetrySkip,
+                Run = RunInfo.Create(conditions, Beams, $"{numeric.IntegratorBackend}; {reportString}", cbedAbsorptionDetail), // 270102Cl 追加
+            };
+        }
     }
 
     private static readonly int[] pow = [4, 1]; 
@@ -7450,10 +7465,25 @@ public partial class BetheMethod
         }
 
         // 261212Cl 追加 (束 S1.4): Beams は絞りの前の全ビーム (固有値の問題に入れたもの)。記録を作り終えてから像と一緒に公開する (途中で例外が出れば、どちらも前のまま)
-        var run = RunInfo.Create(conditions, Beams!, (settings.EigenPath == "managed" ? "eigenvalue problem managed" : $"eigenvalue problem native ({NativeWrapper.LoadedNativeLibrary}), checked") + $"; image formation {(nativeImaging ? "native" : "managed")}",
-            settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(AccVol, settings.IonModel, settings.AbsorptionModel) != null ? "tensor absorption" : "");
+        // var run = RunInfo.Create(conditions, Beams!, (固有値の問題の経路) + $"; image formation {…}", (Tensor の吸収の有無)); // 270102Cl 変更前 (2 行。経路と吸収の文は RunInfoOf へ)
+        var run = RunInfoOf(conditions, Beams!, settings, $"; image formation {(nativeImaging ? "native" : "managed")}");
         ResultHRTEM = (new Size(width, height), res, thicknesses.ToArray(), defocusses.ToArray(), new Matrix3D(rot), _images);
         HrtemRunInfo = run;
+    }
+
+    /// <summary>270102Cl 追加 (GetHRTEMImage から切り出し): 平行ビームの固有値の問題を解いた計算の記録</summary>
+    private RunInfo RunInfoOf(RunConditions conditions, Beam[] beams, DiffractionEigenSettings settings, string step = "") =>
+        RunInfo.Create(conditions, beams, (settings.EigenPath == "managed" ? "eigenvalue problem managed" : $"eigenvalue problem native ({NativeWrapper.LoadedNativeLibrary}), checked") + step,
+            settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(conditions.VoltageKv, settings.IonModel, settings.AbsorptionModel) != null ? "tensor absorption" : "");
+
+    /// <summary>270102Cl 追加: 平行ビーム・歳差・ポテンシャルの像の計算の記録 (保存する図・像に付ける)。計算の直後に、計算に渡したものと同じ条件で呼ぶ (散乱因子・吸収の模型は今の設定を記録する)</summary>
+    /// <param name="potentialImage">ポテンシャルの像か (回折の計算を解いた結果を使わず、吸収は反射ごとの B)</param>
+    public RunInfo DescribeRun(string method, Beam[] beams, double voltage, Matrix3D rotation, int requestedBeams, IEnumerable<string> parameters, bool potentialImage = false)
+    {
+        var settings = CaptureDiffractionSettings(requestedBeams, voltage, rotation);
+        var conditions = RunConditions.Create(method, Crystal, voltage, requestedBeams, rotation, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), settings.AnisotropicAbsorption, parameters);
+        var run = RunInfoOf(conditions, beams, settings);
+        return potentialImage ? run with { Solver = "Fourier synthesis", Absorption = run.Absorption == "" ? "" : "directional B of each reflection (the tensor absorption is not used for the potential)" } : run;
     }
     #endregion Image Simulation
 
