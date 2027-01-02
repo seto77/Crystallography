@@ -88,6 +88,7 @@ public class StemRunConditionsTests(ITestOutputHelper output)
             Assert.Equal(b.ResultStem.Basis.BeamCount, run.BeamCount);
             Assert.DoesNotContain('\n', run.AsciiText);
             Assert.All(run.AsciiText, c => Assert.InRange(c, ' ', '~'));
+            Assert.Equal(@"SiO2 \u77f3\u82f1; 200 kV", RunConditions.ToAscii(["SiO2 石英", "200 kV"])); // 270102Cl 追加: ASCII でない文字も読み戻せる
 
             DynamicalRuns.Stem(b, new Matrix3D()); // 今は IonFull だが、イオンの因子を割り当てた原子が無いので値は既定と同じ
             Assert.Empty(b.ResultStem.Run.Conditions.NotDefault);

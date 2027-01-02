@@ -87,6 +87,7 @@ public class FindZoneAxis
         List<ZoneAxis> za = new List<ZoneAxis>();
         if (!photo.Paintable) return za.ToArray();
 
+        if (cry.A_Star == null) cry.SetAxis(); // 270102Cl 追加: 軸の無い結晶では作る (Crystal.SetPlanes と同じ。下の ZoneAxis は元の結晶の軸で角度と面間隔を求める)
         var copy = (Crystal)cry.Clone(); // 270102Cl 追加: 結晶の面の一覧は回折シミュレータのデバイ環も使うので、写しで作る (書き換えると、環の描画が例外になったり、別の環になったりした)
         //cry.SetPlanes( // 270102Cl 変更前
         copy.SetPlanes(

@@ -91,8 +91,8 @@ public sealed record RunConditions
     public static string RotationText(Matrix3D rotation) => RotationText(RowMajor(rotation));
     internal static string RotationText(IEnumerable<double> rowMajor) => "crystal rotation (row-major) " + string.Join(" ", rowMajor.Select(x => x.ToString("g9", CultureInfo.InvariantCulture)));
 
-    /// <summary>270102Cl 追加 (RunInfo.AsciiText から切り出し): 画像のファイルに書く文 (1 行、ASCII だけ。ASCII でない文字は '?')</summary>
-    public static string ToAscii(IEnumerable<string> lines) => string.Concat(string.Join("; ", lines).Select(c => c is >= ' ' and <= '~' ? c : '?'));
+    /// <summary>270102Cl 追加 (RunInfo.AsciiText から切り出し): 画像のファイルに書く文 (1 行、ASCII だけ。ASCII でない文字は \uXXXX の形)</summary>
+    public static string ToAscii(IEnumerable<string> lines) => string.Concat(string.Join("; ", lines).Select(c => c is >= ' ' and <= '~' ? c.ToString() : $"\\u{(int)c:x4}"));
 
     /// <summary>像の厚さ・デフォーカス・大きさの項目 (STEM と HRTEM で共通)</summary>
     internal static IEnumerable<string> ImageParameters(double[] thicknesses, double[] defocusses, System.Drawing.Size size, double resolution)
@@ -162,6 +162,6 @@ public sealed record RunInfo(RunConditions Conditions, int BeamCount, string Bea
     /// <summary>条件の全文 (複数行。ツールチップとマクロ)</summary>
     public string DetailText => string.Join("\r\n", Lines);
 
-    /// <summary>条件の全文 (1 行、ASCII だけ。ASCII でない文字は '?'。TIFF の ImageDescription)</summary>
+    /// <summary>条件の全文 (1 行、ASCII だけ。ASCII でない文字は \uXXXX の形。TIFF の ImageDescription)</summary>
     public string AsciiText => RunConditions.ToAscii(Lines); // 270102Cl 変更: 式は ToAscii へ
 }

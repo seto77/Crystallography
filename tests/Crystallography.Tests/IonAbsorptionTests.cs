@@ -79,6 +79,9 @@ public class IonAbsorptionTests(ITestOutputHelper output)
             var (neutral, ion) = (With(ElasticIonModel.Neutral, Run), With(ElasticIonModel.IonFull, Run));
             Assert.Equal(neutral.Length, ion.Length); double scale = neutral.Max(Math.Abs);
             Assert.True(scale > 0); Assert.All(neutral.Zip(ion), p => Assert.True(Math.Abs(p.First - p.Second) <= 1e-12 * scale));
+            // 270102Cl 追加: ポテンシャルの像も同じ反射 (U′ を含む) から作るので、記録の吸収の欄も回折の計算と同じ
+            var b = new BetheMethod(c); var beams = b.GetDifractedBeamAmpriltudes(60, KV, new Matrix3D(), 20);
+            Assert.Equal(("tensor absorption", "Fourier synthesis"), (b.DescribeRun("", beams, KV, new Matrix3D(), 60, [], potentialImage: true).Absorption, b.DescribeRun("", beams, KV, new Matrix3D(), 60, [], potentialImage: true).Solver));
         }
         finally { BetheMethod.AnisotropicAbsorption = saved; }
     }

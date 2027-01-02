@@ -1622,7 +1622,7 @@ public partial class BetheMethod
         else
         {
             // 270102Cl 追加: 計算の記録。収束半角は方向の格子の端の画素の中心 (±sin α) から
-            var conditions = RunConditions.Create(LACBED ? "LACBED" : "CBED", Crystal, AccVoltage, MaxNumOfBloch, BaseRotation!, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), cbedAnisotropicAbsorption,
+            var conditions = RunConditions.Create(LACBED ? "LACBED" : "CBED", Crystal, AccVoltage, CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? CbedDressedTail.N : MaxNumOfBloch, BaseRotation!, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), cbedAnisotropicAbsorption,
                 [FormattableString.Invariant($"convergence semi-angle {Math.Asin(beamDirectionsValid.Max(d => Math.Abs(d!.X) / d.Length)) * 1E3:g6} mrad"),
                  $"{width} x {width} beam directions across the disk", $"calculated thicknesses {RunConditions.List(Thicknesses)} nm",
                  "weak-beam correction " + (CbedBeamSelectionUsed == CbedBeamSelectionMethod.DressedTail ? $"on ({CbedDressedTailSettings.Version})"
@@ -7477,13 +7477,13 @@ public partial class BetheMethod
             settings.AnisotropicAbsorption == AnisotropicAbsorptionModel.Tensor && GetTensorAbsorption(conditions.VoltageKv, settings.IonModel, settings.AbsorptionModel) != null ? "tensor absorption" : "");
 
     /// <summary>270102Cl 追加: 平行ビーム・歳差・ポテンシャルの像の計算の記録 (保存する図・像に付ける)。計算の直後に、計算に渡したものと同じ条件で呼ぶ (散乱因子・吸収の模型は今の設定を記録する)</summary>
-    /// <param name="potentialImage">ポテンシャルの像か (回折の計算を解いた結果を使わず、吸収は反射ごとの B)</param>
+    /// <param name="potentialImage">ポテンシャルの像か (固有値の問題は解かず、反射ごとの Ug・U'g を足し合わせる)</param>
     public RunInfo DescribeRun(string method, Beam[] beams, double voltage, Matrix3D rotation, int requestedBeams, IEnumerable<string> parameters, bool potentialImage = false)
     {
         var settings = CaptureDiffractionSettings(requestedBeams, voltage, rotation);
         var conditions = RunConditions.Create(method, Crystal, voltage, requestedBeams, rotation, pinnedRunSettings ?? RunSettings.Capture(), NetCellCharge(), settings.AnisotropicAbsorption, parameters);
         var run = RunInfoOf(conditions, beams, settings);
-        return potentialImage ? run with { Solver = "Fourier synthesis", Absorption = run.Absorption == "" ? "" : "directional B of each reflection (the tensor absorption is not used for the potential)" } : run;
+        return potentialImage ? run with { Solver = "Fourier synthesis" } : run;
     }
     #endregion Image Simulation
 

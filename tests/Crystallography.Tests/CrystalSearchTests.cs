@@ -241,6 +241,16 @@ public class CrystalSearchTests
     }
 
     [Fact]
+    public void ZoneAxisSearchMakesTheAxes() // 270102Cl 追加: 軸 (SetAxis) の無い結晶でも候補が出る
+    {
+        var c = new Crystal { A = 0.5, B = 0.5, C = 0.5, Alpha = Math.PI / 2, Beta = Math.PI / 2, Gamma = Math.PI / 2 };
+        Assert.Null(c.A_Star);
+        var found = FindZoneAxis.GetZoneAxis(c, new PhotoInformation(5, 5, 0, Math.PI / 2, 0.03, 0.03, 0.03, 0.05, 0, 0, 0, 0, false, 0.0025, 1000), true);
+        Assert.NotEmpty(found);
+        Assert.All(found, z => Assert.Equal(Math.PI / 2, z.Theta, 9));
+    }
+
+    [Fact]
     public void AngleAndRepeatFollowTheLattice()
     {
         var c = Carbonate();
